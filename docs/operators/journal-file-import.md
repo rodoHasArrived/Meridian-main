@@ -25,8 +25,11 @@ Open it from **Accounting → Journal entries → Import journals from a file**.
 | `POST /api/ledger/journal-file-import/preview` | ledger read | Read-only preview. Changes nothing |
 | `POST /api/ledger/journal-file-import/accept` | ledger mutation | Creates drafts for the journals marked **New**. Requires the preview fingerprint |
 
-Both POST routes resolve the tenant, company and actor from the server session, and check that the
-caller can act on the fund.
+Both POST routes are rate-limited. They resolve the tenant, company and actor from the server
+session, and check that the caller can act on the fund.
+
+You name the fund, the ledger book, the legal entity and the accounting basis in the request.
+Meridian never infers any of them from the file.
 
 ## Import profile (`journal-file-profile.v1`)
 
@@ -64,6 +67,9 @@ Some cells are rejected rather than guessed at:
 | A blank amount, date or currency | Reported as missing. A blank amount is never read as zero. |
 | A line with both a debit and a credit, or a negative amount in a debit or credit column | Rejected |
 | A zero-amount line | Rejected |
+| An amount with more than 28 digits | `amount-precision`. Meridian never rounds it. |
+| Control characters, such as a tab or a line break, in a mapped cell | Rejected |
+| Text after a closing quote, for example `"1"00` | The whole file is rejected. |
 
 A journal is also rejected if its lines carry:
 
@@ -72,7 +78,17 @@ A journal is also rejected if its lines carry:
 - total debits that don't equal total credits. Meridian shows the difference and never adds a line
   to make the journal balance.
 
-Files are limited to 10 MiB, 100,000 data rows, 256 columns and 4,000 characters per cell. A file
+A journal is also rejected if one of its rows has the wrong number of cells. Without that row the
+journal would be missing a line.
+
+If journal numbers in the file differ only by letter case, all of those journals are rejected, because
+the ledger cannot tell them apart.
+
+A row whose journal number can't be read cannot be tied to any journal. While such a row exists, the
+whole file cannot be accepted.
+
+Files are limited to 10 MiB, 100,000 data rows, 2,000 journals, 256 columns and 4,000 characters per
+cell. A file
 that isn't UTF-8, contains binary data, or has an unclosed quote is rejected as a whole.
 
 ## Preview
@@ -82,9 +98,13 @@ The preview gives each journal one of four results:
 | Result | Meaning |
 | --- | --- |
 | **New** | No draft in this fund and book has this source identity yet. Meridian has already checked the draft against the workbench's own rules (chart accounts, period, scope). |
-| **Already imported** (`Duplicate`) | A draft created from identical source content already exists. Nothing new is created. |
-| **Source revised** (`Correction`) | The same journal number arrived with different content. The existing draft and its original source evidence are left exactly as they were. Make the change yourself in the workbench by reversing and rebooking. |
-| **Rejected** (`Invalid`) | The journal failed file, mapping or workbench validation. |
+| **Already imported** (`Duplicate`) | A draft created from identical source content already exists, and its own date, currency, accounts and amounts still match the source under the current mapping. Nothing new is created. |
+| **Source revised** (`Correction`) | Either the same journal number arrived with different content, or the existing draft no longer matches its source because it was edited after import or the mapping changed. The existing draft and its original source evidence are left exactly as they were. Make any change yourself in the workbench by reversing and rebooking. |
+| **Rejected** (`Invalid`) | The journal failed file, mapping or workbench validation, or its earlier draft was rejected in review. A journal whose draft was rejected is not created again; decide what to do with it in the workbench. |
+
+A reversal or rebook of an imported journal gets its own posting key,
+`journal-import-correction:{original}:{correction}`. That way it never collides in the ledger with
+the posted original, and it doesn't count as a second draft for the same source journal.
 
 The source identity is `journal-import:{sourceNamespace}:{journalId}`.
 
@@ -97,12 +117,15 @@ content. The hash covers:
 The hash ignores row order, trailing zeros, the file's sign convention and the Meridian account map.
 Meridian never treats journals as duplicates just because their amounts or dates match.
 
-The preview shows totals separately for each currency, split by result. Two imports can contain the
+The preview shows totals separately for each currency, split by result. Journals without a single
+currency are left out of those totals and counted separately. Two imports can contain the
 same number of journals and still differ in money; the totals show that difference.
 
-**Download rejected rows** gives you a CSV of only the rejected source rows, with
+**Download rejected rows** gives you only the rejected source rows, using the profile's delimiter, with
 `meridian_issue_codes` and `meridian_issue_messages` columns added. Text that would run as a
-spreadsheet formula is neutralised. Fix those rows and import them again. Journals that were already
+spreadsheet formula is neutralised with a leading apostrophe. Remove that apostrophe from journal
+numbers and accounts when you correct a row; otherwise the corrected row becomes a different source
+identity. Fix those rows and import them again. Journals that were already
 accepted come back as **Already imported**, so you don't re-run them.
 
 ## Accept
@@ -116,13 +139,13 @@ these changed since your review:
 - the book, accounting basis or scope, or
 - the version or status of a draft that one of the file's journals matches.
 
-Each new journal becomes one ordinary workbench draft:
+Each new journal becomes one ordinary workbench draft, carrying the legal entity you selected:
 
 | Draft field | Value |
 | --- | --- |
 | Status | `Draft` |
 | Draft identity | Derived deterministically from the scope and the source identity |
-| `treasuryContext.idempotencyKey` | The source identity |
+| `treasuryContext.idempotencyKey` | The source identity. Saving the draft again in the workbench keeps this key. |
 | Evidence link | `journal-import://{namespace}/{journalId}?content-sha256=…&file-sha256=…&profile=…&revision=…&profile-sha256=…` |
 
 Drafts are created one at a time. If acceptance is interrupted:

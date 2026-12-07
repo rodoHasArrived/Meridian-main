@@ -10,6 +10,7 @@ import {
 interface JournalFileImportPanelProps {
   fundProfileId: string;
   ledgerBookId: string | null;
+  entityId?: string | null;
   actor?: string;
 }
 
@@ -54,7 +55,8 @@ const dispositionLabel: Record<string, string> = {
  * Journal file import for the manual journal workbench. Preview is read-only; acceptance is bound
  * to the reviewed preview and creates drafts that still go through approval before posting.
  */
-export function JournalFileImportPanel({ fundProfileId, ledgerBookId, actor = "workstation-operator" }: JournalFileImportPanelProps) {
+export function JournalFileImportPanel({ fundProfileId, ledgerBookId, entityId: initialEntityId, actor = "workstation-operator" }: JournalFileImportPanelProps) {
+  const [entityId, setEntityId] = useState(initialEntityId ?? "");
   const [profileText, setProfileText] = useState(() => readSavedProfile(fundProfileId));
   const [basis, setBasis] = useState<JournalFileImportPreviewRequest["accountingBasis"]>("Primary");
   const [file, setFile] = useState<File | null>(null);
@@ -86,7 +88,7 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, actor = "w
   };
 
   const runPreview = async () => {
-    if (!file || !ledgerBookId) return;
+    if (!file || !ledgerBookId || !entityId.trim()) return;
     setBusy("preview");
     reset();
     try {
@@ -97,7 +99,7 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, actor = "w
         throw new Error("The import profile is not valid JSON.");
       }
       const next: JournalFileImportPreviewRequest = {
-        fundProfileId, ledgerBookId, accountingBasis: basis, profile, fileName: file.name,
+        fundProfileId, ledgerBookId, entityId: entityId.trim(), accountingBasis: basis, profile, fileName: file.name,
         contentBase64: await readFileBase64(file), actor
       };
       const result = await previewJournalFileImport(next);
@@ -147,6 +149,9 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, actor = "w
           <label className="block text-sm font-medium" htmlFor="journal-file-import-profile">Import profile (JSON)</label>
           <textarea id="journal-file-import-profile" className="min-h-40 w-full rounded border border-border bg-background p-2 font-mono text-xs"
             value={profileText} onChange={(event) => { setProfileText(event.target.value); reset(); }} />
+          <label className="block text-sm font-medium" htmlFor="journal-file-import-entity">Legal entity</label>
+          <input id="journal-file-import-entity" className="w-full rounded border border-border bg-background p-1 text-sm" value={entityId}
+            onChange={(event) => { setEntityId(event.target.value); reset(); }} />
           <label className="block text-sm font-medium" htmlFor="journal-file-import-basis">Accounting basis</label>
           <select id="journal-file-import-basis" className="rounded border border-border bg-background p-1 text-sm" value={basis}
             onChange={(event) => { setBasis(event.target.value as typeof basis); reset(); }}>
@@ -154,7 +159,7 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, actor = "w
           </select>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={loadTemplate}>Use the Meridian general-ledger.v1 profile</Button>
-            <Button type="button" variant="outline" disabled={!file || !ledgerBookId || !profileText.trim()} onClick={runPreview}>
+            <Button type="button" variant="outline" disabled={!file || !ledgerBookId || !entityId.trim() || !profileText.trim()} onClick={runPreview}>
               {busy === "preview" ? "Previewing…" : "Preview import"}
             </Button>
             <Button type="button" disabled={!preview || newCount === 0 || receipt !== null} onClick={accept}>
@@ -171,6 +176,7 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, actor = "w
             {!preview.schemaCompatible ? <p className="text-sm text-danger">The file does not match this profile revision. Update the profile, then preview again.</p> : null}
             {preview.fileIssues.length > 0 ? <ul className="list-disc pl-5 text-sm">{preview.fileIssues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.rowNumber ? `Row ${issue.rowNumber}: ` : ""}{issue.message}</li>)}</ul> : null}
             {preview.unmappedAccounts.length > 0 ? <p className="text-sm">Accounts without a mapping: {preview.unmappedAccounts.join(", ")}</p> : null}
+            {preview.unresolvedCurrencyJournalCount ? <p className="text-sm">{preview.unresolvedCurrencyJournalCount} {preview.unresolvedCurrencyJournalCount === 1 ? "journal has" : "journals have"} no single currency and {preview.unresolvedCurrencyJournalCount === 1 ? "is" : "are"} left out of the currency totals.</p> : null}
             {preview.notCarriedColumns.length > 0 ? <p className="text-xs text-muted-foreground">Columns not imported: {preview.notCarriedColumns.join(", ")}</p> : null}
             <table className="w-full text-sm">
               <caption className="sr-only">Totals by currency</caption>
@@ -187,7 +193,7 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, actor = "w
                   <th scope="row" className="text-left font-mono">{journal.externalJournalId}</th>
                   <td>{journal.accountingDate ?? "-"}</td>
                   <td>{journal.currency ?? "-"}</td>
-                  <td className="text-right">{journal.totalDebits}</td>
+                  <td className="text-right">{journal.totalDebits ?? "-"}</td>
                   <td>{dispositionLabel[journal.disposition] ?? journal.disposition}{journal.issues.length > 0 ? <ul className="list-disc pl-5 text-xs text-muted-foreground">{journal.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul> : null}</td>
                 </tr>
               ))}</tbody>

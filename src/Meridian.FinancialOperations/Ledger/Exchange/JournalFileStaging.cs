@@ -19,8 +19,8 @@ public sealed record StagedJournalFileJournal(
     string? Memo,
     IReadOnlyList<JournalFileImportLineDto> Lines,
     IReadOnlyList<JournalFileImportIssueDto> Issues,
-    decimal TotalDebits,
-    decimal TotalCredits,
+    decimal? TotalDebits,
+    decimal? TotalCredits,
     string ContentSha256,
     IReadOnlyList<JournalFileSourceRow> SourceRows)
 {
@@ -51,18 +51,58 @@ public static class JournalFileStaging
     public const int MaxColumns = 256;
     public const int MaxCellCharacters = 4_000;
     public const int MaxExternalIdLength = 200;
+    public const int MaxJournals = 2_000;
+    public const int MaxSignificantDigits = 28;
+    public const string IdentityPrefix = "journal-import:";
     public const string GeneralLedgerV1ProfileId = "meridian.general-ledger.v1";
     public const string IssueColumnCodes = "meridian_issue_codes";
     public const string IssueColumnMessages = "meridian_issue_messages";
 
     private static readonly Regex NamespacePattern = new("^[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.CultureInvariant);
     private static readonly Regex CurrencyPattern = new("^[A-Z]{3}$", RegexOptions.CultureInvariant);
-    private static readonly Regex PointAmount = new(@"^-?\d{1,28}(\.\d{1,28})?$", RegexOptions.CultureInvariant);
-    private static readonly Regex CommaAmount = new(@"^-?\d{1,28}(,\d{1,28})?$", RegexOptions.CultureInvariant);
+    private static readonly Regex PointAmount = new("^-?[0-9]+([.][0-9]+)?$", RegexOptions.CultureInvariant);
+    private static readonly Regex CommaAmount = new("^-?[0-9]+(,[0-9]+)?$", RegexOptions.CultureInvariant);
 
     /// <summary>The source identity a journal keeps across repeated, overlapping and corrected deliveries.</summary>
     public static string SourceIdentity(string sourceNamespace, string externalJournalId)
-        => $"journal-import:{sourceNamespace}:{externalJournalId}";
+        => $"{IdentityPrefix}{sourceNamespace}:{externalJournalId}";
+
+    /// <summary>True for the posting key of a draft created by journal file import (not its corrections).</summary>
+    public static bool IsImportIdentity(string? idempotencyKey)
+        => idempotencyKey?.StartsWith(IdentityPrefix, StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// A reversal or rebook of an imported journal needs its own posting identity; reusing the
+    /// imported key would collide with the posted original in the ledger.
+    /// </summary>
+    public static string CorrectionIdentity(Guid correctedJournalEntryId, Guid correctionJournalEntryId)
+        => $"journal-import-correction:{correctedJournalEntryId:D}:{correctionJournalEntryId:D}";
+
+    /// <summary>Returns the profile with every column name trimmed, so lookups and checks agree.</summary>
+    public static JournalFileImportProfileDto Normalize(JournalFileImportProfileDto profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        static string? T(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        return profile with
+        {
+            ProfileId = profile.ProfileId?.Trim() ?? "",
+            SourceNamespace = profile.SourceNamespace?.Trim() ?? "",
+            JournalIdColumn = profile.JournalIdColumn?.Trim() ?? "",
+            AccountingDateColumn = profile.AccountingDateColumn?.Trim() ?? "",
+            AccountColumn = profile.AccountColumn?.Trim() ?? "",
+            DebitColumn = T(profile.DebitColumn),
+            CreditColumn = T(profile.CreditColumn),
+            AmountColumn = T(profile.AmountColumn),
+            CurrencyColumn = T(profile.CurrencyColumn),
+            FixedCurrency = T(profile.FixedCurrency)?.ToUpperInvariant(),
+            JournalMemoColumn = T(profile.JournalMemoColumn),
+            LineMemoColumn = T(profile.LineMemoColumn),
+            SchemaVersionColumn = T(profile.SchemaVersionColumn),
+            RequiredSchemaVersion = T(profile.RequiredSchemaVersion),
+            DateFormats = profile.DateFormats ?? [],
+            AccountMappings = profile.AccountMappings ?? []
+        };
+    }
 
     /// <summary>Evidence-link prefix that marks a draft as created from this source identity.</summary>
     public static string EvidenceLinkPrefix(string sourceNamespace, string externalJournalId)
@@ -227,6 +267,7 @@ public static class JournalFileStaging
     public static JournalFileStagingResult Stage(JournalFileImportProfileDto profile, ReadOnlySpan<byte> content,
         CancellationToken ct = default)
     {
+        profile = Normalize(profile);
         ValidateProfile(profile);
         var fileSha256 = Sha256Digest.Compute(content);
         var fileIssues = new List<JournalFileImportIssueDto>();
@@ -265,15 +306,17 @@ public static class JournalFileStaging
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < headers.Length; i++)
             index.TryAdd(headers[i], i);
-        var required = RequiredColumns(profile);
+        var required = RequiredColumns(profile).Concat(OptionalColumns(profile)).Distinct(StringComparer.Ordinal).ToArray();
         foreach (var column in required.Where(column => !index.ContainsKey(column)))
             fileIssues.Add(new("column-missing", $"The profile maps column '{column}', which the file does not have. The source schema no longer matches this profile revision.", 1, null, column));
-        var used = required.Concat(OptionalColumns(profile)).ToHashSet(StringComparer.Ordinal);
+        var used = required.ToHashSet(StringComparer.Ordinal);
         var notCarried = headers.Where(header => header.Length > 0 && !used.Contains(header)).Distinct(StringComparer.Ordinal).ToArray();
         if (fileIssues.Count > 0)
             return Incompatible(fileSha256, headers, fileIssues, notCarried, records.Count - 1);
 
-        var mappings = profile.AccountMappings.ToDictionary(mapping => mapping.ExternalAccount.Trim(), mapping => mapping.AccountPath.Trim(), StringComparer.Ordinal);
+        var mappings = profile.AccountMappings
+            .GroupBy(mapping => mapping.ExternalAccount.Trim(), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().AccountPath.Trim(), StringComparer.Ordinal);
         var unattributed = new List<JournalFileSourceRow>();
         var groups = new Dictionary<string, List<(JournalFileSourceRow Row, ParsedLine? Line, List<JournalFileImportIssueDto> Issues)>>(StringComparer.Ordinal);
         var unmapped = new SortedSet<string>(StringComparer.Ordinal);
@@ -282,15 +325,29 @@ public static class JournalFileStaging
             ct.ThrowIfCancellationRequested();
             if (row.Cells.All(string.IsNullOrWhiteSpace))
                 continue;
+            var idIndex = index[profile.JournalIdColumn];
+            var journalId = idIndex < row.Cells.Count ? row.Cells[idIndex].Trim() : "";
+            var validId = journalId.Length > 0 && journalId.Length <= MaxExternalIdLength && !journalId.Any(char.IsControl);
             if (row.Cells.Count != headers.Length)
             {
-                fileIssues.Add(new("row-width", $"Row has {row.Cells.Count} cells; the header has {headers.Length}.", row.RowNumber));
-                unattributed.Add(row);
+                var widthIssue = new JournalFileImportIssueDto("row-width",
+                    $"Row has {row.Cells.Count} cells; the header has {headers.Length}. Its journal cannot be accepted without this row.",
+                    row.RowNumber, validId ? journalId : null);
+                if (validId)
+                {
+                    if (!groups.TryGetValue(journalId, out var widthList))
+                        groups[journalId] = widthList = [];
+                    widthList.Add((row, null, [widthIssue]));
+                }
+                else
+                {
+                    fileIssues.Add(widthIssue);
+                    unattributed.Add(row);
+                }
                 continue;
             }
             string Cell(string column) => row.Cells[index[column]].Trim();
-            var journalId = Cell(profile.JournalIdColumn);
-            if (journalId.Length == 0 || journalId.Length > MaxExternalIdLength || journalId.Any(char.IsControl))
+            if (!validId)
             {
                 fileIssues.Add(new("journal-id-invalid", "Every row needs a journal identifier of at most 200 printable characters; it is the stable source identity.",
                     row.RowNumber, null, profile.JournalIdColumn));
@@ -306,8 +363,18 @@ public static class JournalFileStaging
         if (records.Count - 1 > MaxDataRows)
             return Incompatible(fileSha256, headers, [new("file-too-many-rows", $"The file has more than {MaxDataRows} data rows; split it by period.")], notCarried, records.Count - 1);
 
-        var journals = groups.Select(pair => BuildJournal(pair.Key, pair.Value)).ToArray();
-        return new(fileSha256, true, records.Count - 1, headers, journals, fileIssues, unattributed, unmapped.ToArray(), notCarried);
+        if (groups.Count > MaxJournals)
+            return Incompatible(fileSha256, headers, [new("file-too-many-journals", $"The file has more than {MaxJournals} journals; split it by period so each acceptance stays reviewable.")], notCarried, records.Count - 1);
+        var journals = groups.Select(pair => BuildJournal(pair.Key, pair.Value)).ToList();
+        // The ledger matches posting keys case-insensitively, so identities that differ only by case
+        // would collide at posting. Both journals are rejected instead of one silently shadowing the other.
+        foreach (var clash in journals.GroupBy(journal => journal.ExternalJournalId, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).ToArray())
+            foreach (var journal in clash.ToArray())
+                journals[journals.IndexOf(journal)] = journal with
+                {
+                    Issues = [.. journal.Issues, new("journal-id-case-collision", $"Journal identifiers {string.Join(", ", clash.Select(j => j.ExternalJournalId))} differ only by letter case and cannot be told apart by the ledger.", null, journal.ExternalJournalId)]
+                };
+        return new(fileSha256, true, records.Count - 1, headers, journals.ToArray(), fileIssues, unattributed, unmapped.ToArray(), notCarried);
     }
 
     /// <summary>
@@ -317,17 +384,24 @@ public static class JournalFileStaging
     /// </summary>
     public static string BuildRejectedRowsCsv(IReadOnlyList<string> headers,
         IEnumerable<(IReadOnlyList<JournalFileSourceRow> Rows, IReadOnlyList<JournalFileImportIssueDto> Issues)> rejected,
-        IReadOnlyList<JournalFileImportIssueDto> fileIssues, IReadOnlyList<JournalFileSourceRow> unattributed)
+        IReadOnlyList<JournalFileImportIssueDto> fileIssues, IReadOnlyList<JournalFileSourceRow> unattributed, char delimiter = ',')
     {
+        var separator = delimiter.ToString();
+        string Escape(string? value)
+        {
+            var escaped = SpreadsheetFormulaGuard.EscapeCsvCell(value);
+            return delimiter is '|' && escaped.Contains('|') && !escaped.StartsWith('"')
+                ? $"\"{escaped.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : escaped;
+        }
         var builder = new StringBuilder();
-        builder.Append(string.Join(',', headers.Append(IssueColumnCodes).Append(IssueColumnMessages).Select(SpreadsheetFormulaGuard.EscapeCsvCell))).Append("\r\n");
+        builder.Append(string.Join(separator, headers.Append(IssueColumnCodes).Append(IssueColumnMessages).Select(Escape))).Append("\r\n");
         void Write(JournalFileSourceRow row, IEnumerable<JournalFileImportIssueDto> issues)
         {
             var applicable = issues.Where(issue => issue.RowNumber is null || issue.RowNumber == row.RowNumber).ToArray();
             var cells = row.Cells.Concat([
                 string.Join(' ', applicable.Select(issue => issue.Code).Distinct(StringComparer.Ordinal)),
                 string.Join(" | ", applicable.Select(issue => issue.Message).Distinct(StringComparer.Ordinal))]);
-            builder.Append(string.Join(',', cells.Select(SpreadsheetFormulaGuard.EscapeCsvCell))).Append("\r\n");
+            builder.Append(string.Join(separator, cells.Select(Escape))).Append("\r\n");
         }
         foreach (var row in unattributed.OrderBy(row => row.RowNumber))
             Write(row, fileIssues.Where(issue => issue.RowNumber == row.RowNumber));
@@ -345,6 +419,8 @@ public static class JournalFileStaging
         void Issue(string code, string message, string? column) => issues.Add(new(code, message, row.RowNumber, journalId, column));
         if (row.Cells.Any(value => value.Length > MaxCellCharacters))
             Issue("cell-too-long", $"A cell exceeds {MaxCellCharacters} characters.", null);
+        foreach (var column in RequiredColumns(profile).Concat(OptionalColumns(profile)).Where(column => cell(column).Any(char.IsControl)))
+            Issue("cell-control-character", "The cell contains control characters (for example tabs or line breaks), which are not accepted in mapped fields.", column);
         if (profile.SchemaVersionColumn is { } versionColumn && !string.Equals(cell(versionColumn), profile.RequiredSchemaVersion, StringComparison.Ordinal))
             Issue("schema-version-mismatch", $"Row declares schema '{cell(versionColumn)}'; this profile reads only '{profile.RequiredSchemaVersion}'. Rows are never reinterpreted under a different schema.", versionColumn);
 
@@ -433,6 +509,11 @@ public static class JournalFileStaging
             issue("amount-format", $"'{raw}' is not a plain decimal in the profile's notation (no thousands separators, currency symbols, parentheses or exponents).", column);
             return null;
         }
+        if (raw.Count(char.IsAsciiDigit) > MaxSignificantDigits)
+        {
+            issue("amount-precision", $"'{raw}' has more than {MaxSignificantDigits} digits and cannot be held exactly; it is not rounded.", column);
+            return null;
+        }
         var normalized = profile.DecimalStyle == JournalFileDecimalStyleDto.CommaDecimal ? raw.Replace(',', '.') : raw;
         if (!decimal.TryParse(normalized, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value))
         {
@@ -454,18 +535,20 @@ public static class JournalFileStaging
         if (currencies.Length > 1)
             issues.Add(new("journal-mixed-currency", $"One journal carries lines in {string.Join(", ", currencies)}; each currency must balance in its own journal and amounts in different currencies are never combined.", null, journalId));
         var lines = parsed.Select(line => line.Line).ToArray();
-        var debits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount);
-        var credits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount);
+        // Amounts in different (or unknown) currencies are never added together.
+        decimal? debits = currencies.Length == 1 ? lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount) : null;
+        decimal? credits = currencies.Length == 1 ? lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount) : null;
         if (issues.Count == 0)
         {
             if (lines.Length < 2)
                 issues.Add(new("journal-too-few-lines", "A journal needs at least two lines.", null, journalId));
             else if (debits != credits)
-                issues.Add(new("journal-unbalanced", $"Debits {Format(debits)} do not equal credits {Format(credits)}; the difference is {Format(debits - credits)}. Unbalanced journals are never accepted or plugged.", null, journalId));
+                issues.Add(new("journal-unbalanced", $"Debits {Format(debits!.Value)} do not equal credits {Format(credits!.Value)}; the difference is {Format(debits.Value - credits.Value)}. Unbalanced journals are never accepted or plugged.", null, journalId));
         }
         var date = dates.Length == 1 ? dates[0] : null;
         var currency = currencies.Length == 1 ? currencies[0] : null;
-        var memo = parsed.Select(line => line.JournalMemo).FirstOrDefault(value => value is not null);
+        var memos = parsed.Select(line => line.JournalMemo).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var memo = memos.Length == 0 ? null : string.Join(" / ", memos);
         return new(journalId, date, currency, memo, lines, issues, debits, credits,
             ContentHash(journalId, date, currency, memo, lines), rows.Select(row => row.Row).ToArray());
     }
@@ -524,6 +607,7 @@ public static class JournalFileStaging
         var physicalLine = 1;
         var recordStart = 1;
         var fieldStarted = false;
+        var afterQuote = false;
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
@@ -537,7 +621,10 @@ public static class JournalFileStaging
                         i++;
                     }
                     else
+                    {
                         inQuotes = false;
+                        afterQuote = true;
+                    }
                 }
                 else
                 {
@@ -545,6 +632,10 @@ public static class JournalFileStaging
                         physicalLine++;
                     cell.Append(c);
                 }
+            }
+            else if (afterQuote && c != delimiter && c is not ('\r' or '\n'))
+            {
+                throw new FormatException($"Line {physicalLine} has text after a closing quote; the cell cannot be read unambiguously.");
             }
             else if (c == '"' && !fieldStarted)
             {
@@ -582,6 +673,7 @@ public static class JournalFileStaging
             cells.Add(cell.ToString());
             cell.Clear();
             fieldStarted = false;
+            afterQuote = false;
             if (cells.Count > MaxColumns)
                 throw new FormatException($"Line {recordStart} has more than {MaxColumns} columns.");
         }

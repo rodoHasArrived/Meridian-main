@@ -384,8 +384,8 @@ This table is intentionally **path-first** to support API documentation validati
 
 ### Journal file import
 
-`POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file under an explicit
-`journal-file-profile.v1` profile and returns `journal-file-preview.v1`: per-journal New / Duplicate /
+`POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file for an explicit fund,
+ledger book, legal entity and accounting basis under a `journal-file-profile.v1` profile and returns `journal-file-preview.v1`: per-journal New / Duplicate /
 Correction / Invalid results, issues, per-currency control totals, unmapped accounts, columns not
 imported and a formula-neutralised rejected-rows CSV. It writes nothing.
 `POST /api/ledger/journal-file-import/accept` takes the same request plus the reviewed

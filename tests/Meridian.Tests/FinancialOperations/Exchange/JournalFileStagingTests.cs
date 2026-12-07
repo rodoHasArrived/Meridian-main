@@ -117,6 +117,7 @@ public sealed class JournalFileStagingTests
         var journal = result.Journals.Single();
         journal.Issues.Should().Contain(issue => issue.Code == "journal-mixed-currency");
         journal.Currency.Should().BeNull();
+        journal.TotalDebits.Should().BeNull("there is no single currency to total in");
     }
 
     [Theory]
@@ -245,6 +246,67 @@ public sealed class JournalFileStagingTests
         rows[0].Should().EndWith($"{JournalFileStaging.IssueColumnCodes},{JournalFileStaging.IssueColumnMessages}");
         csv.Should().NotContain("JE-OK");
         csv.Should().Contain("'=HYPERLINK").And.Contain("journal-unbalanced");
+    }
+
+    [Fact]
+    public void Stage_TextAfterAClosingQuote_IsRejectedNotConcatenated()
+    {
+        var result = JournalFileStaging.Stage(DebitCreditProfile(), Csv(Header, "JE-10,2026-03-31,1200,\"1\"00,,USD,"));
+
+        result.FileIssues.Should().ContainSingle(issue => issue.Code == "file-malformed");
+        result.Journals.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Stage_ShortRowWithAReadableJournalId_RejectsItsWholeJournal()
+    {
+        var result = JournalFileStaging.Stage(DebitCreditProfile(), Csv(Header,
+            "JE-11,2026-03-31,1200,100,,USD,",
+            "JE-11,2026-03-31,1200,50,,USD,a,b",
+            "JE-11,2026-03-31,1000,,100,USD,"));
+
+        var journal = result.Journals.Single();
+        journal.IsValid.Should().BeFalse("the remaining rows balance, but the journal would be missing a line");
+        journal.Issues.Should().Contain(issue => issue.Code == "row-width" && issue.RowNumber == 3);
+        result.UnattributedRejectedRows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Stage_JournalIdsDifferingOnlyByCase_AreBothRejected()
+    {
+        var result = JournalFileStaging.Stage(DebitCreditProfile(), Csv(Header,
+            "je-1a,2026-03-31,1200,10,,USD,", "je-1a,2026-03-31,1000,,10,USD,",
+            "JE-1A,2026-03-31,1200,20,,USD,", "JE-1A,2026-03-31,1000,,20,USD,"));
+
+        result.Journals.Should().HaveCount(2).And.OnlyContain(journal => journal.Issues.Any(issue => issue.Code == "journal-id-case-collision"));
+    }
+
+    [Fact]
+    public void Stage_AmountBeyondExactDecimalPrecision_IsRejectedNotRounded()
+    {
+        var result = JournalFileStaging.Stage(DebitCreditProfile(), Csv(Header,
+            "JE-12,2026-03-31,1200,1234567890.12345678901234567890,,USD,",
+            "JE-12,2026-03-31,1000,,1234567890.12345678901234567890,USD,"));
+
+        result.Journals.Single().Issues.Should().Contain(issue => issue.Code == "amount-precision");
+    }
+
+    [Fact]
+    public void Stage_ProfileColumnNamesWithSurroundingSpaces_AreTrimmedNotCrashed()
+    {
+        var result = JournalFileStaging.Stage(DebitCreditProfile() with { JournalIdColumn = " je_id ", LineMemoColumn = "memo " },
+            Csv(Header, "JE-13,2026-03-31,1200,1,,USD,x", "JE-13,2026-03-31,1000,,1,USD,y"));
+
+        result.Journals.Single().IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CorrectionIdentity_IsNotItselfAnImportIdentity()
+    {
+        var key = JournalFileStaging.CorrectionIdentity(Guid.NewGuid(), Guid.NewGuid());
+
+        JournalFileStaging.IsImportIdentity(key).Should().BeFalse("a reversal must not answer for, or collide with, the imported original");
+        JournalFileStaging.IsImportIdentity(JournalFileStaging.SourceIdentity("gl", "JE-1")).Should().BeTrue();
     }
 
     [Fact]

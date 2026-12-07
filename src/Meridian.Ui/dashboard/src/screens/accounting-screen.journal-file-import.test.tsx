@@ -29,7 +29,7 @@ const preview: JournalFileImportPreview = {
 };
 
 async function previewFile() {
-  render(<JournalFileImportPanel fundProfileId="fund-a" ledgerBookId="book-1" actor="maker" />);
+  render(<JournalFileImportPanel fundProfileId="fund-a" ledgerBookId="book-1" entityId="entity-a" actor="maker" />);
   fireEvent.change(screen.getByLabelText("Import profile (JSON)"), { target: { value: JSON.stringify(profile) } });
   fireEvent.change(screen.getByLabelText("Journal file (CSV)"), {
     target: { files: [new File(["je_id\r\nJE-100\r\n"], "journals.csv", { type: "text/csv" })] }
@@ -48,7 +48,7 @@ describe("JournalFileImportPanel", () => {
     await previewFile();
 
     const request = vi.mocked(previewJournalFileImport).mock.calls[0][0];
-    expect(request).toMatchObject({ fundProfileId: "fund-a", ledgerBookId: "book-1", accountingBasis: "Primary", fileName: "journals.csv", actor: "maker" });
+    expect(request).toMatchObject({ fundProfileId: "fund-a", ledgerBookId: "book-1", entityId: "entity-a", accountingBasis: "Primary", fileName: "journals.csv", actor: "maker" });
     expect(request.profile.sourceNamespace).toBe("synthetic-gl");
     expect(atob(request.contentBase64)).toBe("je_id\r\nJE-100\r\n");
     expect(acceptJournalFileImport).not.toHaveBeenCalled();
@@ -74,12 +74,22 @@ describe("JournalFileImportPanel", () => {
   });
 
   it("refuses an unparseable profile before anything is sent", async () => {
-    render(<JournalFileImportPanel fundProfileId="fund-a" ledgerBookId="book-1" />);
+    render(<JournalFileImportPanel fundProfileId="fund-a" ledgerBookId="book-1" entityId="entity-a" />);
     fireEvent.change(screen.getByLabelText("Import profile (JSON)"), { target: { value: "{not json" } });
     fireEvent.change(screen.getByLabelText("Journal file (CSV)"), { target: { files: [new File(["x"], "j.csv")] } });
     fireEvent.click(screen.getByRole("button", { name: "Preview import" }));
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(previewJournalFileImport).not.toHaveBeenCalled();
+  });
+
+  it("requires a legal entity before previewing", () => {
+    render(<JournalFileImportPanel fundProfileId="fund-a" ledgerBookId="book-1" />);
+    fireEvent.change(screen.getByLabelText("Import profile (JSON)"), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Journal file (CSV)"), { target: { files: [new File(["x"], "j.csv")] } });
+
+    expect((screen.getByRole("button", { name: "Preview import" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Legal entity"), { target: { value: "entity-a" } });
+    expect((screen.getByRole("button", { name: "Preview import" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

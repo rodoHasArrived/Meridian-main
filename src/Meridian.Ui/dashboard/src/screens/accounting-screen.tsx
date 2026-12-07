@@ -876,7 +876,8 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
         <>
           <ManualJournalEntryWorkbenchPanel key={journalSessionIdentity ?? "no-operator"} view={journalEntries} search={search} />
           <JournalFileImportPanel key={`${journalEntries.draft.fundProfileId}:${journalEntries.draft.ledgerBookId ?? ""}`}
-            fundProfileId={journalEntries.draft.fundProfileId} ledgerBookId={journalEntries.draft.ledgerBookId ?? null} />
+            fundProfileId={journalEntries.draft.fundProfileId} ledgerBookId={journalEntries.draft.ledgerBookId ?? null}
+            entityId={journalEntries.draft.entityId ?? null} />
         </>
       ) : null}
 

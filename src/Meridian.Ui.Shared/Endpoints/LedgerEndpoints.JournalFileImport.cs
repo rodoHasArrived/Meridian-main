@@ -48,14 +48,20 @@ public static partial class LedgerEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
         })
         .WithName("PreviewJournalFileImport")
         .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
         .Produces<JournalFileImportPreviewDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status501NotImplemented)
-        .RequireFundScopedWriteTenant();
+        .RequireFundScopedWriteTenant()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         app.MapPost(UiApiRoutes.LedgerJournalFileImportAccept, async (AcceptJournalFileImportRequestDto request, HttpContext context) =>
         {
@@ -71,7 +77,8 @@ public static partial class LedgerEndpoints
                 var scoped = await ScopeJournalFileImportAsync(context, request.Preview).ConfigureAwait(false);
                 if (scoped is null)
                     return EndpointHelpers.Forbidden();
-                var receipt = await service.AcceptAsync(request with { Preview = scoped }, context.RequestAborted).ConfigureAwait(false);
+                var receipt = await service.AcceptAsync(request with { Preview = scoped }, context.RequestAborted,
+                    EndpointAuthorization.ResolveReportGroupPrincipalIds(context)).ConfigureAwait(false);
                 return Results.Json(receipt, jsonOptions);
             }
             catch (ArgumentException ex)

@@ -19,6 +19,7 @@ public sealed class JournalFileImportServiceTests
 {
     private const string Fund = "interop-fund";
     private const string Actor = "importer";
+    private const string Entity = "entity-main";
     private static readonly Guid Book = Guid.Parse("5b1d9a40-7c1e-4f55-9d1e-3a9b00000001");
 
     private sealed record Fixture(JournalFileImportService Service, InMemoryManualJournalEntryDraftStore Drafts);
@@ -68,7 +69,7 @@ public sealed class JournalFileImportServiceTests
     ];
 
     private static PreviewJournalFileImportRequestDto Request(JournalFileImportProfileDto profile, params string[] rows)
-        => new(Fund, Book, AccountingBasisKindDto.Primary, profile, "journals.csv",
+        => new(Fund, Book, Entity, AccountingBasisKindDto.Primary, profile, "journals.csv",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join("\r\n", rows.Prepend(Header)) + "\r\n")), Actor);
 
     [Fact]
@@ -83,6 +84,7 @@ public sealed class JournalFileImportServiceTests
 
         (await fixture.Drafts.ListAsync(Fund, Book)).Should().BeEmpty("a preview never changes Meridian state");
         preview.SchemaCompatible.Should().BeTrue();
+        preview.Journals.Single(j => j.ExternalJournalId == "JE-100").Issues.Select(i => i.Code + ":" + i.Message).Should().BeEmpty();
         preview.Journals.Single(j => j.ExternalJournalId == "JE-100").Disposition.Should().Be(JournalFileJournalDispositionDto.New);
         preview.Journals.Single(j => j.ExternalJournalId == "JE-200").Disposition.Should().Be(JournalFileJournalDispositionDto.Invalid);
         var usd = preview.CurrencyTotals.Should().ContainSingle().Subject;
@@ -100,6 +102,9 @@ public sealed class JournalFileImportServiceTests
         draft.AccountingDate.Should().Be(new DateOnly(2026, 3, 31));
         draft.Currency.Should().Be("USD");
         draft.Memo.Should().Be("Buy 100 EXAMPLE-EQUITY");
+        draft.EntityId.Should().Be(Entity);
+        draft.ValidationIssues.Should().NotContain(issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical,
+            "an accepted import is complete enough to submit for approval");
         draft.TreasuryContext!.IdempotencyKey.Should().Be("journal-import:synthetic-gl:JE-100");
         draft.Lines.Select(line => (line.AccountPath, line.Side, line.Amount)).Should().BeEquivalentTo(new[]
         {
@@ -256,7 +261,7 @@ public sealed class JournalFileImportServiceTests
         var profile = JournalFileStaging.MeridianGeneralLedgerV1("meridian-source",
             [new("Assets:Investments", "Assets:Investments"), new("Assets:Cash", "Assets:Cash")]);
         var fixture = await CreateAsync();
-        var request = new PreviewJournalFileImportRequestDto(Fund, Book, AccountingBasisKindDto.Primary, profile,
+        var request = new PreviewJournalFileImportRequestDto(Fund, Book, Entity, AccountingBasisKindDto.Primary, profile,
             "general-ledger.v1.csv", Convert.ToBase64String(Encoding.UTF8.GetBytes(csv.ToString())), Actor);
 
         var preview = await fixture.Service.PreviewAsync(request);
@@ -284,6 +289,52 @@ public sealed class JournalFileImportServiceTests
         };
         (await fixture.Service.PreviewAsync(mismatched)).Journals.Single().Issues
             .Should().Contain(issue => issue.Code == "schema-version-mismatch", "a different export schema is never reinterpreted");
+    }
+
+    [Fact]
+    public async Task EditedImportedDraft_IsNotHiddenAsADuplicateByItsEvidenceMetadata()
+    {
+        var fixture = await CreateAsync();
+        var request = Request(Profile(), PurchaseRows);
+        var first = await fixture.Service.PreviewAsync(request);
+        await fixture.Service.AcceptAsync(new(request, first.PreviewFingerprint));
+        var retained = (await fixture.Drafts.ListAsync(Fund, Book)).Single();
+        // Someone edits the commission line but keeps the source key and evidence link.
+        await fixture.Drafts.SaveAsync(retained with
+        {
+            Version = retained.Version + 1,
+            Lines = retained.Lines.Select(line => line.AccountPath == "Expenses:Commissions" ? line with { Amount = 50m }
+                : line.AccountPath == "Assets:Cash" ? line with { Amount = 1050m } : line).ToArray()
+        });
+
+        var again = await fixture.Service.PreviewAsync(request);
+
+        var journal = again.Journals.Single();
+        journal.Disposition.Should().Be(JournalFileJournalDispositionDto.Correction);
+        journal.Issues.Should().ContainSingle(issue => issue.Code == "retained-draft-differs");
+    }
+
+    [Fact]
+    public async Task RowsThatCannotBeAttributedToAJournal_BlockAcceptance()
+    {
+        var fixture = await CreateAsync();
+        var request = Request(Profile(), [.. PurchaseRows, ",2026-03-31,1200,50,,USD,orphan"]);
+        var preview = await fixture.Service.PreviewAsync(request);
+
+        preview.FileIssues.Should().ContainSingle(issue => issue.Code == "journal-id-invalid");
+        var act = () => fixture.Service.AcceptAsync(new(request, preview.PreviewFingerprint));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*could not be attributed*");
+        (await fixture.Drafts.ListAsync(Fund, Book)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Preview_RequiresAnExplicitEntity()
+    {
+        var fixture = await CreateAsync();
+        var act = () => fixture.Service.PreviewAsync(Request(Profile(), PurchaseRows) with { EntityId = " " });
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*legal entity*");
     }
 
     private static (LedgerBookRecord Book, LedgerReportingSnapshot Snapshot) SourceLedger()

@@ -66,10 +66,14 @@ public sealed record JournalFileImportProfileDto(
     public const string ContractVersion = "journal-file-profile.v1";
 }
 
-/// <summary>Requests a read-only staged preview of a journal-line file against one fund and ledger book.</summary>
+/// <summary>
+/// Requests a read-only staged preview of a journal-line file against one fund, legal entity and
+/// ledger book. None of these is inferred from the file.
+/// </summary>
 public sealed record PreviewJournalFileImportRequestDto(
     string FundProfileId,
     Guid LedgerBookId,
+    string EntityId,
     AccountingBasisKindDto AccountingBasis,
     JournalFileImportProfileDto Profile,
     string FileName,
@@ -129,8 +133,8 @@ public sealed record JournalFileImportJournalDto(
     JournalFileJournalDispositionDto Disposition,
     DateOnly? AccountingDate,
     string? Currency,
-    decimal TotalDebits,
-    decimal TotalCredits,
+    decimal? TotalDebits,
+    decimal? TotalCredits,
     string ContentSha256,
     Guid ProposedJournalEntryId,
     IReadOnlyList<JournalFileImportLineDto> Lines,
@@ -143,6 +147,8 @@ public sealed record JournalFileImportJournalDto(
 /// <summary>
 /// Native-currency control totals. Totals for different currencies are never added together. A
 /// population whose journals agree in count but differ in amount shows the difference here.
+/// Journals without one resolved currency are excluded and counted in
+/// <see cref="JournalFileImportPreviewDto.UnresolvedCurrencyJournalCount"/>.
 /// </summary>
 public sealed record JournalFileImportCurrencyTotalDto(
     string Currency,
@@ -169,7 +175,8 @@ public sealed record JournalFileImportPreviewDto(
     IReadOnlyList<string> UnmappedAccounts,
     IReadOnlyList<string> NotCarriedColumns,
     string RejectedRowsCsv,
-    DateTimeOffset GeneratedAtUtc)
+    DateTimeOffset GeneratedAtUtc,
+    int UnresolvedCurrencyJournalCount = 0)
 {
     public const string ContractVersion = "journal-file-preview.v1";
 

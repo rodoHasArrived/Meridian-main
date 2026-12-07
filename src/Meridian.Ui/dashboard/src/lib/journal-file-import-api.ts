@@ -41,8 +41,8 @@ export interface JournalFileImportJournal {
   disposition: JournalFileDisposition;
   accountingDate?: string | null;
   currency?: string | null;
-  totalDebits: number;
-  totalCredits: number;
+  totalDebits: number | null;
+  totalCredits: number | null;
   contentSha256: string;
   proposedJournalEntryId: string;
   issues: JournalFileImportIssue[];
@@ -76,11 +76,13 @@ export interface JournalFileImportPreview {
   unmappedAccounts: string[];
   notCarriedColumns: string[];
   rejectedRowsCsv: string;
+  unresolvedCurrencyJournalCount?: number;
 }
 
 export interface JournalFileImportPreviewRequest {
   fundProfileId: string;
   ledgerBookId: string;
+  entityId: string;
   accountingBasis: "Primary" | "Gaap" | "Cash" | "Tax" | "Statutory";
   profile: JournalFileImportProfile;
   fileName: string;
