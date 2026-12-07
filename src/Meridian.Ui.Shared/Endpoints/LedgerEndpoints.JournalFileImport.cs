@@ -26,7 +26,7 @@ public static partial class LedgerEndpoints
                 string.IsNullOrWhiteSpace(sourceNamespace) ? "meridian-export" : sourceNamespace.Trim(), []), jsonOptions);
         })
         .WithName("GetJournalFileImportGeneralLedgerProfile")
-        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports)
         .Produces<JournalFileImportProfileDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status403Forbidden);
 
@@ -54,6 +54,7 @@ public static partial class LedgerEndpoints
             }
         })
         .WithName("PreviewJournalFileImport")
+        // Read-only, but declared like the other ledger POSTs: read authority never satisfies a POST.
         .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
         .Produces<JournalFileImportPreviewDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)

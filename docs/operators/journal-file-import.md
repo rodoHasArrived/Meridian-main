@@ -22,7 +22,7 @@ Open it from **Accounting → Journal entries → Import journals from a file**.
 | Route | Permission | Effect |
 | --- | --- | --- |
 | `GET /api/ledger/journal-file-import/profiles/general-ledger-v1?sourceNamespace=` | ledger read | Returns the built-in profile for `general-ledger.v1.csv`, with an empty account map |
-| `POST /api/ledger/journal-file-import/preview` | ledger read | Read-only preview. Changes nothing |
+| `POST /api/ledger/journal-file-import/preview` | ledger management (as for draft validation; read-only report access never satisfies a POST) | Read-only preview. Changes nothing |
 | `POST /api/ledger/journal-file-import/accept` | ledger mutation | Creates drafts for the journals marked **New**. Requires the preview fingerprint |
 
 Both POST routes are rate-limited. They resolve the tenant, company and actor from the server

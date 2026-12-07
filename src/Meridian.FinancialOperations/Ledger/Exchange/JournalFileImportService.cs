@@ -2,10 +2,9 @@ using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.Ledger.Exchange;
 using static Meridian.Contracts.Text.TextPrimitives;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.Ledger.Exchange;
 
 /// <summary>
 /// Brings journals from an external (or another Meridian installation's) general ledger into the
