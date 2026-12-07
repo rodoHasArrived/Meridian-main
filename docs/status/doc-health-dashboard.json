@@ -1,11 +1,11 @@
 {
-  "total_files": 1090,
+  "total_files": 1092,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:c7ffd7c354218114504e98b767166063806694a4651c187facb568b65ed55fd7",
+  "signal_digest": "sha256:f39d74e04d0fb4e76dc953a6b3ff7fbaeeaa233f16b8fd545f92408355d20a96",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2762,6 +2762,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/pipeline-benchmark.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4401,6 +4408,13 @@
     },
     {
       "path": "docs/reference/strategy-promotion-history.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/third-party-components.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

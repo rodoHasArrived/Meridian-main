@@ -152,6 +152,11 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="FluentAssertions" Version="8.11.0" />
     <PackageVersion Include="FsCheck.Xunit" Version="3.6.0" />
+    <!-- QLNet (BSD-3-Clause, https://github.com/amaggiulli/QLNet, commit 571d01e9) is a test-only
+         independent verification engine: Meridian's decimal fixed-income kernels, day counts,
+         XIRR and Black-Scholes are differentially checked against it. It is never referenced by a
+         src/ project; see docs/reference/third-party-components.md before changing this pin. -->
+    <PackageVersion Include="QLNet" Version="1.13.2" />
     <!-- NSubstitute is the only mocking library. Moq was removed (ci-health-021): Moq 4.21 pulls
          Castle.Core 5.2.1, whose proxies cannot invoke interface default members
          (castleproject/Core#684), and every NSubstitute substitute shares that proxy graph.
