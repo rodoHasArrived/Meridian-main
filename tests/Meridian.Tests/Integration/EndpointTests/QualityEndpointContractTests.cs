@@ -262,6 +262,77 @@ public sealed class QualityEndpointContractTests
         payload.RecommendedProvider.Should().Be("Provider2");
     }
 
+    [Fact]
+    public async Task QualitySourceAgreement_ReportsRetainedProvidersWithoutClaimingAgreement()
+    {
+        var _r = await CreateHostAsync();
+        await using var host = _r.App;
+        using var client = host.GetTestClient();
+
+        var route = UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "AAPL") + "?date=2026-03-20";
+        var response = await client.GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var payload = await response.Content.ReadFromJsonAsync<SourceAgreementResponse>(JsonOptions);
+        payload.Should().NotBeNull();
+        payload!.Symbol.Should().Be("AAPL");
+        payload.UtcDate.Should().Be(new DateOnly(2026, 03, 20));
+        payload.EventType.Should().Be("Trade");
+        payload.Providers.Select(p => p.Provider).Should().Equal("Provider1", "Provider2");
+        payload.Providers[0].ObservationCount.Should().Be(2);
+        // Provider1 observed at 14:00 and 14:02: one interval longer than 60 seconds.
+        payload.Providers[0].IntervalsOverGapThreshold.Should().Be(1);
+        // The seeded observations are historical, so the live monitor never compared them.
+        payload.ComparisonsPerformed.Should().Be(0);
+        payload.Status.Should().Be(SourceAgreementStatuses.NoConcurrentObservations);
+        payload.Method.GapThresholdSeconds.Should().Be(60);
+        payload.Method.Retention.Should().Contain("cleared when the host restarts");
+        (await response.Content.ReadAsStringAsync()).Should().NotContainAny("recommended", "latency");
+    }
+
+    [Fact]
+    public async Task QualitySourceAgreement_QuoteRequestSummarizesQuotingProviders()
+    {
+        var _r = await CreateHostAsync();
+        await using var host = _r.App;
+        using var client = host.GetTestClient();
+
+        var route = UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "AAPL") + "?date=2026-03-20&eventType=quote";
+        var payload = await client.GetFromJsonAsync<SourceAgreementResponse>(route, JsonOptions);
+
+        payload!.EventType.Should().Be("Quote");
+        payload.Providers.Should().ContainSingle().Which.Provider.Should().Be("Provider1");
+        payload.Status.Should().Be(SourceAgreementStatuses.SingleSource);
+    }
+
+    [Theory]
+    [InlineData("/api/quality/source-agreement/AAPL?eventType=Depth", "eventType")]
+    [InlineData("/api/quality/source-agreement/AAPL?date=20-03-2026", "date")]
+    public async Task QualitySourceAgreement_WhenParametersAreMalformed_ReturnsValidationProblem(string route, string field)
+    {
+        var hostContext = await CreateHostAsync();
+        await using var host = hostContext.App;
+        using var client = host.GetTestClient();
+
+        var response = await client.GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errors").TryGetProperty(field, out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task QualitySourceAgreement_WithoutReadPermission_IsForbidden()
+    {
+        var context = await CreateHostAsync(permission: UserPermission.None);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+
+        var response = await client.GetAsync(UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "AAPL"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     [Theory]
     [InlineData("/api/quality/completeness?date=not-a-date", "date")]
     [InlineData("/api/quality/reports/weekly?weekStart=03%2F20%2F2026", "weekStart")]

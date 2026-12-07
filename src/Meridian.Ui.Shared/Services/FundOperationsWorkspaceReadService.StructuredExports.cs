@@ -795,6 +795,10 @@ public sealed partial class FundOperationsWorkspaceReadService
     private static string FormatStructuredDecimal(decimal value) =>
         value.ToString("0.#############################", CultureInfo.InvariantCulture);
 
+    /// <summary>An unavailable value exports as an empty cell, never as 0.</summary>
+    private static string FormatStructuredDecimal(decimal? value) =>
+        value is { } known ? FormatStructuredDecimal(known) : "";
+
     private static string FormatStructuredPercent(decimal value) =>
         value.ToString("0.0###", CultureInfo.InvariantCulture);
 

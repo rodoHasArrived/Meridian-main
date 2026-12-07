@@ -1291,6 +1291,28 @@ public static class DirectLendingEndpoints
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
 
+        // Read-only: composes retained projection runs, receipts and the latest reconciliation run. It never
+        // requests a projection, reconciles, opens a case or posts, so it needs only the view permission.
+        app.MapGet(UiApiRoutes.DirectLendingObligations, async (Guid loanId, DateOnly? asOf, int? horizonDays, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+                return ServiceUnavailable();
+            var horizon = horizonDays ?? LoanObligationFulfillmentReader.DefaultHorizonDays;
+            if (horizon is < 0 or > DirectLendingServicingScheduleSupport.MaxPreviewDays)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["horizonDays"] = ["The horizon must be between 0 and 3660 calendar days."] });
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var now = clock.GetUtcNow();
+            var view = await LoanObligationFulfillmentReader.ReadAsync(service, loanId,
+                asOf ?? DateOnly.FromDateTime(now.UtcDateTime), horizon, now, context.RequestAborted).ConfigureAwait(false);
+            return view is null ? Results.NotFound() : Results.Json(view, jsonOptions);
+        })
+        .WithName("GetDirectLendingObligations")
+        .WithTags("Direct Lending")
+        .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending)
+        .AddEndpointFilter(requireViewDirectLending)
+        .Produces<LoanObligationFulfillmentDto>().Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
+
         group.MapGet("/{loanId:guid}/reconciliation-runs", async (Guid loanId, HttpContext context) =>
         {
             var service = ResolveService(context);

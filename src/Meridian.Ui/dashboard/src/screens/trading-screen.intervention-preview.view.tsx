@@ -4,6 +4,7 @@ import { formatTimestamp } from "@/lib/format";
 import {
   buildInterventionPreviewDisplay,
   interventionPreviewFailureText,
+  type InterventionHeldOrderRow,
   type InterventionOrderRow,
   type InterventionPreviewLoad
 } from "./trading-screen.intervention-preview";
@@ -15,6 +16,16 @@ const ORDER_COLUMNS: DenseDataTableColumn<InterventionOrderRow>[] = [
   { id: "remaining", label: "Remaining of quantity", numeric: true, render: (row) => row.remainingText },
   { id: "limit", label: "Limit", numeric: true, render: (row) => row.limitText },
   { id: "status", label: "Status", render: (row) => row.status }
+];
+
+const HELD_ORDER_COLUMNS: DenseDataTableColumn<InterventionHeldOrderRow>[] = [
+  { id: "symbol", label: "Symbol", rowHeader: true, render: (row) => <span className="font-mono">{row.symbol}</span> },
+  { id: "side", label: "Side", render: (row) => row.side },
+  { id: "type", label: "Type", render: (row) => row.type },
+  { id: "quantity", label: "Quantity", numeric: true, render: (row) => row.quantityText },
+  { id: "limit", label: "Limit", numeric: true, render: (row) => row.limitText },
+  { id: "status", label: "Approval", render: (row) => row.status },
+  { id: "reason", label: "Held because", render: (row) => row.reason }
 ];
 
 function EffectList({ heading, items }: { heading: string; items: string[] }) {
@@ -85,6 +96,26 @@ export function StrategyInterventionPreviewPanel({ load }: { load: InterventionP
               getRowId={(row) => row.orderId}
               getRowAriaLabel={(row) => `${row.side} ${row.symbol}, ${row.remainingText} remaining, ${row.status}`}
               emptyText="No open orders are listed."
+              maxVisibleRows={null}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div>
+        <h3 className="font-semibold text-foreground">Orders waiting for risk approval</h3>
+        <p className="mt-1">{display.heldOrders.detail}</p>
+        {display.heldOrders.splitText ? <p className="mt-1">{display.heldOrders.splitText}</p> : null}
+        {display.heldOrders.withheldText ? <p className="mt-1">{display.heldOrders.withheldText}</p> : null}
+        {display.heldOrders.rows.length > 0 ? (
+          <div className="mt-2">
+            <DenseDataTable<InterventionHeldOrderRow>
+              ariaLabel="Orders of this run waiting for risk approval"
+              columns={HELD_ORDER_COLUMNS}
+              rows={display.heldOrders.rows}
+              getRowId={(row) => row.rowId}
+              getRowAriaLabel={(row) => `${row.side} ${row.symbol}, ${row.quantityText}, ${row.status}`}
+              emptyText="No held orders are listed."
               maxVisibleRows={null}
             />
           </div>

@@ -9,6 +9,6 @@ namespace Meridian.Ui.Services.DataQuality;
 public interface IDataQualityPresentationService
 {
     Task<DataQualityPresentationSnapshot> GetSnapshotAsync(string timeRange, CancellationToken ct = default);
-    Task<DataQualityProviderComparisonPresentation> GetProviderComparisonAsync(string symbol, CancellationToken ct = default);
+    Task<DataQualityProviderComparisonPresentation> GetProviderComparisonAsync(string symbol, string eventType = "Trade", CancellationToken ct = default);
     DataQualitySymbolDrilldownPresentation BuildSymbolDrilldown(DataQualitySymbolPresentation symbol);
 }

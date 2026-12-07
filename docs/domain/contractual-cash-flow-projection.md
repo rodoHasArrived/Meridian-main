@@ -129,6 +129,10 @@ Verified Coverage authority. Direct-lending runs are outside this provider. Disa
 feature preserves historical packets and permits authorized corrective revocation of existing
 assertions; it does not turn an old packet into a newly scoped draft.
 
+Hypothetical, template-bounded arrangements (bullet, amortizing, interest-only, floating) are built
+and calculated through this engine by the [Financial Arrangement Builder](financial-arrangement-builder.md),
+which adds explicit rate units, fees, comparison and amendment previews without retaining anything.
+
 This calculation lane does not execute exercises, record actual notices/payments, post forecasts,
 change amortization accounting v1/v2/v3, value optimal exercise/OAS, model behavioral prepayment,
 or calculate deal waterfalls. Those operations retain their existing authorities and gates.
