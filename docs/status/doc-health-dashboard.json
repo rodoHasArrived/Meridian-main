@@ -1,11 +1,11 @@
 {
-  "total_files": 1090,
+  "total_files": 1091,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:c7ffd7c354218114504e98b767166063806694a4651c187facb568b65ed55fd7",
+  "signal_digest": "sha256:11f5283d208b0103293319909d37eb09267fc09349644c455a4cdba8c0b12107",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3022,6 +3022,13 @@
     },
     {
       "path": "docs/engineering/synthetic-financial-scenarios.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/synthetic-treasury-worlds.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

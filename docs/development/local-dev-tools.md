@@ -1,19 +1,21 @@
 # Local Development Tools
 
-Three `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
-suites without Docker, finding an existing synthetic fixture, and reproducing a pinned financial
-defect. All are plain Python in the existing tooling; nothing new to install.
+Four `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
+suites without Docker, knowing which of those suites your change needs, finding an existing
+synthetic fixture, and reproducing a pinned financial defect. All are plain Python in the existing
+tooling; nothing new to install.
 
 | Job | Command | Side effects |
 | --- | --- | --- |
 | Isolated test PostgreSQL | `python build/python/cli/buildctl.py dev-db up` | Creates and starts a cluster under `artifacts/dev-db/<name>/` only |
 | Export it for tests | `eval "$(python build/python/cli/buildctl.py dev-db env)"` (PowerShell: `... dev-db env --shell pwsh \| Invoke-Expression`) | Prints one command; sets nothing itself |
 | Check connection targets | `python build/python/cli/buildctl.py dev-db check` | Read-only |
+| Gated tests for a change | `python build/python/cli/buildctl.py gated-tests --base origin/main` | Read-only (runs `docker info` unless `--no-docker-probe`) |
 | Find a fixture | `python build/python/cli/buildctl.py fixtures accrual 30/360` | Read-only |
 | Reproduce a pinned defect | `python build/python/cli/buildctl.py defects SCH-DEF-007 [--run]` | Read-only; `--run` runs `buildctl test` |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
-`make defects Q=...`.
+`make defects Q=...`, `make gated-tests BASE=origin/main`.
 
 ## Isolated PostgreSQL without Docker (`dev-db`)
 
@@ -55,6 +57,45 @@ Isolation rules the command enforces:
 `dev-db check` classifies every `MERIDIAN_*CONNECTION_STRING` in the environment (or the strings you
 pass) as loopback, socket or remote, prints them with passwords masked, and exits 2 if any points at
 another machine. Run it before a local test run when you are unsure what your shell exported.
+
+## Database-gated tests (`gated-tests`)
+
+About a thousand tests use attributes such as `[LedgerDatabaseFact]`, `[SecurityMasterDatabaseFact]`
+and `[FundAccountDatabaseFact]`. Without Docker or a connection string they set `Skip`, so a
+focused `buildctl test` run on a store you changed can exit 0 while the store's own tests never ran.
+`gated-tests` makes that visible:
+
+```text
+$ python build/python/cli/buildctl.py gated-tests --changed-file src/Meridian.Storage/Ledger/PostgresAccountingConfigurationStore.cs
+Environment-gated tests that reference this change:
+  Meridian.Tests.Storage.AccountingConfigurationPostgresStoreTests  [23 x LedgerDatabaseFact; SKIPS here; integration-gate suite meridian-integrations]  ...
+  Meridian.Tests.Storage.LedgerJournalStoreTests  [12 x LedgerDatabaseFact; SKIPS here; integration-gate suite meridian-integrations]  ...
+Run them (51+ test(s); filters select whole classes):
+  against a disposable PostgreSQL container, as integration-gate does:
+    python3 build/python/cli/buildctl.py integration-env run --suite meridian-integrations --filter '...'
+  or after `buildctl dev-db up` and `eval "$(python3 build/python/cli/buildctl.py dev-db env)"`:
+    python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --filter '...'
+```
+
+- With no arguments it lists every gating attribute, its gate variables, how many of its tests a
+  hosted lane runs, and whether they would run on this machine now. `--unlaned` lists
+  database/Docker-gated tests that no hosted lane runs: `Meridian CI / quality-gate` sets
+  `MERIDIAN_DISABLE_DOCKER_TESTS=true` and filters `Category!=Integration`, and `integration-gate`
+  runs only the suites in `build/scripts/ci/integration_evidence.py`. Such a test runs only when
+  someone runs it locally with a database.
+- "References the change" is a text match: a gated test file names a type declared in a changed
+  `.cs`/`.fs` file (or a changed `.sql`/`.json` file under `src/`), or is itself changed. A test that
+  reaches the change only through another type is not listed.
+- `recommend-validation` (and so agent task packets) and `push-readiness` use the same analysis:
+  the first adds a coverage warning and the rehearsal commands, the second reports a `gated-tests`
+  check that is `attention` when the tests would skip on this machine.
+- `buildctl test` now also writes `buildctl-summary.trx` into its run directory, prints passed,
+  failed and skipped counts with the skip reasons grouped, and records them as `testResults` in the
+  `.ai/validation-runs/<run>.json` artifact. A run that skipped database-gated tests says so.
+- Variable names are reported; their values never are.
+
+None of this changes what the hosted gates run. `Meridian CI / integration-gate` stays the
+authoritative run of the PostgreSQL suites.
 
 ## Fixture discovery (`fixtures`)
 
