@@ -12,7 +12,7 @@ import { TechnicalDetails } from "@/components/ui/technical-details";
 import { cn } from "@/lib/utils";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { AccountingChip } from "@/screens/accounting-screen.workbench-context";
-import type { CapitalAccountWorkbenchProofViewModel } from "@/screens/accounting-screen.capital-accounts.view-model";
+import type { CapitalAccountPerformanceViewModel, CapitalAccountWorkbenchProofViewModel } from "@/screens/accounting-screen.capital-accounts.view-model";
 import { formatAmountWithCode, pluralizeCount } from "@/lib/format";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { StatusBadge, type DesignSystemSeverity } from "@/design-system/status";
@@ -172,6 +172,16 @@ export function CapitalAccountWorkbenchPanel({ view }: { view: CapitalAccountWor
         ) : null}
 
         <div className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+          {view.fundPerformance.length > 0 && <section className="space-y-2" aria-labelledby="capital-account-fund-performance-heading">
+            <h4 id="capital-account-fund-performance-heading" className="text-sm font-semibold text-foreground">Fund performance to investors</h4>
+            <p className="text-xs text-muted-foreground">Since inception, from posted capital activity and the released certified closing capital. A figure without certified closing capital reads "Not certified", never zero.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {view.fundPerformance.map(item => <div key={item.id} className="rounded-md border border-border/70 p-3">
+                <div className="mb-1 text-sm font-medium text-foreground">{item.scopeLabel}</div>
+                <CapitalAccountPerformanceSummary performance={item} />
+              </div>)}
+            </div>
+          </section>}
           <section className="min-w-0 space-y-2" aria-labelledby="capital-account-investor-heading">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 id="capital-account-investor-heading" className="text-sm font-semibold text-foreground">Investor capital accounts</h4>
@@ -235,7 +245,10 @@ export function CapitalAccountWorkbenchPanel({ view }: { view: CapitalAccountWor
         displayValue: formatAmountWithCode(item.binding.amount, item.binding.currency), currency: item.binding.currency,
         reference: item.binding.amountPassport }}>{formatAmountWithCode(item.binding.amount, item.binding.currency)}</AmountPassportTrigger></dd>
   </div>)}
-</dl> : <span className="text-xs text-muted-foreground">No certified capital statement</span> },{ id: "field-5", label: "Route", exportValue: row => row.routeLabel, render: row => <>
+</dl> : <span className="text-xs text-muted-foreground">No certified capital statement</span> },{ id: "field-performance", label: "Since inception",
+  exportValue: row => row.performance?.exportValue ?? "Performance not returned",
+  render: row => row.performance ? <CapitalAccountPerformanceSummary performance={row.performance} />
+    : <span className="text-xs text-muted-foreground">Performance not returned</span> },{ id: "field-5", label: "Route", exportValue: row => row.routeLabel, render: row => <>
 <a href={row.routeLabel} className="inline-flex whitespace-nowrap text-xs font-medium text-primary hover:underline">
                           Open capital activity
                         </a>
@@ -375,4 +388,27 @@ export function CapitalAccountWorkbenchPanel({ view }: { view: CapitalAccountWor
       </CardContent>
     </Card>
   );
+}
+
+/** Since-inception paid-in, distributions, multiples and net IRR; missing figures read as not certified, never zero. */
+export function CapitalAccountPerformanceSummary({ performance }: {
+  performance: CapitalAccountPerformanceViewModel;
+}) {
+  const rows: Array<[string, string]> = [
+    ["Paid-in", performance.paidInLabel], ["Distributed", performance.distributedLabel],
+    ["Residual", performance.residualLabel], ["DPI", performance.dpiLabel], ["RVPI", performance.rvpiLabel],
+    ["TVPI", performance.tvpiLabel], ["Net IRR", performance.netIrrLabel]
+  ];
+  return <div className="space-y-1 text-xs" data-testid={`capital-performance-${performance.id}`}>
+    <Badge variant={performance.statusTone}>{performance.statusLabel}</Badge>
+    <dl className="space-y-0.5">
+      {rows.map(([label, value]) => <div key={label} className="flex flex-wrap items-baseline justify-between gap-2">
+        <dt className="text-muted-foreground">{label}</dt><dd className="whitespace-nowrap font-mono">{value}</dd>
+      </div>)}
+    </dl>
+    <div className="text-muted-foreground">{performance.periodLabel}</div>
+    {performance.reasons.length > 0 && <details><summary className="cursor-pointer text-muted-foreground">Why ({performance.reasons.length})</summary>
+      <ul className="mt-1 list-disc pl-4 text-muted-foreground">{performance.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+    </details>}
+  </div>;
 }
