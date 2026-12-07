@@ -48,6 +48,29 @@ public sealed class DirectLendingEndpointsTests
     }
 
     [Fact]
+    public async Task Obligations_ReadsRetainedRecordsWithoutMutation_AndValidatesTheWindow()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service));
+        using var client = app.GetTestClient();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+
+        using var unavailable = await client.GetAsync($"/api/loans/{loan.LoanId}/obligations?asOf=2026-06-30&horizonDays=30");
+        unavailable.StatusCode.Should().Be(HttpStatusCode.OK);
+        var view = await unavailable.Content.ReadFromJsonAsync<LoanObligationFulfillmentDto>();
+        view!.Status.Should().Be("Unavailable");
+        view.AsOf.Should().Be(new DateOnly(2026, 6, 30));
+        view.HorizonDays.Should().Be(30);
+        (await service.GetProjectionsAsync(loan.LoanId)).Should().BeEmpty("the read never requests a projection");
+        (await service.GetReconciliationRunsAsync(loan.LoanId)).Should().BeEmpty();
+
+        using var badWindow = await client.GetAsync($"/api/loans/{loan.LoanId}/obligations?horizonDays=5000");
+        badWindow.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var missing = await client.GetAsync($"/api/loans/{Guid.NewGuid()}/obligations");
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task DerivedWrites_ExhaustOwnedLimiter_Return429WithRetryAfterWithoutExtraMutation()
     {
         using var quiet = new Meridian.Tests.Application.Composition.ProductionEnvironmentQuietScope();

@@ -1,6 +1,9 @@
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Api;
+using static Meridian.Contracts.Text.TextPrimitives;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Services;
 using Meridian.Wpf.Models;
 using UtcFormat = Meridian.Ui.Services.FormatHelpers;
 
@@ -33,12 +36,22 @@ public interface IFundReconciliationWorkbenchService
         FundReconciliationBreakQueueRow breakRow,
         string operatorName,
         string note,
+        FundReconciliationResolutionDecision decision,
         CancellationToken ct = default);
 
     Task<WorkstationReconciliationActionResult> DismissAsync(
         FundReconciliationBreakQueueRow breakRow,
         string operatorName,
         string note,
+        CancellationToken ct = default);
+
+    Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        FundReconciliationBreakQueueRow breakRow,
+        FundReconciliationCaseworkRequest request,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<FundReconciliationAuditRow>> GetAuditHistoryAsync(
+        FundReconciliationBreakQueueRow breakRow,
         CancellationToken ct = default);
 }
 
@@ -84,8 +97,12 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             Array.Empty<ReconciliationBreakQueueItem>(),
             ct);
         var runsTask = _runWorkspaceService.GetRecordedRunsAsync(ct);
+        var taxonomyTask = ReadOptionalWorkstationAsync(
+            token => _apiClient.GetCaseTaxonomyAsync(token),
+            (ReconciliationTaxonomySnapshot?)null,
+            ct);
 
-        await Task.WhenAll(reconciliationReadTask, calibrationSummaryTask, breakQueueTask, runsTask).ConfigureAwait(false);
+        await Task.WhenAll(reconciliationReadTask, calibrationSummaryTask, breakQueueTask, runsTask, taxonomyTask).ConfigureAwait(false);
 
         var reconciliationRead = await reconciliationReadTask.ConfigureAwait(false);
         var summary = reconciliationRead.Summary;
@@ -145,7 +162,10 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             MissingRunCount: reconciliationRead.MissingRunCount,
             UnavailableRunCount: reconciliationRead.UnavailableRunCount,
             BreakQueueReadAvailable: breakQueueRead.Available,
-            CalibrationReadAvailable: calibrationRead.Available);
+            CalibrationReadAvailable: calibrationRead.Available)
+        {
+            CaseTaxonomy = (await taxonomyTask.ConfigureAwait(false)).Value
+        };
     }
 
     public async Task<FundReconciliationDetailModel?> GetBreakDetailAsync(
@@ -202,13 +222,19 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             ct);
     }
 
+    // reconciliation-001: resolve and dismiss send the case version the operator reviewed, so the server
+    // runs its guarded casework checks (version, taxonomy, resolution evidence) instead of the unguarded
+    // legacy path that stamped "LegacyResolved". Dismiss records the server's DismissedFalsePositive codes
+    // and, like the browser, needs no independent approval.
     public Task<WorkstationReconciliationActionResult> ResolveAsync(
         FundReconciliationBreakQueueRow breakRow,
         string operatorName,
         string note,
+        FundReconciliationResolutionDecision decision,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(breakRow);
+        ArgumentNullException.ThrowIfNull(decision);
 
         return _apiClient.ResolveBreakAsync(
             breakRow.BreakId,
@@ -216,10 +242,22 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
                 BreakId: breakRow.BreakId,
                 Status: ReconciliationBreakQueueStatus.Resolved,
                 ResolvedBy: operatorName,
-                ResolutionNote: note,
-                OperatorRationale: note),
+                ResolutionNote: AppendEvidence(note, decision.EvidenceReference),
+                OperatorRationale: note)
+            {
+                ExpectedVersion = breakRow.Version,
+                RootCauseCode = decision.RootCauseCode,
+                ResolutionCode = decision.ResolutionCode
+            },
             ct);
     }
+
+    // The resolve request carries no evidence-link list; the server accepts a resolution-specific
+    // evidence reference (for example "journal:JE-1042") when it appears in the resolution note.
+    internal static string AppendEvidence(string note, string? evidenceReference)
+        => string.IsNullOrWhiteSpace(evidenceReference)
+            ? note
+            : $"{note} Evidence: {evidenceReference.Trim()}";
 
     public Task<WorkstationReconciliationActionResult> DismissAsync(
         FundReconciliationBreakQueueRow breakRow,
@@ -236,9 +274,85 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
                 Status: ReconciliationBreakQueueStatus.Dismissed,
                 ResolvedBy: operatorName,
                 ResolutionNote: note,
-                OperatorRationale: note),
+                OperatorRationale: note)
+            {
+                ExpectedVersion = breakRow.Version
+            },
             ct);
     }
+
+    // reconciliation-006: assign, waive, supersede, sign-off and reopen go through the same governed
+    // casework routes as the browser, carrying the reviewed case version and a human-operator origin.
+    public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        FundReconciliationBreakQueueRow breakRow,
+        FundReconciliationCaseworkRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(breakRow);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (routeTemplate, command) = BuildCaseworkCommand(breakRow, request);
+        return _apiClient.ApplyCaseworkAsync(breakRow.BreakId, routeTemplate, command, ct);
+    }
+
+    internal static (string RouteTemplate, ReconciliationCaseworkCommand Command) BuildCaseworkCommand(
+        FundReconciliationBreakQueueRow breakRow,
+        FundReconciliationCaseworkRequest request)
+    {
+        var (action, route) = request.Action switch
+        {
+            FundReconciliationCaseworkAction.Assign => (ReconciliationCaseworkAction.Assign, UiApiRoutes.ReconciliationBreakAssign),
+            FundReconciliationCaseworkAction.Waive => (ReconciliationCaseworkAction.Waive, UiApiRoutes.ReconciliationBreakWaive),
+            FundReconciliationCaseworkAction.Supersede => (ReconciliationCaseworkAction.Supersede, UiApiRoutes.ReconciliationBreakSupersede),
+            FundReconciliationCaseworkAction.SignOff => (ReconciliationCaseworkAction.SignOff, UiApiRoutes.ReconciliationBreakSignOff),
+            FundReconciliationCaseworkAction.Reopen => (ReconciliationCaseworkAction.Reopen, UiApiRoutes.ReconciliationBreakReopen),
+            _ => throw new ArgumentOutOfRangeException(nameof(request), request.Action, "Unsupported casework action.")
+        };
+
+        var reason = NormalizeOptional(request.Reason);
+        var evidence = NormalizeOptional(request.EvidenceReference);
+        var command = new ReconciliationCaseworkCommand(
+            BreakId: breakRow.BreakId,
+            Action: action,
+            Actor: request.OperatorName.Trim(),
+            CommandId: Guid.NewGuid().ToString("N"),
+            CorrelationId: Guid.NewGuid().ToString("N"),
+            Source: "wpf-workstation",
+            ExpectedVersion: breakRow.Version,
+            Reason: reason,
+            Assignee: NormalizeOptional(request.Assignee),
+            Note: reason,
+            EvidenceLinks: evidence is null ? null : [evidence],
+            Privileged: request.Privileged,
+            ActionOrigin: OperationsActionOriginDto.HumanOperator,
+            ApprovalActor: NormalizeOptional(request.ApprovalActor),
+            ApprovalReference: NormalizeOptional(request.ApprovalReference),
+            SupersedingBreakId: NormalizeOptional(request.SupersedingBreakId));
+        return (route, command);
+    }
+
+    public async Task<IReadOnlyList<FundReconciliationAuditRow>> GetAuditHistoryAsync(
+        FundReconciliationBreakQueueRow breakRow,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(breakRow);
+
+        var history = await _apiClient.GetAuditHistoryAsync(breakRow.BreakId, ct).ConfigureAwait(false);
+        return history is null ? [] : BuildAuditRows(history);
+    }
+
+    internal static IReadOnlyList<FundReconciliationAuditRow> BuildAuditRows(IEnumerable<ReconciliationBreakQueueAuditEvent> history)
+        => history
+            .OrderByDescending(static entry => entry.OccurredAt)
+            .Select(static entry => new FundReconciliationAuditRow(
+                EventType: Humanize(entry.EventType),
+                LifecycleText: entry.PreviousLifecycleState is { } previous && previous != entry.NewLifecycleState
+                    ? $"{previous} -> {entry.NewLifecycleState}"
+                    : entry.NewLifecycleState.ToString(),
+                ActorText: FirstNonBlank(entry.Actor, entry.ResolvedBy, entry.ReviewedBy, entry.AssignedTo) ?? "system",
+                OccurredAtText: FormatTimestamp(entry.OccurredAt),
+                NoteText: string.IsNullOrWhiteSpace(entry.Note) ? string.Empty : entry.Note.Trim()))
+            .ToArray();
 
     private static async Task<OptionalWorkstationRead<T>> ReadOptionalWorkstationAsync<T>(
         Func<CancellationToken, Task<T>> readAsync,
@@ -402,22 +516,27 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
              EvidenceCount: item.EvidenceCount,
              LastActivityText: item.LastActivityAt.HasValue ? FormatTimestamp(item.LastActivityAt.Value) : FormatTimestamp(item.LastUpdatedAt),
              SignOffChecklist: BuildSignOffChecklist(item))
-        { Lineage = item.Lineage };
+        { Lineage = item.Lineage, Version = item.Version, LifecycleState = item.LifecycleState };
     }
 
     internal static string FormatMonetaryTotal(decimal? amount, string? currency, string? unavailableReason)
     {
-        if (unavailableReason is not null || !amount.HasValue) return "Unavailable";
-        if (amount == 0m && currency is null) return "No monetary breaks";
+        if (unavailableReason is not null || !amount.HasValue)
+            return "Unavailable";
+        if (amount == 0m && currency is null)
+            return "No monetary breaks";
         return string.IsNullOrWhiteSpace(currency) ? "Unavailable" : FormatCurrency(amount, currency);
     }
 
     internal static string FormatQueueVariance(ReconciliationBreakQueueItem item)
     {
-        if (item.Measures is not { Count: > 0 }) return FormatCurrency(item.Variance, "USD");
-        if (item.Measures.Count > 1) return "Multiple measures";
+        if (item.Measures is not { Count: > 0 })
+            return FormatCurrency(item.Variance, "USD");
+        if (item.Measures.Count > 1)
+            return "Multiple measures";
         var measure = item.Measures[0];
-        if (measure.UnavailableReason is not null || measure.Variance is null) return "Unavailable";
+        if (measure.UnavailableReason is not null || measure.Variance is null)
+            return "Unavailable";
         var unit = string.IsNullOrWhiteSpace(measure.Unit) || measure.Unit == "currency"
             ? "Currency unavailable" : measure.Unit;
         return $"{measure.Variance.Value.ToString("G29", System.Globalization.CultureInfo.InvariantCulture)} {unit}";
@@ -716,7 +835,8 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
     private static IReadOnlyList<FundReconciliationCheckDetailRow> MapStrategyMeasures(
         FundReconciliationCheckDetailRow row, IReadOnlyList<ReconciliationBreakMeasureDto>? measures)
     {
-        if (measures is not { Count: > 0 }) return [row];
+        if (measures is not { Count: > 0 })
+            return [row];
         return measures.Select(measure =>
         {
             var label = measure.Kind switch

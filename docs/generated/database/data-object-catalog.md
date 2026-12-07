@@ -4,36 +4,36 @@
 
 This is a source inventory of public DTOs and related contract objects. Database-to-contract links are explicit module associations; they do not assert one-to-one structural equivalence.
 
-- Public contract objects: 4340
-- Namespaces: 63
+- Public contract objects: 4493
+- Namespaces: 64
 
 ## Classifications
 
 | Classification | Count |
 | --- | ---: |
 | `catalog` | 14 |
-| `class` | 428 |
+| `class` | 442 |
 | `configuration` | 21 |
-| `dto` | 2010 |
-| `enum` | 557 |
+| `dto` | 2111 |
+| `enum` | 574 |
 | `event` | 7 |
 | `payload` | 64 |
-| `record` | 598 |
+| `record` | 599 |
 | `record_struct` | 10 |
-| `request` | 260 |
-| `response` | 95 |
-| `result` | 65 |
-| `service_contract` | 202 |
+| `request` | 272 |
+| `response` | 99 |
+| `result` | 66 |
+| `service_contract` | 205 |
 | `struct` | 9 |
 
 ## Database-adjacent diagrams
 
-- [`ledger-contracts`](contracts/ledger-contracts.md): 590 objects; mapped schemas: `ledger`.
+- [`ledger-contracts`](contracts/ledger-contracts.md): 617 objects; mapped schemas: `ledger`.
 - [`security-master-contracts`](contracts/security-master-contracts.md): 642 objects; mapped schemas: `security_master`.
-- [`direct-lending-contracts`](contracts/direct-lending-contracts.md): 125 objects; mapped schemas: `security_master`.
+- [`direct-lending-contracts`](contracts/direct-lending-contracts.md): 140 objects; mapped schemas: `security_master`.
 - [`asset-operations-contracts`](contracts/asset-operations-contracts.md): 154 objects; mapped schemas: `asset_operations`.
 - [`fund-governance-contracts`](contracts/fund-governance-contracts.md): 247 objects; mapped schemas: `fund_accounts`, `fund_structure`.
 - [`banking-contracts`](contracts/banking-contracts.md): 12 objects; mapped schemas: `banking`.
 - [`money-market-contracts`](contracts/money-market-contracts.md): 1 objects; mapped schemas: `money_market`.
-- [`reporting-contracts`](contracts/reporting-contracts.md): 22 objects; mapped schemas: `reporting`.
+- [`reporting-contracts`](contracts/reporting-contracts.md): 23 objects; mapped schemas: `reporting`.
 - [`identity-access-contracts`](contracts/identity-access-contracts.md): 53 objects; mapped schemas: `identity_access`.
