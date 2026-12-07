@@ -461,3 +461,64 @@ posted through `LedgerPostingConsumer` and `PaperTradingPortfolio`.
   every day end, which scans the whole journal; only multi-currency runs reach it.
 - `BuildAccountSnapshots` still rebuilds every account after any price tick; strategies reading
   `ctx.PortfolioValue` on every bar pay that cost.
+
+---
+
+## Statement Reconciliation Matching (2026-12-07)
+
+**Scope:** `StatementMatchingEngine.Run`, which every statement run calls through
+`StatementRunMatcher` (statement import → reconciliation run, run resume, casework handoff).
+Benchmark: `StatementMatchingBenchmarks` (synthetic, deterministic; see the class remarks for the
+population mix).
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*StatementMatching*" --buildTimeout 900
+```
+
+### Findings
+
+| Stage | Cause | Growth |
+|---|---|---|
+| Transaction split matching (`MatchTransactionSplits`) | For each unmatched anchor, `CollectSplitPool` filtered and re-sorted the whole opposite side. Runs in both directions, and once more per configured transaction rule | O(unmatched × population) per stage |
+| Position and cash pair stages (`MatchStage`, `MatchBestCandidate`, configured position/cash rules) | Compared every statement row with every internal row, three or more times per run | O(statement × internal) per stage |
+
+The pair transaction stages already used an identity lookup and were not changed.
+
+### Fixes applied
+
+| Fix | Evidence |
+|---|---|
+| Split matching groups each side's unmatched legs once per stage by (account, trade date, transaction type), sorted once by (leg id, evidence reference). Each anchor scans only its own group, and `SameSplitIdentity` still decides every leg | `StatementMatchingEnginePartitionTests`; byte-identical result digests before and after |
+| Position stages bucket internal rows by (account, security), cash stages by (account, currency), keeping population order inside each bucket. Each stage's predicate still decides every pair | Same |
+
+The buckets compare identity the way `SameText` does (trimmed, ordinal, case-insensitive), so
+they are only a pre-filter. Each fix removes only comparisons that could never qualify.
+
+### Measured effect (4-vCPU Xeon 2.30 GHz container, .NET 10, Release, BenchmarkDotNet ShortRun)
+
+Default governed tolerance profile. Before and after ran on the same host; only the two
+`StatementMatchingEngine` source files differed.
+
+| Benchmark | Rows | Before | After | Allocated before → after |
+|---|---|---|---|---|
+| `MatchTransactions` | 2,000 | 52.7 ms | 4.0 ms | 3.92 → 3.57 MB |
+| `MatchTransactions` | 10,000 | 2,757 ms | 45.5 ms | 19.52 → 17.46 MB |
+| `MatchPositions` | 2,000 | 115.1 ms | 2.3 ms | 1.95 → 2.26 MB |
+| `MatchPositions` | 10,000 | 5,606 ms | 20.4 ms | 10.91 → 12.95 MB |
+
+The ShortRun error bars on this shared VM are wide (for example ±6.7 s on the 10,000-row
+transaction baseline), so the order of magnitude is the evidence, not the exact ratio. Position
+stages allocate about 15–19% more, for the per-stage bucket dictionary. A separate stopwatch
+harness (not committed) now grows close to linearly: 100,000 transactions take about 1.3 s and
+50,000 positions about 150 ms.
+
+### Remaining reconciliation bottlenecks (not changed)
+
+- `ReconciliationMatchingEngine.MatchFuzzyCashReferences` compares every pair of open cash
+  entries in an account/currency bucket. `MatchCashSplits` rescans the bucket per rule, snapshot
+  pair and anchor.
+- `StatementRunWorkflowService.ResolveProjectionAuthorityAsync` checks cases against breaks with a
+  nested `Any` (O(breaks²)), although `initialBreaks` is already a dictionary.
+- `BankStatementClosingBalanceAuthority.SelectAuthoritativeLines` rescans every bank line per
+  statement date. `FundStructureCashFlowReadService` passes it the account's whole statement
+  history to answer a date-windowed query.
