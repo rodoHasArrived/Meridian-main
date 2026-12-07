@@ -13198,6 +13198,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceJsonContext"
     },
     {
@@ -75662,7 +75668,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "6451edef269301dca03188b3394925deb8c7c0f85fcc627abab4b7b5ec848d03",
+  "fingerprint": "c94ea448d86a88a9e76ccc56045e85af2d02314ca9d440939ea61c52fef8c869",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88908,6 +88914,12 @@
       "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.MarketDataInputEvidence"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
     },
     {
       "classification": "class",
@@ -111442,10 +111454,10 @@
   ],
   "summary": {
     "contract_references": 4608,
-    "contract_set_memberships": 6138,
-    "edges": 12570,
+    "contract_set_memberships": 6139,
+    "edges": 12571,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6222
+    "nodes": 6223
   }
 }
