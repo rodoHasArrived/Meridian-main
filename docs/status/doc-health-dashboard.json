@@ -1,11 +1,11 @@
 {
-  "total_files": 1077,
+  "total_files": 1079,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:9cf7f9cc55a4152095d5279a93cd57a60872fbf21c783fb8291867c21d809165",
+  "signal_digest": "sha256:a15c456bba8eb23c893c9343d3b3cb58881fe52cf81d6a00460bba3377e2a2fc",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2693,6 +2693,13 @@
     },
     {
       "path": "docs/engineering/execution-workflows.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/financial-numerical-contracts.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
