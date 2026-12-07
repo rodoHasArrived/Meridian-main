@@ -1005,7 +1005,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**502 declarations** from **66 source files**.
+**503 declarations** from **67 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1618,6 +1618,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs](..
 | `/api/ledger/intercompany/proposals/{proposalId}/retry` | POST | `async (Guid proposalId, RetryIntercompanyProposalRequest request, HttpContext context) => …` | `Results.Unauthorized`; `Results.Json`; `Results.Conflict` | — | [L231](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L231) |
 | `/api/ledger/intercompany/proposals/{proposalId}/counterpart-candidates` | GET | `async (Guid proposalId, Guid targetBookId, HttpContext context) => …` | `Results.Json`; `Results.Conflict` | — | [L256](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L256) |
 | `/api/ledger/intercompany/proposals/{proposalId}/link` | POST | `async (Guid proposalId, LinkIntercompanyCounterpartRequest request, HttpContext context) => …` | `Results.Unauthorized`; `Results.Json`; `Results.Conflict` | — | [L279](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L279) |
+
+### LedgerEndpoints.BasisReconciliation
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/basis-reconciliation` | GET | `async (Guid ledgerBookId, Guid? comparisonBookId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerBasisReconciliationDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json`; `Results.NotFound` | `WithName("GetLedgerBasisReconciliation")` | [L23](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs#L23) |
 
 ### LedgerEndpoints.CloseSnapshots
 
