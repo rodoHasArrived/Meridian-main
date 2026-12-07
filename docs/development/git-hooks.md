@@ -11,6 +11,31 @@ From the repository root:
 ```
 
 This configures `core.hooksPath` to `.githooks`, enabling the tracked hook scripts for this repository.
+Rerunning it is safe: it re-checks executable bits and leaves Git config unchanged.
+
+### Existing hooks and hooks paths
+
+Git ignores `.git/hooks` once `core.hooksPath` is set. The first install therefore stops with exit
+code 2, changing nothing, when it finds hooks of your own there (`*.sample` files do not count), and
+asks you to choose:
+
+- `--chain-local-hooks` sets `meridian.hooks.chainLocal=true`. The tracked `pre-commit`, `pre-push`
+  and `post-merge` hooks then run your same-named hook first, with the same arguments and standard
+  input; if it fails, the commit or push stops. Other hook names (for example `commit-msg`) stay
+  disabled while Meridian's hooks are installed.
+- `--skip-local-hooks` leaves your hooks disabled while Meridian's hooks are installed.
+
+It also refuses to replace a different local `core.hooksPath` (Husky, for example) unless you pass
+`--replace-hooks-path`; the previous value is remembered. A global or system `core.hooksPath` is
+reported and overridden for this repository only; global config is never edited.
+
+```bash
+./scripts/dev/install-git-hooks.sh --status     # exit 0 when installed; lists shadowed local hooks
+./scripts/dev/install-git-hooks.sh --uninstall  # restore the previous local core.hooksPath (or unset it)
+```
+
+The installer never moves, edits or deletes files in `.git/hooks`. Local hooks are a fast
+pre-check; the hosted `Meridian CI / quality-gate` remains the merge gate.
 It works in ordinary checkouts and linked worktrees, where `.git` is a file. The relative hooks path
 also lets each worktree use its own tracked hook version. `make install-hooks` uses this same installer;
 `build/scripts/hooks/install-hooks.sh` remains a compatibility entrypoint.

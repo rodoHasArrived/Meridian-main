@@ -64,6 +64,7 @@ CATEGORIES: list[tuple[str, str]] = [
         r"env-diff|impact|bisect|metrics|history|health|status|"
         r"app-metrics|version)$",
     ),
+    ("Local Development Tools", r"^(dev-db-up|dev-db-down|dev-db-status|fixtures|defects|hooks-status)$"),
 ]
 
 

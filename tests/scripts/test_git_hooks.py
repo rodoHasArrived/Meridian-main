@@ -16,6 +16,7 @@ HOOK_FILES = (
     ".githooks/pre-commit",
     ".githooks/pre-push",
     ".githooks/post-merge",
+    ".githooks/lib/chain-local-hook.sh",
     "scripts/dev/install-git-hooks.sh",
     "build/scripts/hooks/install-hooks.sh",
     "build/scripts/hooks/pre-commit",
