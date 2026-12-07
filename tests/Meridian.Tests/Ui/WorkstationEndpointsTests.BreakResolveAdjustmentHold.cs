@@ -77,6 +77,80 @@ public sealed partial class WorkstationEndpointsTests
             .Should().Be(ReconciliationBreakQueueStatus.Resolved);
     }
 
+    // test-gap-Q001 (decided): a waiver waits on the adjusting journal as Resolve and Sign-off do.
+    [Fact]
+    public async Task MapWorkstationEndpoints_BreakWaiveRoute_HoldsBreakUntilItsAdjustingJournalPosts()
+    {
+        var drafts = new Dictionary<Guid, ManualJournalEntryDraftDto>();
+        var store = Substitute.For<IManualJournalEntryDraftStore>();
+        store.GetAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>(), Arg.Any<string?>(), Arg.Any<string?>())
+            .Returns(call => drafts.GetValueOrDefault(call.ArgAt<Guid>(1)));
+        Task<ManualJournalEntryDraftDto> SaveDraft(SaveManualJournalEntryDraftRequest request, CancellationToken _)
+        {
+            var draft = request.Draft with { Version = 1 };
+            drafts[draft.JournalEntryId] = draft;
+            return Task.FromResult(draft);
+        }
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterBulkCaseworkHandoff(services);
+            services.AddSingleton(sp => new ReconciliationBreakAdjustmentService(
+                sp.GetRequiredService<IReconciliationBreakQueueRepository>(), store, SaveDraft));
+        });
+
+        const string breakId = "break-adjustment-waive-hold";
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var seeded = BuildBreakQueueItem(breakId, Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")) with
+        {
+            FundProfileId = "fund-alpha"
+        };
+        (await repository.CreateIfMissingAsync(TestReconciliationQueueScope, seeded)).Should().BeTrue();
+        var client = app.GetTestClient();
+        (await client.PostAsJsonAsync(
+            $"/api/workstation/reconciliation/break-queue/{breakId}/review",
+            new ReviewReconciliationBreakRequest(breakId, "ops-review", "ops-review", "Investigating the cash variance.")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reviewed = (await repository.GetByIdAsync(TestReconciliationQueueScope, breakId))!;
+        var prepared = await app.Services.GetRequiredService<ReconciliationBreakAdjustmentService>().PrepareAsync(
+            TestReconciliationQueueScope,
+            new PrepareReconciliationBreakAdjustmentRequest(
+                breakId, reviewed.Version, new DateOnly(2026, 6, 30), "2026-06", "usd",
+                "Expenses/Bank Fees", "Assets/Cash", "Unbooked bank fee found on the June statement."),
+            "controller-1");
+
+        async Task<HttpResponseMessage> WaiveAsync(string commandId)
+        {
+            var current = (await repository.GetByIdAsync(TestReconciliationQueueScope, breakId))!;
+            return await client.PostAsJsonAsync(
+                $"/api/workstation/reconciliation/break-queue/{breakId}/waive",
+                new ReconciliationCaseworkCommand(
+                    breakId,
+                    ReconciliationCaseworkAction.Waive,
+                    Actor: "ops-review",
+                    CommandId: commandId,
+                    CorrelationId: commandId,
+                    Source: "browser-workstation",
+                    ExpectedVersion: current.Version,
+                    Reason: "Approved policy exception.",
+                    EvidenceLinks: ["evidence:waive-hold"],
+                    ApprovalActor: "controller-reviewer",
+                    ApprovalReference: "approval:waive-hold"));
+        }
+
+        var whileDraft = await WaiveAsync("waive-hold-draft");
+        whileDraft.StatusCode.Should().Be(HttpStatusCode.Conflict, "the correcting journal is still a draft");
+        (await whileDraft.Content.ReadAsStringAsync()).Should().Contain("post it or reject it");
+        (await repository.GetByIdAsync(TestReconciliationQueueScope, breakId))!.Disposition
+            .Should().NotBe(ReconciliationBreakDispositionDto.Waived, "a held waiver changes nothing");
+
+        drafts[prepared.Draft.JournalEntryId] = prepared.Draft with { Status = ManualJournalEntryStatusDto.Rejected };
+
+        var afterRejection = await WaiveAsync("waive-hold-rejected");
+        afterRejection.StatusCode.Should().NotBe(HttpStatusCode.Conflict, "a rejected adjustment no longer holds the break");
+    }
+
     private static ResolveReconciliationBreakRequest ResolveRequest(string breakId)
         => new(
             BreakId: breakId,

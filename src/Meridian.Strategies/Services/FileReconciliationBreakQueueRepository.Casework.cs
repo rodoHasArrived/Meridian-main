@@ -1390,7 +1390,23 @@ public partial class ReconciliationBreakQueueRepository
         "LedgerClassification",
         "AccrualTiming",
         "CorporateActionTiming",
-        "DismissedFalsePositive"
+        "DismissedFalsePositive",
+        // reconciliation-005: taxonomy version 2.
+        "DuplicateSourceRecord",
+        "FxRateSource",
+        "TradeBookingError",
+        "PricingSource",
+        "CounterpartyError"
+    };
+
+    // Root causes added in taxonomy version 2; every other code dates from version 1.
+    private static readonly HashSet<string> RootCauseCodesAddedInVersion2 = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DuplicateSourceRecord",
+        "FxRateSource",
+        "TradeBookingError",
+        "PricingSource",
+        "CounterpartyError"
     };
 
     private static readonly HashSet<string> ResolutionCodes = new(StringComparer.OrdinalIgnoreCase)
@@ -1414,8 +1430,9 @@ public partial class ReconciliationBreakQueueRepository
     };
 
     public static ReconciliationTaxonomySnapshot Taxonomy { get; } = new(
-        Version: 1,
-        RootCauses: RootCauseCodes.Select(code => new ReconciliationTaxonomyValue(code, code, 1, true)).ToArray(),
+        Version: 2,
+        RootCauses: RootCauseCodes.Select(code => new ReconciliationTaxonomyValue(
+            code, code, RootCauseCodesAddedInVersion2.Contains(code) ? 2 : 1, true)).ToArray(),
         ResolutionCodes: ResolutionCodes.Select(code => new ReconciliationTaxonomyValue(
             code,
             code,

@@ -3321,6 +3321,33 @@ public sealed class ReconciliationBreakQueueRepositoryTests
         closed.SlaState.Should().NotBe(ReconciliationCaseSlaState.Breached, "a closed case keeps its stamped posture");
     }
 
+    // reconciliation-005: the taxonomy names the common causes the original seven codes left out.
+    [Theory]
+    [InlineData("DuplicateSourceRecord")]
+    [InlineData("FxRateSource")]
+    [InlineData("TradeBookingError")]
+    [InlineData("PricingSource")]
+    [InlineData("CounterpartyError")]
+    public async Task Version_2_root_causes_are_offered_and_accepted(string rootCause)
+    {
+        var taxonomy = FileReconciliationBreakQueueRepository.Taxonomy;
+        taxonomy.Version.Should().Be(2);
+        taxonomy.RootCauses.Should().ContainSingle(value => value.Code == rootCause && value.Version == 2 && value.IsActive);
+        taxonomy.RootCauses.Should().Contain(value => value.Code == "BrokerCashTiming" && value.Version == 1);
+
+        var repo = CreateRepository(out _);
+        var item = CreateItem(ReconciliationBreakQueueStatus.Open);
+        await repo.CreateIfMissingAsync(item);
+        var current = (await repo.GetByIdAsync(item.BreakId))!;
+        var result = await repo.ApplyCaseworkCommandAsync(Command(current, ReconciliationCaseworkAction.SetRootCause) with
+        {
+            RootCauseCode = rootCause
+        });
+
+        result.ErrorCode.Should().NotBe(ReconciliationBreakQueueTransitionErrorCode.InvalidTaxonomy);
+        result.Item!.RootCauseCode.Should().Be(rootCause);
+    }
+
     private static FileReconciliationBreakQueueRepository CreateRepository(out string root)
     {
         root = Path.Combine(Path.GetTempPath(), $"recon-break-repo-{Guid.NewGuid():N}");

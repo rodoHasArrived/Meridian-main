@@ -455,6 +455,17 @@ restart the host, and retry; do not remove calendar IDs to make a refusal look o
 pause and stop rules remain casework decisions. Source clearing does not resolve, approve or sign
 off a case, and does not remove close blockers.
 
+SLA posture is projected at read time for Open and In review cases: a quiet case moves to Warning or
+Breached as time passes without a write, and its breach time is pinned to the policy due time. Stopped
+cases keep their stored posture, and the projection never changes the case version.
+
+A Waive is held, like a Resolve, while the case's adjusting journal is still pending: post it or
+reject it first. When a difference persists into a later run, the new run's case inherits the open
+prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`
+evidence. The prior case stays open; an operator supersedes it. Case taxonomy version 2 adds the
+root-cause codes `DuplicateSourceRecord`, `FxRateSource`, `TradeBookingError`, `PricingSource` and
+`CounterpartyError`.
+
 ## Ledger, OMS and broker comparison
 
 The bounded three-way workflow compares posted journal cash and canonical lot quantities/basis,
