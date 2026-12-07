@@ -75,3 +75,4 @@ export type * from "./types/strategy-lifecycle";
 export * from "./types/intercompany-agreements";
 
 export * from "./types/number-passport-reference";
+export type * from "./types/cash-transfer-trace";

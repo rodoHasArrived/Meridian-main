@@ -406,6 +406,13 @@ public sealed record ServicerStatementApplyRequestDto(
     string? AppliedBy = null,
     string? Rationale = null);
 
+/// <summary>
+/// What an operator found on the loan for a row whose application has no recorded outcome.
+/// </summary>
+public sealed record ServicerStatementApplyOutcomeRequestDto(
+    bool WasApplied,
+    string Note);
+
 public sealed record ServicerStatementApplyResultDto(
     Guid BatchId,
     int RequestedRowCount,

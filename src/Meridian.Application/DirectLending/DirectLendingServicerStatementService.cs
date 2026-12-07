@@ -11,39 +11,100 @@ namespace Meridian.Application.DirectLending;
 /// </summary>
 public sealed class DirectLendingServicerStatementService : IDirectLendingServicerStatementService
 {
+    private const string ApplyOutcomeUnknownCode = "servicer-statement.apply-outcome-unknown";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IDirectLendingService _directLendingService;
 
-    // Lock-ordering invariant for _gate:
-    //   * _gate is the single monitor guarding the two in-memory stores below (_batches and
-    //     _importedRowHashes). Because there is exactly one lock, no lock-acquisition order exists
-    //     to violate — deadlock would require a second lock or lock reentrancy across threads.
-    //   * Critical sections under _gate must stay purely in-memory and synchronous: never await,
-    //     and never call _directLendingService or any other collaborator while holding _gate.
-    //     All such I/O (portfolio/loan loads, batch creation, payment application) is performed
-    //     BEFORE or AFTER the lock, never inside it. Honouring this keeps the lock uncontended and
-    //     free of any deadlock/reentrancy risk.
-    private readonly object _gate = new();
-    private readonly Dictionary<Guid, ServicerStatementPreviewDto> _batches = new();
-    private readonly HashSet<string> _importedRowHashes = new(StringComparer.Ordinal);
+    private readonly IServicerStatementBatchStore _store;
 
-    public DirectLendingServicerStatementService(IDirectLendingService directLendingService)
+    // Lock-ordering invariant:
+    //   * _mutationGate serialises every import, apply and loan-number removal for their whole
+    //     duration, including the servicing commands and the store writes. It is what makes "check
+    //     the row has not been imported or applied, then import or apply it" one step.
+    //   * _gate guards the in-memory copy of the retained state below. Critical sections under
+    //     _gate stay purely in-memory and synchronous: never await, and never call a collaborator
+    //     while holding it.
+    //   * Order is always _mutationGate, then _gate. Reads take _gate only.
+    private readonly SemaphoreSlim _mutationGate = new(1, 1);
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+    private readonly object _gate = new();
+    private readonly Dictionary<Guid, ServicerStatementBatchRecord> _batches = new();
+    private readonly HashSet<string> _importedRowHashes = new(StringComparer.Ordinal);
+    private readonly List<ServicerLoanNumberDto> _loanNumbers = [];
+    private volatile bool _loaded;
+
+    /// <param name="store">
+    /// Where imported batches, apply attempts and servicer loan numbers are retained. Without one
+    /// they are kept for the lifetime of the process only.
+    /// </param>
+    public DirectLendingServicerStatementService(IDirectLendingService directLendingService, IServicerStatementBatchStore? store = null)
     {
         _directLendingService = directLendingService;
+        _store = store ?? new InMemoryServicerStatementBatchStore();
+    }
+
+    /// <summary>
+    /// Reads the retained history once. A history that cannot be read is an error on every call:
+    /// serving an empty one would re-open imported rows to a second import and application.
+    /// </summary>
+    private async Task EnsureLoadedAsync(CancellationToken ct)
+    {
+        if (_loaded)
+        {
+            return;
+        }
+
+        await _loadGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_loaded)
+            {
+                return;
+            }
+
+            var state = await _store.LoadAsync(ct).ConfigureAwait(false);
+            lock (_gate)
+            {
+                foreach (var record in state.Batches)
+                {
+                    if (record.Batch.BatchId is not Guid batchId)
+                    {
+                        continue;
+                    }
+
+                    _batches[batchId] = record with { ApplyAttempts = record.ApplyAttempts ?? [] };
+                    foreach (var row in record.Batch.Rows)
+                    {
+                        _importedRowHashes.Add(row.RowHash);
+                    }
+                }
+
+                _loanNumbers.AddRange(state.LoanNumbers);
+            }
+
+            _loaded = true;
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
     }
 
     public async Task<ServicerStatementPreviewDto> PreviewAsync(ServicerStatementImportRequestDto request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
 
         var rows = await NormalizeRowsAsync(request, ct).ConfigureAwait(false);
         var mappedRows = new List<ServicerStatementRowDto>(rows.Count);
         var issues = new List<ServicerStatementValidationIssueDto>();
         var portfolio = await _directLendingService.GetPortfolioSummaryAsync(ct).ConfigureAwait(false);
         var contractByLoan = new Dictionary<Guid, LoanContractDetailDto>();
-        var loanBySymbol = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var loanByBorrower = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var loanByFacility = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        // Each reference keeps every loan that carries it. One borrower commonly has several
+        // facilities, so a reference is only an identification when it names exactly one loan.
+        var loansBySymbol = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        var loansByBorrower = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        var loansByFacility = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var loan in portfolio.Loans)
         {
@@ -55,25 +116,71 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             }
 
             contractByLoan[loan.LoanId] = contract;
-            loanByBorrower.TryAdd(contract.Borrower.BorrowerName, loan.LoanId);
-            loanByFacility.TryAdd(contract.FacilityName, loan.LoanId);
-            if (!string.IsNullOrWhiteSpace(contract.CurrentTerms.SecurityMasterReference?.Symbol))
+            IndexLoanReference(loansByBorrower, contract.Borrower.BorrowerName, loan.LoanId);
+            IndexLoanReference(loansByFacility, contract.FacilityName, loan.LoanId);
+            IndexLoanReference(loansBySymbol, contract.CurrentTerms.SecurityMasterReference?.Symbol, loan.LoanId);
+        }
+
+        // Numbers this servicer has already used for a loan. A number is one more reference: it
+        // must agree with the row's other references like any of them.
+        var loansByServicerNumber = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        lock (_gate)
+        {
+            foreach (var known in _loanNumbers)
             {
-                loanBySymbol.TryAdd(contract.CurrentTerms.SecurityMasterReference.Symbol, loan.LoanId);
+                if (string.Equals(known.ServicerName.Trim(), request.ServicerName?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    contractByLoan.ContainsKey(known.LoanId))
+                {
+                    IndexLoanReference(loansByServicerNumber, known.ServicerLoanNumber, known.LoanId);
+                }
             }
         }
 
         foreach (var row in rows)
         {
             var rowIssues = new List<ServicerStatementValidationIssueDto>();
-            var loanId = ResolveLoanId(row, contractByLoan, loanBySymbol, loanByBorrower, loanByFacility);
+            var resolution = ResolveLoan(row, contractByLoan, loansBySymbol, loansByBorrower, loansByFacility, loansByServicerNumber);
+            var loanId = resolution.LoanId;
             var contract = loanId is Guid id && contractByLoan.TryGetValue(id, out var resolvedContract) ? resolvedContract : null;
             var status = row.Status;
 
             if (loanId is null)
             {
                 status = ServicerStatementRowStatus.Unmapped;
-                rowIssues.Add(Issue("servicer-statement.loan-unmapped", "Error", "Row does not resolve to a Direct Lending loan.", row.RowId, "loanId"));
+                rowIssues.Add(resolution.Outcome switch
+                {
+                    LoanResolutionOutcome.UnknownLoanId => Issue(
+                        "servicer-statement.loan-id-unknown",
+                        "Error",
+                        "Row names a loan id that is not a Direct Lending loan. Its other references were not used in its place.",
+                        row.RowId,
+                        "loanId"),
+                    LoanResolutionOutcome.Conflicting => Issue(
+                        "servicer-statement.loan-reference-conflict",
+                        "Error",
+                        $"Row references disagree about the loan ({resolution.Detail}). Correct the row so every reference names the same loan.",
+                        row.RowId,
+                        "loanId"),
+                    LoanResolutionOutcome.Ambiguous => Issue(
+                        "servicer-statement.loan-ambiguous",
+                        "Error",
+                        $"Row references match {resolution.CandidateCount} loans ({resolution.Detail}). Add the loan id, security symbol or facility name that singles one out.",
+                        row.RowId,
+                        "loanId"),
+                    _ => Issue("servicer-statement.loan-unmapped", "Error", "Row does not resolve to a Direct Lending loan.", row.RowId, "loanId")
+                });
+            }
+
+            else if (!string.IsNullOrWhiteSpace(row.SecuritySymbol) && !loansBySymbol.ContainsKey(row.SecuritySymbol.Trim()))
+            {
+                // The row resolved on its other references, but it names a security no loan
+                // carries. That is worth a reviewer's eye before the row is applied.
+                rowIssues.Add(Issue(
+                    "servicer-statement.security-symbol-unrecognised",
+                    "Warning",
+                    "Row names a security symbol no Direct Lending loan carries; it was matched on its other references.",
+                    row.RowId,
+                    "securitySymbol"));
             }
 
             if (row.StatementDate is DateOnly rowStatementDate && rowStatementDate != request.StatementDate)
@@ -138,174 +245,540 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             issues.AddRange(rowIssues);
         }
 
+        RefuseInconsistentServicerNumbers(mappedRows, issues, loansByServicerNumber);
+        RefuseRepeatedRowIds(mappedRows, issues);
+
         return BuildPreview(null, request, ComputeHash(request.RawPayload ?? JsonSerializer.Serialize(request.Rows ?? [], JsonOptions)), mappedRows, issues);
+    }
+
+    /// <summary>
+    /// A row is applied, and its outcome retained, by its row id. Two rows sharing an id could not
+    /// be told apart: applying one would mark both applied. Every row carrying a repeated id is
+    /// refused.
+    /// </summary>
+    private static void RefuseRepeatedRowIds(List<ServicerStatementRowDto> rows, List<ServicerStatementValidationIssueDto> issues)
+    {
+        var repeated = rows
+            .GroupBy(static row => row.RowId, StringComparer.Ordinal)
+            .Where(static group => group.Count() > 1)
+            .Select(static group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (!repeated.Contains(row.RowId))
+            {
+                continue;
+            }
+
+            var issue = Issue(
+                "servicer-statement.row-id-repeated",
+                "Error",
+                $"Row id '{row.RowId}' appears on more than one row. Each row needs its own id.",
+                row.RowId,
+                "rowId");
+            rows[index] = row with { Status = ServicerStatementRowStatus.Rejected, Issues = [.. row.Issues ?? [], issue] };
+            issues.Add(issue);
+        }
+    }
+
+    /// <summary>
+    /// A servicer loan number seen for the first time must name one loan within the file. Rows that
+    /// carry the same new number but identify different loans are refused, so the file cannot
+    /// establish the number for either.
+    /// </summary>
+    private static void RefuseInconsistentServicerNumbers(
+        List<ServicerStatementRowDto> rows,
+        List<ServicerStatementValidationIssueDto> issues,
+        IReadOnlyDictionary<string, HashSet<Guid>> knownNumbers)
+    {
+        var inconsistent = rows
+            .Where(row => row.LoanId.HasValue && !string.IsNullOrWhiteSpace(row.ServicerLoanNumber) && !knownNumbers.ContainsKey(row.ServicerLoanNumber.Trim()))
+            .GroupBy(static row => row.ServicerLoanNumber!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(static group => group.Select(static row => row.LoanId).Distinct().Count() > 1)
+            .SelectMany(static group => group.Select(static row => row.RowId))
+            .ToHashSet(StringComparer.Ordinal);
+        if (inconsistent.Count == 0)
+        {
+            return;
+        }
+
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (!inconsistent.Contains(row.RowId))
+            {
+                continue;
+            }
+
+            var issue = Issue(
+                "servicer-statement.servicer-loan-number-inconsistent",
+                "Error",
+                $"Servicer loan number '{row.ServicerLoanNumber!.Trim()}' appears on rows that identify different loans.",
+                row.RowId,
+                "servicerLoanNumber");
+            rows[index] = row with { Status = ServicerStatementRowStatus.Rejected, Issues = [.. row.Issues ?? [], issue] };
+            issues.Add(issue);
+        }
     }
 
     public async Task<ServicerStatementImportResultDto> ImportAsync(ServicerStatementImportRequestDto request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
-        var preview = await PreviewAsync(request, ct).ConfigureAwait(false);
-        if (preview.Issues.Any(IsHardIssue))
-        {
-            return new ServicerStatementImportResultDto(Guid.Empty, "Rejected", string.Empty, preview);
-        }
+        ArgumentNullException.ThrowIfNull(request);
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
 
-        var batch = await _directLendingService.CreateServicerReportBatchAsync(
-            ToServicerReportBatchRequest(request, preview),
-            metadata,
-            ct).ConfigureAwait(false);
-
-        var evidenceRoute = $"/api/loans/servicer-statements/{batch.ServicerReportBatchId:D}";
-        var rows = preview.Rows
-            .Select(row => row with { EvidenceRoute = $"{evidenceRoute}/rows#row-{Uri.EscapeDataString(row.RowId)}" })
-            .ToArray();
-        var imported = BuildPreview(batch.ServicerReportBatchId, request, preview.RawPayloadHash, rows, preview.Issues) with
+        // The duplicate check in the preview and the recording of the batch are one step, so two
+        // imports of the same file cannot both pass the check.
+        await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            Status = "Imported",
-            EvidenceRoute = evidenceRoute
-        };
-
-        lock (_gate)
-        {
-            _batches[batch.ServicerReportBatchId] = imported;
-            foreach (var row in rows)
+            var preview = await PreviewAsync(request, ct).ConfigureAwait(false);
+            if (preview.Issues.Any(IsHardIssue))
             {
-                _importedRowHashes.Add(row.RowHash);
+                return new ServicerStatementImportResultDto(Guid.Empty, "Rejected", string.Empty, preview);
             }
-        }
 
-        return new ServicerStatementImportResultDto(batch.ServicerReportBatchId, "Imported", evidenceRoute, imported);
+            var batch = await _directLendingService.CreateServicerReportBatchAsync(
+                ToServicerReportBatchRequest(request, preview),
+                metadata,
+                ct).ConfigureAwait(false);
+
+            var evidenceRoute = $"/api/loans/servicer-statements/{batch.ServicerReportBatchId:D}";
+            var rows = preview.Rows
+                .Select(row => row with { EvidenceRoute = $"{evidenceRoute}/rows#row-{Uri.EscapeDataString(row.RowId)}" })
+                .ToArray();
+            var imported = BuildPreview(batch.ServicerReportBatchId, request, preview.RawPayloadHash, rows, preview.Issues) with
+            {
+                Status = "Imported",
+                EvidenceRoute = evidenceRoute
+            };
+            var record = new ServicerStatementBatchRecord(imported, []);
+
+            // The first imported row to carry a servicer loan number establishes it for the loan
+            // the row identified by its other references.
+            ServicerLoanNumberDto[] established;
+            lock (_gate)
+            {
+                established = rows
+                    .Where(row => row.LoanId.HasValue && !string.IsNullOrWhiteSpace(row.ServicerLoanNumber) &&
+                                  !_loanNumbers.Any(known => ServicerStatementStateChanges.SameNumber(known, request.ServicerName, row.ServicerLoanNumber)))
+                    .GroupBy(static row => row.ServicerLoanNumber!.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .Select(group => new ServicerLoanNumberDto(
+                        (request.ServicerName ?? string.Empty).Trim(),
+                        group.Key,
+                        group.First().LoanId!.Value,
+                        batch.ServicerReportBatchId,
+                        group.First().RowId,
+                        batch.ReceivedAt))
+                    .ToArray();
+
+                // Recorded in memory before the store write: if the write fails the import is
+                // reported as failed, but these rows are still refused for the life of the process.
+                _batches[batch.ServicerReportBatchId] = record;
+                foreach (var row in rows)
+                {
+                    _importedRowHashes.Add(row.RowHash);
+                }
+
+                _loanNumbers.AddRange(established);
+            }
+
+            // The servicer report batch exists, so its history is retained even if the caller has
+            // gone away: losing it would let the same file be imported again after a restart.
+            await _store.SaveBatchAsync(record, established, CancellationToken.None).ConfigureAwait(false);
+            return new ServicerStatementImportResultDto(batch.ServicerReportBatchId, "Imported", evidenceRoute, imported);
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
     }
 
-    public Task<ServicerStatementPreviewDto?> GetBatchAsync(Guid batchId, CancellationToken ct = default)
+    public async Task<ServicerStatementPreviewDto?> GetBatchAsync(Guid batchId, CancellationToken ct = default)
     {
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
         lock (_gate)
         {
-            return Task.FromResult(_batches.TryGetValue(batchId, out var batch) ? batch : null);
+            return _batches.TryGetValue(batchId, out var record) ? Present(record) : null;
         }
     }
 
-    public Task<IReadOnlyList<ServicerStatementRowDto>> GetRowsAsync(Guid batchId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ServicerStatementRowDto>> GetRowsAsync(Guid batchId, CancellationToken ct = default)
     {
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
         lock (_gate)
         {
-            return Task.FromResult<IReadOnlyList<ServicerStatementRowDto>>(_batches.TryGetValue(batchId, out var batch) ? batch.Rows : []);
+            return _batches.TryGetValue(batchId, out var record) ? Present(record).Rows : [];
         }
     }
 
-    public Task<IReadOnlyList<ServicerStatementPreviewDto>> ListBatchesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<ServicerStatementPreviewDto>> ListBatchesAsync(CancellationToken ct = default)
     {
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
         lock (_gate)
         {
-            return Task.FromResult<IReadOnlyList<ServicerStatementPreviewDto>>(_batches.Values.OrderByDescending(static batch => batch.StatementDate).ThenBy(static batch => batch.ServicerName, StringComparer.OrdinalIgnoreCase).ToArray());
+            return _batches.Values
+                .Select(Present)
+                .OrderByDescending(static batch => batch.StatementDate)
+                .ThenBy(static batch => batch.ServicerName, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
         }
+    }
+
+    public async Task<IReadOnlyList<ServicerLoanNumberDto>> ListServicerLoanNumbersAsync(CancellationToken ct = default)
+    {
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
+        lock (_gate)
+        {
+            return _loanNumbers
+                .OrderBy(static known => known.ServicerName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static known => known.ServicerLoanNumber, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+    }
+
+    public async Task<bool> RemoveServicerLoanNumberAsync(string servicerName, string servicerLoanNumber, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(servicerName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(servicerLoanNumber);
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
+        await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var removed = await _store.RemoveLoanNumberAsync(servicerName, servicerLoanNumber, ct).ConfigureAwait(false);
+            ServicerStatementBatchRecord[] affected;
+            lock (_gate)
+            {
+                _loanNumbers.RemoveAll(known => ServicerStatementStateChanges.SameNumber(known, servicerName, servicerLoanNumber));
+
+                // A number is removed because it named the wrong loan. Rows already imported under
+                // it still point at that loan, so the ones not yet applied are held back.
+                affected = !removed
+                    ? []
+                    : _batches.Values
+                        .Where(record => string.Equals(record.Batch.ServicerName?.Trim(), servicerName.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                                         record.Batch.Rows.Any(row => CarriesRemovedNumber(row, servicerLoanNumber)))
+                        .ToArray();
+            }
+
+            foreach (var record in affected)
+            {
+                var added = new List<ServicerStatementValidationIssueDto>();
+                var rows = record.Batch.Rows
+                    .Select(row =>
+                    {
+                        if (!CarriesRemovedNumber(row, servicerLoanNumber))
+                        {
+                            return row;
+                        }
+
+                        var issue = Issue(
+                            "servicer-statement.loan-number-removed",
+                            "Error",
+                            $"Servicer loan number '{row.ServicerLoanNumber!.Trim()}' was removed after this row was imported. The loan it was matched to may be wrong; import the row again to apply it.",
+                            row.RowId,
+                            "servicerLoanNumber");
+                        added.Add(issue);
+                        return row with { Status = ServicerStatementRowStatus.Rejected, Issues = [.. row.Issues ?? [], issue] };
+                    })
+                    .ToArray();
+                await RetainAsync(
+                    record with
+                    {
+                        Batch = record.Batch with
+                        {
+                            Rows = rows,
+                            Issues = [.. record.Batch.Issues, .. added],
+                            Status = "ReviewRequired",
+                            ReadyToApplyRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.ReadyToApply)
+                        }
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return removed;
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
+
+        static bool CarriesRemovedNumber(ServicerStatementRowDto row, string number)
+            => row.Status is ServicerStatementRowStatus.ReadyToApply or ServicerStatementRowStatus.Mapped &&
+               string.Equals(row.ServicerLoanNumber?.Trim(), number.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<ServicerStatementPreviewDto?> ResolveApplyOutcomeAsync(
+        Guid batchId,
+        string rowId,
+        bool wasApplied,
+        string resolvedBy,
+        string note,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rowId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(resolvedBy);
+        ArgumentException.ThrowIfNullOrWhiteSpace(note);
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
+        await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ServicerStatementBatchRecord? record;
+            lock (_gate)
+            {
+                _batches.TryGetValue(batchId, out record);
+            }
+
+            var open = record?.ApplyAttempts.Where(attempt => attempt.Applied is null && attempt.RowId == rowId).ToArray() ?? [];
+            if (record is null || open.Length == 0)
+            {
+                return null;
+            }
+
+            // The operator has looked at the loan and states what happened. The statement, who made
+            // it and when are retained on the attempt; nothing is sent to loan servicing.
+            var resolvedAt = DateTimeOffset.UtcNow;
+            var attempts = record.ApplyAttempts
+                .Select(attempt => open.Contains(attempt)
+                    ? attempt with
+                    {
+                        CompletedAtUtc = resolvedAt,
+                        Applied = wasApplied,
+                        ResolvedBy = resolvedBy.Trim(),
+                        ResolutionNote = note.Trim()
+                    }
+                    : attempt)
+                .ToArray();
+            var rows = wasApplied
+                ? record.Batch.Rows.Select(row => row.RowId == rowId ? row with { Status = ServicerStatementRowStatus.Applied } : row).ToArray()
+                : record.Batch.Rows;
+            record = new ServicerStatementBatchRecord(
+                record.Batch with
+                {
+                    Rows = rows,
+                    AppliedRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.Applied),
+                    ReadyToApplyRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.ReadyToApply)
+                },
+                attempts);
+            await RetainAsync(record, CancellationToken.None).ConfigureAwait(false);
+            return Present(record);
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The batch as an operator should see it: a row whose application was started and never
+    /// completed carries an error saying so, which also keeps it from being applied again.
+    /// </summary>
+    private static ServicerStatementPreviewDto Present(ServicerStatementBatchRecord record)
+    {
+        var unknown = record.ApplyAttempts
+            .Where(static attempt => attempt.Applied is null)
+            .Select(static attempt => attempt.RowId)
+            .ToHashSet(StringComparer.Ordinal);
+        if (unknown.Count == 0)
+        {
+            return record.Batch;
+        }
+
+        var added = new List<ServicerStatementValidationIssueDto>();
+        var rows = record.Batch.Rows
+            .Select(row =>
+            {
+                if (!unknown.Contains(row.RowId) || row.Status == ServicerStatementRowStatus.Applied)
+                {
+                    return row;
+                }
+
+                var issue = Issue(
+                    ApplyOutcomeUnknownCode,
+                    "Error",
+                    "Applying this row was started and no outcome was recorded. Check the loan's servicing history, then record what it shows; until then the row will not be applied again.",
+                    row.RowId);
+                added.Add(issue);
+                return row with { Issues = [.. row.Issues ?? [], issue] };
+            })
+            .ToArray();
+        return added.Count == 0
+            ? record.Batch
+            : record.Batch with { Rows = rows, Issues = [.. record.Batch.Issues, .. added], Status = "ReviewRequired" };
     }
 
     public async Task<ServicerStatementApplyResultDto> ApplyAsync(Guid batchId, ServicerStatementApplyRequestDto request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ServicerStatementPreviewDto? batch;
-        lock (_gate)
-        {
-            _batches.TryGetValue(batchId, out batch);
-        }
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
 
-        if (batch is null)
+        // One apply at a time. A second request for the same row waits here and then finds the row
+        // already applied, instead of sending the servicing command a second time.
+        await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            return new ServicerStatementApplyResultDto(batchId, request.RowIds.Count, 0, request.RowIds.Count, [], [Issue("servicer-statement.batch-not-found", "Error", "Servicer statement batch was not found.")], "NotFound");
-        }
-
-        var selected = request.RowIds.Count == 0
-            ? batch.Rows.Where(static row => row.Status == ServicerStatementRowStatus.ReadyToApply).ToArray()
-            : batch.Rows.Where(row => request.RowIds.Contains(row.RowId, StringComparer.Ordinal)).ToArray();
-        var orderedSelected = selected
-            .Select((row, index) => (
-                Row: row,
-                Index: index,
-                Mode: request.DefaultMode ?? row.SuggestedApplyMode ?? InferApplyMode(row)))
-            .OrderBy(static item => item.Mode == ServicerStatementApplyMode.ChargePenalty ? 0 : 1)
-            .ThenBy(static item => item.Index)
-            .ToArray();
-        var issues = new List<ServicerStatementValidationIssueDto>();
-        var applied = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var selectedRow in orderedSelected)
-        {
-            var row = selectedRow.Row;
-            var mode = selectedRow.Mode;
-            ct.ThrowIfCancellationRequested();
-            if (row.LoanId is not Guid loanId)
+            ServicerStatementBatchRecord? record;
+            lock (_gate)
             {
-                issues.Add(Issue("servicer-statement.apply-unmapped", "Error", "Cannot apply an unmapped row.", row.RowId, "loanId"));
-                continue;
+                _batches.TryGetValue(batchId, out record);
             }
 
-            if (row.Issues?.Any(IsHardIssue) == true || row.Status is ServicerStatementRowStatus.Unmapped or ServicerStatementRowStatus.Duplicate or ServicerStatementRowStatus.Rejected)
+            if (record is null)
             {
-                issues.Add(Issue("servicer-statement.apply-blocked", "Error", "Cannot apply a row with hard validation issues.", row.RowId));
-                continue;
+                return new ServicerStatementApplyResultDto(batchId, request.RowIds.Count, 0, request.RowIds.Count, [], [Issue("servicer-statement.batch-not-found", "Error", "Servicer statement batch was not found.")], "NotFound");
             }
 
-            try
+            var batch = Present(record);
+            var selected = request.RowIds.Count == 0
+                ? batch.Rows.Where(static row => row.Status == ServicerStatementRowStatus.ReadyToApply && row.Issues?.Any(IsHardIssue) != true).ToArray()
+                : batch.Rows.Where(row => request.RowIds.Contains(row.RowId, StringComparer.Ordinal)).ToArray();
+            var orderedSelected = selected
+                .Select((row, index) => (
+                    Row: row,
+                    Index: index,
+                    Mode: request.DefaultMode ?? row.SuggestedApplyMode ?? InferApplyMode(row)))
+                .OrderBy(static item => item.Mode == ServicerStatementApplyMode.ChargePenalty ? 0 : 1)
+                .ThenBy(static item => item.Index)
+                .ToArray();
+            var issues = new List<ServicerStatementValidationIssueDto>();
+            var appliedNow = 0;
+
+            foreach (var selectedRow in orderedSelected)
             {
-                var result = mode switch
+                var row = selectedRow.Row;
+                var mode = selectedRow.Mode;
+                ct.ThrowIfCancellationRequested();
+                if (row.Status == ServicerStatementRowStatus.Applied)
                 {
-                    ServicerStatementApplyMode.ApplyPrincipalPayment => await _directLendingService.ApplyPrincipalPaymentAsync(
-                        loanId,
-                        new ApplyPrincipalPaymentRequest(row.PrincipalAmount ?? row.GrossAmount ?? 0m, row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate, row.ExternalRef),
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    ServicerStatementApplyMode.ApplyMixedPayment => await _directLendingService.ApplyMixedPaymentAsync(
-                        loanId,
-                        new ApplyMixedPaymentRequest(
-                            row.GrossAmount ?? 0m,
-                            row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate,
-                            new PaymentBreakdownDto(row.InterestAmount ?? 0m, 0m, row.FeeAmount ?? 0m, row.PenaltyAmount ?? 0m, row.PrincipalAmount ?? 0m),
-                            row.ExternalRef),
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    ServicerStatementApplyMode.AssessFee => await _directLendingService.AssessFeeAsync(
-                        loanId,
-                        new AssessFeeRequest("Servicer fee", row.FeeAmount ?? row.GrossAmount ?? 0m, row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate, row.ExternalRef),
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    ServicerStatementApplyMode.ChargePenalty => await ChargeContractualPrepaymentPenaltyAsync(
-                        loanId,
-                        row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate,
-                        row.ExternalRef,
-                        metadata,
-                        ct).ConfigureAwait(false),
-                    _ => null
-                };
+                    issues.Add(Issue("servicer-statement.apply-already-applied", "Warning", "This row has already been applied and was not applied again.", row.RowId));
+                    continue;
+                }
 
-                if (result is null)
+                if (row.LoanId is not Guid loanId)
+                {
+                    issues.Add(Issue("servicer-statement.apply-unmapped", "Error", "Cannot apply an unmapped row.", row.RowId, "loanId"));
+                    continue;
+                }
+
+                if (row.Issues?.Any(static issue => issue.IssueCode == ApplyOutcomeUnknownCode) == true)
+                {
+                    issues.Add(Issue(ApplyOutcomeUnknownCode, "Error", "An earlier attempt to apply this row has no recorded outcome. It was not applied again.", row.RowId));
+                    continue;
+                }
+
+                if (row.Issues?.Any(IsHardIssue) == true || row.Status != ServicerStatementRowStatus.ReadyToApply)
+                {
+                    issues.Add(Issue("servicer-statement.apply-blocked", "Error", "Only a row that is ready to apply, with no validation errors, can be applied.", row.RowId));
+                    continue;
+                }
+
+                if (mode is not (ServicerStatementApplyMode.ApplyPrincipalPayment or ServicerStatementApplyMode.ApplyMixedPayment
+                    or ServicerStatementApplyMode.AssessFee or ServicerStatementApplyMode.ChargePenalty))
                 {
                     issues.Add(Issue("servicer-statement.apply-mode-unsupported", "Warning", $"Apply mode '{mode}' is retained as evidence only in this slice.", row.RowId));
                     continue;
                 }
 
-                applied.Add(row.RowId);
-            }
-            catch (DirectLendingCommandException ex)
-            {
-                issues.Add(Issue("servicer-statement.apply-command-failed", "Error", ex.Message, row.RowId));
-            }
-        }
+                // The attempt is retained before the command is sent. If the process stops, or the
+                // call ends without saying whether the loan changed, the attempt stays open and the
+                // row is not applied again.
+                var attempt = new ServicerStatementApplyAttempt(row.RowId, mode, DateTimeOffset.UtcNow);
+                record = record with { ApplyAttempts = [.. record.ApplyAttempts, attempt] };
+                await RetainAsync(record, ct).ConfigureAwait(false);
 
-        var rows = batch.Rows
-            .Select(row => applied.Contains(row.RowId) ? row with { Status = ServicerStatementRowStatus.Applied } : row)
-            .ToArray();
-        var updated = batch with
+                bool applied;
+                string? failure = null;
+                try
+                {
+                    var result = mode switch
+                    {
+                        ServicerStatementApplyMode.ApplyPrincipalPayment => await _directLendingService.ApplyPrincipalPaymentAsync(
+                            loanId,
+                            new ApplyPrincipalPaymentRequest(row.PrincipalAmount ?? row.GrossAmount ?? 0m, row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate, row.ExternalRef),
+                            metadata,
+                            ct).ConfigureAwait(false),
+                        ServicerStatementApplyMode.ApplyMixedPayment => await _directLendingService.ApplyMixedPaymentAsync(
+                            loanId,
+                            new ApplyMixedPaymentRequest(
+                                row.GrossAmount ?? 0m,
+                                row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate,
+                                new PaymentBreakdownDto(row.InterestAmount ?? 0m, 0m, row.FeeAmount ?? 0m, row.PenaltyAmount ?? 0m, row.PrincipalAmount ?? 0m),
+                                row.ExternalRef),
+                            metadata,
+                            ct).ConfigureAwait(false),
+                        ServicerStatementApplyMode.AssessFee => await _directLendingService.AssessFeeAsync(
+                            loanId,
+                            new AssessFeeRequest("Servicer fee", row.FeeAmount ?? row.GrossAmount ?? 0m, row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate, row.ExternalRef),
+                            metadata,
+                            ct).ConfigureAwait(false),
+                        _ => await ChargeContractualPrepaymentPenaltyAsync(
+                            loanId,
+                            row.EffectiveDate ?? row.StatementDate ?? batch.StatementDate,
+                            row.ExternalRef,
+                            metadata,
+                            ct).ConfigureAwait(false)
+                    };
+
+                    // A null result is the service saying the loan was not found: nothing changed.
+                    applied = result is not null;
+                    if (!applied)
+                    {
+                        failure = "The loan's servicing state was not found.";
+                        issues.Add(Issue("servicer-statement.apply-command-failed", "Error", failure, row.RowId));
+                    }
+                }
+                catch (DirectLendingCommandException ex)
+                {
+                    // The command was refused: a definite outcome, and the loan did not change.
+                    applied = false;
+                    failure = ex.Message;
+                    issues.Add(Issue("servicer-statement.apply-command-failed", "Error", ex.Message, row.RowId));
+                }
+
+                var completed = attempt with { CompletedAtUtc = DateTimeOffset.UtcNow, Applied = applied, FailureMessage = failure };
+                var rows = applied
+                    ? record.Batch.Rows.Select(existing => existing.RowId == row.RowId ? existing with { Status = ServicerStatementRowStatus.Applied } : existing).ToArray()
+                    : record.Batch.Rows;
+                record = new ServicerStatementBatchRecord(
+                    record.Batch with
+                    {
+                        Rows = rows,
+                        AppliedRowCount = rows.Count(static existing => existing.Status == ServicerStatementRowStatus.Applied),
+                        ReadyToApplyRowCount = rows.Count(static existing => existing.Status == ServicerStatementRowStatus.ReadyToApply)
+                    },
+                    [.. record.ApplyAttempts.Where(existing => !ReferenceEquals(existing, attempt)), completed]);
+
+                // The outcome is known; it is retained even if the caller has since gone away.
+                await RetainAsync(record, CancellationToken.None).ConfigureAwait(false);
+                if (applied)
+                {
+                    appliedNow++;
+                }
+            }
+
+            if (issues.Any(IsHardIssue) || appliedNow > 0)
+            {
+                record = record with { Batch = record.Batch with { Status = issues.Any(IsHardIssue) ? "ReviewRequired" : "Applied" } };
+                await RetainAsync(record, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            var presented = Present(record);
+            return new ServicerStatementApplyResultDto(batchId, selected.Length, appliedNow, selected.Length - appliedNow, presented.Rows, issues, presented.Status);
+        }
+        finally
         {
-            Rows = rows,
-            AppliedRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.Applied),
-            Status = issues.Any(IsHardIssue) ? "ReviewRequired" : "Applied"
-        };
+            _mutationGate.Release();
+        }
+    }
+
+    /// <summary>Retains the batch in the store first, then in memory, so memory never runs ahead of what is durable.</summary>
+    private async Task RetainAsync(ServicerStatementBatchRecord record, CancellationToken ct)
+    {
+        await _store.SaveBatchAsync(record, [], ct).ConfigureAwait(false);
         lock (_gate)
         {
-            _batches[batchId] = updated;
+            _batches[record.Batch.BatchId!.Value] = record;
         }
-
-        return new ServicerStatementApplyResultDto(batchId, selected.Length, applied.Count, selected.Length - applied.Count, rows, issues, updated.Status);
     }
 
     private async Task<LoanServicingStateDto?> ChargeContractualPrepaymentPenaltyAsync(
@@ -414,21 +887,37 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
 
     private static ServicerStatementRowDto NormalizeRow(ServicerStatementImportRequestDto request, ServicerStatementRowDto row, int rowNumber)
     {
-        var rawPayload = string.IsNullOrWhiteSpace(row.RawPayloadJson)
-            ? JsonSerializer.Serialize(row, JsonOptions)
-            : row.RawPayloadJson;
-        return row with
+        var normalized = row with
         {
             Kind = request.Kind == ServicerStatementKind.Mixed ? row.Kind : request.Kind,
             RowNumber = row.RowNumber > 0 ? row.RowNumber : rowNumber,
             RowId = string.IsNullOrWhiteSpace(row.RowId) ? rowNumber.ToString(CultureInfo.InvariantCulture) : row.RowId,
-            Status = row.Status == ServicerStatementRowStatus.Applied ? row.Status : ServicerStatementRowStatus.Mapped,
+            // A supplied row says what the servicer reported. Whether it was imported or applied
+            // is this service's record alone, so a status sent with the row is not carried over.
+            Status = ServicerStatementRowStatus.Mapped,
             StatementDate = row.StatementDate ?? request.StatementDate,
             FundAccountId = row.FundAccountId ?? request.FundAccountId,
             CashAccountId = row.CashAccountId ?? request.CashAccountId,
-            RowHash = string.IsNullOrWhiteSpace(row.RowHash) ? ComputeHash(rawPayload) : row.RowHash,
-            RawPayloadJson = rawPayload,
-            Issues = row.Issues ?? []
+            Issues = []
+        };
+
+        // The hash is what stops a second import, so it is derived here from what the row says and
+        // never taken from the request: the same remittance sent again with a different hash, row
+        // number or presentation field is still the same remittance.
+        var identity = normalized with
+        {
+            RowNumber = 0,
+            RowHash = string.Empty,
+            RawPayloadJson = string.Empty,
+            LoanId = null,
+            SecurityId = null,
+            SuggestedApplyMode = null,
+            EvidenceRoute = null
+        };
+        return normalized with
+        {
+            RowHash = ComputeHash(JsonSerializer.Serialize(identity, JsonOptions)),
+            RawPayloadJson = string.IsNullOrWhiteSpace(row.RawPayloadJson) ? JsonSerializer.Serialize(row, JsonOptions) : row.RawPayloadJson
         };
     }
 
@@ -523,25 +1012,100 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             transactionLines);
     }
 
-    private static Guid? ResolveLoanId(ServicerStatementRowDto row, IReadOnlyDictionary<Guid, LoanContractDetailDto> contractByLoan, IReadOnlyDictionary<string, Guid> loanBySymbol, IReadOnlyDictionary<string, Guid> loanByBorrower, IReadOnlyDictionary<string, Guid> loanByFacility)
+    private enum LoanResolutionOutcome
     {
-        if (row.LoanId is Guid rowLoanId && contractByLoan.ContainsKey(rowLoanId))
+        Resolved,
+        Unmapped,
+        UnknownLoanId,
+        Conflicting,
+        Ambiguous
+    }
+
+    private readonly record struct LoanResolution(LoanResolutionOutcome Outcome, Guid? LoanId, int CandidateCount, string? Detail);
+
+    private static void IndexLoanReference(Dictionary<string, HashSet<Guid>> index, string? reference, Guid loanId)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
         {
-            return rowLoanId;
+            return;
         }
-        if (!string.IsNullOrWhiteSpace(row.SecuritySymbol) && loanBySymbol.TryGetValue(row.SecuritySymbol, out var symbolLoanId))
+
+        var key = reference.Trim();
+        if (!index.TryGetValue(key, out var loans))
         {
-            return symbolLoanId;
+            index[key] = loans = [];
         }
-        if (!string.IsNullOrWhiteSpace(row.BorrowerReference) && loanByBorrower.TryGetValue(row.BorrowerReference, out var borrowerLoanId))
+
+        loans.Add(loanId);
+    }
+
+    /// <summary>
+    /// Identifies the loan a servicer row belongs to from every reference the row supplies.
+    /// <para>
+    /// A row resolves only when the references that match any loan agree on exactly one. A row
+    /// whose references name different loans, or whose only matching reference is shared by
+    /// several loans (a borrower with two facilities), is left unresolved so that no payment,
+    /// fee or penalty can be applied to a loan the servicer did not single out. A reference that
+    /// matches no loan says nothing either way, except an explicit loan id, which is never
+    /// replaced by a weaker reference.
+    /// </para>
+    /// </summary>
+    private static LoanResolution ResolveLoan(
+        ServicerStatementRowDto row,
+        IReadOnlyDictionary<Guid, LoanContractDetailDto> contractByLoan,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansBySymbol,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByBorrower,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByFacility,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByServicerNumber)
+    {
+        HashSet<Guid>? candidates = null;
+        var matched = new List<string>(4);
+
+        if (row.LoanId is Guid rowLoanId)
         {
-            return borrowerLoanId;
+            if (!contractByLoan.ContainsKey(rowLoanId))
+            {
+                return new LoanResolution(LoanResolutionOutcome.UnknownLoanId, null, 0, null);
+            }
+
+            candidates = [rowLoanId];
+            matched.Add("loan id");
         }
-        if (!string.IsNullOrWhiteSpace(row.ExternalLoanReference) && loanByFacility.TryGetValue(row.ExternalLoanReference, out var facilityLoanId))
+
+        if (!Narrow(loansBySymbol, row.SecuritySymbol, "security symbol") ||
+            !Narrow(loansByBorrower, row.BorrowerReference, "borrower") ||
+            !Narrow(loansByFacility, row.ExternalLoanReference, "facility") ||
+            !Narrow(loansByServicerNumber, row.ServicerLoanNumber, "servicer loan number"))
         {
-            return facilityLoanId;
+            return new LoanResolution(LoanResolutionOutcome.Conflicting, null, 0, string.Join(", ", matched));
         }
-        return null;
+
+        if (candidates is null)
+        {
+            return new LoanResolution(LoanResolutionOutcome.Unmapped, null, 0, null);
+        }
+
+        return candidates.Count == 1
+            ? new LoanResolution(LoanResolutionOutcome.Resolved, candidates.Single(), 1, null)
+            : new LoanResolution(LoanResolutionOutcome.Ambiguous, null, candidates.Count, string.Join(", ", matched));
+
+        bool Narrow(IReadOnlyDictionary<string, HashSet<Guid>> index, string? reference, string label)
+        {
+            if (string.IsNullOrWhiteSpace(reference) || !index.TryGetValue(reference.Trim(), out var loans))
+            {
+                return true;
+            }
+
+            matched.Add(label);
+            if (candidates is null)
+            {
+                candidates = [.. loans];
+                return true;
+            }
+
+            candidates.IntersectWith(loans);
+            return candidates.Count > 0;
+        }
     }
 
     private static ServicerStatementApplyMode InferApplyMode(ServicerStatementRowDto row)

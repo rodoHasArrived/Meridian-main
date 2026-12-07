@@ -212,12 +212,14 @@
       "docLabel": "Portfolio — Cash Ladder",
       "waitForText": "Cash Ladder",
       "requiredApiRoutes": [
-        "/api/portfolio/cash-ladder"
+        "/api/portfolio/cash-ladder",
+        "/api/workstation/reconciliation/cash-transfers"
       ],
       "waitForTexts": [
         "Projected cash by bucket",
         "Contributing flows",
-        "Scenario semantics"
+        "Scenario semantics",
+        "Cash in transit between accounts"
       ]
     },
     {

@@ -218,6 +218,118 @@ Expected result: one entry per provider and account the caller's tenant owns, ea
 per reported currency. A date that is not `yyyy-MM-dd`, or a start after the end, returns `400`.
 Evidence imported for a fund account the caller does not own is never returned.
 
+## Trace Transfers Between A Fund's Own Accounts
+
+The Cash Ladder (`/portfolio/cash-ladder`) ends with **Cash in transit between accounts**. It pairs
+the outflow one institution reported with the inflow another reported, for transfers between
+accounts of the same fund: a bank wire to a broker, a broker withdrawal to the bank, or a journal
+between two brokers.
+
+Use it at a period end. A wire sent on the last day and credited on the first day of the next
+period is in neither account's closing balance, so adding the balances understates the fund's cash
+by that amount.
+
+1. Sync the brokerage accounts, or import their activity statements (Alpaca activity or IB Flex).
+   Broker deposits, withdrawals, cash transfers, ACATS cash and cash journals are the movements the
+   trace starts from. A broker event retained by both a sync and a statement is counted once.
+2. Keep bank lines current for the bank accounts (bank feed, Plaid sync, upload or a bank statement
+   import).
+3. Set **As of** to the period end and choose **Apply date**. With no date the position is stated
+   at today.
+4. Read **In transit** per currency. Then work the rows that are not **Both sides reported**
+   against the source statements.
+
+How to read it:
+
+- **In transit** is confirmed by both institutions: out of one account on or before the date, into
+  the other after it. **Received before sent** is the reverse; adding balances counts it twice.
+- **Sent / Received, other side not seen** are one-sided observations. They are not added to
+  **In transit**. The other side may be an investor, a vendor or an account Meridian does not
+  observe.
+- **Waiting for the other statement** means another account of the fund has no evidence yet for
+  the days in which the other side could appear. Import that account's next statement and reload.
+- **Several possible matches** means more than one movement fits and nothing was paired. That
+  includes a sending account with two debits of the same amount when only one credit arrived: the
+  bank does not say which debit was the transfer. Compare references on the source statements.
+- **Other side not in these accounts** also names accounts that could not be checked because they
+  have no cash evidence, or none in the last 60 days.
+- **What pairs.** Same fund, same currency, exactly equal amount, booking dates within the window
+  (5 days unless `windowDays` is given), and at least one side typed as a transfer by its
+  institution. Two bank lines never pair with each other, because a bank does not say which lines
+  are transfers to the holder's own accounts. A transfer credited net of a wire fee does not pair;
+  it shows as two one-sided rows.
+- **No currency stated** movements are counted and left out. They are never assumed to be in the
+  account's currency.
+- **Nothing is posted.** A pairing is evidence for review. It creates no journal, no break and no
+  reconciliation decision. The trace uses everything retained today, including statements that
+  arrived after the as-of date.
+
+- **Live sync types.** A synced broker row is a transfer only when its type is a cash deposit,
+  withdrawal, transfer, ACATS cash or cash journal (Alpaca codes `CSD`, `CSW`, `TRANS`, `ACATC`,
+  `JNL`, `JNLC`). Interest, dividends, fees and any row naming a security are never transfers.
+
+To work a transfer that is not **Both sides reported**, choose **Raise case** on its row. That adds
+it to the reconciliation queue, where it is assigned, reviewed and resolved like any other case:
+
+| Row status | Case category |
+|---|---|
+| In transit, Received before sent | Timing mismatch, for the as-of date shown |
+| Several possible matches | Partial match |
+| Waiting for the other statement | Missing external statement coverage |
+| Other side not in these accounts | Missing cash coverage |
+
+Raising a case posts and adjusts nothing. Choosing **Raise case** again for the same transfer finds
+the existing case. An in-transit case belongs to its as-of date; the same wire viewed at an earlier
+period end is a separate case. The case records who raised it and the matching window used.
+
+These cases name external accounts, not a ledger book or accounting period, so the queue's
+closed-period lock does not apply to them. A case is not withdrawn automatically if the transfer
+later completes; resolve it in the queue.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/cash-transfers?asOf=2026-06-30&windowDays=5" -WebSession $operatorSession
+```
+
+Expected result: one row per traced transfer, one position per fund and currency, and one coverage
+row per account the caller's tenant owns. `asOf` must be `yyyy-MM-dd`, `windowDays` 1 to 30 and
+`lookbackDays` 1 to 366 (default 60); anything else returns `400`. Accounts and evidence of a fund
+the caller does not own are never read or returned.
+
+## Servicer Statements: Imported Once, Applied Once
+
+Servicer statement batches, the outcome of every attempt to apply a row, and servicer loan numbers
+are kept in `direct-lending/servicer-statement-batches.json` under the workstation data directory.
+They survive a restart.
+
+- **A file is imported once.** A row already imported is refused as a duplicate, including after a
+  restart. A CSV row is recognised by its text; a row sent as JSON by what it says, whatever hash
+  or status accompanies it. Two rows sharing a row id are both refused.
+- **A row is applied once.** Only a row that is ready to apply, with no validation errors, can be
+  applied. Naming an applied row again does nothing and says so.
+- **Outcome not recorded.** Meridian records that it is about to apply a row before it sends the
+  servicing command. If the host stops in between, the row shows *Applying this row was started and
+  no outcome was recorded* and is never applied again automatically. Check the loan's servicing
+  history, then record what it shows (below). If the payment is there the row becomes applied. If
+  it is not, the row can be applied again. Recording the outcome sends nothing to loan servicing.
+- **History that cannot be read is an error.** If the file is damaged, servicer imports and applies
+  fail until it is repaired or restored. They do not start from an empty history.
+- **Servicer loan numbers.** The first imported row that carries a `servicerLoanNumber` and
+  identifies its loan by another reference establishes that number for the loan, for that servicer.
+  Later rows may be identified by the number alone. A number that disagrees with a row's other
+  references refuses the row.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers" -WebSession $operatorSession
+Invoke-RestMethod -Method Delete "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers?servicer=Northwind%20Servicer&number=SVC-000123" -WebSession $operatorSession
+Invoke-RestMethod -Method Post "$meridianBaseUrl/api/loans/servicer-statements/$batchId/rows/REM-1/apply-outcome" -WebSession $operatorSession -ContentType "application/json" -Body '{"wasApplied":true,"note":"Loan cash history shows the 30 April payment."}'
+```
+
+Expected result: the list shows each number with the batch and row that established it. Remove a
+number established for the wrong loan; the next imported row that carries it establishes it again,
+and rows already imported under it that are not yet applied are held back with an error. The
+apply-outcome call needs a note, records who made it, and returns `404` when the row has no open
+attempt.
+
 ## Mandatory Checks
 
 - Confirm provider/provider-connection state is current.

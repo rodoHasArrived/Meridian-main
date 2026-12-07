@@ -11,6 +11,9 @@ import type { PortfolioCashLadder } from "@/types/portfolio-cash-ladder.types";
 
 vi.mock("@/lib/api/portfolio-cash-ladder.api", () => ({ getPortfolioCashLadder: vi.fn() }));
 vi.mock("@/lib/api", () => ({ getAssetOperations: vi.fn() }));
+// The cash-in-transit panel on this screen loads on its own; its behavior is covered in
+// cash-ladder-screen.cash-in-transit.test.tsx.
+vi.mock("@/lib/api/cash-transfers.api", () => ({ getCashTransferTrace: () => new Promise(() => {}) }));
 const getLadder = vi.mocked(getPortfolioCashLadder);
 const getOperations = vi.mocked(getAssetOperations);
 afterEach(() => vi.resetAllMocks());
