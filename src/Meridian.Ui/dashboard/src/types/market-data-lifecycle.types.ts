@@ -1,0 +1,139 @@
+/**
+ * Market-data lifecycle read models.
+ *
+ * Mirrors `/api/storage/lifecycle/*` in `Meridian.Ui.Shared.Endpoints.StorageLifecycleEndpoints`.
+ * That group serializes with camelCase names and a string-enum converter, so decisions,
+ * authorities and coverage statuses arrive as their C# member names. `DateOnly` values arrive
+ * as `yyyy-MM-dd` strings.
+ */
+
+/** `MarketDataRetentionPolicyAuthority`: where the retention period an assessment applies came from. */
+export type MarketDataRetentionPolicyAuthority =
+  | "HostConfiguration"
+  | "MaintenanceScheduleOverride"
+  | "ImplicitDefault"
+  | "OperatorWhatIf";
+
+/** `MarketDataDispositionDecision`: whether retention may dispose of one expired file. */
+export type MarketDataDispositionDecision =
+  | "Eligible"
+  | "BlockedByPreservationHold"
+  | "BlockedByRetainedDependency"
+  | "BlockedByIncompleteCoverage"
+  | "BlockedByUnreadableHoldRegister"
+  | "BlockedByUnidentifiedScope";
+
+export type MarketDataDependencyCoverageStatus = "Complete" | "Unavailable";
+
+export interface MarketDataRetentionPolicyBasis {
+  retentionDays: number;
+  authority: MarketDataRetentionPolicyAuthority;
+  explanation: string;
+}
+
+export interface MarketDataDependencyCoverageReport {
+  sourceName: string;
+  status: MarketDataDependencyCoverageStatus;
+  dependencyCount: number;
+  detail: string | null;
+}
+
+export interface MarketDataPartitionScope {
+  symbol: string | null;
+  eventType: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+}
+
+export interface MarketDataDispositionItem {
+  relativePath: string;
+  sizeBytes: number;
+  lastWriteUtc: string;
+  scope: MarketDataPartitionScope;
+  decision: MarketDataDispositionDecision;
+  blockingReferences: string[];
+  explanation: string;
+  fileFingerprint: string;
+}
+
+/** `GET /api/storage/lifecycle/disposition-preview`. Read-only: nothing is deleted. */
+export interface MarketDataDispositionPreview {
+  generatedAtUtc: string;
+  policy: MarketDataRetentionPolicyBasis;
+  cutoffUtc: string;
+  holdRevision: number | null;
+  holdRegisterProblem: string | null;
+  activeHoldCount: number;
+  coverage: MarketDataDependencyCoverageReport[];
+  dependencyCoverageComplete: boolean;
+  basisFingerprint: string;
+  candidateCount: number;
+  truncated: boolean;
+  eligibleCount: number;
+  eligibleBytes: number;
+  blockedCount: number;
+  blockedBytes: number;
+  items: MarketDataDispositionItem[];
+  limitations: string[];
+}
+
+/** One host preservation hold. Holds never expire; a released hold is kept as evidence. */
+export interface MarketDataPreservationHold {
+  holdId: string;
+  reason: string;
+  symbols: string[];
+  from: string | null;
+  to: string | null;
+  eventTypes: string[];
+  placedBy: string;
+  placedAtUtc: string;
+  releasedBy: string | null;
+  releasedAtUtc: string | null;
+  releaseReason: string | null;
+}
+
+/** `GET /api/storage/lifecycle/holds`. */
+export interface MarketDataPreservationHoldRegister {
+  revision: number;
+  activeCount: number;
+  holds: MarketDataPreservationHold[];
+}
+
+/** Body of `POST /api/storage/lifecycle/holds`. */
+export interface MarketDataPreservationHoldRequest {
+  reason: string;
+  symbols?: string[];
+  from?: string | null;
+  to?: string | null;
+  eventTypes?: string[];
+}
+
+export interface MarketDataDisposedFile {
+  relativePath: string;
+  sizeBytes: number;
+  contentSha256: string | null;
+  outcome: string;
+  detail: string | null;
+}
+
+export interface MarketDataDispositionReceipt {
+  schemaVersion: number;
+  receiptId: string;
+  executionId: string;
+  phase: "Intent" | "Outcome" | string;
+  recordedAtUtc: string;
+  policy: MarketDataRetentionPolicyBasis;
+  basisFingerprint: string;
+  holdRevision: number | null;
+  coverage: MarketDataDependencyCoverageReport[];
+  preservedCount: number;
+  files: MarketDataDisposedFile[];
+  note: string;
+}
+
+/** `GET /api/storage/lifecycle/disposition-receipts`: the latest receipts, newest first. */
+export interface MarketDataDispositionReceiptLog {
+  totalReceipts: number;
+  interruptedReceiptIds: string[];
+  receipts: MarketDataDispositionReceipt[];
+}
