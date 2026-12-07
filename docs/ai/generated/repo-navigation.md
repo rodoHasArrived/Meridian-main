@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-05T10:59:34Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-07T09:41:43Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -251,19 +251,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Platform/README.md` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 2 |
-| `src/Meridian.Platform/Monitoring/BackpressureAlertService.cs` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
-| `src/Meridian.Platform/Monitoring/Core/AlertDispatcher.cs` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
-| `src/Meridian.Platform/Monitoring/Core/HealthCheckAggregator.cs` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
-| `src/Meridian.Ui.Shared/Services/ProviderDataReadModelService.cs` | Desktop and UI Workflows | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
-| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | `51ad642460` (2026-12-05T03:25:58-07:00) | 26 |
-| `src/Meridian.Execution/README.md` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 11 |
-| `src/Meridian/UiServer.cs` | Host and Composition | `51ad642460` (2026-12-05T03:25:58-07:00) | 11 |
-| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | `51ad642460` (2026-12-05T03:25:58-07:00) | 10 |
-| `src/Meridian.Strategies/Services/StrategyRunReadService.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 5 |
-| `src/Meridian.Execution.Sdk/Models.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
-| `src/Meridian.Execution/BrokerageServiceRegistration.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
-| `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs` | Desktop and UI Workflows | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
-| `src/Meridian.Ui/dashboard/src/screens/covered-call-screen.tsx` | Desktop and UI Workflows | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
-| `src/Meridian.Execution/OrderManagementSystem.Cancellation.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 2 |
+| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
+| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
+| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.tsx` | Desktop and UI Workflows | `32c0752c` (2026-12-07T08:32:05+00:00) | 3 |
+| `src/Meridian.Ui.Shared/Services/MarginControlCenterReadService.cs` | Desktop and UI Workflows | `deb43943` (2026-12-07T06:35:41+00:00) | 5 |
+| `src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
+| `src/Meridian.Risk/Scenarios/MarginStressRunStore.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
+| `src/Meridian.Risk/Scenarios/MarginStressScenarioService.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
+| `src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 9 |
+| `src/Meridian.Ui/dashboard/src/lib/api.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
+| `src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
+| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.TableViews.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 6 |
+| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 6 |
+| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.test.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
+| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
+| `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
 

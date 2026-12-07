@@ -257,6 +257,15 @@ dotnet build src/Meridian.Execution.Sdk/Meridian.Execution.Sdk.csproj /p:EnableW
 dotnet test tests/Meridian.Execution.Tests/Meridian.Execution.Tests.csproj --filter "FullyQualifiedName~Meridian.Tests.Execution.ExecutionWorkflowTests" --logger "console;verbosity=normal"
 ```
 
+## Broker order terms
+
+`BrokerOrderTerms.Assess` compares an order with a gateway's `BrokerageCapabilities` declaration.
+Order admission refuses on order type, time in force, extended-hours session and fractional share
+quantity (`BROKER_*_NOT_ACCEPTED` codes) before anything is dispatched. A gateway's declaration
+must therefore match what its adapter can send: declaring less refuses valid orders, declaring more
+leaves the refusal to the adapter after dispatch is flagged. Short sales, asset classes and markets
+are declared but not enforced.
+
 ## Change rules
 
 Keep SDK contracts stable and broker-neutral. Validated/resolved order factories construct shared

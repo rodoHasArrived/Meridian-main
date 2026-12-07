@@ -5,11 +5,14 @@
  * the loan book was reachable only from the desktop client. This is the read surface:
  * portfolio totals, a status census, and one row per facility. Loan servicing commands
  * — drawdowns, accruals, collateral, servicer statements — stay desktop-owned and are
- * deliberately absent rather than stubbed.
+ * deliberately absent rather than stubbed. The one write here records published index
+ * fixings (an input to scheduled resets, not a servicing command); see loan-index-fixings.tsx.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ContractualCashFlowWorkbench } from "@/components/meridian/contractual-cash-flow-workbench";
+import { FinancialArrangementBuilder } from "@/components/meridian/financial-arrangement-builder";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Landmark } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +29,7 @@ import {
 } from "@/screens/loan-book-screen.view-model";
 import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import { LoanMaturityView, maturityBucketId } from "@/screens/loan-maturity-view";
+import { LoanIndexFixingSection } from "@/screens/loan-index-fixings";
 import { LoanObligationsPanel } from "@/screens/loan-obligations-panel";
 
 const toneClassName: Record<LoanBookTone, string> = {
@@ -243,10 +247,25 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             {maturityFilter ? <p className="text-xs text-muted-foreground">Showing {filteredRows.length} of {view.rows.length} loaded facilities.</p> : null}
             {selectedLoanId && !filteredRows.some((row) => row.loanId === selectedLoanId) ? <p className="text-xs text-warning" role="status">The selected facility is outside the maturity filter or unavailable; its selection is retained.</p> : null}
             <LoanScenarioSection loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName }))} />
+            {summary === undefined ? <LoanIndexFixingSection /> : null}
           </>
         ) : null}
+        <HypotheticalArrangementSection />
       </CardContent>
     </Card>
+  );
+}
+
+/** The builder is opened on demand: it calls its template route only when an operator asks for it. */
+function HypotheticalArrangementSection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-4 grid gap-3">
+      <Button type="button" size="sm" variant="outline" className="justify-self-start" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {open ? "Close hypothetical arrangement builder" : "Model a hypothetical loan or bond"}
+      </Button>
+      {open ? <FinancialArrangementBuilder /> : null}
+    </div>
   );
 }
 

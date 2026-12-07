@@ -34,7 +34,7 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | Area | Canonical or migration source | Notes |
 | --- | --- | --- |
 | HTTP and local API contracts | [API Reference](api-reference.md), [API Conflict Contract](api-conflict-contract.md), [Verified Operation Outcomes](verified-operation-outcomes.md), [Lifecycle Control Plane](lifecycle-control-plane.md), [OMS/EMS Integration](oms-ems-integration.md), [Accounting Configuration](accounting-configuration.md), [Governed Accounting Reporting](accounting-report-packs.md) | Keep route, request, response, idempotency, and storage-shape details here. |
-| Data fields and normalization | [Data Dictionary](data-dictionary.md), [Data Uniformity](data-uniformity.md), [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md) | Stable field/type definitions and cross-provider terminology. |
+| Data fields and normalization | [Data Dictionary](data-dictionary.md), [Data Uniformity](data-uniformity.md), [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md), [Statement Transaction Lineage](statement-transaction-lineage.md) | Stable field/type definitions and cross-provider terminology. |
 | Environment and config | [Environment Variables](environment-variables.md), [Appsettings Schema Reference](appsettings-schema.md), [EDGAR Reference Data](edgar-reference-data.md) | Lookup details only; setup procedures belong in operators/start docs. |
 | Provider capability and readiness lookup | [Provider Capability Matrix](provider-capability-matrix.md), [Provider Validation Matrix](provider-validation-matrix.md), [IB API Compatibility](interactive-brokers-api-compatibility.md) | Keep capability/evidence scope separate from runtime registration; provider setup belongs in Operators. |
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md), [Adapter Readiness Registry](../source/data/adapter-readiness.yml) | Source-owned implementation inventory and targeted evidence; live-provider validation and operator sign-off remain separate gates. |
@@ -87,6 +87,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Lifecycle Control Plane](lifecycle-control-plane.md) | Service supervision, local PostgreSQL lifecycle, readiness, and shutdown contract. |
 | [Appsettings Schema Reference](appsettings-schema.md) | `appsettings.sample.json` and schema quick map for high-impact runtime sections. |
 | [Export Preflight Rules](export-preflight-rules.md) | Export validation rule engine, rule IDs, and reuse pattern. |
+| [Security Master Exchange Package](security-master-exchange.md) | Versioned instrument reference-data package: importable section, identifier crosswalk, omission codes, CSV renderings and migration reconciliation. |
 | [Accounting Configuration](accounting-configuration.md) | Browser-first accounting setup DTOs, local API routes, non-posting preview behavior, and action audit seam. |
 | [Governed Accounting Reporting](accounting-report-packs.md) | Certified point-in-time runs, maker-checker lifecycle, immutable artifacts, schedules, grants, delivery jobs, and provider receipt contracts. |
 | [Ledger Journal Store](ledger-journal-store.md) | Postgres journal-entry, accounting-period, migration, and DI contract. |

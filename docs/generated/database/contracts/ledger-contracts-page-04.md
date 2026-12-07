@@ -2,11 +2,123 @@
 
 # `ledger-contracts` data objects - page 4 of 8
 
-Objects 241-320 of 593. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 633. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto["ConsolidationFxBookConfigurationDto"] {
+        +DateTimeOffset ApprovedAt
+        +string ApprovedBy
+        +string CompanyId
+        +string? ContentHash
+        +DateOnly EffectiveFrom
+        +DateOnly? EffectiveTo
+        +IReadOnlyList~ConsolidationFxHistoricalFactDto~? HistoricalFacts
+        +Guid LedgerBookId
+        +ConsolidationFxPolicyDto Policy
+        +string? PreviousHash
+        +Guid RateSetId
+        +int RateSetRevision
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxClosingDateDto["ConsolidationFxClosingDateDto"] {
+        +DateOnly AsOf
+        +string EvidenceReference
+        +DateOnly RateDate
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxContextDto["ConsolidationFxContextDto"] {
+        +ConsolidationFxBookConfigurationDto Configuration
+        +ConsolidationFxRateSetDto RateSet
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxHistoricalFactDto["ConsolidationFxHistoricalFactDto"] {
+        +string EvidenceReference
+        +DateOnly? HistoricalDate
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid LineId
+        +decimal? OpeningTranslatedSignedAmount
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxJsonContext["ConsolidationFxJsonContext"] {
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxPolicyDto["ConsolidationFxPolicyDto"] {
+        +IReadOnlyList~ConsolidationFxAccountRuleDto~? AccountRules
+        +IReadOnlyList~ConsolidationFxClosingDateDto~? ClosingRateDates
+        +int DecimalPlaces
+        +string PolicyId
+        +string ReportingCurrency
+        +string Revision
+        +string TranslationReserveAccount
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxRateDto["ConsolidationFxRateDto"] {
+        +bool AllowInverse
+        +string FromCurrency
+        +ConsolidationFxRateKindDto Kind
+        +DateOnly? PeriodEnd
+        +DateOnly? PeriodStart
+        +decimal Rate
+        +DateOnly RateDate
+        +Guid RateId
+        +string SourceEvidence
+        +string ToCurrency
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxRateKindDto["ConsolidationFxRateKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxRateSetDto["ConsolidationFxRateSetDto"] {
+        +DateTimeOffset ApprovedAt
+        +string ApprovedBy
+        +string CompanyId
+        +string? ContentHash
+        +string PreparedBy
+        +string? PreviousHash
+        +IReadOnlyList~ConsolidationFxRateDto~ Rates
+        +Guid RateSetId
+        +int Revision
+        +string SourceEvidence
+        +string TenantId
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxReserveDto["ConsolidationFxReserveDto"] {
+        +string EntityId
+        +Guid LedgerBookId
+        +decimal RoundingDifferenceSignedAmount
+        +decimal SignedAmount
+        +decimal TranslationDifferenceSignedAmount
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxSourceLineDto["ConsolidationFxSourceLineDto"] {
+        +string AccountPath
+        +string AccountType
+        +decimal Credit
+        +decimal Debit
+        +DateOnly EffectiveDate
+        +string EntityId
+        +string FunctionalCurrency
+        +DateOnly? HistoricalDate
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid LineId
+        +decimal? OpeningTranslatedSignedAmount
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxTranslatedLineDto["ConsolidationFxTranslatedLineDto"] {
+        +decimal Credit
+        +decimal Debit
+        +bool Inverted
+        +ConsolidationFxRateKindDto Method
+        +decimal Rate
+        +Guid? RateId
+        +ConsolidationFxSourceLineDto Source
+        +decimal UnroundedSignedAmount
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxTranslationResultDto["ConsolidationFxTranslationResultDto"] {
+        +IReadOnlyList~string~ Blockers
+        +string Currency
+        +string Fingerprint
+        +IReadOnlyList~ConsolidationFxTranslatedLineDto~ Lines
+        +IReadOnlyList~ConsolidationFxReserveDto~? Reserves
+        +decimal RoundingDifferenceSignedAmount
+        +decimal TranslationDifferenceSignedAmount
+        +decimal TranslationReserveSignedAmount
+    }
+    class Meridian_Contracts_Ledger_ConsolidationFxValidation["ConsolidationFxValidation"] {
+    }
     class Meridian_Contracts_Ledger_ConsolidationMatchDto["ConsolidationMatchDto"] {
         +string? AccountingArrangementId
         +string? AccountingArrangementRevisionId
@@ -441,6 +553,10 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IAccountingAutomaticPostingPolicyValidator["IAccountingAutomaticPostingPolicyValidator"] {
     }
+    class Meridian_Contracts_Ledger_IAccountingConfigurationRevisionService["IAccountingConfigurationRevisionService"] {
+    }
+    class Meridian_Contracts_Ledger_IAccountingConfigurationRevisionStore["IAccountingConfigurationRevisionStore"] {
+    }
     class Meridian_Contracts_Ledger_IAccountingConfigurationService["IAccountingConfigurationService"] {
     }
     class Meridian_Contracts_Ledger_IAccountingConfigurationStore["IAccountingConfigurationStore"] {
@@ -465,74 +581,22 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IIntercompanyConfirmationClosePolicyStore["IIntercompanyConfirmationClosePolicyStore"] {
     }
-    class Meridian_Contracts_Ledger_IIntercompanyObligationHorizonStore["IIntercompanyObligationHorizonStore"] {
-    }
-    class Meridian_Contracts_Ledger_IIntercompanyObligationMonitorService["IIntercompanyObligationMonitorService"] {
-    }
-    class Meridian_Contracts_Ledger_IIntercompanyProfileCoverageSource["IIntercompanyProfileCoverageSource"] {
-    }
-    class Meridian_Contracts_Ledger_ILedgerBookService["ILedgerBookService"] {
-    }
-    class Meridian_Contracts_Ledger_ILedgerEventAuditVerifier["ILedgerEventAuditVerifier"] {
-    }
-    class Meridian_Contracts_Ledger_ILegacyIntercompanyAttributionStore["ILegacyIntercompanyAttributionStore"] {
-    }
-    class Meridian_Contracts_Ledger_IManualJournalEntryDraftStore["IManualJournalEntryDraftStore"] {
-    }
-    class Meridian_Contracts_Ledger_IManualJournalEntryLifecycleService["IManualJournalEntryLifecycleService"] {
-    }
-    class Meridian_Contracts_Ledger_IManualJournalEntryWorkbenchService["IManualJournalEntryWorkbenchService"] {
-    }
-    class Meridian_Contracts_Ledger_IPrivateCapitalFundEventCommandCenterService["IPrivateCapitalFundEventCommandCenterService"] {
-    }
-    class Meridian_Contracts_Ledger_ImportPrivateCapitalBankObservationRequest["ImportPrivateCapitalBankObservationRequest"] {
-        +string DocumentId
-        +string EvidenceLink
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccountBindingDto["IntercompanyAccountBindingDto"] {
-        +string AccountName
-        +string AccountPath
-        +string AccountType
-        +Guid BindingId
-        +string ChartAccountNodeId
-        +string? CompanyId
-        +DateOnly EffectiveFrom
-        +DateOnly? EffectiveTo
-        +IReadOnlyList~string~ HistoricalNames
-        +bool IsArchived
-        +Guid LedgerBookId
-        +Guid? PreviousRevisionId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccountContractsJsonContext["IntercompanyAccountContractsJsonContext"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccountRoleDto["IntercompanyAccountRoleDto"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto["IntercompanyAccrualCompoundingEvidenceDto"] {
-        +IntercompanyAccrualPrincipalEvidenceDto? AccruedInterest
-        +DateOnly BalanceFrom
-        +DateOnly FirstPrincipalDate
-        +IReadOnlyList~IntercompanyAccrualWindowDto~ PostedWindows
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto["IntercompanyAccrualEvidenceDto"] {
-        +Guid AccountingArrangementId
-        +Guid AgreementId
-        +IntercompanyAccrualCompoundingEvidenceDto? Compounding
-        +IntercompanyAccrualPreviewDto Computation
-        +Guid CounterpartyEntityId
-        +Guid DraftId
-        +decimal FunctionalAmount
-        +string FunctionalCurrency
-        +ConsolidationFxAmountDto? Fx
-        +string MonetaryAccountNodeId
-        +string OperatingAccountNodeId
-        +string PostingAgreementPayloadHash
-    }
+    Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto --> Meridian_Contracts_Ledger_ConsolidationFxHistoricalFactDto
+    Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto --> Meridian_Contracts_Ledger_ConsolidationFxPolicyDto
+    Meridian_Contracts_Ledger_ConsolidationFxContextDto --> Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto
+    Meridian_Contracts_Ledger_ConsolidationFxContextDto --> Meridian_Contracts_Ledger_ConsolidationFxRateSetDto
+    Meridian_Contracts_Ledger_ConsolidationFxPolicyDto --> Meridian_Contracts_Ledger_ConsolidationFxClosingDateDto
+    Meridian_Contracts_Ledger_ConsolidationFxRateDto --> Meridian_Contracts_Ledger_ConsolidationFxRateKindDto
+    Meridian_Contracts_Ledger_ConsolidationFxRateSetDto --> Meridian_Contracts_Ledger_ConsolidationFxRateDto
+    Meridian_Contracts_Ledger_ConsolidationFxTranslatedLineDto --> Meridian_Contracts_Ledger_ConsolidationFxRateKindDto
+    Meridian_Contracts_Ledger_ConsolidationFxTranslatedLineDto --> Meridian_Contracts_Ledger_ConsolidationFxSourceLineDto
+    Meridian_Contracts_Ledger_ConsolidationFxTranslationResultDto --> Meridian_Contracts_Ledger_ConsolidationFxReserveDto
+    Meridian_Contracts_Ledger_ConsolidationFxTranslationResultDto --> Meridian_Contracts_Ledger_ConsolidationFxTranslatedLineDto
     Meridian_Contracts_Ledger_ConsolidationMatchDto --> Meridian_Contracts_Ledger_ConsolidationSourceDto
     Meridian_Contracts_Ledger_ConsolidationTransitionPreviewDto --> Meridian_Contracts_Ledger_ConsolidationTransitionRequestDto
     Meridian_Contracts_Ledger_ConsolidationTransitionReceiptDto --> Meridian_Contracts_Ledger_ConsolidationTransitionRequestDto
     Meridian_Contracts_Ledger_ConsolidationViewDto --> Meridian_Contracts_Ledger_ConsolidationMatchDto
     Meridian_Contracts_Ledger_ConsolidationViewDto --> Meridian_Contracts_Ledger_ConsolidationRequestDto
-    Meridian_Contracts_Ledger_CreateIntercompanyConfirmationAdjustmentDraftRequest --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
@@ -544,7 +608,4 @@ classDiagram
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto
     Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto --> Meridian_Contracts_Ledger_FiscalYearClosePlanDto
-    Meridian_Contracts_Ledger_IntercompanyAccountBindingDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto
 ```

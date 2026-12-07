@@ -66,6 +66,8 @@ public sealed class ProviderCapabilityDescriptorCatalogTests
             ["Core"] = "Shared provider primitives",
             ["Declarative"] = "Configuration-defined provider instances",
             ["Failover"] = "Composite streaming orchestration",
+            ["Ecb"] = "Reference-rate publisher",
+            ["NewYorkFed"] = "Reference-rate publisher",
             ["Plaid"] = "Plaid-specific Contracts ports",
             ["Templates"] = "scaffolds",
             ["TradeStation"] = "Mapper-only",
