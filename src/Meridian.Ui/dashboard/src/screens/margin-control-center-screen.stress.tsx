@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { listMarginStressRuns, getMarginStressRun, runMarginStress, verifyMarginStressRun } from "@/lib/api";
 import { formatMoney, formatNumber, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
@@ -167,14 +168,14 @@ export function MarginStressPanel() {
               <Field label="Horizon days" value={item.horizonDays} onChange={(horizonDays) => update(item.key, { horizonDays })} />
               <label className="text-xs font-medium">
                 Day count
-                <select
-                  className="mt-1 block h-8 w-full rounded-[2px] border border-input bg-background px-2 text-xs"
+                <Select
+                  className="mt-1"
                   value={item.basis}
                   onChange={(event) => update(item.key, { basis: event.target.value === "365" ? "365" : "360" })}
                 >
                   <option value="360">Actual/360</option>
                   <option value="365">Actual/365</option>
-                </select>
+                </Select>
               </label>
               <div className="sm:col-span-2 xl:col-span-4">
                 <Button type="button" size="sm" variant="outline" onClick={() => setDrafts((current) => current.filter((row) => row.key !== item.key))} disabled={drafts.length === 1} disabledReason="Keep at least one scenario.">
