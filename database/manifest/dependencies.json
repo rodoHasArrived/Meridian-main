@@ -12682,6 +12682,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceExclusionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceFlowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPostingAuthorityDto"
     },
     {
@@ -32704,6 +32722,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceExclusionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceFlowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPostingAuthorityDto"
     },
     {
@@ -47505,6 +47541,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchInvestorAccountDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationValidationIssueDto"
     },
@@ -47543,6 +47585,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchInvestorAccountDto",
       "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPaymentIntentEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchInvestorAccountDto",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto"
     },
     {
       "kind": "contract-reference",
@@ -50405,6 +50453,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PrivateCapitalPaymentIntentEvidenceDto",
       "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPaymentIntentEvidenceStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceExclusionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceFlowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto",
+      "target": "contract:Meridian.Contracts.Workstation.PerformanceReturnFigureDto"
     },
     {
       "kind": "contract-reference",
@@ -75866,7 +75932,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "e89610f778c352ae165ebfe34da387071f1dfb789a072e62c0800f8f4dd042fb",
+  "fingerprint": "c99fb70f2ef57468f2dfa3ea15446a08860367e20fd28d423cc35a5ea1b8eb14",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88596,6 +88662,24 @@
       "id": "contract:Meridian.Contracts.Ledger.PrivateCapitalPaymentIntentEvidenceStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.PrivateCapitalPaymentIntentEvidenceStatusDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PrivateCapitalPerformanceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceExclusionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PrivateCapitalPerformanceExclusionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PrivateCapitalPerformanceFlowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PrivateCapitalPerformanceFlowDto"
     },
     {
       "classification": "dto",
@@ -111777,11 +111861,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4620,
-    "contract_set_memberships": 6160,
-    "edges": 12604,
+    "contract_references": 4625,
+    "contract_set_memberships": 6166,
+    "edges": 12615,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6244
+    "nodes": 6247
   }
 }
