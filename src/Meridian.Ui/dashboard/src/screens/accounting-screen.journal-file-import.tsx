@@ -1,10 +1,12 @@
 import { useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import {
   acceptJournalFileImport, getGeneralLedgerImportProfile, previewJournalFileImport,
-  type JournalFileImportPreview, type JournalFileImportPreviewRequest, type JournalFileImportProfile, type JournalFileImportReceipt
+  type JournalFileImportCurrencyTotal, type JournalFileImportJournal, type JournalFileImportPreview, type JournalFileImportPreviewRequest,
+  type JournalFileImportProfile, type JournalFileImportReceipt
 } from "@/lib/journal-file-import-api";
 
 interface JournalFileImportPanelProps {
@@ -50,6 +52,29 @@ const dispositionLabel: Record<string, string> = {
   Correction: "Source revised - not applied",
   Invalid: "Rejected"
 };
+
+const totalColumns: DenseDataTableColumn<JournalFileImportCurrencyTotal>[] = [
+  { id: "currency", label: "Currency", rowHeader: true, render: (total) => total.currency },
+  { id: "journals", label: "Journals", numeric: true, render: (total) => total.journalCount },
+  { id: "source", label: "Debits in file", numeric: true, render: (total) => total.sourceDebits },
+  { id: "new", label: "New", numeric: true, render: (total) => total.newDebits },
+  { id: "duplicate", label: "Already imported", numeric: true, render: (total) => total.duplicateDebits },
+  { id: "correction", label: "Revised", numeric: true, render: (total) => total.correctionDebits },
+  { id: "invalid", label: "Rejected", numeric: true, render: (total) => total.invalidDebits }
+];
+
+const journalColumns: DenseDataTableColumn<JournalFileImportJournal>[] = [
+  { id: "journal", label: "Journal", rowHeader: true, className: "font-mono", render: (journal) => journal.externalJournalId },
+  { id: "date", label: "Date", render: (journal) => journal.accountingDate ?? "-" },
+  { id: "currency", label: "Currency", render: (journal) => journal.currency ?? "-" },
+  { id: "debits", label: "Debits", numeric: true, render: (journal) => journal.totalDebits ?? "-" },
+  {
+    id: "result", label: "Result", render: (journal) => <>
+      {dispositionLabel[journal.disposition] ?? journal.disposition}
+      {journal.issues.length > 0 ? <ul className="list-disc pl-5 text-xs text-muted-foreground">{journal.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul> : null}
+    </>
+  }
+];
 
 /**
  * Journal file import for the manual journal workbench. Preview is read-only; acceptance is bound
@@ -178,26 +203,10 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, entityId: 
             {preview.unmappedAccounts.length > 0 ? <p className="text-sm">Accounts without a mapping: {preview.unmappedAccounts.join(", ")}</p> : null}
             {preview.unresolvedCurrencyJournalCount ? <p className="text-sm">{preview.unresolvedCurrencyJournalCount} {preview.unresolvedCurrencyJournalCount === 1 ? "journal has" : "journals have"} no single currency and {preview.unresolvedCurrencyJournalCount === 1 ? "is" : "are"} left out of the currency totals.</p> : null}
             {preview.notCarriedColumns.length > 0 ? <p className="text-xs text-muted-foreground">Columns not imported: {preview.notCarriedColumns.join(", ")}</p> : null}
-            <table className="w-full text-sm">
-              <caption className="sr-only">Totals by currency</caption>
-              <thead><tr><th scope="col" className="text-left">Currency</th><th scope="col" className="text-right">Journals</th><th scope="col" className="text-right">Debits in file</th><th scope="col" className="text-right">New</th><th scope="col" className="text-right">Already imported</th><th scope="col" className="text-right">Revised</th><th scope="col" className="text-right">Rejected</th></tr></thead>
-              <tbody>{preview.currencyTotals.map((total) => (
-                <tr key={total.currency}><th scope="row" className="text-left">{total.currency}</th><td className="text-right">{total.journalCount}</td><td className="text-right">{total.sourceDebits}</td><td className="text-right">{total.newDebits}</td><td className="text-right">{total.duplicateDebits}</td><td className="text-right">{total.correctionDebits}</td><td className="text-right">{total.invalidDebits}</td></tr>
-              ))}</tbody>
-            </table>
-            <table className="w-full text-sm">
-              <caption className="sr-only">Journals in the file</caption>
-              <thead><tr><th scope="col" className="text-left">Journal</th><th scope="col" className="text-left">Date</th><th scope="col" className="text-left">Currency</th><th scope="col" className="text-right">Debits</th><th scope="col" className="text-left">Result</th></tr></thead>
-              <tbody>{preview.journals.map((journal) => (
-                <tr key={journal.externalJournalId}>
-                  <th scope="row" className="text-left font-mono">{journal.externalJournalId}</th>
-                  <td>{journal.accountingDate ?? "-"}</td>
-                  <td>{journal.currency ?? "-"}</td>
-                  <td className="text-right">{journal.totalDebits ?? "-"}</td>
-                  <td>{dispositionLabel[journal.disposition] ?? journal.disposition}{journal.issues.length > 0 ? <ul className="list-disc pl-5 text-xs text-muted-foreground">{journal.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul> : null}</td>
-                </tr>
-              ))}</tbody>
-            </table>
+            <DenseDataTable columns={totalColumns} rows={preview.currencyTotals} ariaLabel="Totals by currency"
+              getRowId={(total) => total.currency} emptyText="No journal has a single resolved currency." />
+            <DenseDataTable columns={journalColumns} rows={preview.journals} ariaLabel="Journals in the file"
+              getRowId={(journal) => journal.externalJournalId} emptyText="No journals were staged from this file." />
             {rejectedHref ? <a className="text-sm underline" href={rejectedHref} download="rejected-journal-rows.csv">Download rejected rows to correct and re-import</a> : null}
           </section>
         ) : null}

@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 2 of 8
 
-Objects 81-160 of 590. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 604. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -41,6 +41,11 @@ classDiagram
         +DateOnly PeriodStart
     }
     class Meridian_Contracts_AccountingSystem_IExternalGlConfirmationGate["IExternalGlConfirmationGate"] {
+    }
+    class Meridian_Contracts_Ledger_AcceptJournalFileImportRequestDto["AcceptJournalFileImportRequestDto"] {
+        +string ExpectedPreviewFingerprint
+        +IReadOnlyList~string~? ExternalJournalIds
+        +PreviewJournalFileImportRequestDto Preview
     }
     class Meridian_Contracts_Ledger_AccountingActionAuditEventDto["AccountingActionAuditEventDto"] {
         +string Action
@@ -581,13 +586,6 @@ classDiagram
         +Guid JournalEntryId
         +Guid LedgerBookId
         +JournalEntryLifecycleActionRequestDto? PendingPostCommand
-    }
-    class Meridian_Contracts_Ledger_AssetAccountingPostIntentDto["AssetAccountingPostIntentDto"] {
-        +PostPostingRuleJournalCandidateRequestDto CanonicalRequest
-        +string DocumentId
-        +JournalEntryLifecycleActionRequestDto OriginalCommand
-        +string OriginalCommandHash
-        +string VaultId
     }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
