@@ -50,6 +50,8 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | Documentation generation | `python3 build/scripts/docs/...` and `dotnet run --project build/dotnet/DocGenerator/...` | `make docs`, `make docs-all`, `make gen-*` |
 | Desktop validation | Windows: `pwsh ./scripts/dev/validate-wpf-dev.ps1 -Restore` | `make desktop-build`, `make desktop-test*` |
 | Environment diagnostics | `python3 build/python/cli/buildctl.py ...` | `make doctor*`, `make diagnose*`, `make collect-debug*` |
+| Isolated test PostgreSQL | `python3 build/python/cli/buildctl.py dev-db up\|status\|env\|down\|reset\|check` ([local dev tools](local-dev-tools.md)) | `make dev-db-up`, `make dev-db-down` |
+| Fixture and known-defect discovery | `python3 build/python/cli/buildctl.py fixtures [terms]`, `... defects [ID] [--run]` | `make fixtures`, `make defects` |
 
 ## 3) Generated artifacts and ownership
 
@@ -72,7 +74,7 @@ artifact just because it was generated.
 
 | CI workflow | Required local equivalent |
 | --- | --- |
-| `Meridian CI` (`.github/workflows/meridian-ci.yml`) | `bash scripts/ci.sh`; its `.NET`, browser, docs, and workflow lanes also have `--lane` selectors. The hosted integration companion runs service-backed tests; see [CI ownership](../engineering/ci-cd-optimization.md) |
+| `Meridian CI` (`.github/workflows/meridian-ci.yml`) | `bash scripts/ci.sh`; its `.NET`, browser, docs, and workflow lanes also have `--lane` selectors. The hosted integration companion runs service-backed tests; see [CI ownership](../engineering/ci-cd-optimization.md) and rehearse it locally with `python3 build/python/cli/buildctl.py integration-env run` ([guide](local-integration-gate.md)) |
 | Legacy `CI` (`.github/workflows/ci.yml`) | Secret Scan and nightly/manual coverage; use the [workflow guide](../../.github/workflows/README.md) for their inputs |
 | `Windows Desktop Build` | WPF restore/build/test commands in [Engineering → Desktop slices](../engineering/README.md#desktop-slices) |
 | `Golden Path Validation` | pilot-acceptance test + dashboard generation commands in `.github/workflows/README.md` |

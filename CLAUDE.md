@@ -41,7 +41,7 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
     run immediately before merging, and must check open PR branches for new uses of what it removes.
 14. Before the first push, run the test project for every touched `src/` project (see
     `python build/python/cli/buildctl.py recommend-validation`) and list it under "Checks actually
-    run". Known CI ratchets and their fixes are in `docs/ai/ai-known-errors.md`.
+    run". Never push a commit you have not compiled. Known CI ratchets and their fixes are in `docs/ai/ai-known-errors.md`.
 15. The session that lands a PR or an integration stack closes every PR it includes or supersedes,
     with a one-line pointer to where the work landed.
 
@@ -76,7 +76,8 @@ Commit the regenerated reviewed files in the same push. The `.githooks/pre-push`
 `bash scripts/dev/install-git-hooks.sh` enforces the whitespace part for pushed C#/VB files, and
 blocks a push that changes `src/`, `docs/`, `tests/`, `build/` or `.github/` unless `regen` last ran
 on exactly the pushed tree. If it blocks, rerun `regen --fix` and commit; agents must not set
-`MERIDIAN_SKIP_REGEN_CHECK`.
+`MERIDIAN_SKIP_REGEN_CHECK`. `python build/python/cli/buildctl.py push-readiness` predicts those
+hook results read-only (`--run-pre-push` runs the hook itself) without pushing.
 
 Use the narrowest relevant command:
 

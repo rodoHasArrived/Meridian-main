@@ -6,7 +6,7 @@ module_id: SRC-ROOT
 path: src
 status: active
 owner_lane: Core Team
-last_reviewed: 2026-10-07
+last_reviewed: 2026-12-07
 ---
 
 # src
@@ -25,7 +25,7 @@ The browser workstation and WPF desktop workstation are active, co-equal operato
 
 ## Key folders and files
 
-Paths below are relative to `src/`. Use the [source-module index](../docs/source/generated/source-module-index.md) for the complete registered inventory and owner lanes.
+Paths below are relative to `src/`. Every project under `src/` appears in the table below. Use the [source-module index](../docs/source/generated/source-module-index.md) for owner lanes and registry detail.
 
 | Area | Entry points and responsibility |
 | --- | --- |
@@ -33,13 +33,18 @@ Paths below are relative to `src/`. Use the [source-module index](../docs/source
 | Installed startup | [Meridian.Launcher](Meridian.Launcher/README.md) verifies request-bound startup outcomes; [Meridian.LifecycleSupervisor](Meridian.LifecycleSupervisor/README.md) owns installed host and dedicated database lifecycle, readiness, and browser opening. |
 | Consumer installation | [Meridian.Setup](Meridian.Setup/README.md) owns bundled payload installation, repair, and uninstall. |
 | Application | [Meridian.Application](Meridian.Application/README.md) owns use cases, orchestration, commands, and pipelines. |
-| Shared foundations | [Meridian.Core](Meridian.Core/README.md), [Meridian.Domain](Meridian.Domain/README.md), and [Meridian.Contracts](Meridian.Contracts/README.md) provide shared primitives, domain contracts, and DTOs. |
-| Providers and storage | [Meridian.ProviderSdk](Meridian.ProviderSdk/README.md), [Meridian.Infrastructure](Meridian.Infrastructure/README.md), and [Meridian.Storage](Meridian.Storage/README.md) own provider extension seams, adapters, and persistence. |
-| Financial operations | [Meridian.Ledger](Meridian.Ledger/README.md), [Meridian.FinancialOperations](Meridian.FinancialOperations/README.md), [Meridian.PortfolioRecords](Meridian.PortfolioRecords/README.md), and [Meridian.Reporting](Meridian.Reporting/README.md) own accounting, reconciliation, portfolio records, and reporting. |
-| Trading and research | [Meridian.Strategies](Meridian.Strategies/README.md), [Meridian.Backtesting](Meridian.Backtesting/README.md), [Meridian.Execution](Meridian.Execution/README.md), and [Meridian.Risk](Meridian.Risk/README.md) own strategy, simulation, execution, and risk workflows. |
+| Platform and workflow | [Meridian.Platform](Meridian.Platform/README.md) owns platform composition, configuration, runtime policy, calendars, and cluster leases; [Meridian.Workflow](Meridian.Workflow/README.md) owns workflow definitions, operator actions, presets, and runbook execution; `Meridian.ProcessIsolation` runs contained process trees with memory, CPU, and process-count ceilings. |
+| Identity and structure | [Meridian.Identity](Meridian.Identity/README.md) owns identity, scoped access, roles, and sessions; [Meridian.Entities](Meridian.Entities/README.md) owns organizations, funds, accounts, entities, assignments, and hierarchy. |
+| Shared foundations | [Meridian.Core](Meridian.Core/README.md), [Meridian.Domain](Meridian.Domain/README.md), and [Meridian.Contracts](Meridian.Contracts/README.md) provide shared primitives, domain contracts, and DTOs. [Meridian.FSharp](Meridian.FSharp/README.md) holds F# domain models, validation logic, and calculations. |
+| Providers and storage | [Meridian.ProviderSdk](Meridian.ProviderSdk/README.md), [Meridian.Infrastructure](Meridian.Infrastructure/README.md), and [Meridian.Storage](Meridian.Storage/README.md) own provider extension seams, adapters, and persistence. [Meridian.DataIntegration](Meridian.DataIntegration/README.md) owns ingestion, ETL jobs, canonicalization, validation, and data quality; [Meridian.Storage.Accounting](Meridian.Storage.Accounting/README.md) holds the PostgreSQL adapters for ledger, reporting, Security Master, and fund records; [Meridian.IbApi.SmokeStub](Meridian.IbApi.SmokeStub/README.md) is local support for Interactive Brokers smoke checks, not production code. |
+| Reference data and instruments | [Meridian.ReferenceData](Meridian.ReferenceData/README.md) owns Security Master identifiers, classifications, taxonomies, and data governance; [Meridian.Instruments](Meridian.Instruments/README.md) owns instrument terms, contracts, obligations, and economic projections. |
+| Financial operations | [Meridian.Ledger](Meridian.Ledger/README.md), [Meridian.FinancialOperations](Meridian.FinancialOperations/README.md), [Meridian.PortfolioRecords](Meridian.PortfolioRecords/README.md), and [Meridian.Reporting](Meridian.Reporting/README.md) own accounting, reconciliation, portfolio records, and reporting. [Meridian.FSharp.Ledger](Meridian.FSharp.Ledger/README.md) holds F# accounting invariants and projections; [Meridian.FSharp.DirectLending.Aggregates](Meridian.FSharp.DirectLending.Aggregates/README.md) holds direct-lending write-side decisioning; [Meridian.Reporting.ReadModels](Meridian.Reporting.ReadModels/README.md) holds reporting and journal-backed read models shared by both workstations. |
+| Audit and evidence | [Meridian.Audit](Meridian.Audit/README.md) owns evidence packets, audit hashes, compliance checks, and export verification; [Meridian.Documents](Meridian.Documents/README.md) owns retained document evidence, manifests, and report rendering. |
+| Trading and research | [Meridian.Strategies](Meridian.Strategies/README.md), [Meridian.Backtesting](Meridian.Backtesting/README.md), [Meridian.Execution](Meridian.Execution/README.md), and [Meridian.Risk](Meridian.Risk/README.md) own strategy, simulation, execution, and risk workflows. [Meridian.Backtesting.Sdk](Meridian.Backtesting.Sdk/README.md) and [Meridian.Execution.Sdk](Meridian.Execution.Sdk/README.md) define the contracts those integrations share; [Meridian.FSharp.Trading](Meridian.FSharp.Trading/README.md) holds the strategy lifecycle state machine. |
+| Research scripting | [Meridian.QuantScript](Meridian.QuantScript/README.md) owns scripting and strategy analytics tooling; `Meridian.QuantScript.Worker` is the isolated worker process published next to its hosts. |
 | Browser workstation | [Meridian.Ui/dashboard](Meridian.Ui/dashboard/README.md) owns browser UI source; [Meridian.Ui](Meridian.Ui/README.md) is a folder, not a .NET project; it holds the built `wwwroot/workstation/` bundle, which the [Meridian](Meridian/README.md) host links and serves. |
 | Desktop workstation | [Meridian.Wpf](Meridian.Wpf/README.md) owns the active Windows desktop UI, including web-UI parity work over shared contracts. |
-| Shared workstation services | [Meridian.Ui.Services](Meridian.Ui.Services/README.md) and [Meridian.Ui.Shared](Meridian.Ui.Shared/README.md) provide API clients, workflow services, endpoint support, and read models consumed by both workstations. |
+| Shared workstation services | [Meridian.Ui.Services](Meridian.Ui.Services/README.md) and [Meridian.Ui.Shared](Meridian.Ui.Shared/README.md) provide API clients, workflow services, endpoint support, and read models consumed by both workstations. [Meridian.Workstation.Abstractions](Meridian.Workstation.Abstractions/README.md) holds the ASP.NET-free workstation contracts and tenant-context seam shared by web and desktop hosts. |
 | AI integration | [Meridian.Mcp](Meridian.Mcp/README.md) exposes MCP tools and repository-navigation resources. |
 
 ## Important workflows

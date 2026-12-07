@@ -159,6 +159,11 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
 
             return bars.Count > 0;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
+        }
         catch (Exception ex)
         {
             _log.Debug(ex, "IB availability check failed");
