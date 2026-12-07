@@ -11,7 +11,7 @@
         build-graph fingerprint \
         env-capture env-diff impact bisect \
         metrics history \
-        dev-db-up dev-db-down dev-db-status fixtures defects hooks-status \
+        dev-db-up dev-db-down dev-db-status fixtures defects \
         health status app-metrics version
 
 doctor: ## Run environment health check (PROFILE selects workflow prerequisites)
@@ -158,6 +158,3 @@ fixtures: ## Search synthetic fixture sets: make fixtures Q="accrual 30/360"
 
 defects: ## List pinned KnownDefect tests: make defects Q=SCH-DEF-007
 	@$(BUILDCTL) defects $(Q)
-
-hooks-status: ## Show Git hook installation and any shadowed local hooks
-	@bash scripts/dev/install-git-hooks.sh --status

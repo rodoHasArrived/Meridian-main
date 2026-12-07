@@ -31,13 +31,6 @@ regen_refs=()
 
 cat > "$snapshot/refs"
 
-# Preserved developer hooks run first when meridian.hooks.chainLocal=true.
-if [[ -f "$repo_root/.githooks/lib/chain-local-hook.sh" ]]; then
-  # shellcheck source=lib/chain-local-hook.sh
-  . "$repo_root/.githooks/lib/chain-local-hook.sh"
-  meridian_run_local_hook pre-push "$@" < "$snapshot/refs"
-fi
-
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ -n "${local_sha:-}" ]] || continue
   # Branch deletions push no content.

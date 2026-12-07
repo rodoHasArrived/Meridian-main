@@ -5,13 +5,6 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-# Preserved developer hooks run first when meridian.hooks.chainLocal=true.
-if [[ -f "$repo_root/.githooks/lib/chain-local-hook.sh" ]]; then
-  # shellcheck source=lib/chain-local-hook.sh
-  . "$repo_root/.githooks/lib/chain-local-hook.sh"
-  meridian_run_local_hook pre-commit "$@"
-fi
-
 snapshot="$(mktemp -d "${TMPDIR:-/tmp}/meridian-pre-commit.XXXXXX")"
 trap 'rm -rf -- "$snapshot"' EXIT
 trap 'exit 130' INT

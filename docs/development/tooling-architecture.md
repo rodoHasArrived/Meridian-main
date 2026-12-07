@@ -52,7 +52,6 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | Environment diagnostics | `python3 build/python/cli/buildctl.py ...` | `make doctor*`, `make diagnose*`, `make collect-debug*` |
 | Isolated test PostgreSQL | `python3 build/python/cli/buildctl.py dev-db up\|status\|env\|down\|reset\|check` ([local dev tools](local-dev-tools.md)) | `make dev-db-up`, `make dev-db-down` |
 | Fixture and known-defect discovery | `python3 build/python/cli/buildctl.py fixtures [terms]`, `... defects [ID] [--run]` | `make fixtures`, `make defects` |
-| Git hooks | `bash scripts/dev/install-git-hooks.sh [--status\|--uninstall\|--chain-local-hooks\|--skip-local-hooks]` | `make install-hooks`, `make hooks-status` |
 
 ## 3) Generated artifacts and ownership
 

@@ -1,9 +1,8 @@
 # Local Development Tools
 
-Three `buildctl` commands and the hook installer cover jobs that used to need tribal knowledge:
-running the PostgreSQL suites without Docker, finding an existing synthetic fixture, reproducing a
-pinned financial defect, and installing Git hooks without losing your own. All are plain Python or
-Bash in the existing tooling; nothing new to install.
+Three `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
+suites without Docker, finding an existing synthetic fixture, and reproducing a pinned financial
+defect. All are plain Python in the existing tooling; nothing new to install.
 
 | Job | Command | Side effects |
 | --- | --- | --- |
@@ -12,10 +11,9 @@ Bash in the existing tooling; nothing new to install.
 | Check connection targets | `python build/python/cli/buildctl.py dev-db check` | Read-only |
 | Find a fixture | `python build/python/cli/buildctl.py fixtures accrual 30/360` | Read-only |
 | Reproduce a pinned defect | `python build/python/cli/buildctl.py defects SCH-DEF-007 [--run]` | Read-only; `--run` runs `buildctl test` |
-| Git hooks | `bash scripts/dev/install-git-hooks.sh [--status\|--uninstall]` | Local Git config only |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
-`make defects Q=...`, `make hooks-status`.
+`make defects Q=...`.
 
 ## Isolated PostgreSQL without Docker (`dev-db`)
 
@@ -101,8 +99,7 @@ while the defect is present; a fix makes it fail, and the fixing PR flips the as
 and updates the registry. These are focused reproductions, not a replacement for the test roster or
 the hosted `Meridian CI / quality-gate`.
 
-## Git hooks
+## Related
 
-See [git-hooks.md](git-hooks.md). The installer now refuses (exit 2, nothing changed) when enabling
-`core.hooksPath=.githooks` would silently disable hooks you placed in `.git/hooks` or replace another
-local `core.hooksPath`, and names the flag that resolves it.
+Git hook installation and the read-only `push-readiness` check are documented in
+[git-hooks.md](git-hooks.md).

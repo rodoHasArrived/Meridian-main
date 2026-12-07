@@ -11,34 +11,56 @@ From the repository root:
 ```
 
 This configures `core.hooksPath` to `.githooks`, enabling the tracked hook scripts for this repository.
-Rerunning it is safe: it re-checks executable bits and leaves Git config unchanged.
-
-### Existing hooks and hooks paths
-
-Git ignores `.git/hooks` once `core.hooksPath` is set. The first install therefore stops with exit
-code 2, changing nothing, when it finds hooks of your own there (`*.sample` files do not count), and
-asks you to choose:
-
-- `--chain-local-hooks` sets `meridian.hooks.chainLocal=true`. The tracked `pre-commit`, `pre-push`
-  and `post-merge` hooks then run your same-named hook first, with the same arguments and standard
-  input; if it fails, the commit or push stops. Other hook names (for example `commit-msg`) stay
-  disabled while Meridian's hooks are installed.
-- `--skip-local-hooks` leaves your hooks disabled while Meridian's hooks are installed.
-
-It also refuses to replace a different local `core.hooksPath` (Husky, for example) unless you pass
-`--replace-hooks-path`; the previous value is remembered. A global or system `core.hooksPath` is
-reported and overridden for this repository only; global config is never edited.
-
-```bash
-./scripts/dev/install-git-hooks.sh --status     # exit 0 when installed; lists shadowed local hooks
-./scripts/dev/install-git-hooks.sh --uninstall  # restore the previous local core.hooksPath (or unset it)
-```
-
-The installer never moves, edits or deletes files in `.git/hooks`. Local hooks are a fast
-pre-check; the hosted `Meridian CI / quality-gate` remains the merge gate.
 It works in ordinary checkouts and linked worktrees, where `.git` is a file. The relative hooks path
 also lets each worktree use its own tracked hook version. `make install-hooks` uses this same installer;
-`build/scripts/hooks/install-hooks.sh` remains a compatibility entrypoint.
+`build/scripts/hooks/install-hooks.sh` remains a compatibility entrypoint. Rerunning it is safe.
+
+Setting `core.hooksPath` makes Git ignore every hook in `.git/hooks` and any global
+`core.hooksPath`. So the installer does not change anything, and exits 2, when:
+
+- the repository already sets a different `core.hooksPath` (for example `.husky`), or
+- `.git/hooks` contains executable hooks other than `*.sample` files, which would stop running.
+
+Either call `.githooks/pre-commit` and `.githooks/pre-push` from your own hooks, or rerun with
+`--force` (`make install-hooks FORCE=1`). A replaced local hooks path is saved in
+`meridian.previousHooksPath`. A global `core.hooksPath` is reported but never changed. The installer
+never deletes, moves, or edits hook files.
+
+| Command | Effect |
+| --- | --- |
+| `./scripts/dev/install-git-hooks.sh --check` (`make hooks-status`) | Read-only status; exit 0 when installed and executable, 1 otherwise |
+| `./scripts/dev/install-git-hooks.sh --uninstall` (`make uninstall-hooks`) | Removes Meridian's `core.hooksPath` only, restoring a saved previous value; leaves any other setting alone |
+| `./scripts/dev/install-git-hooks.sh --force` | Installs even when it replaces a hooks path or shadows custom hooks |
+
+## Check a push before pushing
+
+```bash
+python build/python/cli/buildctl.py push-readiness            # or: make push-readiness
+python build/python/cli/buildctl.py push-readiness --run-pre-push --json --output artifacts/push-readiness.json
+```
+
+`push-readiness` predicts what the pre-push hook and publication rules will say, without pushing
+and without changing files, the index, refs, or configuration. It reports, for `HEAD` against
+`--base` (default `origin/main`):
+
+| Check | Blocks when |
+| --- | --- |
+| `branch` | You are on `main`/`master` (detached `HEAD` needs attention) |
+| `generated-freshness` | Pushed commits change `src/`, `docs/`, `tests/`, `build/` or `.github/` and the `regen` stamp is missing or from another tree. It also says when `regen` matched your working tree but the results are not all committed |
+| `whitespace` | Pushed C#/VB files need `dotnet` and it is not on `PATH`; otherwise it prints the scoped fix command |
+| `pre-push-run` | With `--run-pre-push`: the tracked hook itself failed |
+
+`commits`, `worktree` (uncommitted or untracked work that will not be pushed), `hooks` (tracked hooks
+not active), and `pr-size` (more than 80 hand-authored files; outputs declared in
+`build/scripts/maintained-generation-outputs.json` are not counted) only ask for attention. The
+pushed range follows the hook: commits after the upstream when one is set, otherwise commits not on
+any remote-tracking ref.
+
+It also lists `recommend-validation` checks for the branch. These are focused recommendations, not
+complete validation; `Meridian CI / quality-gate` remains authoritative. Exit codes: 0 ready or
+attention, 1 blocked, 2 invalid base or output path. Comparing the working tree with the stamp can
+write unreferenced Git objects, as `regen` does; nothing else is written except an explicit
+`--output` file, which may not be a tracked file.
 
 ## Current pre-commit checks
 

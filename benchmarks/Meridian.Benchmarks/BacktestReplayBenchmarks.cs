@@ -15,8 +15,9 @@ namespace Meridian.Benchmarks;
 /// <summary>
 /// End-to-end daily-bar replay through <see cref="BacktestEngine.RunAsync"/>: JSONL read, merge,
 /// strategy dispatch, fills, ledger posting, day-end snapshots with ledger integrity checks, and
-/// metrics. The strategy reads <c>ctx.Positions</c> on every bar and trades every few bars, the
-/// common shape of a rebalancing or signal strategy.
+/// metrics. Two strategy shapes: one reads <c>ctx.Positions</c> on every bar and trades every few
+/// bars (a signal strategy); the other also reads <c>ctx.PortfolioValue</c> on every bar to size
+/// each symbol to a weight of current equity (a rebalancing strategy).
 /// </summary>
 /// <remarks>
 /// Data is a deterministic synthetic random walk (seed 42) of one bar per symbol per calendar day,
@@ -81,6 +82,10 @@ public class BacktestReplayBenchmarks
     public Task<BacktestResult> ReplayDailyBars_ReadingPositionsEachBar()
         => _engine.RunAsync(_request, new PositionReadingStrategy());
 
+    [Benchmark]
+    public Task<BacktestResult> ReplayDailyBars_SizingToEquityEachBar()
+        => _engine.RunAsync(_request, new EquitySizingStrategy(Symbols));
+
     private sealed class PositionReadingStrategy : IBacktestStrategy
     {
         private int _day;
@@ -95,6 +100,31 @@ public class BacktestReplayBenchmarks
             var held = ctx.Positions.TryGetValue(bar.Symbol, out var position) ? position.Quantity : 0;
             if (held == 0 || (_day + bar.Symbol[^1]) % 3 == 0)
                 ctx.PlaceMarketOrder(bar.Symbol, held > 0 ? -held / 2 - 1 : 10);
+        }
+
+        public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+        public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+        public void OnDayEnd(DateOnly date, IBacktestContext ctx) => _day++;
+        public void OnFinished(IBacktestContext ctx) { }
+    }
+
+    private sealed class EquitySizingStrategy(int symbols) : IBacktestStrategy
+    {
+        private int _day;
+
+        public string Name => "EquitySizing";
+        public void Initialize(IBacktestContext ctx) { }
+        public void OnTrade(Trade trade, IBacktestContext ctx) { }
+        public void OnQuote(BboQuotePayload quote, IBacktestContext ctx) { }
+
+        public void OnBar(HistoricalBar bar, IBacktestContext ctx)
+        {
+            var equity = ctx.PortfolioValue;
+            var held = ctx.Positions.TryGetValue(bar.Symbol, out var position) ? position.Quantity : 0;
+            var weight = ((_day + bar.Symbol[^1]) % 5 + 1) / (5m * symbols);
+            var target = (long)decimal.Floor(equity * weight / bar.Close);
+            if (target != held && (_day + bar.Symbol[^1]) % 2 == 0)
+                ctx.PlaceMarketOrder(bar.Symbol, target - held);
         }
 
         public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }

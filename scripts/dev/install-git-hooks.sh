@@ -1,40 +1,40 @@
 #!/usr/bin/env bash
-# Install, inspect, or remove Meridian's tracked Git hooks (core.hooksPath=.githooks).
+# Install, inspect, or remove Meridian's tracked Git hooks for this checkout.
 #
-# Usage:
-#   scripts/dev/install-git-hooks.sh                      install (idempotent)
-#   scripts/dev/install-git-hooks.sh --chain-local-hooks  install; also run existing .git/hooks
-#   scripts/dev/install-git-hooks.sh --skip-local-hooks   install; leave existing .git/hooks disabled
-#   scripts/dev/install-git-hooks.sh --replace-hooks-path install over another local core.hooksPath
-#   scripts/dev/install-git-hooks.sh --status             report only; exit 0 when installed
-#   scripts/dev/install-git-hooks.sh --uninstall          restore the previous local core.hooksPath
+#   install-git-hooks.sh             install (idempotent)
+#   install-git-hooks.sh --check     report status only; never changes anything
+#   install-git-hooks.sh --uninstall remove Meridian's core.hooksPath setting only
+#   install-git-hooks.sh --force     install even if it replaces another hooks path
+#                                    or shadows custom hooks in the default hooks dir
 #
-# Safety: the script only changes this repository's local Git config and the executable bit
-# of the tracked hooks. It never moves, edits, or deletes files in .git/hooks and never
-# touches global or system Git config. When installing would silently disable a developer's
-# own hooks, or replace another local hooks path, it stops (exit 2) and names the flags that
-# resolve it. Local hooks do not replace the hosted Meridian CI quality gate.
+# Installation sets the repository-local core.hooksPath to .githooks. That makes Git
+# ignore every hook in the default hooks directory and any global core.hooksPath, so
+# the installer refuses (exit 2) when that would silently disable hooks you already
+# use, unless --force is given. A replaced local hooks path is remembered in
+# meridian.previousHooksPath and restored by --uninstall. Hook files are never
+# deleted, moved, or rewritten. Local hooks are a convenience: Meridian CI's
+# quality-gate remains the authoritative merge check.
+#
+# Exit codes: 0 ok/installed, 1 --check found hooks not installed or an error,
+# 2 refused (conflict needs --force) or invalid arguments.
 
 set -euo pipefail
 
-usage() {
-  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-}
-
-mode=install
-local_hooks_choice=""
-replace_hooks_path=0
-for argument in "$@"; do
-  case "$argument" in
-    --status) mode=status ;;
-    --uninstall) mode=uninstall ;;
-    --chain-local-hooks) local_hooks_choice=chain ;;
-    --skip-local-hooks) local_hooks_choice=skip ;;
-    --replace-hooks-path) replace_hooks_path=1 ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "Error: unknown argument '${argument}'." >&2; usage >&2; exit 64 ;;
+mode="install"
+force=0
+for arg in "$@"; do
+  case "$arg" in
+    --check) mode="check" ;;
+    --uninstall) mode="uninstall" ;;
+    --force) force=1 ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Error: unknown argument '$arg'. Use --check, --uninstall, or --force." >&2; exit 2 ;;
   esac
 done
+if [[ "$mode" != "install" && $force -eq 1 ]]; then
+  echo "Error: --force applies only to installation." >&2
+  exit 2
+fi
 
 if ! command -v git >/dev/null 2>&1; then
   echo "Error: git is not installed or not on PATH." >&2
@@ -44,154 +44,131 @@ fi
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 hooks_dir="${repo_root}/.githooks"
 tracked_hooks=(pre-commit pre-push post-merge)
-managed_path=".githooks"
+managed=".githooks"
 
-git_local() { git -C "$repo_root" config --local "$@"; }
-current_local="$(git_local --get core.hooksPath 2>/dev/null || true)"
-# Effective value from any scope other than local (global, system, or command line).
-current_other="$(git -C "$repo_root" config --show-scope --get-all core.hooksPath 2>/dev/null \
-  | awk -F'\t' '$1 != "local" { value = $2 } END { print value }' || true)"
-chain_setting="$(git_local --bool --get meridian.hooks.chainLocal 2>/dev/null || true)"
-common_dir="$(git -C "$repo_root" rev-parse --git-common-dir)"
-[[ "$common_dir" = /* ]] || common_dir="${repo_root}/${common_dir}"
-legacy_hooks_dir="$(cd "$common_dir" && pwd)/hooks"
+local_path="$(git -C "$repo_root" config --local --get core.hooksPath || true)"
+global_path="$(git -C "$repo_root" config --global --get core.hooksPath 2>/dev/null || true)"
+previous_path="$(git -C "$repo_root" config --local --get meridian.previousHooksPath || true)"
 
-# Developer hooks that Git runs today without core.hooksPath and would stop running with it.
-local_hooks=()
-if [[ -d "$legacy_hooks_dir" ]]; then
-  while IFS= read -r -d '' candidate; do
-    name="${candidate##*/}"
+# Hooks in the default hooks directory (.git/hooks, or the common dir for linked
+# worktrees) that Git would run without core.hooksPath. Samples never run.
+default_hooks_dir="$(git -C "$repo_root" rev-parse --path-format=absolute --git-common-dir)/hooks"
+custom_hooks=()
+if [[ -d "$default_hooks_dir" ]]; then
+  while IFS= read -r -d '' file; do
+    name="${file##*/}"
     [[ "$name" == *.sample ]] && continue
-    local_hooks+=("$name")
-  done < <(find "$legacy_hooks_dir" -maxdepth 1 \( -type f -o -type l \) -print0 2>/dev/null | sort -z)
+    custom_hooks+=("$name")
+  done < <(find "$default_hooks_dir" -maxdepth 1 -type f -perm -u+x -print0 | sort -z)
 fi
 
-is_tracked() {
-  local candidate="$1" hook
-  for hook in "${tracked_hooks[@]}"; do [[ "$hook" == "$candidate" ]] && return 0; done
-  return 1
-}
-
-print_status() {
-  local installed=no
-  [[ "$current_local" == "$managed_path" ]] && installed=yes
-  echo "Meridian Git hooks (${repo_root})"
-  echo "  core.hooksPath (local):   ${current_local:-<unset>}"
-  echo "  core.hooksPath (other):   ${current_other:-<unset>}"
-  echo "  installed:                ${installed}"
-  local hook
-  for hook in "${tracked_hooks[@]}"; do
-    if [[ -x "${hooks_dir}/${hook}" ]]; then
-      printf '  %-25s executable\n' ".githooks/${hook}:"
-    elif [[ -f "${hooks_dir}/${hook}" ]]; then
-      printf '  %-25s NOT executable (rerun the installer)\n' ".githooks/${hook}:"
-    else
-      printf '  %-25s MISSING\n' ".githooks/${hook}:"
-    fi
-  done
-  echo "  chain local hooks:        ${chain_setting:-false}"
-  if [[ ${#local_hooks[@]} -eq 0 ]]; then
-    echo "  local hooks in ${legacy_hooks_dir}: none"
-  else
-    for hook in "${local_hooks[@]}"; do
-      local state="runs (core.hooksPath unset)"
-      if [[ -n "$current_local" || -n "$current_other" ]]; then
-        if [[ "$chain_setting" == "true" && "$current_local" == "$managed_path" ]] && is_tracked "$hook"; then
-          state="chained by .githooks/${hook}"
-        else
-          state="NOT run while core.hooksPath is set"
-        fi
-      fi
-      echo "  local hook ${hook}: ${state}"
-    done
-  fi
-  echo "Local hooks are a fast pre-check; Meridian CI / quality-gate remains the merge gate."
-}
-
-if [[ "$mode" == status ]]; then
-  print_status
-  [[ "$current_local" == "$managed_path" ]] && exit 0 || exit 1
-fi
-
-if [[ "$mode" == uninstall ]]; then
-  if [[ "$current_local" != "$managed_path" ]]; then
-    echo "Meridian hooks are not installed here (local core.hooksPath: ${current_local:-<unset>}); nothing to do."
-    exit 0
-  fi
-  previous="$(git_local --get meridian.hooks.previousHooksPath 2>/dev/null || true)"
-  if [[ -n "$previous" ]]; then
-    git_local core.hooksPath "$previous"
-    echo "Restored local core.hooksPath to '${previous}'."
-  else
-    git_local --unset core.hooksPath
-    echo "Removed local core.hooksPath; Git uses ${legacy_hooks_dir} again."
-  fi
-  git_local --unset meridian.hooks.previousHooksPath 2>/dev/null || true
-  git_local --unset meridian.hooks.chainLocal 2>/dev/null || true
-  exit 0
-fi
-
+missing_tracked=()
 for hook in "${tracked_hooks[@]}"; do
-  if [[ ! -f "${hooks_dir}/${hook}" ]]; then
-    echo "Error: tracked ${hook} hook is missing from '${hooks_dir}'." >&2
-    exit 1
-  fi
+  [[ -f "${hooks_dir}/${hook}" ]] || missing_tracked+=("$hook")
 done
 
-first_install=1
-[[ "$current_local" == "$managed_path" ]] && first_install=0
+print_shadowed() {
+  local tense="$1"
+  if [[ ${#custom_hooks[@]} -gt 0 ]]; then
+    echo "  Custom hooks in ${default_hooks_dir} ${tense} not run while core.hooksPath is set: ${custom_hooks[*]}"
+  fi
+  if [[ -n "$global_path" ]]; then
+    echo "  Global core.hooksPath '${global_path}' ${tense} be overridden in this repository."
+  fi
+}
 
-if [[ $first_install -eq 1 && -n "$current_local" && $replace_hooks_path -eq 0 ]]; then
-  echo "Refusing to replace this repository's local core.hooksPath ('${current_local}')." >&2
-  echo "Rerun with --replace-hooks-path to switch to Meridian's hooks; --uninstall restores '${current_local}'." >&2
-  exit 2
+case "$mode" in
+  check)
+    if [[ "$local_path" == "$managed" ]]; then
+      not_executable=()
+      for hook in "${tracked_hooks[@]}"; do
+        [[ -x "${hooks_dir}/${hook}" ]] || not_executable+=("$hook")
+      done
+      if [[ ${#missing_tracked[@]} -gt 0 || ${#not_executable[@]} -gt 0 ]]; then
+        echo "hooks: configured, but tracked hooks are missing or not executable: ${missing_tracked[*]} ${not_executable[*]}"
+        echo "  Rerun scripts/dev/install-git-hooks.sh to restore executable bits."
+        exit 1
+      fi
+      echo "hooks: installed (core.hooksPath=${managed}; ${tracked_hooks[*]})."
+      print_shadowed "will"
+      exit 0
+    fi
+    if [[ -z "$local_path" ]]; then
+      echo "hooks: not installed. Run scripts/dev/install-git-hooks.sh (or make install-hooks)."
+    else
+      echo "hooks: not installed; core.hooksPath is '${local_path}' (managed outside Meridian)."
+      echo "  Installing would replace it; rerun with --force if that is intended."
+    fi
+    exit 1
+    ;;
+
+  uninstall)
+    if [[ "$local_path" != "$managed" ]]; then
+      if [[ -z "$local_path" ]]; then
+        echo "hooks: not installed; nothing to remove."
+      else
+        echo "hooks: core.hooksPath is '${local_path}', not Meridian's; leaving it unchanged."
+      fi
+      exit 0
+    fi
+    if [[ -n "$previous_path" ]]; then
+      git -C "$repo_root" config --local core.hooksPath "$previous_path"
+      git -C "$repo_root" config --local --unset meridian.previousHooksPath
+      echo "hooks: removed Meridian hooks; restored core.hooksPath='${previous_path}'."
+    else
+      git -C "$repo_root" config --local --unset core.hooksPath
+      echo "hooks: removed Meridian hooks; core.hooksPath is unset."
+    fi
+    echo "  No hook files were changed. Meridian CI still runs the full checks."
+    exit 0
+    ;;
+esac
+
+if [[ ${#missing_tracked[@]} -gt 0 ]]; then
+  echo "Error: tracked hooks are missing from '${hooks_dir}': ${missing_tracked[*]}" >&2
+  exit 1
 fi
 
-# Hooks the developer placed in .git/hooks run today; they would silently stop. Ask once.
-if [[ $first_install -eq 1 && ${#local_hooks[@]} -gt 0 && -z "$local_hooks_choice" ]]; then
-  echo "Found your own hooks in ${legacy_hooks_dir}: ${local_hooks[*]}" >&2
-  echo "Setting core.hooksPath=.githooks would stop Git from running them. Nothing was changed." >&2
-  echo "Rerun with one of:" >&2
-  echo "  --chain-local-hooks  Meridian's ${tracked_hooks[*]} run your same-named hooks first" >&2
-  echo "                       (other hook names stay disabled while installed)" >&2
-  echo "  --skip-local-hooks   leave your hooks disabled while Meridian's hooks are installed" >&2
-  echo "Your hook files are never moved or edited; --uninstall re-enables them." >&2
-  exit 2
-fi
-
-if [[ -n "$current_other" && -z "$current_local" ]]; then
-  echo "Note: core.hooksPath '${current_other}' from global/system config will not apply to this repository."
+if [[ "$local_path" != "$managed" ]]; then
+  conflict=0
+  if [[ -n "$local_path" ]]; then
+    echo "hooks: core.hooksPath is already '${local_path}'." >&2
+    conflict=1
+  fi
+  if [[ -z "$local_path" && ${#custom_hooks[@]} -gt 0 ]]; then
+    echo "hooks: custom hooks would stop running: ${custom_hooks[*]} (in ${default_hooks_dir})." >&2
+    conflict=1
+  fi
+  if [[ $conflict -eq 1 && $force -eq 0 ]]; then
+    echo "  Nothing was changed. Options:" >&2
+    echo "    - keep your setup and call .githooks/pre-commit and .githooks/pre-push from your own hooks, or" >&2
+    echo "    - rerun with --force; --uninstall later restores the previous core.hooksPath." >&2
+    exit 2
+  fi
+  if [[ -n "$local_path" ]]; then
+    git -C "$repo_root" config --local meridian.previousHooksPath "$local_path"
+  fi
 fi
 
 for hook in "${tracked_hooks[@]}"; do
   chmod +x "${hooks_dir}/${hook}"
 done
-
-if [[ $first_install -eq 1 && -n "$current_local" ]]; then
-  git_local meridian.hooks.previousHooksPath "$current_local"
+if [[ "$local_path" == "$managed" ]]; then
+  echo "hooks: already installed; core.hooksPath=${managed} (no change)."
+else
+  git -C "$repo_root" config --local core.hooksPath "$managed"
 fi
-git_local core.hooksPath "$managed_path"
-case "$local_hooks_choice" in
-  chain) git_local meridian.hooks.chainLocal true ;;
-  skip) git_local meridian.hooks.chainLocal false ;;
-esac
 
-if [[ "$(git -C "$repo_root" config --get core.hooksPath)" != "$managed_path" ]]; then
+if [[ "$(git -C "$repo_root" config --get core.hooksPath)" != "$managed" ]]; then
   echo "Failed to configure Git hooks path for '$repo_root'." >&2
   exit 1
 fi
 
-if [[ $first_install -eq 0 && -z "$local_hooks_choice" ]]; then
-  echo "Meridian hooks already installed ('${repo_root}/.githooks'); executable bits verified."
-else
-  echo "Configured Git hooks path to '${repo_root}/.githooks'."
-fi
-if [[ "$(git_local --bool --get meridian.hooks.chainLocal 2>/dev/null || true)" == "true" ]]; then
-  echo "Your same-named hooks in ${legacy_hooks_dir} run first (meridian.hooks.chainLocal=true)."
-fi
+print_shadowed "will"
+echo "Configured Git hooks path to '${repo_root}/.githooks'."
 echo "Pre-commit will check staged C#/VB whitespace without changing files or the index."
 echo "Commits without staged C#/VB files skip .NET formatting; CI checks the full solution."
 echo "Pre-push will check whitespace in C#/VB files changed by the pushed commits,"
 echo "and require that buildctl.py regen ran on exactly the pushed tree when generator inputs change."
 echo "Post-merge runs buildctl.py regen --fix without staging or committing files."
-echo "Inspect with --status; remove with --uninstall."
+echo "Check status any time with: scripts/dev/install-git-hooks.sh --check"
