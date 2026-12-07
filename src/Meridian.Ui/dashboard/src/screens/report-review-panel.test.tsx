@@ -2,7 +2,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getReportRunReview, getRetainedReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
-import { ReportReviewPanel } from "@/screens/report-review-panel";
+import { ApprovedReviewEvidencePanel, ReportReviewPanel } from "@/screens/report-review-panel";
+import { ApiError } from "@/lib/api-errors";
 import { renderWithRouter } from "@/test/render";
 
 vi.mock("@/lib/report-run-review-api", async (importOriginal) => ({
@@ -74,5 +75,14 @@ describe("ReportReviewPanel", () => {
     expect(onReview).not.toHaveBeenCalledWith(expect.objectContaining({ reviewId: review.reviewId }));
     fireEvent.click(screen.getByRole("button", { name: "Retry review evidence" }));
     await waitFor(() => expect(onReview).toHaveBeenLastCalledWith(review));
+  });
+  it("explains a refused read of approved review evidence and shows no comparison in its place", async () => {
+    vi.mocked(getRetainedReportRunReview).mockRejectedValue(new ApiError({ path: "/review", status: 403 }));
+    renderWithRouter(<ApprovedReviewEvidencePanel runId="current"
+      evidence={{ reviewId: review.reviewId, reviewedVersion: 3, materialityOutcome: "NotAssessed", materialityPolicy: "NotConfigured" }} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not authorized to read this review evidence");
+    expect(screen.queryByText("Reviewed run version 3")).not.toBeInTheDocument();
+    expect(getRetainedReportRunReview).toHaveBeenCalledWith("current", review.reviewId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(getReportRunReview).not.toHaveBeenCalled();
   });
 });
