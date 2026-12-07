@@ -1225,6 +1225,11 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingActionAuditStore auditStore
                 ? auditStore
                 : sp.GetRequiredService<FileAccountingConfigurationStore>());
+        // Activated configuration revisions live beside the workspace they retain.
+        services.TryAddSingleton<IAccountingConfigurationRevisionStore>(sp =>
+            sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingConfigurationRevisionStore revisionStore
+                ? revisionStore
+                : sp.GetRequiredService<FileAccountingConfigurationStore>());
         services.TryAddSingleton<FileFundProfileTenancyRegistry>(sp =>
             new FileFundProfileTenancyRegistry(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "tenancy", "fund-profile-tenancy.json")));
@@ -1696,6 +1701,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IReportingRunNotifier>(sp => sp.GetRequiredService<ReportRunStreamBroadcaster>());
 
         services.AddBondWorkflowServices();
+        services.AddReferenceRateSources();
         return services;
     }
 

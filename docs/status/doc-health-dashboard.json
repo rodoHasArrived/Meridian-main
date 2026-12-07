@@ -1,11 +1,11 @@
 {
-  "total_files": 1083,
+  "total_files": 1086,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:b8b32e8bfcc6ddf6731a51f541b2e63aedd552311f07c5a0dc9e73f422c1a5a5",
+  "signal_digest": "sha256:68c7185be311e7c70d912604c2a77f2ad4a537628db2500dd50004be7f29db34",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1279,6 +1279,13 @@
     },
     {
       "path": "docs/adr/036-intercompany-amendment-and-renewal-workflow.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/adr/037-local-first-personal-workspace-authority.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3700,6 +3707,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/reference-rate-sources.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/runbook-template.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3932,6 +3946,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-reference-rates.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

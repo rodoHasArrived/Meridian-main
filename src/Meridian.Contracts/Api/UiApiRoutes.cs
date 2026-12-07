@@ -511,6 +511,9 @@ public static class UiApiRoutes
     public const string SecurityMasterPriceGoldenCopy = "/api/security-master/{securityId:guid}/price-golden-copy";
     public const string SecurityMasterRetainedPriceObservations = "/api/security-master/{securityId:guid}/price-golden-copy/observations";
     public const string SecurityMasterRateObservations = "/api/security-master/rates/observations";
+    public const string ReferenceRateSources = "/api/reference-rates/sources";
+    public const string ReferenceFxFixings = "/api/reference-rates/fx/fixings";
+    public const string ReferenceFxResolve = "/api/reference-rates/fx/resolve";
     public const string SecurityMasterRateIngest = "/api/security-master/rates/ingest";
     public const string SecurityMasterObservedBondFixings = "/api/security-master/{securityId:guid}/observed-bond-fixings";
     public const string SecurityMasterPriceComparison = "/api/security-master/{securityId:guid}/price-comparison";
@@ -916,6 +919,15 @@ public static class UiApiRoutes
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
 
+    /// <summary>Which installation this host is: stable identity, declared environment classification, version.</summary>
+    public const string WorkstationHostIdentity = "/api/workstation/host-identity";
+
+    /// <summary>The signed-in operator's personal workspace items changed after a watermark (<c>?since=</c>).</summary>
+    public const string WorkstationOperatorWorkspace = "/api/workstation/operator/workspace";
+
+    /// <summary>Revision-checked, idempotent change to one personal workspace item.</summary>
+    public const string WorkstationOperatorWorkspaceItem = "/api/workstation/operator/workspace/items/{itemId}";
+
     /// <summary>
     /// The entities, funds and fund accounts the calling operator may scope to (P4): read-only, open
     /// to any authenticated workstation operator, filtered to the caller's own scoped grants.
@@ -1026,6 +1038,8 @@ public static class UiApiRoutes
     public const string DirectLendingContractualRuns = "/api/loans/{subjectId:guid}/projections/contractual-runs";
     public const string DirectLendingContractualRun = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}";
     public const string DirectLendingContractualRunCompare = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}/compare/{otherRunId:guid}";
+    public const string DirectLendingPublishedIndexFixings = "/api/loans/index-fixings/published";
+    public const string DirectLendingRecordPublishedIndexFixings = "/api/loans/index-fixings/published/record";
     public const string DirectLendingServicerStatementPreview = "/api/loans/servicer-statements/preview";
     public const string DirectLendingServicerStatementImport = "/api/loans/servicer-statements/import";
     public const string DirectLendingServicerStatementById = "/api/loans/servicer-statements/{batchId}";
@@ -1077,6 +1091,9 @@ public static class UiApiRoutes
     public const string LedgerAccountBondMonitoring = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-monitoring";
     public const string LedgerAccountBondRisk = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-risk";
     public const string LedgerAccountBondRiskSnapshot = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-risk/{runId}";
+    public const string LedgerAccountAssetLiability = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability";
+    public const string LedgerAccountAssetLiabilityRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}";
+    public const string LedgerAccountAssetLiabilityComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/compare/{otherRunId}";
     public const string LedgerAccountBondComparisons = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons";
     public const string LedgerAccountBondComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons/{runId}";
     public const string LedgerAccountBondPerformance = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-performance";
@@ -1119,6 +1136,9 @@ public static class UiApiRoutes
     public const string LedgerAccountingConfigurationPostingRuleTestCases = "/api/ledger/accounting-configuration/posting-rules/test-cases";
     public const string LedgerAccountingConfigurationActivate = "/api/ledger/accounting-configuration/activate";
     public const string LedgerAccountingConfigurationAudit = "/api/ledger/accounting-configuration/audit";
+    public const string LedgerAccountingConfigurationRevisions = "/api/ledger/accounting-configuration/revisions";
+    public const string LedgerAccountingConfigurationRevision = "/api/ledger/accounting-configuration/revisions/{configurationVersion}";
+    public const string LedgerAccountingConfigurationImpact = "/api/ledger/accounting-configuration/impact";
     public const string LedgerAuditIntegrity = "/api/ledger/audit-integrity";
     public const string LedgerCloseManagementPeriodPlan = "/api/ledger/close-management/period-plan/{workflowId:guid}";
     public const string LedgerCloseManagementPeriodPlanConfiguration = "/api/ledger/close-management/period-plan/configuration";
