@@ -139,7 +139,11 @@ internal sealed class SchemaTermsAssetClassValidator : ISecurityAssetClassValida
                 continue;
             }
 
-            var exists = TryGetUnderKeyOrAlias(terms, field, out var value);
+            // A profile-backed class (a governed profile reclassified to a first-class kind) keeps
+            // its resolved terms under profileFields, so a top-level field missing from the outer
+            // object is read there, as the hand-written rules read it.
+            var exists = TryGetUnderKeyOrAlias(terms, field, out var value)
+                || (schemaPath.Length == 0 && TryGetUnderProfileFields(terms, field, out value));
             // Versioned containers use ADR-024's unset vocabulary before JSON-kind checks:
             // null, [], {}, and wholly unset members all declare no term.
             if (exists && SecurityVersionedTerms.IsVersionedContainer(field)
@@ -263,12 +267,26 @@ internal sealed class SchemaTermsAssetClassValidator : ISecurityAssetClassValida
         return false;
     }
 
+    private bool TryGetUnderProfileFields(JsonElement terms, SecurityAssetTermField field, out JsonElement value)
+    {
+        if (SecurityAssetClassCatalog.GetOrDefault(AssetClass).SupportsProfileBackedTerms
+            && JsonValidationReader.TryGetProperty(terms, "profileFields", out var profileFields)
+            && profileFields.ValueKind == JsonValueKind.Object)
+        {
+            return TryGetUnderKeyOrAlias(profileFields, field, out value);
+        }
+
+        value = default;
+        return false;
+    }
+
     private static bool MatchesType(SecurityAssetTermFieldType type, JsonElement value)
         => type switch
         {
             SecurityAssetTermFieldType.String => value.ValueKind == JsonValueKind.String,
             SecurityAssetTermFieldType.Decimal => value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out _),
-            SecurityAssetTermFieldType.Integer => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _),
+            // The codecs and projections read integers with TryGetInt32, so the schema rule matches them.
+            SecurityAssetTermFieldType.Integer => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
             SecurityAssetTermFieldType.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
             SecurityAssetTermFieldType.Date => value.ValueKind == JsonValueKind.String && IsDate(value.GetString()),
             SecurityAssetTermFieldType.Guid => value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var guid) && guid != Guid.Empty,
