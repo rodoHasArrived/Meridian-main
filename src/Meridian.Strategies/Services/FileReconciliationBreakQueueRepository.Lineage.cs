@@ -136,7 +136,8 @@ public partial class ReconciliationBreakQueueRepository : IReconciliationBreakOb
                         previous is null || recurrence ? run.ObservedAt : previous.OccurrenceFirstObservedAt,
                         run.ObservedAt, run.RunId)
                     { IdentityScopeId = scope.LineageSourceIdentity is null ? null : identityScopeId };
-                    await RetainObservationAsync(item, StampComputedFields(item with { Lineage = lineage }, run.ObservedAt), run, ct).ConfigureAwait(false);
+                    var observed = CarryForwardFromActivePredecessor(item with { Lineage = lineage }, history);
+                    await RetainObservationAsync(item, StampComputedFields(observed, run.ObservedAt), run, ct).ConfigureAwait(false);
                     foreach (var prior in history.Where(prior => prior.BreakId != item.BreakId && prior.Lineage!.ClearedAt is null))
                     {
                         var refreshed = prior with
@@ -391,6 +392,37 @@ public partial class ReconciliationBreakQueueRepository : IReconciliationBreakOb
                 : after.Lineage.ObservationState, BeforePayload: JsonSerializer.Serialize(before, _jsonOptions),
             AfterPayload: JsonSerializer.Serialize(after, _jsonOptions), CorrelationId: run.RunId,
             Source: after.SourceType), ct).ConfigureAwait(false);
+    }
+
+    // reconciliation-004: a difference that persists into the next run opens that run's own case, and the
+    // owner, team and root cause recorded on the still-open prior case used to be lost. The new case now
+    // inherits whichever of them it lacks and links to the prior case (whose comments stay there). The
+    // prior case is not superseded here: Supersede is a material action that needs a human operator, so
+    // it stays open, marked Aging, for an operator to supersede by the case it points to.
+    internal const string PredecessorLinkScheme = "reconciliation-break://";
+
+    private static ReconciliationBreakQueueItem CarryForwardFromActivePredecessor(
+        ReconciliationBreakQueueItem item,
+        IReadOnlyList<ReconciliationBreakQueueItem> history)
+    {
+        var predecessor = history.FirstOrDefault(prior => prior.BreakId != item.BreakId
+            && prior.Lineage!.ClearedAt is null
+            && prior.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview);
+        if (predecessor is null)
+            return item;
+
+        var link = PredecessorLinkScheme + predecessor.BreakId;
+        var evidence = (item.EvidenceLinks ?? []).Contains(link, StringComparer.Ordinal)
+            ? item.EvidenceLinks!
+            : [.. item.EvidenceLinks ?? [], link];
+        return item with
+        {
+            AssignedTo = string.IsNullOrWhiteSpace(item.AssignedTo) ? predecessor.AssignedTo : item.AssignedTo,
+            Team = string.IsNullOrWhiteSpace(item.Team) ? predecessor.Team : item.Team,
+            RootCauseCode = string.IsNullOrWhiteSpace(item.RootCauseCode) ? predecessor.RootCauseCode : item.RootCauseCode,
+            EvidenceLinks = evidence,
+            EvidenceCount = evidence.Count
+        };
     }
 
     private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);

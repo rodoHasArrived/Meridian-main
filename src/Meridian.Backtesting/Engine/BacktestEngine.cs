@@ -723,7 +723,7 @@ public sealed class BacktestEngine(
         IReadOnlyDictionary<DateOnly, List<AssetEvent>> assetEventsByDate,
         SimulatedPortfolio portfolio,
         BacktestContext ctx,
-        IReadOnlyList<Order>? pendingOrders = null)
+        List<Order>? pendingOrders = null)
     {
         portfolio.ApplyCanonicalActions(date, pendingOrders);
         if (!assetEventsByDate.TryGetValue(date, out var assetEvents))
@@ -734,6 +734,8 @@ public sealed class BacktestEngine(
             ctx.CurrentDate = date;
             ctx.CurrentTime = assetEvent.EffectiveAt;
             portfolio.ApplyAssetEvent(assetEvent);
+            if (pendingOrders is not null)
+                RestingOrderSplitAdjuster.Adjust(pendingOrders, assetEvent);
         }
     }
 
