@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -80,6 +81,11 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     private long _recoveredCount;
     private long _rejectedCount;
     private long _deduplicatedCount;
+
+    // data-pipeline-009: the aggregate count alone cannot show which feed or event type dedup is
+    // suppressing, so a broken identity rule (data-pipeline-006) was indistinguishable from real
+    // redelivery. Keyed by (source, type); both are small closed sets.
+    private readonly ConcurrentDictionary<(string Source, MarketEventType Type), long> _deduplicatedBySourceAndType = new();
     private long _peakQueueSize;
     private long _totalProcessingTimeNs;
     private long _lastFlushTimestamp;
@@ -332,6 +338,13 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
     /// <summary>Gets the total number of duplicate events filtered by the dedup ledger.</summary>
     public long DeduplicatedCount => Interlocked.Read(ref _deduplicatedCount);
+
+    /// <summary>
+    /// Suppressed duplicates broken down by event source and type, for diagnosing which feed or
+    /// identity rule is responsible for <see cref="DeduplicatedCount"/>.
+    /// </summary>
+    public IReadOnlyDictionary<(string Source, MarketEventType Type), long> GetDeduplicatedBySourceAndType()
+        => new Dictionary<(string Source, MarketEventType Type), long>(_deduplicatedBySourceAndType);
 
     /// <summary>Gets whether deduplication is enabled for this pipeline.</summary>
     public bool IsDeduplicationEnabled => _dedupLedger != null;
@@ -1194,6 +1207,9 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                                     }
 
                                     Interlocked.Increment(ref _deduplicatedCount);
+                                    var dedupSource = string.IsNullOrWhiteSpace(evt.Source) ? "unknown" : evt.Source;
+                                    _deduplicatedBySourceAndType.AddOrUpdate((dedupSource, evt.Type), 1, static (_, count) => count + 1);
+                                    PrometheusMetrics.RecordDeduplicated(dedupSource, evt.Type);
                                     batchBuffer[i] = tracedEvent with { Suppressed = true };
                                     admittedThroughIndex = i + 1;
                                     continue; // Skip duplicate events
