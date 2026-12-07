@@ -126,8 +126,8 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
-        var name = RequireText(request.Name, MaxNameLength, "A working set needs a name.", nameof(request));
-        var purpose = string.IsNullOrWhiteSpace(request.Purpose) ? null : RequireText(request.Purpose, MaxTextLength, string.Empty, nameof(request));
+        var name = RequireBoundedText(request.Name, MaxNameLength, "A working set needs a name.", nameof(request));
+        var purpose = string.IsNullOrWhiteSpace(request.Purpose) ? null : RequireBoundedText(request.Purpose, MaxTextLength, string.Empty, nameof(request));
         var symbols = Normalize(request.Symbols, upper: true);
         if (symbols.Length == 0)
             throw new ArgumentException("A working set must name at least one symbol; it is a bounded selection, not the whole store.", nameof(request));
@@ -238,7 +238,7 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
-        var retireReason = RequireText(reason, MaxTextLength, "A reason is required.", nameof(reason));
+        var retireReason = RequireBoundedText(reason, MaxTextLength, "A reason is required.", nameof(reason));
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -719,7 +719,7 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
         return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? null : full;
     }
 
-    private static string RequireText(string? value, int maxLength, string missingMessage, string parameterName)
+    private static string RequireBoundedText(string? value, int maxLength, string missingMessage, string parameterName)
     {
         if (string.IsNullOrWhiteSpace(value))
             throw new ArgumentException(missingMessage, parameterName);
