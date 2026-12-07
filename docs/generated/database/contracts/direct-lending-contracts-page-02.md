@@ -2,7 +2,7 @@
 
 # `direct-lending-contracts` data objects - page 2 of 2
 
-Objects 81-124 of 124. References crossing pages remain available in the dependency manifest.
+Objects 81-125 of 125. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -205,6 +205,10 @@ classDiagram
         +string Status
     }
     class Meridian_Contracts_DirectLending_ServicerStatementApplyMode["ServicerStatementApplyMode"] {
+    }
+    class Meridian_Contracts_DirectLending_ServicerStatementApplyOutcomeRequestDto["ServicerStatementApplyOutcomeRequestDto"] {
+        +string Note
+        +bool WasApplied
     }
     class Meridian_Contracts_DirectLending_ServicerStatementApplyRequestDto["ServicerStatementApplyRequestDto"] {
         +string? AppliedBy
