@@ -1579,16 +1579,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<SecurityMasterExceptionSlaConfig>()));
         services.TryAddSingleton<IReconciliationSlaCalendarResolver>(sp =>
             new FileReconciliationSlaCalendarResolver(ResolveConfigDataRoot(sp)));
-        services.TryAddSingleton<IReconciliationBreakQueueRepository>(sp =>
-        {
-            var logger = sp.GetRequiredService<ILogger<FileReconciliationBreakQueueRepository>>();
-            return new FileReconciliationBreakQueueRepository(
-                ResolveWorkstationDataDirectory(sp),
-                logger,
-                sp.GetService<IReconciliationSlaPolicyProvider>(),
-                slaCalendarResolver: sp.GetRequiredService<IReconciliationSlaCalendarResolver>(),
-                preparerAttestationReferences: sp.GetRequiredService<Meridian.Contracts.Operations.IPreparerAttestationReferenceClassifier>());
-        });
+        services.AddReconciliationBreakQueueStorage(configuration, ResolveWorkstationDataDirectory);
         services.TryAddSingleton<IStatementReconciliationCaseworkHandoffService>(sp =>
             new StatementReconciliationCaseworkHandoffService(
                 sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
