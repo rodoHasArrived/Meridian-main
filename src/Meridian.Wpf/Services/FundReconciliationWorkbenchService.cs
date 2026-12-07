@@ -1,6 +1,7 @@
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Api;
+using static Meridian.Contracts.Text.TextPrimitives;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 using Meridian.Wpf.Models;
@@ -308,8 +309,8 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             _ => throw new ArgumentOutOfRangeException(nameof(request), request.Action, "Unsupported casework action.")
         };
 
-        var reason = Trimmed(request.Reason);
-        var evidence = Trimmed(request.EvidenceReference);
+        var reason = NormalizeOptional(request.Reason);
+        var evidence = NormalizeOptional(request.EvidenceReference);
         var command = new ReconciliationCaseworkCommand(
             BreakId: breakRow.BreakId,
             Action: action,
@@ -319,19 +320,16 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             Source: "wpf-workstation",
             ExpectedVersion: breakRow.Version,
             Reason: reason,
-            Assignee: Trimmed(request.Assignee),
+            Assignee: NormalizeOptional(request.Assignee),
             Note: reason,
             EvidenceLinks: evidence is null ? null : [evidence],
             Privileged: request.Privileged,
             ActionOrigin: OperationsActionOriginDto.HumanOperator,
-            ApprovalActor: Trimmed(request.ApprovalActor),
-            ApprovalReference: Trimmed(request.ApprovalReference),
-            SupersedingBreakId: Trimmed(request.SupersedingBreakId));
+            ApprovalActor: NormalizeOptional(request.ApprovalActor),
+            ApprovalReference: NormalizeOptional(request.ApprovalReference),
+            SupersedingBreakId: NormalizeOptional(request.SupersedingBreakId));
         return (route, command);
     }
-
-    private static string? Trimmed(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public async Task<IReadOnlyList<FundReconciliationAuditRow>> GetAuditHistoryAsync(
         FundReconciliationBreakQueueRow breakRow,
@@ -355,9 +353,6 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
                 OccurredAtText: FormatTimestamp(entry.OccurredAt),
                 NoteText: string.IsNullOrWhiteSpace(entry.Note) ? string.Empty : entry.Note.Trim()))
             .ToArray();
-
-    private static string? FirstNonBlank(params string?[] values)
-        => values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value));
 
     private static async Task<OptionalWorkstationRead<T>> ReadOptionalWorkstationAsync<T>(
         Func<CancellationToken, Task<T>> readAsync,
