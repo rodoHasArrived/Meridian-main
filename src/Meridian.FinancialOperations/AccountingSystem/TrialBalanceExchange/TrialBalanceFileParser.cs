@@ -452,7 +452,7 @@ public static partial class TrialBalanceFileParser
         var account = rows.FirstOrDefault(row => string.Equals(row.AccountCode, code, StringComparison.OrdinalIgnoreCase));
         if (account is null)
             issues.Add(Error("RETAINED_EARNINGS_NOT_IN_FILE", $"Retained-earnings account '{code}' is not a row in the file."));
-        else if (account.AccountType != "Equity")
+        else if (account.AccountType != nameof(Meridian.Ledger.LedgerAccountType.Equity))
             issues.Add(Error("RETAINED_EARNINGS_NOT_EQUITY", $"Retained-earnings account '{code}' is declared as {account.AccountType}, not Equity."));
     }
 
