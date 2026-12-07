@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Contracts.Text;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -614,9 +615,9 @@ public static class StatementTransactionLineage
     private static IReadOnlyList<string> NonEconomicDiff(StatementCanonicalRecord current, StatementCanonicalRecord proposed)
     {
         var changed = new List<string>();
-        if (!string.Equals(Text(current.Description), Text(proposed.Description), StringComparison.Ordinal))
+        if (!string.Equals(TextPrimitives.NormalizeOptional(current.Description), TextPrimitives.NormalizeOptional(proposed.Description), StringComparison.Ordinal))
             changed.Add("description");
-        if (!string.Equals(Text(current.ProviderActivityCode), Text(proposed.ProviderActivityCode), StringComparison.Ordinal))
+        if (!string.Equals(TextPrimitives.NormalizeOptional(current.ProviderActivityCode), TextPrimitives.NormalizeOptional(proposed.ProviderActivityCode), StringComparison.Ordinal))
             changed.Add("providerActivityCode");
         return changed;
     }
@@ -638,7 +639,6 @@ public static class StatementTransactionLineage
     private static string CurrencyLabel(string? currency)
         => string.IsNullOrWhiteSpace(currency) ? "(unspecified)" : currency.Trim().ToUpperInvariant();
 
-    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     internal static string Format(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 
@@ -675,11 +675,11 @@ public static class StatementTransactionLineage
             (record.ActivityType ?? string.Empty).Trim().ToUpperInvariant(),
             record.TradeDate,
             record.SettlementDate,
-            Text(record.Currency)?.ToUpperInvariant(),
-            Text(record.ActivityCategory),
-            Text(record.ActivitySubtype),
-            Text(record.RelatedTransactionId),
-            Text(record.OrderId),
+            TextPrimitives.NormalizeOptional(record.Currency)?.ToUpperInvariant(),
+            TextPrimitives.NormalizeOptional(record.ActivityCategory),
+            TextPrimitives.NormalizeOptional(record.ActivitySubtype),
+            TextPrimitives.NormalizeOptional(record.RelatedTransactionId),
+            TextPrimitives.NormalizeOptional(record.OrderId),
             record.SecurityId);
     }
 
