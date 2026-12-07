@@ -195,6 +195,9 @@ public static partial class WorkstationEndpoints
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
             "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison");
+        // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
+        Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
+            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
         // Mirrors /api/fund-structure/nav-comparison.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
             "portfolio-nav-comparison");
