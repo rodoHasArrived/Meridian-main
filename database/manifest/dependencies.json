@@ -3646,6 +3646,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt"
     },
     {
@@ -4805,6 +4811,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto"
     },
     {
       "kind": "contract-set-member",
@@ -40947,6 +40959,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate",
+      "target": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaReceipt",
+      "target": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaReceipt",
       "target": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate"
     },
@@ -41699,6 +41723,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Configuration.BackfillConfigDto",
       "target": "contract:Meridian.Contracts.Configuration.BackfillProvidersConfigDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Configuration.BackfillConfigDto",
+      "target": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto"
     },
     {
       "kind": "contract-reference",
@@ -76196,7 +76226,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "71cb670b06bfc8940379cdc6204b7b610f6a7d10f84315ff540426269849ff39",
+  "fingerprint": "3996ab0dc97838b19199b8bea9a0df838ccb5ffdbfbcd1b507e2f23451197a63",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -79893,6 +79923,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.AcquisitionCostEstimate"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillBatchReceipt"
@@ -81054,6 +81090,12 @@
       "id": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Configuration.ProviderPresetConfigDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Configuration.ProviderPricingPlanDto"
     },
     {
       "classification": "dto",
@@ -112251,11 +112293,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4640,
-    "contract_set_memberships": 6195,
-    "edges": 12659,
+    "contract_references": 4643,
+    "contract_set_memberships": 6197,
+    "edges": 12664,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6268
+    "nodes": 6270
   }
 }

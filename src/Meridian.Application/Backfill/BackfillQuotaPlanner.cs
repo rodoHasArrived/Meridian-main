@@ -75,9 +75,11 @@ internal static class BackfillQuotaPlanner
         var limit = ReadLimit(provider);
         if (limit is null)
         {
-            return new BackfillQuotaEstimate(null, null, null, null, null, null, null, null,
+            var unmetered = new BackfillQuotaEstimate(null, null, null, null, null, null, null, null,
                 policy.ReserveHeadroomPercent, policy.MaxConcurrentRequests, null, false,
                 "The historical adapter has no usable provider quota for this selection.");
+            return WithModeledCost(unmetered, config, provider.Name, now,
+                () => CountRequests(ResolveDates(request, now), provider, statusStore), observedDailyUnits: null, observedUnit: null);
         }
 
         var calls = CountRequests(ResolveDates(request, now), provider, statusStore);
@@ -101,7 +103,7 @@ internal static class BackfillQuotaPlanner
             ? EstimateWait(calls, dailyAllowance, dailyUsable, TimeSpan.FromDays(1), observed?.DailyResetsAt, now) : 0;
         var duration = Math.Ceiling(Math.Max(Math.Max(windowWait, dailyWait), Math.Max(0, calls - 1) * provider.RateLimitDelay.TotalSeconds) + calls);
 
-        return new BackfillQuotaEstimate(calls, maximum, window.TotalSeconds, remaining, observed?.ObservedAt,
+        var estimate = new BackfillQuotaEstimate(calls, maximum, window.TotalSeconds, remaining, observed?.ObservedAt,
             observed?.ResetAt, budget, usable.HasValue ? available : null, policy.ReserveHeadroomPercent, policy.MaxConcurrentRequests,
             duration, calls > available,
             "One request per symbol and date window before pagination or retries. Timing assumes about one second per request and excludes queue time. " +
@@ -114,6 +116,38 @@ internal static class BackfillQuotaPlanner
             DailyBackfillAllowance = dailyBudget,
             ObservedDailyRemaining = dailyRemaining,
             DailyResetAt = observed?.DailyResetsAt
+        };
+        // A rolling 24-hour limiter window does not describe a UTC billing day; only a midnight-UTC reset does.
+        var utcDayUsage = observed?.DailyResetsAt is { } dailyReset && dailyReset.UtcDateTime.TimeOfDay == TimeSpan.Zero
+            ? observed.DailyUnitsUsed
+            : null;
+        return WithModeledCost(estimate, config, provider.Name, now, () => calls, utcDayUsage, sample.QuotaUnit);
+    }
+
+    /// <summary>
+    /// Attaches the modeled monetary cost under the provider's declared pricing plan. Planning never
+    /// dispatches a request; only the request count already derived for the quota preview is priced.
+    /// </summary>
+    internal static BackfillQuotaEstimate WithModeledCost(
+        BackfillQuotaEstimate estimate, BackfillConfig? config, string providerName, DateTimeOffset now,
+        Func<long> countRequests, long? observedDailyUnits, string? observedUnit)
+    {
+        var plans = config?.PricingPlans?
+            .FirstOrDefault(entry => string.Equals(entry.Key, providerName, StringComparison.OrdinalIgnoreCase)).Value;
+        if (plans is null)
+            return estimate;
+
+        var plan = AcquisitionCostModel.SelectPlan(plans, DateOnly.FromDateTime(now.UtcDateTime), out var reason);
+        if (plan is null)
+            return estimate with { ModeledCostUnavailableReason = reason };
+
+        // Host observations cover a UTC day; they describe billing usage only for a daily plan in the same unit.
+        var observed = plan.BillingPeriod == "daily" && string.Equals(observedUnit, plan.UsageUnit, StringComparison.Ordinal)
+            ? observedDailyUnits
+            : null;
+        return estimate with
+        {
+            ModeledCost = AcquisitionCostModel.Estimate(providerName, plan, countRequests(), now, observed)
         };
     }
 
