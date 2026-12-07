@@ -298,6 +298,77 @@ missing external identities and collisions with other account names are rejected
 Export creation, certification and manifest reads use the package's selected mapping
 profile even when another certified profile is newer.
 
+## Reconcile a trial-balance file from any general ledger
+
+Ledgers without a connector can still be reconciled. Export a trial balance to CSV and
+exchange it through the `meridian.trial-balance` v1 contract, provider id `trial-balance-file`.
+The file is retained as external evidence only. Accepting it never posts, adjusts or
+restates Meridian journals, and posting stays disabled for this provider.
+
+| Step | Route | Effect |
+| --- | --- | --- |
+| Preview | `POST /api/accounting-system/trial-balance-files/preview` | Read-only. Returns rows, findings by row and field, totals per currency, a classification and a `PreviewToken`. |
+| Accept | `POST /api/accounting-system/trial-balance-files/accept` | Retains a receipt, then publishes the file as the scope's latest `trial-balance-file` import. |
+| Reconcile | `GET /api/accounting-system/reconciliation/latest?providerId=trial-balance-file&fundProfileId=…&ledgerBookId=…` | Uses the existing comparison against posted balances. |
+| Receipts | `GET /api/accounting-system/trial-balance-files/receipts` | Lists every accepted file for the scope, newest first, including superseded revisions. |
+| Export | `POST /api/accounting-system/trial-balance-files/export` | Read-only. Writes Meridian's posted balances in the same contract, on the reconciliation basis, with stated limitations. |
+
+**Contract.** Each row is one account's balance in one native currency on one as-of date.
+Columns: `account_code`, `account_name`, `account_type`
+(`Asset|Liability|Equity|Revenue|Expense`), `currency` (ISO 4217) and `as_of_date`
+(`yyyy-MM-dd`, equal to `PeriodEnd`). The default `DebitCreditColumns` convention also
+needs `debit` and `credit`. The `SignedBalanceDebitPositive` and
+`SignedBalanceCreditPositive` conventions need one `balance` column instead.
+`schema_version`, `external_account_id` and `source_record_id` are optional. When
+`external_account_id` is blank, the account code is used. Vendor layouts bind through
+`ColumnMap`, which maps a contract field to a source header. The map does no evaluation
+or expression transformation. Columns outside the contract are reported as unread.
+
+**Reading rules.**
+- Amounts must be invariant decimals. Grouping separators, currency symbols, parentheses
+  and exponents are rejected rather than guessed.
+- A blank amount is missing. It is never read as zero.
+- The source states the account type; the parser never infers it from the account name.
+- An account code appears once. Repeats are rejected, never aggregated.
+- Totals are kept per currency and must balance per currency. USD and EUR are never added together.
+- Any rejected row blocks acceptance, because a partial trial balance is not a trial balance.
+  Fix the file and preview it again.
+- Limits: 5 MiB, 50,000 rows and 64 KiB per line.
+- Text that starts with `=`, `+` or `@` is kept as literal text with a warning.
+
+**Balance scope.** You state the scope; it is not inferred.
+- `PeriodActivity` compares activity between `PeriodStart` and `PeriodEnd`.
+- `CumulativeBalances` compares balances at period end. It needs `FiscalYearStart`.
+  When the file has revenue or expense rows, it also needs an Equity
+  `RetainedEarningsAccountCode`. It also needs a Primary or Gaap ledger book.
+  Earlier-year results roll into retained earnings, and period-close journals are
+  excluded, as in connector reconciliation.
+
+**Binding, duplicates and corrections.** The `PreviewToken` hashes all of the following.
+Acceptance with anything different is refused as stale until you preview again.
+- the file bytes
+- every interpretation choice: column map, sign convention, scope, fiscal-year start and
+  retained-earnings account
+- the destination: fund, ledger book, period and tenant/company from the session
+- the scope's retained trial balance
+
+Preview classifies the file:
+- `New`: no file has been accepted for this period.
+- `Unchanged`: this file and reading are already the current trial balance. Accept returns
+  the existing receipt with `AlreadyAccepted=true` and writes nothing.
+- `Revision`: a different file was accepted for the same period end. Accepting supersedes
+  it for reconciliation. The original receipt and its rows stay retained, and the new
+  receipt records `SupersedesContentSha256`.
+
+**Scope and currency checks.** A ledger book from another fund profile is refused.
+Balances in a currency other than the book currency are accepted with a warning. They
+show as currency variances and are never converted. Equal row counts do not mean a
+match: every account is compared by amount.
+
+Receipts are retained with the other external-GL state in `trial-balance-file-receipts.json`.
+A receipt is written before its import is published. If the process stops between the
+two writes, preview and accept the same file again to republish it.
+
 ## Provider-owned export checks
 
 Normal mapping certification, human-origin checks, exact package/period/book
@@ -378,6 +449,15 @@ another vault instance replaces credentials, proving that stale rotations and
 verification results cannot overwrite or verify that replacement. Reconciliation
 tests use real period-close projections and reversals, different internal/external
 account names, and a competing certified mapping profile.
+
+`TrialBalanceFileParserTests` and the `TrialBalanceFile_*` cases in
+`AccountingSystemIntegrationServiceTests` cover the trial-balance file contract. They test
+balanced and unbalanced journals, separate USD and EUR totals, a blank amount read as
+missing rather than zero, and non-invariant amounts. They also cover signed conventions,
+repeated accounts, vendor column maps and layout drift, stale previews, repeated accepts,
+revisions that keep the original receipt, equal row counts with different amounts,
+out-of-scope ledger books, foreign-currency balances, restart persistence, and
+Meridian export → re-import → zero-break reconciliation for both balance scopes.
 
 Issue #2752 originally referred to `docs/status/accounting-productization-checklist.md`.
 That historical snapshot is retained in the [archived checklist](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/summaries/accounting-productization-checklist.md).
