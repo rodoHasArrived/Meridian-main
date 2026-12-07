@@ -934,7 +934,10 @@ public sealed partial class BrokeragePortfolioSyncService
                     Factor: action.Factor,
                     Currency: action.Currency,
                     Description: action.Description))
-                .ToArray() ?? []);
+                .ToArray() ?? [])
+        {
+            AccountState = BrokerReportedAccountState.From(fundAccountId, link, portfolio, attemptedAt)
+        };
     }
 
     private static FundAccountBrokerageFillDto[] MapFills(IEnumerable<BrokerageFillSnapshotDto> fills) =>
@@ -1042,7 +1045,15 @@ public sealed partial class BrokeragePortfolioSyncService
 
         if (portfolioMissing && (prior.Balance is not null || prior.Positions.Count > 0))
         {
-            result = result with { Balance = prior.Balance, Positions = prior.Positions, AmountPassportSnapshot = prior.AmountPassportSnapshot };
+            // The broker's account statement is carried with the balance it belongs to; its own
+            // ReportedAt still says when the broker was read.
+            result = result with
+            {
+                Balance = prior.Balance,
+                Positions = prior.Positions,
+                AmountPassportSnapshot = prior.AmountPassportSnapshot,
+                AccountState = prior.AccountState ?? result.AccountState
+            };
             status = status with
             {
                 PositionCount = prior.Positions.Count,

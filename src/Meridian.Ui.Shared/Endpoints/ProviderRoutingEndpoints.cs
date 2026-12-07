@@ -42,6 +42,25 @@ public static class ProviderRoutingEndpoints
         .WithDescription("Returns configured provider-routing connections.")
         .Produces<ProviderConnectionDto[]>(StatusCodes.Status200OK);
 
+        group.MapGet(UiApiRoutes.ProviderRoutingConnectionCapabilities, async (
+            ProviderConnectionCapabilityService service,
+            HttpContext context) =>
+        {
+            if (!HasManageCredentialsPermission(context))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (!tenant.HasTenantScope)
+                return EndpointHelpers.Forbidden();
+            var result = await service.GetReportsForTenantAsync(tenant.TenantId!, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(result, jsonOptions);
+        })
+        .WithName("GetProviderRoutingConnectionCapabilities").RequirePermission(UserPermission.ManageCredentials)
+        .WithDescription("Returns, for each connection the tenant owns, what it is configured to do per capability and why. Configuration only; no institution is contacted.")
+        .Produces<ProviderConnectionCapabilityReportDto[]>(StatusCodes.Status200OK);
+
         group.MapGet(UiApiRoutes.ProviderRoutingBindings, async (
             ProviderBindingService service,
             HttpContext context) =>
