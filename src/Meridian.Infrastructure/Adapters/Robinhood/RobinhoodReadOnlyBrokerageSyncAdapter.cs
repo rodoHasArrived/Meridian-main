@@ -85,7 +85,67 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
             RequireEndpoint(_options.PortfolioEndpointTemplate, "portfolio"),
             externalAccountId,
             since: null);
-        return GetJsonAsync<BrokeragePortfolioSnapshotDto>(endpoint, ct);
+        return GetPortfolioAsync(endpoint, ct);
+    }
+
+    /// <summary>
+    /// The bridge sends Meridian's own portfolio shape, whose balance figures cannot be null, so a
+    /// figure the bridge left out arrives as zero. The payload is read as JSON to see what was sent.
+    /// A missing figure is named and the snapshot is not complete, whatever the bridge claimed. A
+    /// payload with no balance at all is passed on unchanged and is refused by the sync, as before.
+    /// </summary>
+    private async Task<BrokeragePortfolioSnapshotDto> GetPortfolioAsync(string endpoint, CancellationToken ct)
+    {
+        using var document = await GetJsonAsync<JsonDocument>(endpoint, ct).ConfigureAwait(false);
+        var snapshot = document.RootElement.Deserialize<BrokeragePortfolioSnapshotDto>(JsonOptions)
+            ?? throw new InvalidOperationException("Robinhood read-only sync endpoint returned an empty payload.");
+        if (snapshot.Balance is null)
+            return snapshot;
+
+        var missing = MissingBalanceFields(document.RootElement);
+        if (missing.Count == 0)
+            return snapshot;
+
+        return snapshot with
+        {
+            IsComplete = false,
+            CompletenessIssues = (snapshot.CompletenessIssues ?? [])
+                .Concat(missing.Select(static field => $"Broker {field} was not reported; the figure is a placeholder, not a balance."))
+                .ToArray()
+        };
+    }
+
+    internal static IReadOnlyList<string> MissingBalanceFields(JsonElement portfolio)
+    {
+        var balance = default(JsonElement);
+        var hasBalance = portfolio.ValueKind == JsonValueKind.Object
+            && TryGetPropertyIgnoreCase(portfolio, "balance", out balance)
+            && balance.ValueKind == JsonValueKind.Object;
+        var missing = new List<string>();
+        foreach (var (property, label) in new[] { ("cash", "cash"), ("equity", "equity"), ("buyingPower", "buying power"), ("currency", "balance currency") })
+        {
+            if (!hasBalance || !TryGetPropertyIgnoreCase(balance, property, out var value)
+                || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+                || (value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString())))
+                missing.Add(label);
+        }
+
+        return missing;
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
     }
 
     public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
