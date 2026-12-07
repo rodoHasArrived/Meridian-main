@@ -3293,6 +3293,34 @@ public sealed class ReconciliationBreakQueueRepositoryTests
         (await restarted.GetByIdAsync(item.BreakId)).Should().BeEquivalentTo(before);
     }
 
+    // reconciliation-003: a case nobody touched since it was raised must still read as breached once its
+    // due time has passed, without a write and without moving its version.
+    [Fact]
+    public async Task Reads_project_the_SLA_posture_of_a_quiet_case_to_the_read_time()
+    {
+        var repo = CreateRepository(out _);
+        var raised = DateTimeOffset.UtcNow.AddDays(-30);
+        var quiet = CreateItem(ReconciliationBreakQueueStatus.Open) with { DetectedAt = raised, LastUpdatedAt = raised };
+        var resolved = CreateItem(ReconciliationBreakQueueStatus.Resolved) with { DetectedAt = raised, LastUpdatedAt = raised };
+        await repo.CreateIfMissingAsync(quiet);
+        await repo.CreateIfMissingAsync(resolved);
+
+        var first = (await repo.GetByIdAsync(quiet.BreakId))!;
+        first.SlaState.Should().Be(ReconciliationCaseSlaState.Breached, "the case was stamped on-track when raised 30 days ago");
+        first.SlaBreached.Should().BeTrue();
+        first.SlaBreachedAt.Should().Be(first.SlaDueAt, "the breach happened at the due time, not at the read");
+        first.AgeBand.Should().NotBe("0-4h");
+
+        var second = (await repo.GetByIdAsync(quiet.BreakId))!;
+        second.Should().BeEquivalentTo(first, "two reads either side of no threshold agree");
+        second.Version.Should().Be(first.Version, "a read projects; it does not write");
+        (await repo.GetAllAsync()).Single(item => item.BreakId == quiet.BreakId).SlaState
+            .Should().Be(ReconciliationCaseSlaState.Breached);
+
+        var closed = (await repo.GetByIdAsync(resolved.BreakId))!;
+        closed.SlaState.Should().NotBe(ReconciliationCaseSlaState.Breached, "a closed case keeps its stamped posture");
+    }
+
     private static FileReconciliationBreakQueueRepository CreateRepository(out string root)
     {
         root = Path.Combine(Path.GetTempPath(), $"recon-break-repo-{Guid.NewGuid():N}");
