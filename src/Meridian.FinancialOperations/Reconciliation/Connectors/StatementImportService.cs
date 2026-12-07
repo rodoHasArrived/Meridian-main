@@ -125,6 +125,7 @@ public sealed partial class StatementImportService(
     ];
 
     private readonly RootedPathGuard _retainedPathGuard = new(dataRoot);
+    private readonly StatementCanonicalEvidenceReader _evidenceReader = new(dataRoot);
 
     public async Task<StatementImportPreviewDto> PreviewAsync(
         StatementSourceDocument document,

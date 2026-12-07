@@ -171,6 +171,7 @@ public static class UiEndpoints
         app.MapExternalGlPostingEndpoints(jsonOptions);
         app.MapOnboardingEndpoints(jsonOptions);
         app.MapPortfolioImportEndpoints();
+        app.MapHoldingsMigrationEndpoints();
 
         app.MapStorageEndpoints(jsonOptions);
         app.MapStorageQualityEndpoints(jsonOptions);
@@ -251,6 +252,7 @@ public static class UiEndpoints
         app.MapBondReferenceEndpoints(jsonOptions);
         app.MapBondReferencePagingEndpoints(jsonOptions);
         app.MapBondAnalyticsEndpoints(jsonOptions);
+        app.MapFundCapitalEndpoints(jsonOptions);
         app.MapBondWorkflowEndpoints();
         app.MapBondMigrationEndpoints(jsonOptions);
         app.MapOptionReferenceEndpoints(jsonOptions);
@@ -304,6 +306,7 @@ public static class UiEndpoints
         // React workstation shell and bootstrap data
         app.MapWorkstationEndpoints(jsonOptions);
         app.MapFirstRunEndpoints();
+        app.MapSetupAssistantEndpoints();
         app.MapEvidenceEndpoints(jsonOptions);
 
         // Paper trading cockpit endpoints
@@ -317,6 +320,8 @@ public static class UiEndpoints
         // Strategy lifecycle control endpoints (pause/stop/status)
         app.MapStrategyLifecycleEndpoints(jsonOptions);
         app.MapCostAndFillPresetEndpoints(jsonOptions);
+        app.MapAnalyticalClassificationEndpoints(jsonOptions);
+        app.MapPortfolioWatchConditionEndpoints(jsonOptions);
 
         // Covered-call strategy backtest endpoints (slice 1)
         app.MapCoveredCallEndpoints(jsonOptions);

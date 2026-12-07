@@ -38,10 +38,11 @@ public sealed class DelistingMonitorTests
         monitor.RecordEvent("GONE", LastData);
         var fills = new List<FillEvent>();
 
-        monitor.ProcessDayEnd(LastData.AddDays(5), portfolio, [], fills, NullLogger.Instance);
-        fills.Should().BeEmpty("the grace period has not passed yet");
+        // LastData is a Monday; with no other symbol trading, weekdays stand in for sessions.
+        monitor.ProcessDayEnd(LastData.AddDays(7), portfolio, [], fills, NullLogger.Instance);
+        fills.Should().BeEmpty("five sessions missed is still within the grace period");
 
-        monitor.ProcessDayEnd(LastData.AddDays(6), portfolio, [], fills, NullLogger.Instance);
+        monitor.ProcessDayEnd(LastData.AddDays(8), portfolio, [], fills, NullLogger.Instance);
 
         var liquidation = fills.Should().ContainSingle().Subject;
         liquidation.FilledQuantity.Should().Be(-100);
@@ -81,7 +82,7 @@ public sealed class DelistingMonitorTests
         var fills = new List<FillEvent>();
         var cash = portfolio.Cash;
 
-        var sweep = () => monitor.ProcessDayEnd(LastData.AddDays(6), portfolio, [], fills, NullLogger.Instance);
+        var sweep = () => monitor.ProcessDayEnd(LastData.AddDays(8), portfolio, [], fills, NullLogger.Instance);
 
         sweep.Should().NotThrow();
         fills.Should().BeEmpty();
@@ -89,5 +90,47 @@ public sealed class DelistingMonitorTests
         monitor.Liquidations.Should().BeEmpty();
         portfolio.GetCurrentPositions()["GONE"].Quantity.Should().Be(-100);
         portfolio.Cash.Should().Be(cash);
+    }
+
+    // backtesting-002: the grace period counted calendar days, so a market closure longer than it
+    // liquidated every open position.
+    [Fact]
+    public void MarketWideClosure_LongerThanTheGraceInCalendarDays_DoesNotLiquidate()
+    {
+        var portfolio = Portfolio(allowMargin: false, allowShortSelling: false);
+        portfolio.ProcessFill(Fill("SPY", 10, 100m));
+        portfolio.UpdateLastPrice("SPY", 100m);
+        var monitor = new DelistingMonitor(DelistingPolicy.LiquidateAtLastPrice, haircutPercent: 0m, graceDays: 5);
+        var lastBeforeClosure = new DateOnly(2001, 9, 10);
+        monitor.RecordEvent("SPY", lastBeforeClosure);
+        monitor.RecordEvent("IBM", lastBeforeClosure);
+        var fills = new List<FillEvent>();
+
+        for (var day = lastBeforeClosure.AddDays(1); day <= new DateOnly(2001, 9, 16); day = day.AddDays(1))
+            monitor.ProcessDayEnd(day, portfolio, [], fills, NullLogger.Instance);
+
+        fills.Should().BeEmpty("the closure was four sessions, not six days of a dead symbol");
+        portfolio.GetCurrentPositions().Should().ContainKey("SPY");
+    }
+
+    [Fact]
+    public void SymbolSilentWhileOthersTrade_IsLiquidatedAfterTheGraceInSessions()
+    {
+        var portfolio = Portfolio(allowMargin: false, allowShortSelling: false);
+        portfolio.ProcessFill(Fill("GONE", 100, 20m));
+        portfolio.UpdateLastPrice("GONE", 20m);
+        var monitor = new DelistingMonitor(DelistingPolicy.LiquidateAtLastPrice, haircutPercent: 0m, graceDays: 2);
+        monitor.RecordEvent("GONE", LastData);
+        var fills = new List<FillEvent>();
+
+        // Other symbols keep trading on Tue and Wed; GONE has missed two sessions, then a third.
+        monitor.RecordEvent("SPY", LastData.AddDays(1));
+        monitor.RecordEvent("SPY", LastData.AddDays(2));
+        monitor.ProcessDayEnd(LastData.AddDays(2), portfolio, [], fills, NullLogger.Instance);
+        fills.Should().BeEmpty();
+
+        monitor.RecordEvent("SPY", LastData.AddDays(3));
+        monitor.ProcessDayEnd(LastData.AddDays(3), portfolio, [], fills, NullLogger.Instance);
+        fills.Should().ContainSingle(fill => fill.Symbol == "GONE");
     }
 }

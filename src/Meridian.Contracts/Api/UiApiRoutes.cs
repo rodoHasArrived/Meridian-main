@@ -249,6 +249,10 @@ public static class UiApiRoutes
     public const string StorageMaintenanceDefrag = "/api/storage/maintenance/defrag";
     public const string StorageConvertParquet = "/api/storage/convert-parquet";
     public const string StorageCapacityForecast = "/api/storage/capacity-forecast";
+    public const string StorageLifecycleHolds = "/api/storage/lifecycle/holds";
+    public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
+    public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
+    public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
 
     // Historical data query endpoints
     public const string HistoricalData = "/api/historical";
@@ -287,6 +291,7 @@ public static class UiApiRoutes
     public const string QualityComparison = "/api/quality/comparison/{symbol}";
     public const string QualityComparisonDiscrepancies = "/api/quality/comparison/discrepancies";
     public const string QualityComparisonStatistics = "/api/quality/comparison/statistics";
+    public const string QualitySourceAgreement = "/api/quality/source-agreement/{symbol}";
     public const string QualityCrossProviderPolicy = "/api/quality/cross-provider/policy";
     public const string QualityCrossProviderPreview = "/api/quality/cross-provider/preview";
     public const string QualityReportsDaily = "/api/quality/reports/daily";
@@ -320,6 +325,8 @@ public static class UiApiRoutes
     public const string DiagnosticsStorage = "/api/diagnostics/storage";
     public const string DiagnosticsConfig = "/api/diagnostics/config";
     public const string DiagnosticsBundle = "/api/diagnostics/bundle";
+    public const string DiagnosticsBundles = "/api/diagnostics/bundles";
+    public const string DiagnosticsBundleDownload = "/api/diagnostics/bundles/{bundleId}/download";
     public const string DiagnosticsMetrics = "/api/diagnostics/metrics";
     public const string DiagnosticsValidate = "/api/diagnostics/validate";
     public const string DiagnosticsProviderTest = "/api/diagnostics/providers/{providerName}/test";
@@ -789,6 +796,20 @@ public static class UiApiRoutes
     public const string PortfolioAggregate = "/api/portfolio/aggregate";
     public const string PortfolioExposure = "/api/portfolio/exposure";
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
+    public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
+    public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
+    public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
+    public const string PortfolioWatchConditionArchive = "/api/portfolio/watch-conditions/{conditionId}/archive";
+    public const string PortfolioWatchConditionPreview = "/api/portfolio/watch-conditions/preview";
+    public const string PortfolioWatchConditionEvaluate = "/api/portfolio/watch-conditions/evaluate";
+
+    // User-defined analytical classifications (sleeves, themes) and the exposure they group
+    public const string PortfolioClassifications = "/api/portfolio/classifications";
+    public const string PortfolioClassificationById = "/api/portfolio/classifications/{schemeId}";
+    public const string PortfolioClassificationRestore = "/api/portfolio/classifications/{schemeId}/restore";
+    public const string PortfolioClassificationArchive = "/api/portfolio/classifications/{schemeId}/archive";
+    public const string PortfolioClassificationPreview = "/api/portfolio/classifications/{schemeId}/preview";
+    public const string PortfolioClassifiedExposure = "/api/portfolio/classifications/{schemeId}/exposure";
 
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
@@ -867,6 +888,10 @@ public static class UiApiRoutes
     public const string WorkstationWorkflowPresetUsed = "/api/workstation/workflows/presets/{presetId}/used";
     public const string WorkstationCollateralIngest = "/api/workstation/collateral/ingest";
     public const string WorkstationCollateralExposure = "/api/workstation/collateral/exposure";
+    // Setup Assistant: host-evaluated capability readiness and personal setup progress
+    public const string SetupAssistant = "/api/workstation/setup-assistant";
+    public const string SetupAssistantProgress = "/api/workstation/setup-assistant/progress";
+    public const string SetupAssistantRecheck = "/api/workstation/setup-assistant/recheck";
     public const string WorkstationFeatureCapabilities = "/api/workstation/settings/feature-capabilities";
     public const string WorkstationFeatureCapabilityByKey = "/api/workstation/settings/feature-capabilities/{capabilityKey}";
     public const string WorkstationFinancialRecordExplorer = "/api/workstation/financial-record-explorers/{explorerId}";
@@ -969,6 +994,8 @@ public static class UiApiRoutes
     public const string ReconciliationStatementMappingProfileById = "/api/workstation/reconciliation/statement-mapping-profiles/{profileId}";
     public const string ReconciliationStatementImportPreview = "/api/workstation/reconciliation/statement-imports/preview";
     public const string ReconciliationStatementImportCommit = "/api/workstation/reconciliation/statement-imports/commit";
+    public const string ReconciliationStatementImportLineage = "/api/workstation/reconciliation/statement-imports/lineage";
+    public const string ReconciliationStatementTransactionHistory = "/api/workstation/reconciliation/statement-imports/transaction-history";
     public const string ReconciliationStatementImportReviewRows = "/api/workstation/reconciliation/statement-imports/reviews/{reviewId}/rows";
     public const string ReconciliationStatementImportReviewOutcomes = "/api/workstation/reconciliation/statement-imports/reviews/{reviewId}/outcomes";
     public const string ReconciliationStatementReconciliationReport = "/api/workstation/reconciliation/statement-reconciliation-report";
@@ -982,11 +1009,16 @@ public static class UiApiRoutes
     public const string ReconciliationMarginControl = "/api/workstation/reconciliation/margin-control";
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";
+    public const string ReconciliationMarginStressRuns = "/api/workstation/reconciliation/margin-control/stress-runs";
+    public const string ReconciliationMarginStressRunById = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}";
+    public const string ReconciliationMarginStressRunVerify = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}/verify";
     public const string ReconciliationCashTransfers = "/api/workstation/reconciliation/cash-transfers";
     public const string ReconciliationCashTransferCases = "/api/workstation/reconciliation/cash-transfers/cases";
     public const string ReconciliationOpenCases = "/api/workstation/reconciliation/cases";
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
+    /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
+    public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
     public const string DirectLendingContractualRuns = "/api/loans/{subjectId:guid}/projections/contractual-runs";
     public const string DirectLendingContractualRun = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}";
     public const string DirectLendingContractualRunCompare = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -1106,6 +1138,9 @@ public static class UiApiRoutes
     public const string LedgerPrivateCapitalReportOutput = "/api/ledger/private-capital/report-output";
     public const string LedgerPrivateCapitalCapitalAccountWorkbench = "/api/ledger/private-capital/capital-account-workbench";
     public const string LedgerPrivateCapitalUnitRegisterPreview = "/api/ledger/private-capital/unit-register/preview";
+    public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
+    public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
+    public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
     public const string LedgerManualJournalEntryDrafts = "/api/ledger/journal-entry-workbench/drafts";
     public const string LedgerManualJournalEntryValidate = "/api/ledger/journal-entry-workbench/validate";
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";

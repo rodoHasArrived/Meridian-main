@@ -1,0 +1,109 @@
+using Meridian.Contracts.Workstation;
+using Meridian.Storage.Lifecycle;
+using Meridian.Strategies.Interfaces;
+using Meridian.Strategies.Models;
+
+namespace Meridian.Ui.Shared.Services;
+
+/// <summary>
+/// Reports retained backtest runs as dependents of the stored market data they read, from the
+/// strategy-run history that owns them.
+/// </summary>
+/// <remarks>
+/// A completed backtest's scope is its retained request: the requested symbols (or, when the request
+/// named none, the universe it actually read) over its <c>From</c>..<c>To</c> dates. A backtest that
+/// has not finished has no retained request yet, so it is reported as depending on all stored data
+/// until it ends. A backtest that ended without a retained result is not a dependent: nothing it
+/// retained can be reproduced from the data. If the history cannot be read the scan is reported
+/// unavailable, never empty.
+/// </remarks>
+public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDependencySource
+{
+    public const string SourceName = "strategy-run-history";
+    public const string DependencyKind = "RetainedBacktest";
+
+    private readonly IStrategyRepository _runs;
+
+    public RetainedBacktestMarketDataDependencySource(IStrategyRepository runs)
+    {
+        _runs = runs ?? throw new ArgumentNullException(nameof(runs));
+    }
+
+    public string Name => SourceName;
+
+    public async Task<MarketDataDependencyScan> ScanAsync(CancellationToken ct = default)
+    {
+        var dependencies = new List<MarketDataDependency>();
+        var endedWithoutResult = 0;
+        try
+        {
+            await foreach (var run in _runs.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
+            {
+                if (run.RunType != RunType.Backtest)
+                    continue;
+
+                var dependency = ToDependency(run);
+                if (dependency is null)
+                    endedWithoutResult++;
+                else
+                    dependencies.Add(dependency);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return MarketDataDependencyScan.Unavailable(SourceName, $"Strategy-run history could not be read: {ex.Message}");
+        }
+
+        var detail = endedWithoutResult > 0
+            ? $"{endedWithoutResult} backtest run(s) ended without a retained result and are not dependents."
+            : null;
+        return new MarketDataDependencyScan(SourceName, MarketDataDependencyCoverageStatus.Complete, dependencies, detail);
+    }
+
+    /// <summary>The market data a backtest run depends on, or <c>null</c> when it retains nothing that does.</summary>
+    public static MarketDataDependency? ToDependency(StrategyRunEntry run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+
+        if (run.Metrics?.Request is { } request)
+        {
+            IReadOnlyList<string>? symbols = request.Symbols is { Count: > 0 } requested
+                ? Normalize(requested)
+                : run.Metrics.Universe is { Count: > 0 } universe
+                    ? Normalize(universe)
+                    : null;
+            var scope = symbols is null ? "all stored symbols" : $"{symbols.Count} symbol(s)";
+            return new MarketDataDependency(
+                $"strategy-run:{run.RunId}",
+                DependencyKind,
+                $"Backtest '{run.StrategyName}' run {run.RunId} read {scope} from {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd}.",
+                symbols,
+                request.From,
+                request.To);
+        }
+
+        var inFlight = run.TerminalStatus is StrategyRunStatus.Pending or StrategyRunStatus.Running or StrategyRunStatus.Paused
+            || (run.TerminalStatus is null && run.EndedAt is null);
+        if (!inFlight)
+            return null;
+
+        return new MarketDataDependency(
+            $"strategy-run:{run.RunId}",
+            DependencyKind,
+            $"Backtest '{run.StrategyName}' run {run.RunId} has not finished and has not retained its data scope; all stored data is treated as in use.",
+            null,
+            null,
+            null);
+    }
+
+    private static string[] Normalize(IEnumerable<string> symbols) => symbols
+        .Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
+        .Select(static symbol => symbol.Trim().ToUpperInvariant())
+        .Distinct(StringComparer.Ordinal)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+}

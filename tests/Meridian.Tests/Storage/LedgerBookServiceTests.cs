@@ -24,7 +24,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
-public sealed class LedgerBookServiceTests
+public sealed partial class LedgerBookServiceTests
 {
     private static readonly JsonSerializerOptions ServerJsonOptions = new()
     {
