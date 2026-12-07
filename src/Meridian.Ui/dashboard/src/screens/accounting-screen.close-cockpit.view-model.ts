@@ -11,6 +11,7 @@ import {
   getLedgerCloseManagementPeriodPlan,
   listLedgerAccountingReportPackages,
   lockLedgerCloseManagementPeriod,
+  reopenLedgerCloseManagementPeriod,
   reviewLedgerCloseManagementEvidence,
   reviewLedgerCloseManagementLateAdjustment,
   signOffLedgerCloseManagementTask,
@@ -28,6 +29,7 @@ import {
   formatDateTimeLabel,
 } from "./accounting-screen.formatting";
 import { isOpenAccountingBreakStatus } from "./accounting-screen.close-cockpit-presenters";
+import { useAccountingClosePeriodReopenViewModel } from "./accounting-screen.close-cockpit.reopen";
 import {
   buildClosePlanTaskRow,
   buildCloseTaskSignOffDetail,
@@ -109,6 +111,7 @@ const defaultAccountingCloseReportPackageServices: AccountingCloseReportPackageS
   reviewCloseEvidence: (request) => reviewLedgerCloseManagementEvidence(request),
   configureClosePlan: (request) => configureLedgerCloseManagementPeriodPlan(request),
   lockClosePeriod: (request) => lockLedgerCloseManagementPeriod(request),
+  reopenClosePeriod: (request) => reopenLedgerCloseManagementPeriod(request),
   buildPackage: (request) => buildLedgerAccountingReportPackage(request),
   certifyPackage: (request) => certifyLedgerAccountingReportPackage(request),
   getExportManifest: (packageId, artifactId) => getLedgerAccountingReportPackageExport(packageId, artifactId),
@@ -792,7 +795,9 @@ export function useAccountingCloseReportPackageViewModel(
     }
   }, [packages, selectedPackageId, services]);
 
-  return useMemo(
+  const reopen = useAccountingClosePeriodReopenViewModel({ workflow, closePlan, setClosePlan, reopenClosePeriod: services.reopenClosePeriod,
+    otherActionBusy: loading || buildBusy || certifyBusy || signOffBusy || lockClosePeriodBusy || queueClosingEntriesBusy });
+  const viewState = useMemo(
     () => buildAccountingCloseReportPackageViewState({
       workflow,
       closePlan,
@@ -923,6 +928,7 @@ export function useAccountingCloseReportPackageViewModel(
       workflow
     ]
   );
+  return useMemo(() => ({ ...viewState, reopen, closePlanLedgerBookId: closePlan?.ledgerBookId ?? null }), [closePlan, reopen, viewState]);
 }
 
 export function buildAccountingWorkflowLaunchViewState({

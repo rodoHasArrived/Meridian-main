@@ -1072,6 +1072,37 @@ public sealed class LedgerJournalStoreTests
         adjustmentAct.Should().NotThrow();
     }
 
+    [Theory]
+    [InlineData("controller-1", false)]
+    [InlineData(" Controller-1 ", false)]
+    [InlineData("preparer-2", true)]
+    [InlineData(null, true)]
+    public void PostingGuard_ApprovedAdjustment_RequiresAnApproverOtherThanItsPreparer(string? preparedBy, bool allowed)
+    {
+        var period = BuildAccountingPeriod("Open");
+        var write = BuildBalancedJournalWrite(period.PeriodId) with
+        {
+            PostingKind = LedgerPostingKindDto.Adjustment,
+            AdjustmentApproval = new LedgerAdjustmentApprovalMetadataDto(
+                "approval-1", LedgerAdjustmentApprovalStatusDto.Approved, "controller-1",
+                DateTimeOffset.UtcNow, "error-correction", GovernanceCaseId: "case-1"),
+            PostingCommand = new AccountingPostingCommandDto(
+                Guid.NewGuid(), Guid.NewGuid(), period.PeriodId, new DateOnly(2026, 5, 15), DateTimeOffset.UtcNow,
+                "adjustment-1", AccountingPostingIntentDto.Adjustment,
+                ApprovalState: AccountingPostingApprovalStateDto.Approved, ApprovalId: "approval-1")
+            {
+                PreparedBy = preparedBy
+            }
+        };
+
+        var act = () => LedgerPeriodPostingGuard.Validate(write, period);
+
+        if (allowed)
+            act.Should().NotThrow("a writer that names no preparer, or a different one, is unaffected");
+        else
+            act.Should().Throw<LedgerValidationException>().WithMessage("*approved by its own preparer*independent approver*");
+    }
+
     [Fact]
     public void PostingGuard_OpenPeriod_RejectsClosingEntryUntilPeriodIsSoftClosed()
     {

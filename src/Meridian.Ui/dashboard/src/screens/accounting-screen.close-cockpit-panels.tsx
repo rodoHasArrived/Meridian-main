@@ -1,6 +1,8 @@
 import { compactTimestampLabel, VALUE_STATE_LABELS } from "@/lib/format";
 import { DueChip } from "@/components/meridian/due-chip";
 import { IntercompanyCloseAdvisories } from "./accounting-screen.intercompany-close-advisories";
+import { AccountingClosePeriodReopenButton, AccountingClosePeriodReopenForm } from "./accounting-screen.close-cockpit-reopen";
+import { AccountingPeriodAdjustmentsPanel } from "./accounting-screen.period-adjustments";
 import { AlertCircle, BookCheck, CheckCircle2, Landmark, LockKeyhole, Network, Paperclip, RefreshCcw, ShieldCheck, Table2, UserCheck, WalletCards, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AsyncRegion } from "@/components/ui/async-region";
@@ -428,6 +430,7 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
             <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" />
             {view.lockClosePeriodButtonLabel}
           </Button>
+          <AccountingClosePeriodReopenButton reopen={view.reopen} />
           <Button
             type="button"
             size="sm"
@@ -554,6 +557,7 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
               {view.lockClosePeriodStatusText}
             </div>
           ) : null}
+          <AccountingClosePeriodReopenForm reopen={view.reopen} />
           {view.createLateAdjustmentStatusText ? (
             <div
               role={view.createLateAdjustmentStatusTone === "danger" ? "alert" : "status"}
@@ -1480,6 +1484,7 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
           </AsyncRegion>
         </CardContent>
       </Card>
+      <AccountingPeriodAdjustmentsPanel ledgerBookId={view.closePlanLedgerBookId} />
     </section>
   );
 }

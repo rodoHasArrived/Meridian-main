@@ -192,4 +192,114 @@ public sealed class SimulatedPortfolioCacheTests
 
         portfolio.GetCurrentPositions().Should().ContainKey("AAPL");
     }
+    // ── Price-only re-marking of the positions view ──────────────────────────
+
+    [Fact]
+    public void PriceTicks_RemarkOnlyTickedSymbol_AndMatchFullRebuild()
+    {
+        // A price tick re-marks the cached positions view for that symbol alone. Every read in a
+        // long, deterministic sequence of fills (opens, partial closes, flips to short, closes),
+        // ticks on held and unheld symbols in mixed case, and accrual days must equal a rebuild
+        // from account state: same symbols, same order, same quantities, cost, P&L and lots.
+        var portfolio = new SimulatedPortfolio(
+            [
+                FinancialAccount.CreateDefaultBrokerage(1_000_000m, 0.05, 0.02),
+                FinancialAccount.CreateDefaultBrokerage(500_000m, 0.05, 0.02, accountId: "second", displayName: "Second")
+            ],
+            BacktestDefaults.DefaultBrokerageAccountId,
+            new FixedCommissionModel(1m));
+        var symbols = new[] { "AAA", "BBB", "CCC", "DDD", "EEE", "FFF" };
+        var prices = symbols.ToDictionary(symbol => symbol, _ => 100m);
+        var random = new Random(20261207);
+        var start = new DateTimeOffset(2026, 1, 2, 14, 30, 0, TimeSpan.Zero);
+
+        for (var step = 0; step < 2_000; step++)
+        {
+            var symbol = symbols[random.Next(symbols.Length)];
+            switch (random.Next(10))
+            {
+                case 0 or 1:
+                    var held = portfolio.GetCurrentPositions().TryGetValue(symbol, out var position) ? position.Quantity : 0;
+                    var quantity = held != 0 && random.Next(2) == 0 ? -held - random.Next(-2, 3) : random.Next(-20, 21);
+                    if (quantity == 0)
+                        quantity = 1;
+                    portfolio.ProcessFill(new FillEvent(Guid.NewGuid(), Guid.NewGuid(), symbol, quantity, prices[symbol], 1m,
+                        start.AddMinutes(step), random.Next(3) == 0 ? "second" : null));
+                    break;
+                case 2:
+                    portfolio.AccrueDailyInterest(DateOnly.FromDateTime(start.UtcDateTime).AddDays(step));
+                    break;
+                default:
+                    prices[symbol] = Math.Max(1m, prices[symbol] + random.Next(-300, 301) / 100m);
+                    portfolio.UpdateLastPrice(random.Next(2) == 0 ? symbol.ToLowerInvariant() : symbol, prices[symbol]);
+                    portfolio.UpdateLastPrice("UNHELD", 50m + step);
+                    break;
+            }
+
+            if (random.Next(3) != 0)
+                AssertPositionsMatchRebuild(portfolio);
+        }
+
+        AssertPositionsMatchRebuild(portfolio);
+    }
+
+    [Fact]
+    public void PriceTick_DoesNotChangeAPositionsViewAlreadyHandedOut()
+    {
+        var portfolio = CreatePortfolio();
+        portfolio.ProcessFill(Fill("SPY", 10, 400m));
+        portfolio.ProcessFill(Fill("QQQ", 5, 300m));
+        portfolio.UpdateLastPrice("SPY", 400m);
+        portfolio.UpdateLastPrice("QQQ", 300m);
+        var snapshot = portfolio.TakeSnapshot(DateTimeOffset.UtcNow, new DateOnly(2026, 1, 2));
+        var heldByStrategy = portfolio.GetCurrentPositions();
+
+        portfolio.UpdateLastPrice("SPY", 450m);
+        var current = portfolio.GetCurrentPositions();
+
+        current["SPY"].UnrealizedPnl.Should().Be(500m);
+        snapshot.Positions["SPY"].UnrealizedPnl.Should().Be(0m, "a retained day-end snapshot is evidence and must not move");
+        heldByStrategy["SPY"].UnrealizedPnl.Should().Be(0m);
+        current.Should().NotBeSameAs(heldByStrategy);
+    }
+
+    [Fact]
+    public void PriceTick_ReusesUntickedPositions_AndUnheldTicksReuseTheView()
+    {
+        // Structural guard for the per-bar cost: a tick rebuilds only its own symbol's position,
+        // and a tick on a symbol with no position does not copy the view at all.
+        var portfolio = CreatePortfolio();
+        portfolio.ProcessFill(Fill("SPY", 10, 400m));
+        portfolio.ProcessFill(Fill("QQQ", 5, 300m));
+        var before = portfolio.GetCurrentPositions();
+
+        portfolio.UpdateLastPrice("NOPE", 12m);
+        portfolio.GetCurrentPositions().Should().BeSameAs(before);
+
+        portfolio.UpdateLastPrice("SPY", 401m);
+        var after = portfolio.GetCurrentPositions();
+
+        after.Should().NotBeSameAs(before);
+        after["QQQ"].Should().BeSameAs(before["QQQ"]);
+        after["SPY"].Should().NotBeSameAs(before["SPY"]);
+        after.Keys.Should().Equal(before.Keys);
+    }
+
+    private static void AssertPositionsMatchRebuild(SimulatedPortfolio portfolio)
+    {
+        var cached = portfolio.GetCurrentPositions();
+        var rebuilt = portfolio.RebuildAggregatePositionsForVerification();
+
+        cached.Keys.Should().Equal(rebuilt.Keys);
+        foreach (var (symbol, expected) in rebuilt)
+        {
+            var actual = cached[symbol];
+            actual.Symbol.Should().Be(expected.Symbol);
+            actual.Quantity.Should().Be(expected.Quantity);
+            actual.AverageCostBasis.Should().Be(expected.AverageCostBasis);
+            actual.UnrealizedPnl.Should().Be(expected.UnrealizedPnl);
+            actual.RealizedPnl.Should().Be(expected.RealizedPnl);
+            (actual.OpenLots ?? []).Should().Equal(expected.OpenLots ?? []);
+        }
+    }
 }

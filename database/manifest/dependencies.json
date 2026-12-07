@@ -1786,6 +1786,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionDto"
     },
     {
@@ -14812,6 +14830,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionNotFoundException"
     },
     {
@@ -15899,6 +15941,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -18575,6 +18623,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
       "kind": "contract-set-member",
@@ -24899,6 +24953,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryMarginPositionDto"
     },
     {
       "kind": "contract-set-member",
@@ -33628,6 +33688,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionNotFoundException"
     },
     {
@@ -34715,6 +34799,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -38531,6 +38621,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderComparisonResponse",
       "target": "contract:Meridian.Contracts.Api.ProviderMetricsResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
     },
     {
       "kind": "contract-reference",
@@ -52005,6 +52107,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionNotFoundException",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionOperationException"
     },
@@ -55017,6 +55137,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashFinancingSummary",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryMarginPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CashForecastResult",
       "target": "contract:Meridian.Contracts.Workstation.CashFlowProjectionPoint"
     },
@@ -56213,6 +56339,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FundAccountBrokeragePositionDto",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationSecurityReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FundAccountBrokerageSyncActivityDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
       "kind": "contract-reference",
@@ -68753,6 +68885,48 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit",
+      "target": "database:reconciliation_casework.reconciliation_break_audit.audit_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_close_scope_locks_row_version_check on reconciliation_casework.reconciliation_break_close_scope_locks",
+      "target": "database:reconciliation_casework.reconciliation_break_close_scope_locks.row_version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_items_row_version_check on reconciliation_casework.reconciliation_break_items",
+      "target": "database:reconciliation_casework.reconciliation_break_items.row_version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_audit_sequence_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.audit_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_close_scope_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.close_scope_revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_state_id_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.state_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:reporting.ck_reporting_access_grant_artifacts_valid on reporting.reporting_access_grants",
       "target": "database:reporting.reporting_access_grants.artifact_ids"
     },
@@ -74392,6 +74566,66 @@
       "target": "migration-module:operator-triage"
     },
     {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_audit"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_bulk_idempotency"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_bulk_receipts"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_bulk_results"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_close_scope_locks"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_command_receipts"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_items"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_casework_schema_migrations"
+    },
+    {
+      "kind": "hosts-migration-module",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "migration-module:reconciliation-casework"
+    },
+    {
       "kind": "module-contract-map",
       "label": "explicit module mapping",
       "source": "schema:reporting",
@@ -75428,7 +75662,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "bdb032be01c48f523e094ba7a400d0a06e8d554590be4ea15c8debc2e7f570aa",
+  "fingerprint": "6451edef269301dca03188b3394925deb8c7c0f85fcc627abab4b7b5ec848d03",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -77262,6 +77496,24 @@
       "id": "contract:Meridian.Contracts.Api.ProviderComparisonResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderComparisonResponse"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
     },
     {
       "classification": "dto",
@@ -90290,6 +90542,30 @@
       "label": "Meridian.Contracts.SecurityMaster.CorporateActionLifecycleStates"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionNotFoundException",
       "kind": "contract-type",
@@ -91380,6 +91656,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto"
     },
     {
       "classification": "record",
@@ -94056,6 +94338,12 @@
       "id": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
       "classification": "enum",
@@ -100382,6 +100670,12 @@
       "label": "Meridian.Contracts.Workstation.TreasuryCashPositionDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryMarginPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryMarginPositionDto"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Workstation.UpdateCostAndFillPresetRequest",
       "kind": "contract-type",
@@ -105882,6 +106176,130 @@
       "schema": "operator_triage"
     },
     {
+      "id": "database:reconciliation_casework.reconciliation_break_audit",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_audit",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_audit.audit_sequence",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_audit.audit_sequence"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_bulk_idempotency",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_bulk_idempotency",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_bulk_receipts",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_bulk_receipts",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_bulk_results",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_bulk_results",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_close_scope_locks",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_close_scope_locks",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_close_scope_locks.row_version",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_close_scope_locks.row_version"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_close_scope_locks_row_version_check on reconciliation_casework.reconciliation_break_close_scope_locks",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_close_scope_locks_row_version_check on reconciliation_casework.reconciliation_break_close_scope_locks"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_command_receipts",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_command_receipts",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_items",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_items",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_items.row_version",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_items.row_version"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_items_row_version_check on reconciliation_casework.reconciliation_break_items",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_items_row_version_check on reconciliation_casework.reconciliation_break_items"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_queue_state",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.audit_sequence",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.audit_sequence"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.close_scope_revision",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.close_scope_revision"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.revision",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.revision"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.state_id",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.state_id"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_audit_sequence_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_audit_sequence_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_close_scope_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_close_scope_revision_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_revision_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_state_id_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_state_id_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_casework_schema_migrations",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_casework_schema_migrations",
+      "schema": "reconciliation_casework"
+    },
+    {
       "id": "database:reporting.ck_reporting_access_grant_artifacts_valid on reporting.reporting_access_grants",
       "kind": "database-object",
       "label": "reporting.ck_reporting_access_grant_artifacts_valid on reporting.reporting_access_grants"
@@ -110942,6 +111360,11 @@
       "label": "operator-triage"
     },
     {
+      "id": "migration-module:reconciliation-casework",
+      "kind": "migration-module",
+      "label": "reconciliation-casework"
+    },
+    {
       "id": "migration-module:reporting",
       "kind": "migration-module",
       "label": "reporting"
@@ -111002,6 +111425,11 @@
       "label": "public"
     },
     {
+      "id": "schema:reconciliation_casework",
+      "kind": "database-schema",
+      "label": "reconciliation_casework"
+    },
+    {
       "id": "schema:reporting",
       "kind": "database-schema",
       "label": "reporting"
@@ -111013,11 +111441,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4601,
-    "contract_set_memberships": 6123,
-    "edges": 12531,
+    "contract_references": 4608,
+    "contract_set_memberships": 6138,
+    "edges": 12570,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6187
+    "nodes": 6222
   }
 }

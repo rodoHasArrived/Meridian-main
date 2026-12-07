@@ -602,6 +602,16 @@ public static partial class WorkstationEndpoints
             var actor = TryResolveCurrentUser(context, out var currentUser)
                 ? currentUser
                 : string.IsNullOrWhiteSpace(request.Actor) ? "system" : request.Actor.Trim();
+            // The whole batch is refused, not part of it: a partially applied bulk resolve would
+            // leave the operator to work out which breaks still wait on their adjusting journal.
+            if (string.Equals(request.Action, "status", StringComparison.OrdinalIgnoreCase)
+                && request.Status == ReconciliationBreakQueueStatus.Resolved
+                && await FindAdjustmentResolutionBlockerAsync(context, queueScope, request.BreakIds, context.RequestAborted)
+                    .ConfigureAwait(false) is { } adjustmentBlocker)
+            {
+                return Results.BadRequest(new { error = adjustmentBlocker });
+            }
+
             var updated = new List<ReconciliationBreakQueueItem>();
             foreach (var breakId in request.BreakIds.Distinct(StringComparer.OrdinalIgnoreCase))
             {

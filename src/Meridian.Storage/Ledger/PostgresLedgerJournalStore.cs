@@ -213,6 +213,7 @@ public sealed partial class PostgresLedgerJournalStore :
         }
 
         LedgerDurableBalanceRule.Ensure(entry.Entry);
+        LedgerChartEnforcement.Apply(_options.ChartEnforcement, entry.Entry);
 
         var entitlementBookId = await AcquireAppendEntitlementBookAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         if (await TryResolveCommittedReplayAsync(connection, transaction, entry, ct).ConfigureAwait(false))

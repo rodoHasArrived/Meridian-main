@@ -38,14 +38,13 @@ GitHub repository rules allow, use the pull-request workflow:
 5. Run the checks for the change's Level 1/2/3 tier in `docs/ai/solo-developer-workflow.md#verification-tiers` (routine, financial/architectural, sensitive/destructive); attempt `bash scripts/ci.sh` when proportionate or required, and state precisely if it was not run.
 6. Never claim a check passed when it failed, was unavailable, or was not attempted.
 7. Commit the completed change to the feature branch.
-8. Before every push: `dotnet format whitespace Meridian.sln --verify-no-changes`,
-   `python build/python/cli/buildctl.py regen --fix`, then `make verify-fast` (or the touched
-   lane; without `make`, `bash scripts/ci.sh --lane verify-fast`). Commit the regenerated reviewed
-   files in the same push. Install the tracked hooks with `bash scripts/dev/install-git-hooks.sh`
-   so the pre-push hook enforces the whitespace check and blocks pushes whose tree differs from the
-   last `regen` run when generator inputs changed. Do not set `MERIDIAN_SKIP_REGEN_CHECK`. Before the
-   first push, also run the test project for every touched `src/` project
-   (`buildctl.py recommend-validation`); known CI ratchets are in `docs/ai/ai-known-errors.md`.
+8. Run `bash scripts/dev/install-git-hooks.sh` as the first command of every session. Before every push:
+   (a) `dotnet build` and test every touched project (`buildctl.py recommend-validation`);
+   (b) `python build/python/cli/buildctl.py regen --fix` and commit the outputs in the same push;
+   (c) the pre-push hook checks whitespace, regen freshness, and the fast ratchets (file size,
+   inline SHA-256, test skip register). Never push a commit you have not compiled. Do not set
+   `MERIDIAN_SKIP_REGEN_CHECK`. Run `make verify-fast` (or `bash scripts/ci.sh --lane verify-fast`)
+   when proportionate; known CI ratchets are in `docs/ai/ai-known-errors.md`.
 9. Push the feature branch to GitHub.
 10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.

@@ -38,6 +38,7 @@ public static partial class SecurityMasterEndpoints
     {
         MapCashDividendAttestationEndpoints(group, jsonOptions);
         MapCorporateActionCalendarEndpoints(group, jsonOptions);
+        MapCorporateActionLotPlanEndpoints(group, jsonOptions);
         group.MapPost(UiApiRoutes.SecurityMasterCorporateActionsIngest, async (
             CorporateActionIngestRequest? request,
             HttpContext context,

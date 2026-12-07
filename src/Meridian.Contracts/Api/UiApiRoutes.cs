@@ -149,7 +149,9 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionCredentialMigrate = "/api/provider-routing/connections/{connectionId}/credentials/migrate";
     public const string ProviderRoutingConnectionCredentialRollback = "/api/provider-routing/connections/{connectionId}/credentials/rollback";
     public const string ProviderRoutingConnectionCredentialFinalize = "/api/provider-routing/connections/{connectionId}/credentials/finalize";
+    public const string ProviderRoutingConnectionCapabilities = "/api/provider-routing/connection-capabilities";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
+    public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -449,6 +451,7 @@ public static class UiApiRoutes
     public const string SecurityMasterCorporateActionCases = "/api/security-master/corporate-actions/cases";
     public const string SecurityMasterCorporateActionCase = "/api/security-master/corporate-actions/cases/{caseId:guid}";
     public const string SecurityMasterCorporateActionCaseEvidence = "/api/security-master/corporate-actions/cases/{caseId:guid}/evidence";
+    public const string SecurityMasterCorporateActionCaseLotPlanProposal = "/api/security-master/corporate-actions/cases/{caseId:guid}/lot-plan-proposal";
     public const string SecurityMasterCorporateActionsCalendar = "/api/security-master/corporate-actions/calendar";
     public const string SecurityMasterCorporateActionCaseDeadlines = "/api/security-master/corporate-actions/cases/{caseId:guid}/deadlines";
     public const string SecurityMasterCorporateActionDeadlineImportPreview = "/api/security-master/corporate-actions/cases/{caseId:guid}/deadlines/import-preview";
@@ -1090,6 +1093,8 @@ public static class UiApiRoutes
     public const string LedgerCloseManagementPreparationCreate = "/api/ledger/close-management/prepare/create";
     public const string LedgerCloseManagementLateAdjustments = "/api/ledger/close-management/late-adjustments";
     public const string LedgerCloseManagementLateAdjustmentReview = "/api/ledger/close-management/late-adjustments/review";
+    public const string LedgerPeriodAdjustmentPrepare = "/api/ledger/period-adjustments/prepare";
+    public const string LedgerPeriodAdjustmentScheduleMarkReversal = "/api/ledger/period-adjustments/schedule-mark-reversal";
     public const string LedgerCloseManagementTaskSignOffs = "/api/ledger/close-management/task-signoffs";
     public const string LedgerCloseManagementEvidenceReview = "/api/ledger/close-management/evidence-review";
     public const string LedgerCloseManagementPeriodLock = "/api/ledger/close-management/period-lock";
