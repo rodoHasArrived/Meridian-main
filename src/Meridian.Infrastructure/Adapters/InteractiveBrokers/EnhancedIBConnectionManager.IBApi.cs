@@ -794,7 +794,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         _clientSocket.reqAccountSummary(
             requestId,
             "All",
-            "NetLiquidation,TotalCashValue,BuyingPower,Currency");
+            "NetLiquidation,TotalCashValue,SettledCash,BuyingPower,InitMarginReq,MaintMarginReq,ExcessLiquidity,SMA,Currency");
     }
 
     public void CancelAccountSummary(int requestId)

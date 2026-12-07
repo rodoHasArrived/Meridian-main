@@ -265,7 +265,19 @@ internal sealed class PackageCommands : ICliCommand
         _log.Information("Validating package: {PackagePath}", packagePath);
 
         var packager = PortableLedgerPackaging.CreatePackager(".");
-        var result = await packager.ValidatePackageAsync(packagePath, ct);
+        PackageValidationResult result;
+        try
+        {
+            result = await packager.ValidatePackageAsync(packagePath, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // An interrupted validation has no verdict. Report it here with a non-zero code: left
+            // to propagate, host shutdown handling would exit 0 and a script would read success.
+            Console.WriteLine($"  Package: {packagePath} - validation cancelled before a result was reached");
+            _log.Warning("Package validation cancelled: {PackagePath}", packagePath);
+            return CliResult.Fail(ErrorCode.Cancelled);
+        }
 
         if (result.IsValid)
         {

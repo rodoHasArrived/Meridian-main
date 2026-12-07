@@ -348,7 +348,55 @@ public sealed record FundAccountBrokerageSyncActivityDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BrokerageAmountPassportSnapshotDto? AmountPassportSnapshot { get; init; }
+
+    /// <summary>
+    /// What the broker last reported about the account itself. Null on a view retained before this
+    /// was recorded, and on a failed sync.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BrokerReportedAccountStateDto? AccountState { get; init; }
 }
+
+/// <summary>
+/// The broker's own statement about one linked account at one time: its status, the permissions and
+/// blocks it reported, and its headline balances. Every nullable member is null when the broker did
+/// not report it, which is never the same as "no", "none" or zero. Nothing here is Meridian's
+/// configuration or authorization.
+/// </summary>
+/// <param name="ReportedAt">
+/// When the broker's account evidence was read. Null when the sync retained none.
+/// </param>
+/// <param name="MarginDebit">
+/// What the broker's figures show is borrowed. Zero only when the broker's figures show there is no
+/// loan. Null when they cannot show it either way, for example a multi-currency account whose only
+/// cash figure is a net credit.
+/// </param>
+/// <param name="IsComplete">Whether the broker certified the whole portfolio snapshot as complete.</param>
+public sealed record BrokerReportedAccountStateDto(
+    Guid FundAccountId,
+    string ProviderId,
+    string ExternalAccountId,
+    string? ConnectionId,
+    DateTimeOffset SyncedAt,
+    DateTimeOffset? ReportedAt,
+    string? Status,
+    string? MarginRegime,
+    bool? TradingBlocked,
+    bool? AccountBlocked,
+    bool? TransfersBlocked,
+    bool? ShortingEnabled,
+    int? OptionsApprovedLevel,
+    int? OptionsTradingLevel,
+    IReadOnlyList<string> Restrictions,
+    string? Currency,
+    decimal? Cash,
+    decimal? Equity,
+    decimal? BuyingPower,
+    decimal? MarginDebit,
+    decimal? MaintenanceMargin,
+    decimal? ExcessLiquidity,
+    bool IsComplete,
+    IReadOnlyList<string> CompletenessIssues);
 
 public sealed record BrokerageAmountPassportSnapshotDto(
     AmountPassportScopeDto Scope, DateTimeOffset CapturedAt, DateTimeOffset AsOf, string ContentHash, bool IsComplete);

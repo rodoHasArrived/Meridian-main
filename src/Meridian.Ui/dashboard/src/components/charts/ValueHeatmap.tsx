@@ -128,7 +128,7 @@ export function ValueHeatmap({ ariaLabel, rowTitle, columnTitle, rowLabels, colu
                         minWidth: 84,
                         background: wash(shade.tone, shade.strength),
                         fontWeight: cell?.emphasis ? 600 : undefined,
-                        boxShadow: cell?.emphasis ? "inset 0 0 0 2px var(--interaction-selected, #29323A)" : undefined
+                        boxShadow: cell?.emphasis ? "inset 0 0 0 2px var(--interaction-selected, #496C8F)" : undefined
                       }}>
                       {cell ? (
                         <>

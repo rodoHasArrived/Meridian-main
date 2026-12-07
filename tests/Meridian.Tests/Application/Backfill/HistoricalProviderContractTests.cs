@@ -363,21 +363,14 @@ public class HistoricalProviderContractTests
     }
 
     [Fact]
-    public async Task Stooq_WithMalformedRows_SkipsInvalidLines()
+    public async Task Stooq_WithMalformedRows_ThrowsInsteadOfReturningPartialHistory()
     {
-        // Arrange
         var httpClient = CreateMockHttpClient(StooqResponses.ResponseWithMalformedRows);
-        var provider = new StooqHistoricalDataProvider(httpClient);
+        using var provider = new StooqHistoricalDataProvider(httpClient);
 
-        // Act
-        var bars = await provider.GetDailyBarsAsync("SPY", null, null);
+        var fetch = () => provider.GetDailyBarsAsync("SPY", null, null);
 
-        // Assert
-        bars.Should().HaveCount(2); // Only valid rows
-        bars.Should().AllSatisfy(bar =>
-        {
-            bar.Open.Should().BeGreaterThan(0);
-        });
+        await fetch.Should().ThrowAsync<DataProviderException>();
     }
 
     [Fact]

@@ -247,13 +247,31 @@ public sealed partial class FundOperationsWorkspaceReadService
         };
         highlights.AddRange(cashBasis.Highlights);
 
+        // Margin debit is each broker's own statement from the last retained sync. Without broker
+        // sync there is no source, and the summary carries no margin positions at all.
+        TreasuryMarginBasisResult? marginBasis = null;
+        if (_brokerageSync is not null)
+        {
+            var marginAccounts = new List<TreasuryMarginAccount>();
+            foreach (var account in accountProjections.Select(static projection => projection.Summary)
+                .Where(static summary => TreasuryMarginBasis.CanCarryMargin(summary.AccountType)))
+            {
+                ct.ThrowIfCancellationRequested();
+                var state = await _brokerageSync.GetReportedAccountStateAsync(account.AccountId, ct).ConfigureAwait(false);
+                marginAccounts.Add(new TreasuryMarginAccount(account.AccountId, account.BaseCurrency, state));
+            }
+
+            marginBasis = TreasuryMarginBasis.Build(marginAccounts, currency);
+            highlights.AddRange(marginBasis.Highlights);
+        }
+
         return new CashFinancingBuildResult(
             new CashFinancingSummary(
                 Currency: currency,
                 TotalCash: cashBasis.ReportingCash,
                 PendingSettlement: cashBasis.ReportingPendingSettlement,
                 FinancingCost: financing,
-                MarginBalance: 0m,
+                MarginBalance: marginBasis?.ReportingMarginDebit ?? 0m,
                 RealizedPnl: realized,
                 UnrealizedPnl: unrealized,
                 LongMarketValue: longMarketValue,
@@ -262,7 +280,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                 NetExposure: netExposure,
                 TotalEquity: totalEquity,
                 Highlights: highlights,
-                CashPositions: cashBasis.Positions),
+                CashPositions: cashBasis.Positions,
+                MarginPositions: marginBasis?.Positions),
             runSources);
     }
 

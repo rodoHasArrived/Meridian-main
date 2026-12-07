@@ -138,6 +138,101 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
             action.Amount == 0.24m);
     }
 
+    // The portfolio shape cannot carry "unknown", so a figure the bridge leaves out would arrive as
+    // zero. It must be named and the snapshot must not read as complete.
+    [Fact]
+    public async Task Scenario_BridgeOmitsBuyingPower_SnapshotIsIncompleteAndNamesTheMissingFigure()
+    {
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/portfolio/rh-roth"] = """
+                {
+                  "account": { "providerId": "robinhood", "accountId": "rh-roth", "displayName": "Roth", "status": "active", "currency": "USD", "retrievedAt": "2026-05-07T12:00:00Z" },
+                  "balance": { "cash": 0, "equity": 18200, "currency": "USD" },
+                  "positions": [],
+                  "retrievedAt": "2026-05-07T12:00:00Z",
+                  "isComplete": true
+                }
+                """
+        });
+
+        var portfolio = await adapter.GetPortfolioSnapshotAsync("rh-roth");
+
+        portfolio.IsComplete.Should().BeFalse("the bridge claimed completeness without sending buying power");
+        portfolio.CompletenessIssues.Should().Equal("Broker buying power was not reported; the figure is a placeholder, not a balance.");
+        portfolio.Balance.Cash.Should().Be(0m, "a cash balance of zero that was sent is a reported zero");
+        portfolio.Balance.Equity.Should().Be(18200m);
+    }
+
+    // A payload with no balance has always failed the sync, which keeps the last good balance. It
+    // must not be turned into a zero balance on the way through.
+    [Fact]
+    public async Task Scenario_BridgeOmitsTheBalance_NoZeroBalanceIsInvented()
+    {
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/portfolio/rh-roth"] = """
+                {
+                  "account": { "providerId": "robinhood", "accountId": "rh-roth", "displayName": "Roth", "status": "active", "currency": "USD", "retrievedAt": "2026-05-07T12:00:00Z" },
+                  "positions": [],
+                  "retrievedAt": "2026-05-07T12:00:00Z"
+                }
+                """
+        });
+
+        var portfolio = await adapter.GetPortfolioSnapshotAsync("rh-roth");
+
+        portfolio.Balance.Should().BeNull("the sync refuses a portfolio without a balance; a zero one would be accepted");
+    }
+
+    [Fact]
+    public async Task Scenario_BridgeOmitsSeveralFigures_EachIsNamedAfterTheBridgesOwnIssues()
+    {
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/portfolio/rh-roth"] = """
+                {
+                  "account": { "providerId": "robinhood", "accountId": "rh-roth", "displayName": "Roth", "status": "active", "currency": "USD", "retrievedAt": "2026-05-07T12:00:00Z" },
+                  "balance": { "equity": 18200, "currency": "  " },
+                  "positions": [],
+                  "retrievedAt": "2026-05-07T12:00:00Z",
+                  "completenessIssues": ["Position prices are delayed."]
+                }
+                """
+        });
+
+        var portfolio = await adapter.GetPortfolioSnapshotAsync("rh-roth");
+
+        portfolio.IsComplete.Should().BeFalse();
+        portfolio.CompletenessIssues.Should().Equal(
+            "Position prices are delayed.",
+            "Broker cash was not reported; the figure is a placeholder, not a balance.",
+            "Broker buying power was not reported; the figure is a placeholder, not a balance.",
+            "Broker balance currency was not reported; the figure is a placeholder, not a balance.");
+    }
+
+    [Fact]
+    public async Task Scenario_BridgeSendsEveryBalanceFigure_ItsCompletenessClaimIsKept()
+    {
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/portfolio/rh-roth"] = """
+                {
+                  "account": { "providerId": "robinhood", "accountId": "rh-roth", "displayName": "Roth", "status": "active", "currency": "USD", "retrievedAt": "2026-05-07T12:00:00Z" },
+                  "balance": { "cash": 1200, "equity": 18200, "buyingPower": 1200, "currency": "USD" },
+                  "positions": [],
+                  "retrievedAt": "2026-05-07T12:00:00Z",
+                  "isComplete": true
+                }
+                """
+        });
+
+        var portfolio = await adapter.GetPortfolioSnapshotAsync("rh-roth");
+
+        portfolio.IsComplete.Should().BeTrue();
+        portfolio.CompletenessIssues.Should().BeNull();
+    }
+
     [Fact]
     public async Task Scenario_MissingOAuthToken_ReadOnlyAggregatorFailsWithoutCallingEndpoint()
     {
