@@ -50,7 +50,8 @@ import {
 
 export const VALIDATION_DEBOUNCE_MS = 400;
 
-export type BuilderCommand = "opening" | "saving" | "deleting" | "running" | "studying";
+/** `scanning`: a scan over many candidates. `keeping`: saving or deleting a saved scan. */
+export type BuilderCommand = "opening" | "saving" | "deleting" | "running" | "studying" | "scanning" | "keeping";
 
 export interface BuilderNotice {
   tone: "success" | "info" | "warning" | "danger";
@@ -75,6 +76,8 @@ interface BacktestOutcome {
   response: StrategyBuilderBacktestResponse;
   /** The definition the run was sent with: its parameters and rules explain the result's charts. */
   definition: StrategyDefinition;
+  /** The series the run was asked to split trades by, if any. */
+  regimeSeries: string | null;
 }
 
 interface ExpressionFocus {
@@ -416,7 +419,7 @@ export function useStrategyBuilder() {
       try {
         // Only the single backtest asks for the per-day columns its charts draw; studies never do.
         const response = await runStrategyBuilderBacktest({ ...built.request, includeDailySeries: true }, { signal: lifetime.current?.signal });
-        if (mounted.current) setBacktest({ fingerprint: submitted, response, definition });
+        if (mounted.current) setBacktest({ fingerprint: submitted, response, definition, regimeSeries: built.request.regimeSeries ?? null });
       } catch (error) {
         if (!mounted.current || isAbortError(error)) return;
         setBacktest(null);
@@ -445,6 +448,39 @@ export function useStrategyBuilder() {
     [command]
   );
 
+  /**
+   * Runs a scan, or a save or delete of a saved scan, as the one request in flight.
+   * The task reports its own failures where the operator started it.
+   */
+  const runExclusive = useCallback(
+    (kind: "scanning" | "keeping", task: (signal: AbortSignal | undefined) => Promise<void>) =>
+      command(kind, () => task(lifetime.current?.signal), "The request could not be completed."),
+    [command]
+  );
+
+  /**
+   * Writes symbols into the definition's instruments, by alias (case-insensitively, as the scan
+   * service matches them). Aliases the definition does not declare are skipped. Nothing is saved.
+   */
+  const applyInstrumentSymbols = useCallback((symbols: Record<string, string>) => {
+    const wanted = new Map(Object.entries(symbols).map(([alias, symbol]) => [alias.trim().toUpperCase(), symbol.trim()]));
+    const applied = definition.instruments
+      .map((instrument) => ({ alias: instrument.alias, symbol: wanted.get(instrument.alias.trim().toUpperCase()) }))
+      .filter((entry): entry is { alias: string; symbol: string } => Boolean(entry.symbol));
+    if (applied.length === 0) return;
+    setDefinition((current) => ({
+      ...current,
+      instruments: current.instruments.map((instrument) => {
+        const symbol = wanted.get(instrument.alias.trim().toUpperCase());
+        return symbol ? { ...instrument, symbol } : instrument;
+      })
+    }));
+    setNotice({
+      tone: "info",
+      text: `Set ${applied.map((entry) => `${entry.alias} to ${entry.symbol}`).join(" and ")} in the definition's instruments. It is not saved yet.`
+    });
+  }, [definition.instruments]);
+
   /** Writes a study's parameter values over the definition's own; names it does not declare are skipped. */
   const applyParameters = useCallback((values: Record<string, number>) => {
     const applied = Object.entries(values).filter(([name, value]) => name in definition.parameters && Number.isFinite(value));
@@ -464,6 +500,7 @@ export function useStrategyBuilder() {
     backtestForm, backtestFormErrors, backtestError,
     backtestResult: backtest?.response ?? null,
     backtestDefinition: backtest?.definition ?? null,
+    backtestRegimeSeries: backtest?.regimeSeries ?? null,
     backtestStale: backtest !== null && backtest.fingerprint !== fingerprint,
     focusedExpression,
     setField, editStructure, noteExpressionFocus, insertVocabulary, insertExpressionText,
@@ -471,6 +508,7 @@ export function useStrategyBuilder() {
     openSaved, save, reloadLatest, dismissConflict, removeSaved, refreshSaved,
     updateBacktestForm, runBacktest,
     checkedBacktestRequest, runStudy, applyParameters,
+    runExclusive, applyInstrumentSymbols,
     dismissNotice: () => setNotice(null)
   };
 }

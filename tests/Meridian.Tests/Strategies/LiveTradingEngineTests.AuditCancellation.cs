@@ -44,6 +44,7 @@ public sealed partial class LiveTradingEngineTests
             await using (var audit = new ExecutionAuditTrailService(auditOptions, NullLogger<ExecutionAuditTrailService>.Instance))
             await using (var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
                 brokerageConfiguration: brokerage, liveOrderReadinessGate: gate, auditTrail: audit,
+                accountPermissions: new Meridian.Tests.TestHelpers.LiveRunOrderAuthority(accountId),
                 strategyRunAuthority: await LivePromotionAuthorityAsync(repository, run.RunId)))
             {
                 await oms.StartAsync();

@@ -46,6 +46,7 @@ export * from "./types/workstation-1";
 export * from "./types/workstation-2";
 export * from "./types/workstation-3";
 export * from "./types/workstation-4";
+export * from "./types/treasury-cash";
 export * from "./types/workstation-5";
 export * from "./types/workstation-6";
 export * from "./types/workstation-7";
@@ -70,6 +71,7 @@ export * from "./types/private-capital.types";
 export * from "./types/corporate-action-calendar.types";
 export * from "./types/option-visualization.types";
 export type * from "./types/strategy-builder.types";
+export type * from "./types/strategy-lifecycle";
 export * from "./types/intercompany-agreements";
 
 export * from "./types/number-passport-reference";

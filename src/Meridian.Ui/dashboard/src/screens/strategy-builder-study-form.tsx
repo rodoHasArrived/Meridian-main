@@ -28,13 +28,15 @@ export function LabeledInput({ id, label, hint, error, value, onChange, placehol
 }
 
 /** The run button with what the study will run and, when it cannot start, why. */
-export function StudyRunRow({ label, busyLabel, running, blocker, plan }: {
+export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningStatus = STUDY_RUNNING_STATUS }: {
   label: string;
   busyLabel: string;
   running: boolean;
   blocker: string | null;
   /** What the study will run, e.g. "12 of at most 200 combinations". */
   plan: string | null;
+  /** Announced while it runs. */
+  runningStatus?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -47,7 +49,7 @@ export function StudyRunRow({ label, busyLabel, running, blocker, plan }: {
         {blocker && !running ? <span className="text-xs text-muted-foreground">{blocker}</span> : null}
       </div>
       <div aria-live="polite">
-        {running ? <p role="status" className="text-sm text-muted-foreground">{STUDY_RUNNING_STATUS}</p> : null}
+        {running ? <p role="status" className="text-sm text-muted-foreground">{runningStatus}</p> : null}
       </div>
     </div>
   );

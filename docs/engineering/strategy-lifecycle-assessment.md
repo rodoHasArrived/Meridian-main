@@ -22,9 +22,9 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 | 12. Validate order intent | Proposed action, account, instrument and risk state → admission decision | OrderAdmissionPolicy and admission tests implemented. An admitted proposal still needs dispatch and broker confirmation. |
 | 13. Execute and reconcile | Account-bound order, external acknowledgments and fills → OMS status, durable fill posting and reconciliation exceptions | BrokerageExecutionReconciliationService and LedgerPostingConsumer implement distinct steps. An unknown broker outcome remains unresolved. |
 | 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. |
-| 15. Evaluate performance | Run metrics, symbol attribution, position, ledger coverage and two chosen runs → financial comparison | StrategyRunReadService and StrategyRunComparisonService feed workstation APIs. Baseline diff substitutes zero for missing return and P&L. Run attribution uses retained metrics. Reconciled performance needs ledger evidence. |
+| 15. Evaluate performance | Run metrics, symbol attribution, position, ledger coverage and two chosen runs → financial comparison | StrategyRunReadService and StrategyRunComparisonService feed workstation APIs. Baseline diff substitutes zero for missing return and P&L. Run attribution uses retained metrics. Reconciled performance needs ledger evidence. A paper or live run can be read beside its parent backtest per weekday (see [Comparing a deployed run with its research](#comparing-a-deployed-run-with-its-research)); that comparison uses retained figures and is not reconciled performance. |
 | 16. Adapt | Changed rules, parameters or universe → new artifact ID and candidate evaluation | Artifact diff and authorization tests exist. Reassessment ownership, economic-thesis revision, controlled handover and schedule-sensitive replacement need further validation. |
-| 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. |
+| 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. Before sending pause or stop, the operator can read what the command leaves in place (see [Previewing a pause or stop](#previewing-a-pause-or-stop)). Cancelling the remaining orders, closing positions and revoking authorization remain separate commands. |
 
 Primary evidence by repository path:
 
@@ -133,3 +133,59 @@ Read `GET /api/workstation/runs/{runId}/review-packet` with strategy read access
 An unavailable source produces a warning with an investigation path while other readable observations remain available. Omitting the account omits brokerage from the requested sources. Source links use the owning endpoint's authorization. Reading a packet performs no sync, dispatch, promotion or posting.
 
 The fills and attribution routes return 404 when the corresponding evidence is absent. A known empty native population returns 200 with an empty collection. A summary-only import cannot prove a native zero. A retained fill count without complete rows remains inspectable on the fills route with `fillRowsRetained: false`. A direct request for brokerage evidence without the account's read permission returns 403. A run-only request still requires only the existing scoped strategy access.
+
+## Previewing a pause or stop
+
+Reviewed source baseline `b50e6d0f`. `GET /api/strategies/{strategyId}/intervention-preview?action=pause|stop` states what the command would act on at the moment it is read. It needs `ManageStrategies`, the permission that sends the command. It sends nothing, cancels nothing and retains nothing, and it is not a reservation: the order book can change before the command is sent. The browser Trading screen loads it into the pause and stop confirmation. The preview never holds the command back: while it loads, when it fails, and when it expects a refusal, the operator can still send the command, and the service's receipt is what counts.
+
+| Part of the answer | Source | What an unread source looks like |
+|---|---|---|
+| Lifecycle state and whether the command is accepted | `StrategyLifecycleManager` registration and the same transition rule the command applies; the run is read from the run repository, as a command reads it | 404 when the strategy is not registered |
+| Open orders of the current run | `IOrderManager.GetOpenOrders()`, matched on the run identifier. Orders naming the strategy under another run are counted separately. Orders held for risk approval have not reached the order book and are not counted or listed | `unavailable`, counts null |
+| Open positions of the current run | The paper session a governed paper run opened for itself. Otherwise the book the engine registered for the run, which is the account book and can hold positions from other activity; the response says so. Quantities are exact, so a fractional holding is a position | `unavailable`, count null. Unknown is not flat |
+| Live authorization | `StrategyLiveAuthorizationService` for a live run | `unavailable`; `not-applicable` for a run that is not live |
+
+The response lists what the command will and will not do. What an engine session guarantees is stated only while one is bound to the strategy. With a session, pausing stops the engine passing market events to the strategy, and fills for orders already sent are still applied; stopping closes the run to new orders and attempts to withdraw the run's orders waiting for risk approval. Without a session the manager calls the strategy's own pause or stop, and the preview says it cannot vouch for more. Pausing never withdraws orders waiting for risk approval. Neither command cancels an open order, closes a position, creates a liquidation order or withdraws a live authorization.
+
+A stop is reported as accepted whenever an engine session is bound, because the manager accepts it before consulting the transition rule; that is how an activating run can be stopped. A pause, and a stop with no session, follow the transition rule.
+
+One condition is reported as blocking a clean outcome. A paper run that owns its paper session is not recorded as completed while the order manager still holds an open order for it (`LiveStrategyRunSession.ReconcilePaperSessionAsync`); the stop then ends as a failed completion that needs reconciliation. Scoped paper intents currently admit only market Day orders, which fill or reject at once, so this state is rare today and has no real-engine test. The unit tests cover the rule the preview applies.
+
+Counts are always returned to a caller who may send the command, including a caller without `ViewTrades` and including orders in accounts the caller cannot read. That is a deliberate choice for review: an operator about to stop a strategy needs to know that work is outstanding, and a count names no instrument, quantity or account. Order rows follow the rule of `GET /api/execution/orders` (`ViewTrades`, and account scope for intent-bound orders); position rows need `ViewTrades`. When the run is bound to a fund account, both order and position rows also need the caller's access to that account, as the paper-session routes require. Rows the caller may not read are counted as withheld.
+
+The same change corrected the browser's reading of the pause and stop result. Both commands return a `VerifiedOperationOutcome` receipt; the Trading screen read a `success` field the receipt does not have, so a completed pause was shown as rejected. It now reads the receipt's state and first issue, including on 409 and 423 responses, and shows the receipt's recovery instruction when a command failed with an uncertain outcome.
+
+## Comparing a deployed run with its research
+
+`GET /api/workstation/runs/{runId}/research-comparison[?researchRunId=]` reads a paper or live run beside the backtest it descends from. Without `researchRunId` it follows `ParentRunId` to the nearest backtest. Both runs must be visible in the caller's tenant and company; a parent in another scope is treated as absent. The browser Strategy screen shows the result for a selected paper or live run. Nothing is written, and the result is not an input to promotion or to any risk control.
+
+The existing run diff subtracts totals and the parity check requires identical inputs. Neither can set a three-week paper run beside a three-year backtest. This comparison uses rates.
+
+| Measure | Definition | Read as within range when |
+|---|---|---|
+| Fills per weekday | fills ÷ weekdays in the result's window | 0.5× to 2× research |
+| Turnover per weekday | Σ\|quantity\| × fill price ÷ starting capital ÷ weekdays | 0.5× to 2× research |
+| Average fill notional | traded notional ÷ fills | 0.5× to 2× research |
+| Commission per unit traded | commission ÷ traded notional × 10,000, in basis points | 0.5× to 1.5× research |
+| Largest drawdown | fraction of peak equity | at or below the research maximum |
+| Net return per weekday | total return ÷ weekdays | shown, never judged |
+
+Weekdays are Monday to Friday between the first and last date of each retained result; holidays are not removed. Bounds are inclusive. Traded notional applies no contract multiplier, as in the research cost report. Commission is summed with its sign on both sides, so rebates reduce it; a negative research figure has no meaningful multiple and is not judged. Frequency and turnover are not read when either side covers fewer than 5 weekdays; fill size and commission are not read when either side has fewer than 10 fills. They are reported as `small-sample` with their figures. A drawdown beyond the research maximum is read at any length; one inside it is not read as within range below 5 weekdays.
+
+A research run keeps its totals in the cost report after its fill rows are dropped; a paper or live run keeps its fill rows. A figure the result does not retain is `unavailable`, not zero. An empty fill list on a paper or live result is a measured zero, because the engine keeps every row it records. A summary-only backtest with no fill evidence is unknown, and its drawdown is unavailable: an imported summary carries a placeholder zero, not a measured maximum.
+
+Limits a reader should keep in mind:
+
+- A reading outside its range is an observation. It does not identify a cause and is not a statistical test. The bounds are fixed conventions, not estimates from the research distribution.
+- A paper or live result covers the engine session that produced it. After a host restart the result starts at the resume, and the response says so.
+- When the two runs retained different strategy versions, or one retained none, the response says so; a difference can then come from the change in the strategy.
+- Starting capital is taken from each result. A paper run on a shared account has no run allocation, so turnover as a fraction of capital describes the account.
+- The fills-per-day measure counts fills, not orders; a partially filled order counts once per fill on both sides.
+
+## Remaining priorities after these two changes
+
+1. **Next: revision assessment.** `StrategyVersionDiffService` lists what changed between two versions and whether an approval can be reused. It does not yet list which retained evidence and approvals belong to the earlier version (walk-forward evidence, paper review, live authorization) and therefore have to be produced again.
+2. **Next: intervention follow-through.** The preview names the orders a stop leaves open, and cannot list the run's orders waiting for risk approval because the order manager exposes them only through the escalation queue. A run-scoped read of that queue would close the gap. A run-scoped cancel, with per-order outcomes, would let the operator act on that list from the same place; today cancellation is per order or the whole book.
+3. **Next: decision price on order intents**, so implementation shortfall can be measured for a paper or live fill.
+4. **Later: bounds from research.** Derive the comparison's ranges from the backtest's own period-to-period variation instead of fixed multiples.
+5. **Later: WPF.** Neither the preview nor the comparison has a desktop consumer.

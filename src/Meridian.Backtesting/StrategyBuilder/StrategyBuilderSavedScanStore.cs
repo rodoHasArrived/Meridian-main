@@ -13,7 +13,13 @@ public sealed record StrategyBuilderSaveScanRequest(string? Name, StrategyBuilde
 /// <param name="Rule">Rule name.</param>
 /// <param name="State">Entered or blocked.</param>
 /// <param name="Reason">Why a signal was blocked.</param>
-public sealed record StrategyBuilderScanSignal(string Label, string Rule, StrategyBuilderSignalState State, string? Reason = null);
+/// <param name="Symbols">The candidate's symbol per instrument alias, which is what identifies it; the label is only its name.</param>
+public sealed record StrategyBuilderScanSignal(
+    string Label,
+    string Rule,
+    StrategyBuilderSignalState State,
+    string? Reason = null,
+    IReadOnlyDictionary<string, string>? Symbols = null);
 
 /// <summary>What a saved scan found the last time it ran.</summary>
 /// <param name="RanAt">When it ran.</param>
@@ -42,12 +48,17 @@ public sealed record StrategyBuilderSavedScan(
 /// <param name="NewSignals">Signals present now that the previous run did not have.</param>
 /// <param name="EndedSignals">Signals the previous run had that are gone.</param>
 /// <param name="HadPreviousRun">False on the first run, when everything is new.</param>
+/// <param name="CarriedForward">
+/// Signals kept from the previous run because their candidate could not be evaluated this time.
+/// They are neither new nor ended: nothing is known about them until the candidate runs again.
+/// </param>
 public sealed record StrategyBuilderSavedScanRun(
     StrategyBuilderSavedScan Saved,
     StrategyBuilderSignalScanResponse Result,
     IReadOnlyList<StrategyBuilderScanSignal> NewSignals,
     IReadOnlyList<StrategyBuilderScanSignal> EndedSignals,
-    bool HadPreviousRun);
+    bool HadPreviousRun,
+    IReadOnlyList<StrategyBuilderScanSignal>? CarriedForward = null);
 
 /// <summary>
 /// Keeps signal scans a user wants to rerun, one JSON file per scan, partitioned by tenant and
@@ -140,14 +151,29 @@ public sealed class StrategyBuilderSavedScanStore
             if (await ReadAsync(Path.Combine(directory, $"{scanId}.json"), ct).ConfigureAwait(false) is not { } saved)
                 return null;
 
-            StrategyBuilderScanSignal[] signals =
-            [
-                .. (result.Rows ?? []).SelectMany(row => (row.Rules ?? [])
-                    .Where(rule => rule.State is StrategyBuilderSignalState.Entered or StrategyBuilderSignalState.Blocked)
-                    .Select(rule => new StrategyBuilderScanSignal(row.Label, rule.Rule, rule.State, rule.Reason)))
-            ];
+            // A candidate is the symbols assigned to the definition's instruments, whatever it is
+            // labelled: two candidates may share a label, and a label may be edited.
+            static string Candidate(string label, IReadOnlyDictionary<string, string>? symbols) => symbols is { Count: > 0 }
+                ? string.Join("|", symbols.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(pair => $"{pair.Key.ToUpperInvariant()}={pair.Value.ToUpperInvariant()}"))
+                : $"label:{label}";
+            static (string, string) Key(StrategyBuilderScanSignal signal) => (Candidate(signal.Label, signal.Symbols), signal.Rule);
+
+            var rows = result.Rows ?? [];
             var previous = saved.LastRun?.Signals ?? [];
-            static (string, string) Key(StrategyBuilderScanSignal signal) => (signal.Label, signal.Rule);
+
+            // A candidate that could not be evaluated says nothing about its signals. They are
+            // carried over as they were, so a data outage neither ends them now nor makes them
+            // look new when the candidate next runs.
+            var failed = rows.Where(row => row.Rules is null).Select(row => Candidate(row.Label, row.Symbols)).ToHashSet(StringComparer.Ordinal);
+            StrategyBuilderScanSignal[] carried = [.. previous.Where(signal => failed.Contains(Candidate(signal.Label, signal.Symbols)))];
+            StrategyBuilderScanSignal[] evaluated =
+            [
+                .. rows.SelectMany(row => (row.Rules ?? [])
+                    .Where(rule => rule.State is StrategyBuilderSignalState.Entered or StrategyBuilderSignalState.Blocked)
+                    .Select(rule => new StrategyBuilderScanSignal(row.Label, rule.Rule, rule.State, rule.Reason, row.Symbols)))
+            ];
+            StrategyBuilderScanSignal[] signals = [.. evaluated, .. carried];
             var before = previous.Select(Key).ToHashSet();
             var now = signals.Select(Key).ToHashSet();
             var updated = saved with
@@ -157,9 +183,10 @@ public sealed class StrategyBuilderSavedScanStore
             await WriteAsync(directory, updated, ct).ConfigureAwait(false);
             return new StrategyBuilderSavedScanRun(
                 updated, result,
-                [.. signals.Where(signal => !before.Contains(Key(signal)))],
+                [.. evaluated.Where(signal => !before.Contains(Key(signal)))],
                 [.. previous.Where(signal => !now.Contains(Key(signal)))],
-                saved.LastRun is not null);
+                saved.LastRun is not null,
+                carried.Length > 0 ? carried : null);
         }
         finally
         {

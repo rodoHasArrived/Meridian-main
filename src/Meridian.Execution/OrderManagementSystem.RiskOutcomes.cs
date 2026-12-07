@@ -339,6 +339,13 @@ public sealed partial class OrderManagementSystem
         await _preTradeReservationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            var remaining = amendmentProbe with { Quantity = Math.Max(0m, amendmentProbe.Quantity - state.FilledQuantity) };
+            var permission = _admissionPolicy.CheckAccountPermissions(remaining, state.FundAccountId, orderId);
+            if (permission.Refusal is { } denied)
+                return new AmendmentGateResult(null, denied.Reason, null);
+            if (permission.Warning is { } warning)
+                warnings = [warning];
+
             var brokerageLimitRefusal = _admissionPolicy.EvaluateBrokerageNotionalLimit(amendmentProbe);
             if (brokerageLimitRefusal is not null)
             {
@@ -348,7 +355,8 @@ public sealed partial class OrderManagementSystem
             if (_riskValidator is not null)
             {
                 var amendedRisk = await _riskValidator.ValidateOrderAsync(amendmentProbe, ct).ConfigureAwait(false);
-                warnings = amendedRisk.Warnings.Count > 0 ? amendedRisk.Warnings : null;
+                if (amendedRisk.Warnings.Count > 0)
+                    warnings = warnings is null ? amendedRisk.Warnings : [.. warnings, .. amendedRisk.Warnings];
                 consumedApprovalId = amendedRisk.ConsumedApprovalId;
                 amendmentDecision = amendedRisk;
 

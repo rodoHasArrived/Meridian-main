@@ -45,6 +45,7 @@ import {
   type ReportingWorkspacePayload
 } from "@/lib/reporting-workspace";
 import { workstationRouteWithQuery } from "@/lib/workspace";
+import { ReportingCutCashBasis } from "@/screens/reporting-cut-cash-basis";
 import {
   hasRetainedReportingAsOfDate,
   presentReportingAsOfDate,
@@ -999,6 +1000,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                       <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(cut.shadowNav, cut.currency)} />
                       <ReportingCutMetric label="Variance" value={formatReportingMoney(cut.shadowNavVariance, cut.currency)} />
                     </dl>
+                    <ReportingCutCashBasis cut={cut} />
                     <p className="mt-2 text-xs text-muted-foreground">
                       {cut.sourceCount} source{cut.sourceCount === 1 ? "" : "s"} · {cut.versionStamp ?? cut.asOf}
                     </p>

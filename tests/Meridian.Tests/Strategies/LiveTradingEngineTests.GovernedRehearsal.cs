@@ -156,6 +156,7 @@ public sealed partial class LiveTradingEngineTests
                 brokerageConfiguration: config, liveOrderReadinessGate: new TradingOperatorLiveOrderReadinessGate(
                     new AccountReadinessProvider(live.RunId, account),
                     NullLogger<TradingOperatorLiveOrderReadinessGate>.Instance),
+                accountPermissions: new Meridian.Tests.TestHelpers.LiveRunOrderAuthority(account),
                 strategyRunAuthority: new StrategyRunAuthoritySource(runs, history),
                 recoveryStore: new FileBrokerageOrderRecoveryStore(Path.Combine(root, "broker-recovery.json"), broker.GatewayId),
                 journal: journal, tradeEventPublisher: new RehearsalFillPublisher(posting),

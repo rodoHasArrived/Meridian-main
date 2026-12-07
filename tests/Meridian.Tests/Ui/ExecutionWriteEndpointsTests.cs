@@ -1758,7 +1758,7 @@ public sealed partial class ExecutionWriteEndpointsTests
                         ["runId"] = ApprovedLiveRunId
                     })], Clock.Now,
                 new("alpaca", accountId, Clock.Now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                    1000m, 750m, 800m),
+                    1000m, 750m, 800m, TradingBlocked: false),
                 IsComplete: true);
         }
 

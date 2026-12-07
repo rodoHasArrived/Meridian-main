@@ -70,6 +70,9 @@ public sealed partial class IBBrokerageGateway
         }
     }
 
+    public string? VerifiedDispatchAccountId => _verifiedAccounts is { Count: 1 } accounts && IsConnected &&
+        TryGetVerifiedEnvironment(accounts, out _) ? accounts.Single() : null;
+
     private bool TryGetVerifiedEnvironment(IReadOnlySet<string> accounts, out string environment)
     {
         environment = string.Empty;

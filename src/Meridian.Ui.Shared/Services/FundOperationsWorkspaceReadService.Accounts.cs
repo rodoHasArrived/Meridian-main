@@ -127,7 +127,9 @@ public sealed partial class FundOperationsWorkspaceReadService
                 StrategyId: account.StrategyId,
                 RunId: account.RunId,
                 StructureLabel: BuildStructureLabel(account),
-                WorkflowLabel: BuildWorkflowLabel(account));
+                WorkflowLabel: BuildWorkflowLabel(account),
+                ReportedPendingSettlement: latestSnapshot?.PendingSettlement,
+                BalanceCurrency: latestSnapshot?.Currency);
 
             projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId,
                 reconciliationRuns, reconciliationResults));
@@ -187,8 +189,10 @@ public sealed partial class FundOperationsWorkspaceReadService
         IReadOnlyList<StrategyRunEntry> runs,
         CancellationToken ct)
     {
-        var totalCash = accountProjections.Sum(static projection => projection.Summary.CashBalance);
-        var pendingSettlement = accountProjections.Sum(static projection => projection.LatestSnapshot?.PendingSettlement ?? 0m);
+        // Totals cover the reporting currency only; other currencies stay in their own positions.
+        var cashBasis = TreasuryCashBasis.Build(
+            accountProjections.Select(static projection => projection.Summary).ToArray(),
+            currency);
         decimal? financing = 0m; // null once any contributing run's financing is unavailable
         var realized = 0m;
         var unrealized = 0m;
@@ -241,12 +245,13 @@ public sealed partial class FundOperationsWorkspaceReadService
                     ? "No financing costs have been recorded for the current fund scope."
                     : $"Financing costs total {financing:C2} across linked runs."
         };
+        highlights.AddRange(cashBasis.Highlights);
 
         return new CashFinancingBuildResult(
             new CashFinancingSummary(
                 Currency: currency,
-                TotalCash: totalCash,
-                PendingSettlement: pendingSettlement,
+                TotalCash: cashBasis.ReportingCash,
+                PendingSettlement: cashBasis.ReportingPendingSettlement,
                 FinancingCost: financing,
                 MarginBalance: 0m,
                 RealizedPnl: realized,
@@ -256,7 +261,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                 GrossExposure: grossExposure,
                 NetExposure: netExposure,
                 TotalEquity: totalEquity,
-                Highlights: highlights),
+                Highlights: highlights,
+                CashPositions: cashBasis.Positions),
             runSources);
     }
 

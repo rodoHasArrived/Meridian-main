@@ -9,6 +9,13 @@ import { renderWithRouter, TestMemoryRouter, waitForAsyncEffects } from "@/test/
 import { backToWorkList, expectNarrowWorkbenchViewport, inspectSelection, installViewportMatchMedia } from "@/test/narrow-workbench";
 import { WorkspaceFigureContextProvider } from "@/lib/workspace-figure-context";
 import type { PaperSessionSummary, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
+import { getStrategyInterventionPreview } from "@/lib/api/trading-strategy.api";
+import { buildStrategyInterventionPreview } from "@/test/strategy-intervention-preview";
+
+vi.mock("@/lib/api/trading-strategy.api", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api/trading-strategy.api")>("@/lib/api/trading-strategy.api");
+  return { ...actual, getStrategyInterventionPreview: vi.fn() };
+});
 
 vi.mock("@/lib/api/execution-audit.api", () => ({
   searchExecutionAuditTrail: vi.fn().mockResolvedValue({ asOf: "2026-01-01T00:00:00Z", totalMatched: 0, returned: 0, entries: [], sourceAvailability: { executionAudit: true, operationsContinuity: false } })
@@ -33,6 +40,7 @@ vi.mock("@/lib/api/execution-workflows.api", async () => {
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+  const { buildSuccessfulVerifiedOperationOutcome } = await import("@/test/verified-operation-outcome");
   return {
     ...actual,
     cancelOrder: vi.fn().mockResolvedValue({ actionId: "a1", status: "Completed", message: "ok", occurredAt: new Date().toISOString() }),
@@ -190,8 +198,8 @@ vi.mock("@/lib/api", async () => {
       qualifyingTotalReturn: 10,
       promotedAt: "2026-01-01"
     }]),
-    pauseStrategy: vi.fn().mockResolvedValue({ strategyId: "s", action: "pause", success: true, reason: null }),
-    stopStrategy: vi.fn().mockResolvedValue({ strategyId: "s", action: "stop", success: true, reason: null })
+    pauseStrategy: vi.fn().mockResolvedValue(buildSuccessfulVerifiedOperationOutcome({ operationKind: "strategy.pause" })),
+    stopStrategy: vi.fn().mockResolvedValue(buildSuccessfulVerifiedOperationOutcome({ operationKind: "strategy.stop" }))
   };
 });
 
@@ -1433,7 +1441,47 @@ describe("TradingScreen", () => {
     expect(within(lifecycle).getByText("Ready to open lifecycle confirmation for mean-reversion-fx-01.")).toBeInTheDocument();
     await user.click(within(lifecycle).getByRole("button", { name: /open pause confirmation for strategy mean-reversion-fx-01/i }));
     const dialog = screen.getByRole("dialog", { name: /pause strategy - mean-reversion-fx-01/i });
-    expect(dialog).toHaveAccessibleDescription("The strategy will stop processing new signals until manually resumed. Open positions and orders remain unchanged.");
+    expect(dialog).toHaveAccessibleDescription("Pausing stops the strategy from acting on new market events until an operator resumes it. What it does and does not do to open orders and positions is listed below when it can be read.");
+  });
+
+  it("shows what a stop will affect inside the confirmation and reports the receipt", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyInterventionPreview).mockResolvedValue(buildStrategyInterventionPreview());
+    await renderTradingScreen();
+
+    const lifecycle = await openStrategyControls(user);
+    await user.type(within(lifecycle).getByLabelText("Strategy ID"), "mean-reversion-fx-01");
+    await user.click(within(lifecycle).getByRole("button", { name: /open stop confirmation for strategy mean-reversion-fx-01/i }));
+    const dialog = screen.getByRole("dialog", { name: /stop strategy - mean-reversion-fx-01/i });
+
+    const blocking = await within(dialog).findByRole("alert", { name: "Conditions that prevent a clean outcome" });
+    expect(blocking).toHaveTextContent("A paper run is not recorded as completed while it has working orders. Cancel them first.");
+    expect(vi.mocked(getStrategyInterventionPreview).mock.calls[0].slice(0, 2)).toEqual(["mean-reversion-fx-01", "stop"]);
+    const orders = within(dialog).getByRole("table", { name: "Open orders for this run" });
+    expect(within(orders).getByText("MSFT")).toBeInTheDocument();
+    expect(within(orders).getByText("60 of 100")).toBeInTheDocument();
+    expect(within(dialog).getByRole("list", { name: "This will not" })).toHaveTextContent("Stopping does not cancel the 1 order(s)");
+
+    const confirm = within(dialog).getByRole("button", { name: /confirm stop strategy - mean-reversion-fx-01/i });
+    expect(confirm).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox", { name: /i reviewed this trading action/i }));
+    await user.click(confirm);
+    expect(await within(dialog).findByText("Strategy stopped.")).toBeInTheDocument();
+    expect(api.stopStrategy).toHaveBeenCalledWith("mean-reversion-fx-01");
+  });
+
+  it("keeps a pause available when its preview cannot be loaded", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyInterventionPreview).mockRejectedValue(new Error("Strategy lifecycle is not active."));
+    await renderTradingScreen();
+
+    const lifecycle = await openStrategyControls(user);
+    await user.type(within(lifecycle).getByLabelText("Strategy ID"), "mean-reversion-fx-01");
+    await user.click(within(lifecycle).getByRole("button", { name: /open pause confirmation for strategy mean-reversion-fx-01/i }));
+    const dialog = screen.getByRole("dialog", { name: /pause strategy - mean-reversion-fx-01/i });
+    expect(await within(dialog).findByText("The preview could not be loaded: Strategy lifecycle is not active. The command can still be sent; nothing is known about open orders or positions.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: /i reviewed this trading action/i }));
+    expect(within(dialog).getByRole("button", { name: /confirm pause strategy - mean-reversion-fx-01/i })).toBeEnabled();
   });
 
   // ─── Milestone 3: Stale-replay recovery as a cockpit-driven workflow ──────────

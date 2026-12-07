@@ -66,7 +66,9 @@ public sealed class FundAccountReadService
                 StrategyId: account.StrategyId,
                 RunId: account.RunId,
                 StructureLabel: BuildStructureLabel(account),
-                WorkflowLabel: BuildWorkflowLabel(account)));
+                WorkflowLabel: BuildWorkflowLabel(account),
+                ReportedPendingSettlement: latestSnapshot?.PendingSettlement,
+                BalanceCurrency: latestSnapshot?.Currency));
         }
 
         return summaries

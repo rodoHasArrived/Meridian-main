@@ -366,6 +366,7 @@ public sealed class ExecutionGovernanceEndpointsTests
             services.AddSingleton<IPortfolioState, EmptyPortfolioState>();
             services.AddSingleton<ILiveOrderReadinessGate>(_ => new ApprovedLiveOrderReadinessGate(ApprovedLiveRunId));
             services.AddSingleton(LiveRuns.Source);
+            services.AddSingleton<IOrderAccountPermissionSource>(LiveRuns);
             RegisterFundAccountScope(services, LiveFundAccountId);
             services.AddSingleton(sp => new AlpacaBrokerageGateway(
                 sp.GetRequiredService<IHttpClientFactory>(),
@@ -431,6 +432,7 @@ public sealed class ExecutionGovernanceEndpointsTests
             services.AddSingleton<IPortfolioState, EmptyPortfolioState>();
             services.AddSingleton<ILiveOrderReadinessGate>(_ => new ApprovedLiveOrderReadinessGate(ApprovedLiveRunId));
             services.AddSingleton(LiveRuns.Source);
+            services.AddSingleton<IOrderAccountPermissionSource>(LiveRuns);
             RegisterFundAccountScope(services, LiveFundAccountId);
             services.AddSingleton(sp => new RobinhoodBrokerageGateway(
                 sp.GetRequiredService<IHttpClientFactory>(),
