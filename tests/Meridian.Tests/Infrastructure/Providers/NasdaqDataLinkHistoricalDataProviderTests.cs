@@ -355,6 +355,27 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
         rateLimitInfo.RetryAfter!.Value.Should().BeCloseTo(TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(1));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAdjustedDailyBarsAsync_PartialHttpResponse_RefusesDataset(bool contentRangeOnly)
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = JsonResponse(WikiDatasetResponse);
+            if (contentRangeOnly)
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 9, 20);
+            else
+                response.StatusCode = HttpStatusCode.PartialContent;
+            return response;
+        });
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetAdjustedDailyBarsAsync("BRK.B", null, null))
+            .Should().ThrowAsync<DataProviderException>();
+    }
+
     private static string DatasetBody(
         string? database = "EOD", string? dataset = "AAPL", string? frequency = "daily",
         string[]? columns = null, string rows = """[["2024-01-02",10,12,9,11,100]]""")
