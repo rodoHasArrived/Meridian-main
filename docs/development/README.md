@@ -137,7 +137,7 @@ When you add, remove, or supersede a guide in this folder:
 
 1. Update this index in the same change.
 2. Prefer linking to the most authoritative guide instead of duplicating process details here.
-3. Move historical or superseded material to `archive/docs/` rather than leaving stale duplicates in place.
+3. Do not leave stale duplicates in place. Follow the [retired material policy](../README.md#retired-material-policy): delete superseded material only with explicit approval, or keep it with a status note and a replacement link. There is no `archive/` folder.
 4. Check the root [docs index](../README.md) if the change affects repo-wide navigation.
 
 ## Related

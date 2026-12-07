@@ -1,11 +1,11 @@
 {
   "total_files": 1076,
-  "orphaned_count": 384,
+  "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:5f44e93ad42b107f6605390964299de29229b1d7f91a38d5dc3303979382cccf",
+  "signal_digest": "sha256:008c9c78c6e37d69ee2ab858f59fbdbc866450e56661a2bc4c3f3e326328766b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -347,7 +347,6 @@
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
     "docs/docfx/api/index.md",
-    "docs/engineering/repository-quality-review-2026-12-07.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",

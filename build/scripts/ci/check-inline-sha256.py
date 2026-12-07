@@ -9,8 +9,8 @@ which is how 293 inline call sites accumulated unnoticed — 33 of them producin
 uppercase hex via bare Convert.ToHexString while at least eight validators reject
 anything but lowercase (#2691).
 
-So this fails CI when a file adds an inline `SHA256.HashData` call, or when a new file
-starts making one. Migration batches shrink the baseline with --update-baseline; the end
+So this fails CI when a file adds an inline `SHA256.HashData` or `SHA256.Create()` call, or
+when a new file starts making one. Migration batches shrink the baseline with --update-baseline; the end
 state is an empty baseline, at which point inline hashing anywhere outside the primitive
 fails.
 
@@ -32,13 +32,19 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_BASELINE = Path(__file__).resolve().parent / "inline-sha256-baseline.json"
 
-TRACKED_CALL = "SHA256.HashData"
+# SHA256.HashData is the one-shot spelling; SHA256.Create() is the instance spelling of the same
+# open-coded digest. Until both were tracked, eleven file-hash helpers built on Create() sat
+# outside the ratchet, and a new one could be added without failing anything.
+TRACKED_CALLS = ("SHA256.HashData", "SHA256.Create(")
+TRACKED_CALL = " | ".join(TRACKED_CALLS)
 
-# HMACSHA256.HashData contains TRACKED_CALL as a substring, so a plain str.count credited three
+# HMACSHA256.HashData contains a tracked call as a substring, so a plain str.count credited three
 # keyed-hashing sites to this unkeyed-digest ratchet. Worse than the inflated number, it handed
 # those files an allowance a genuine inline SHA256.HashData could then hide inside. Require the
 # match to start an identifier so HMACSHA256 (and any other prefixed spelling) is not counted.
-TRACKED_CALL_PATTERN = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(TRACKED_CALL))
+TRACKED_CALL_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(call) for call in TRACKED_CALLS) + ")"
+)
 
 # The canonical home is not an inline site of itself.
 EXCLUDED_FILES = {
@@ -87,7 +93,7 @@ def main() -> int:
 
     if args.update_baseline:
         payload = {
-            "description": "Per-file counts of inline SHA256.HashData call sites outside "
+            "description": "Per-file counts of inline SHA256.HashData and SHA256.Create() call sites outside "
             "Meridian.Contracts.Integrity.Sha256Digest. CI fails when a file exceeds its count or a "
             "new file appears; migration batches shrink this toward empty.",
             "tracked_call": TRACKED_CALL,
@@ -115,8 +121,9 @@ def main() -> int:
         for violation in violations:
             print(f"- {violation}", file=sys.stderr)
         print(
-            "Use Meridian.Contracts.Integrity.Sha256Digest (Compute / ComputeUtf8) instead of "
-            "open-coding SHA256.HashData. It produces the canonical lowercase encoding that the "
+            "Use Meridian.Contracts.Integrity.Sha256Digest (Compute / ComputeUtf8, or ComputeAsync / "
+            "ComputeBytesAsync for a stream) instead of open-coding SHA256.HashData or "
+            "SHA256.Create(). It produces the canonical lowercase encoding that the "
             "governance validators (Sha256Digest.IsCanonical) require; a bare Convert.ToHexString "
             "produces uppercase, which those validators reject. If a site genuinely needs raw "
             "digest bytes, add the capability to Sha256Digest rather than open-coding it. "

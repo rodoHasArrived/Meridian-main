@@ -382,6 +382,11 @@ public sealed partial class PortableDataPackager
                 MissingFiles = missingFiles.ToArray()
             };
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled validation has not found the package invalid.
+            throw;
+        }
         catch (Exception ex)
         {
             _log.Error(ex, "Package validation failed");
