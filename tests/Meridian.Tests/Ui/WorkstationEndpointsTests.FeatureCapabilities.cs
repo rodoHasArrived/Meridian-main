@@ -67,6 +67,113 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task MapWorkstationEndpoints_FeatureCapabilities_ShouldReportStateSourceWorkspaceAndStaleOverrides()
+    {
+        // A config that has drifted from the catalog: one key names a retired capability, one permanent
+        // capability is configured off, and one optional capability is configured off.
+        var configPath = await WriteFeatureCapabilityConfigAsync("""
+            {
+              "FeatureCapabilities": {
+                "Overrides": {
+                  "desktop.trading.hours": false,
+                  "desktop.data.workspace": false,
+                  "desktop.data.retired-surface": true
+                }
+              }
+            }
+            """);
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterConfigStores(services, configPath);
+            services.AddSingleton<FeatureCapabilitySettingsService>();
+        }, currentUserPermissions: UserPermission.AdminMaintenance);
+        var client = app.GetTestClient();
+
+        using var document = await ReadJsonAsync(client, UiApiRoutes.WorkstationFeatureCapabilities);
+        var capabilities = document.RootElement.GetProperty("capabilities").EnumerateArray()
+            .ToDictionary(static item => item.GetProperty("capabilityKey").GetString()!);
+
+        var hours = capabilities["desktop.trading.hours"];
+        hours.GetProperty("isEnabled").GetBoolean().Should().BeFalse();
+        hours.GetProperty("stateSource").GetString().Should().Be("Override");
+        hours.GetProperty("workspace").GetString().Should().Be("trading");
+        hours.GetProperty("isOverrideIgnored").GetBoolean().Should().BeFalse();
+
+        var dataWorkspace = capabilities["desktop.data.workspace"];
+        dataWorkspace.GetProperty("isEnabled").GetBoolean().Should().BeTrue();
+        dataWorkspace.GetProperty("stateSource").GetString().Should().Be("Permanent");
+        dataWorkspace.GetProperty("isOverrideIgnored").GetBoolean().Should().BeTrue();
+
+        var retention = capabilities["desktop.data.retention"];
+        retention.GetProperty("stateSource").GetString().Should().Be("Default");
+        retention.GetProperty("isOverridden").GetBoolean().Should().BeFalse();
+
+        var unrecognized = document.RootElement.GetProperty("unrecognizedOverrides");
+        unrecognized.GetArrayLength().Should().Be(1);
+        unrecognized[0].GetProperty("capabilityKey").GetString()
+            .Should().Be("desktop.data.retired-surface");
+        unrecognized[0].GetProperty("configuredValue").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_DisablingPermanentFeatureCapability_ShouldConflictAndLeaveConfigUnchanged()
+    {
+        const string originalConfig = "{}";
+        var configPath = await WriteFeatureCapabilityConfigAsync(originalConfig);
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterConfigStores(services, configPath);
+            services.AddSingleton<FeatureCapabilitySettingsService>();
+        }, currentUserPermissions: UserPermission.AdminMaintenance);
+        var client = app.GetTestClient();
+
+        var response = await client.PutAsJsonAsync(
+            UiApiRoutes.WorkstationFeatureCapabilityByKey.Replace("{capabilityKey}", "desktop.trading.workspace"),
+            new FeatureCapabilityToggleRequest(false),
+            ServerJsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("permanent and cannot be disabled");
+        (await File.ReadAllTextAsync(configPath)).Should().Be(originalConfig, "a rejected toggle must not write an override");
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_TogglingOptionalFeatureCapability_ShouldPersistAsOverride()
+    {
+        var configPath = await WriteFeatureCapabilityConfigAsync("{}");
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterConfigStores(services, configPath);
+            services.AddSingleton<FeatureCapabilitySettingsService>();
+        }, currentUserPermissions: UserPermission.AdminMaintenance);
+        var client = app.GetTestClient();
+
+        var response = await client.PutAsJsonAsync(
+            UiApiRoutes.WorkstationFeatureCapabilityByKey.Replace("{capabilityKey}", "desktop.reporting.review-workbench"),
+            new FeatureCapabilityToggleRequest(false),
+            ServerJsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var workbench = document.RootElement.GetProperty("capabilities").EnumerateArray()
+            .Single(static item => item.GetProperty("capabilityKey").GetString() == "desktop.reporting.review-workbench");
+        workbench.GetProperty("isEnabled").GetBoolean().Should().BeFalse();
+        workbench.GetProperty("stateSource").GetString().Should().Be("Override");
+        document.RootElement.GetProperty("unrecognizedOverrides").GetArrayLength().Should().Be(0);
+    }
+
+    private static async Task<string> WriteFeatureCapabilityConfigAsync(string json)
+    {
+        var configPath = Path.Combine(Path.GetTempPath(), "meridian-feature-capability-" + Guid.NewGuid().ToString("N"), "appsettings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+        await File.WriteAllTextAsync(configPath, json);
+        return configPath;
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_WhenTenantScopeIsMissing_ShouldRejectRequest()
     {
         await using var app = await CreateAppAsync(currentUserCompanyId: null);

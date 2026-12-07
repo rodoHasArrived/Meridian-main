@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 4 of 8
 
-Objects 241-320 of 590. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 617. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ConsolidationFxValidation["ConsolidationFxValidation"] {
+    }
     class Meridian_Contracts_Ledger_ConsolidationMatchDto["ConsolidationMatchDto"] {
         +string? AccountingArrangementId
         +string? AccountingArrangementRevisionId
@@ -513,20 +515,6 @@ classDiagram
         +DateOnly FirstPrincipalDate
         +IReadOnlyList~IntercompanyAccrualWindowDto~ PostedWindows
     }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto["IntercompanyAccrualEvidenceDto"] {
-        +Guid AccountingArrangementId
-        +Guid AgreementId
-        +IntercompanyAccrualCompoundingEvidenceDto? Compounding
-        +IntercompanyAccrualPreviewDto Computation
-        +Guid CounterpartyEntityId
-        +Guid DraftId
-        +decimal FunctionalAmount
-        +string FunctionalCurrency
-        +ConsolidationFxAmountDto? Fx
-        +string MonetaryAccountNodeId
-        +string OperatingAccountNodeId
-        +string PostingAgreementPayloadHash
-    }
     Meridian_Contracts_Ledger_ConsolidationMatchDto --> Meridian_Contracts_Ledger_ConsolidationSourceDto
     Meridian_Contracts_Ledger_ConsolidationTransitionPreviewDto --> Meridian_Contracts_Ledger_ConsolidationTransitionRequestDto
     Meridian_Contracts_Ledger_ConsolidationTransitionReceiptDto --> Meridian_Contracts_Ledger_ConsolidationTransitionRequestDto
@@ -545,6 +533,4 @@ classDiagram
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto
     Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto --> Meridian_Contracts_Ledger_FiscalYearClosePlanDto
     Meridian_Contracts_Ledger_IntercompanyAccountBindingDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto
 ```
