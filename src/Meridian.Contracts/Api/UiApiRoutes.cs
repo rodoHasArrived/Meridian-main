@@ -320,6 +320,8 @@ public static class UiApiRoutes
     public const string DiagnosticsStorage = "/api/diagnostics/storage";
     public const string DiagnosticsConfig = "/api/diagnostics/config";
     public const string DiagnosticsBundle = "/api/diagnostics/bundle";
+    public const string DiagnosticsBundles = "/api/diagnostics/bundles";
+    public const string DiagnosticsBundleDownload = "/api/diagnostics/bundles/{bundleId}/download";
     public const string DiagnosticsMetrics = "/api/diagnostics/metrics";
     public const string DiagnosticsValidate = "/api/diagnostics/validate";
     public const string DiagnosticsProviderTest = "/api/diagnostics/providers/{providerName}/test";

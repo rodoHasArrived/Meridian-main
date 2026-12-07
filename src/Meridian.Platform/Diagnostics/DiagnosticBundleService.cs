@@ -26,6 +26,15 @@ public sealed class DiagnosticBundleService
     private readonly Func<ShutdownSequenceDiagnosticSnapshot>? _shutdownDiagnosticsProvider;
     private readonly Func<IReadOnlyCollection<ProviderConnectionDiagnosticSnapshot>>? _providerConnectionDiagnosticsProvider;
     private readonly Func<PipelineStatistics>? _pipelineStatisticsProvider;
+    private readonly string _outputDirectory;
+
+    /// <summary>
+    /// Bundle identifiers are generated as <c>diag_yyyyMMdd_HHmmss_</c> plus hex, truncated to 40
+    /// characters. Retrieval accepts only that shape, so a caller-supplied identifier can never
+    /// name a path outside the bundle output directory.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex BundleIdPattern =
+        new("^diag_[0-9]{8}_[0-9]{6}_[0-9a-f]{1,24}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     public DiagnosticBundleService(
         string dataRoot,
@@ -34,9 +43,13 @@ public sealed class DiagnosticBundleService
         Func<ErrorQueryResult>? recentErrorsProvider = null,
         Func<ShutdownSequenceDiagnosticSnapshot>? shutdownDiagnosticsProvider = null,
         Func<IReadOnlyCollection<ProviderConnectionDiagnosticSnapshot>>? providerConnectionDiagnosticsProvider = null,
-        Func<PipelineStatistics>? pipelineStatisticsProvider = null)
+        Func<PipelineStatistics>? pipelineStatisticsProvider = null,
+        string? outputDirectory = null)
     {
         _dataRoot = dataRoot;
+        _outputDirectory = string.IsNullOrWhiteSpace(outputDirectory)
+            ? Path.Combine(Path.GetTempPath(), "meridian-diagnostic-bundles")
+            : outputDirectory;
         _metricsProvider = metricsProvider;
         _configProvider = configProvider;
         _recentErrorsProvider = recentErrorsProvider;
@@ -57,7 +70,7 @@ public sealed class DiagnosticBundleService
         var startedAt = DateTimeOffset.UtcNow;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var tempDir = Path.Combine(Path.GetTempPath(), bundleId);
-        var zipPath = Path.Combine(Path.GetTempPath(), $"{bundleId}.zip");
+        var zipPath = Path.Combine(_outputDirectory, $"{bundleId}.zip");
 
         try
         {
@@ -131,6 +144,7 @@ public sealed class DiagnosticBundleService
             await File.WriteAllTextAsync(Path.Combine(tempDir, "manifest.json"), manifestJson, ct);
 
             // Create ZIP archive (delete existing if present)
+            Directory.CreateDirectory(_outputDirectory);
             File.Delete(zipPath); // No-op if file doesn't exist
             ZipFile.CreateFromDirectory(tempDir, zipPath, CompressionLevel.Optimal, false);
 
@@ -150,6 +164,7 @@ public sealed class DiagnosticBundleService
                 BundleId = bundleId,
                 ZipPath = zipPath,
                 SizeBytes = zipInfo.Length,
+                GeneratedAtUtc = startedAt,
                 FilesIncluded = manifest.FilesCollected,
                 Message = $"Diagnostic bundle generated: {bundleId}"
             };
@@ -181,6 +196,44 @@ public sealed class DiagnosticBundleService
             catch (IOException) { /* Best effort cleanup - directory may be in use */ }
         }
     }
+
+    /// <summary>
+    /// Resolves a previously generated bundle by identifier. Returns <c>null</c> when the
+    /// identifier is not a generated bundle identifier or the bundle is no longer retained.
+    /// </summary>
+    public RetainedDiagnosticBundle? FindBundle(string? bundleId)
+    {
+        if (string.IsNullOrWhiteSpace(bundleId) || !BundleIdPattern.IsMatch(bundleId))
+            return null;
+
+        var file = new FileInfo(Path.Combine(_outputDirectory, $"{bundleId}.zip"));
+        return file.Exists ? ToRetained(file) : null;
+    }
+
+    /// <summary>
+    /// Lists retained bundles, newest first, so an operator can download a bundle generated
+    /// earlier without generating another one.
+    /// </summary>
+    public IReadOnlyList<RetainedDiagnosticBundle> ListBundles(int limit = 20)
+    {
+        if (limit <= 0 || !Directory.Exists(_outputDirectory))
+            return [];
+
+        return new DirectoryInfo(_outputDirectory)
+            .EnumerateFiles("diag_*.zip", SearchOption.TopDirectoryOnly)
+            .Where(file => BundleIdPattern.IsMatch(Path.GetFileNameWithoutExtension(file.Name)))
+            .OrderByDescending(file => file.LastWriteTimeUtc)
+            .Take(limit)
+            .Select(ToRetained)
+            .ToArray();
+    }
+
+    private static RetainedDiagnosticBundle ToRetained(FileInfo file) => new(
+        BundleId: Path.GetFileNameWithoutExtension(file.Name),
+        FileName: file.Name,
+        SizeBytes: file.Length,
+        GeneratedAtUtc: new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero),
+        FullPath: file.FullName);
 
     /// <summary>
     /// Reads a generated diagnostic bundle.
@@ -981,9 +1034,21 @@ public sealed class DiagnosticBundleResult
     public string? BundleId { get; set; }
     public string? ZipPath { get; set; }
     public long SizeBytes { get; set; }
+    public DateTimeOffset? GeneratedAtUtc { get; set; }
     public List<string> FilesIncluded { get; set; } = [];
     public string? Message { get; set; }
 }
+
+/// <summary>
+/// A generated diagnostic bundle still retained in the bundle output directory.
+/// <see cref="FullPath"/> is host-local and must not be returned to remote callers.
+/// </summary>
+public sealed record RetainedDiagnosticBundle(
+    string BundleId,
+    string FileName,
+    long SizeBytes,
+    DateTimeOffset GeneratedAtUtc,
+    string FullPath);
 
 public sealed record ProviderConnectionDiagnosticSnapshot(
     string ProviderName,
