@@ -37,6 +37,7 @@ Lookup tables and contract shape belong in [Reference](../reference/README.md). 
 | Need | Start here | Notes |
 | --- | --- | --- |
 | First local setup | [Start](../start/README.md) | fastest contributor/operator orientation |
+| What works on this installation, and what to configure next | [Setup Assistant](setup-assistant.md) | goal-based capability readiness, ordered setup steps, deferrals, and drift after upgrades |
 | Product operating scope | [Meridian Design Document](../product/meridian-design-document.md) | stakeholder design context for operator posture |
 | Daily operator controls | [Operator Preflight](preflight-checklist.md) | startup, authenticated checks, expected results, and failure recovery |
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) | credentials, SDK dependencies, capability claims, risks, degradation behavior, evidence, and next actions; source readiness does not confer operator certification |
