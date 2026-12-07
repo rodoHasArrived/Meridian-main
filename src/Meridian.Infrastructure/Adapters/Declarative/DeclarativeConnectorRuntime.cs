@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
-using Meridian.Contracts.Integrity;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk.Declarative;
@@ -42,11 +41,24 @@ public sealed class EnvironmentDeclarativeConnectorSecretResolver : IDeclarative
 }
 
 /// <summary>A configured, validated provider instance that has not been activated (no connection, no secret read).</summary>
+/// <param name="Config">Instance configuration as registered.</param>
+/// <param name="Spec">Validated definition with instance overrides applied.</param>
+/// <param name="Provenance">Identity and revisions every acquisition carries.</param>
+/// <param name="SecretReference">Name of the secret the instance uses, when it authenticates.</param>
+/// <param name="Definition">Credential-free canonical definition export; its digest is the definition revision.</param>
 public sealed record DeclarativeConnectorInstanceDescriptor(
     DeclarativeConnectorInstanceConfig Config,
     DeclarativeConnectorSpec Spec,
     DeclarativeConnectorProvenance Provenance,
-    string? SecretReference);
+    string? SecretReference,
+    string Definition)
+{
+    /// <summary>The durable revision record for this instance, retained before its first acquisition.</summary>
+    public DeclarativeConnectorRevisionRecord ToRevisionRecord(DateTimeOffset retainedAtUtc)
+        => new(Provenance.InstanceRevision, Provenance.InstanceId, Provenance.ConnectorId, Provenance.ConnectorVersion,
+            Provenance.DefinitionRevision, Definition, Spec.BaseUri.AbsoluteUri, Provenance.Environment, SecretReference,
+            Config.Priority, Config.AllowPrivateNetwork, Provenance.PriceBasis, Provenance.Currency, retainedAtUtc);
+}
 
 /// <summary>An instance that could not be registered or activated, with actionable diagnostics.</summary>
 public sealed record DeclarativeConnectorInstanceFailure(
@@ -82,6 +94,7 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
     private readonly RateLimiterRegistry _quotas;
     private readonly TimeProvider _time;
     private readonly bool _enableResilience;
+    private readonly IDeclarativeConnectorEvidenceStore? _evidence;
     private readonly ConcurrentDictionary<string, HttpMessageHandler> _handlers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
     private bool _disposed;
@@ -94,19 +107,31 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
     /// <param name="quotas">Registry for shared request budgets; the runtime creates its own when omitted.</param>
     /// <param name="timeProvider">Clock for budgets and evidence timestamps.</param>
     /// <param name="enableResilience">Whether providers retry transient HTTP failures.</param>
+    /// <param name="evidence">
+    /// Durable store for configuration revisions and acquisition receipts. Without one, evidence
+    /// is kept in memory only (<see cref="DeclarativeHistoricalDataProvider.LastAcquisition"/>).
+    /// </param>
     public DeclarativeConnectorRuntime(
         IDeclarativeConnectorSecretResolver? secrets = null,
         Func<bool, HttpMessageHandler>? handlerFactory = null,
         RateLimiterRegistry? quotas = null,
         TimeProvider? timeProvider = null,
-        bool enableResilience = true)
+        bool enableResilience = true,
+        IDeclarativeConnectorEvidenceStore? evidence = null)
     {
+        _evidence = evidence;
         _secrets = secrets ?? new EnvironmentDeclarativeConnectorSecretResolver();
         _handlerFactory = handlerFactory ?? CreateGuardedHandler;
         _time = timeProvider ?? TimeProvider.System;
         _quotas = quotas ?? new RateLimiterRegistry(timeProvider: _time);
         _enableResilience = enableResilience;
     }
+
+    /// <summary>Whether activated instances retain revisions and receipts durably.</summary>
+    public bool RetainsEvidence => _evidence is not null;
+
+    /// <summary>Where an operator supplies a secret, for diagnostics. Never the value.</summary>
+    public string DescribeSecret(string secretReference) => _secrets.Describe(secretReference);
 
     /// <summary>
     /// Validates configured instances and their definitions without activating any of them.
@@ -208,13 +233,13 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
             }
 
             var environment = string.IsNullOrWhiteSpace(instance.Environment) ? "production" : instance.Environment.Trim().ToLowerInvariant();
-            var instanceRevision = "sha256:" + Sha256Digest.ComputeUtf8(string.Join('\n',
-                spec.Revision, id, spec.BaseUri.AbsoluteUri, environment, secretReference ?? string.Empty,
-                instance.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture), instance.AllowPrivateNetwork ? "private" : "public"));
+            var instanceRevision = DeclarativeConnectorEvidence.ComputeInstanceRevision(
+                spec.Revision, id, spec.BaseUri.AbsoluteUri, environment, secretReference, instance.Priority, instance.AllowPrivateNetwork);
             found.Add(new(instance with { InstanceId = id }, spec,
                 new DeclarativeConnectorProvenance(id, spec.ConnectorId, spec.ConnectorVersion, spec.Revision, instanceRevision,
                     environment, spec.BaseUri.Host, spec.PriceBasis, spec.Currency),
-                secretReference));
+                secretReference,
+                DeclarativeConnectorDocument.Export(parsed.Definition!)));
         }
 
         return new(found, failures, disabled);
@@ -270,7 +295,8 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
         var handler = _handlers.GetOrAdd($"{spec.ConnectorId}|{(allowPrivate ? "private" : "public")}", _ => _handlerFactory(allowPrivate));
         var gate = _gates.GetOrAdd($"{spec.ConnectorId}|{spec.BaseUri.Host}", _ => new SemaphoreSlim(spec.MaxConcurrentRequests, spec.MaxConcurrentRequests));
         return new DeclarativeHistoricalDataProvider(spec, descriptor.Provenance, descriptor.Config.Priority,
-            new HttpClient(handler, disposeHandler: false), gate, shared, descriptor.SecretReference, secret, log, _time, _enableResilience);
+            new HttpClient(handler, disposeHandler: false), gate, shared, descriptor.SecretReference, secret, log, _time, _enableResilience,
+            _evidence is null ? null : new DeclarativeEvidenceRecorder(_evidence, descriptor, _time));
     }
 
     /// <summary>Discovers and activates every enabled instance, isolating each instance's failure.</summary>

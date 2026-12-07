@@ -1,4 +1,6 @@
 using Meridian.Storage.Archival;
+using Meridian.Infrastructure.Adapters.Declarative;
+using Meridian.ProviderSdk.Declarative;
 using Meridian.Core.IO;
 using Meridian.Application.Backfill;
 using Meridian.Core.Config;
@@ -139,6 +141,13 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         });
         services.TryAddSingleton<IProviderIntegrationManifestStore>(sp =>
             new FileProviderIntegrationManifestStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        // Declarative connectors retain configuration revisions and acquisition receipts beside the
+        // data root; the provider factory resolves this runtime, so every activated instance records evidence.
+        services.TryAddSingleton<IDeclarativeConnectorEvidenceStore>(sp =>
+            new FileDeclarativeConnectorEvidenceStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        services.TryAddSingleton(sp => new DeclarativeConnectorRuntime(evidence: sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>()));
+        services.TryAddSingleton(sp => new DeclarativeConnectorCatalogService(
+            sp.GetRequiredService<DeclarativeConnectorRuntime>(), sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>()));
         services.TryAddSingleton<ProviderIntegrationTemplateCatalog>();
         services.TryAddSingleton<ProviderIntegrationDryRunService>();
         services.TryAddSingleton<IProviderIntegrationHttpTransport>(sp =>

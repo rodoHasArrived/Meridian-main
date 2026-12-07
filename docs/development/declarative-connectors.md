@@ -1,6 +1,6 @@
 # Declarative Connectors: Adding a Historical Provider Through Configuration
 
-**Status:** active (schema version 1, daily historical bars only)
+**Status:** active (schema version 1, daily historical bars only; durable evidence and read-only operator API)
 **Owner:** core-team
 **Reviewed:** 2026-12-07
 
@@ -23,9 +23,13 @@ failover, coverage resume and every downstream consumer use it unchanged.
 The instance ID is the provider name used by routing and the `Source` written on every admitted
 bar. Keep it stable across restarts; change it only when you mean a different source.
 
-Code: `src/Meridian.ProviderSdk/Declarative/` (contract, validation, export) and
-`src/Meridian.Infrastructure/Adapters/Declarative/` (runtime and provider).
-Tests: `tests/Meridian.Tests/Infrastructure/Providers/Declarative/`.
+Code: `src/Meridian.ProviderSdk/Declarative/` (contract, validation, export, evidence contract),
+`src/Meridian.Infrastructure/Adapters/Declarative/` (runtime, provider, evidence recorder),
+`src/Meridian.Storage/Integrations/FileDeclarativeConnectorEvidenceStore.cs` (durable evidence),
+`src/Meridian.Application/Backfill/DeclarativeConnectorCatalogService.cs` and
+`src/Meridian.Ui.Shared/Endpoints/DeclarativeConnectorEndpoints.cs` (operator API).
+Tests: `tests/Meridian.Tests/Infrastructure/Providers/Declarative/` and
+`tests/Meridian.Tests/Ui/DeclarativeConnectorEndpointTests.cs`.
 
 ## 1. Write the definition
 
@@ -155,6 +159,54 @@ message, for example:
 historicalBars.semantics.priceBasis  undeclared-price-basis  priceBasis must be raw, splitAdjusted, ...
 ```
 
+The same information is available over the read-only operator API (workstation tenant scope):
+
+| Endpoint | Permission | Returns |
+| --- | --- | --- |
+| `GET /api/providers/declarative-connectors` | ViewConfig or ManageProviders | Registered instances (identity, revisions, declared basis and currency, secret *name* and where to supply it), disabled IDs, rejected instances with diagnostics, and instances that are no longer configured but still have retained evidence |
+| `POST /api/providers/declarative-connectors/validate` | ManageProviders | Diagnostics, revision and credential-free canonical export for a definition in the request body (max 256 KiB). Registers nothing, contacts nothing, and always refuses private-network targets |
+| `GET /api/providers/declarative-connectors/{instanceId}/revisions` | ViewConfig or ManageProviders | Retained configuration revisions, each with the definition in force |
+| `GET /api/providers/declarative-connectors/{instanceId}/receipts?symbol=&limit=` | ViewConfig or ManageProviders | The newest acquisition receipts (default 100, max 1000) and observation revisions between them |
+
+## 5. Provenance and reproducibility
+
+When the host registers an `IDeclarativeConnectorEvidenceStore` (the standard host does, under
+`<dataRoot>/_providers/declarative/`), every activated instance retains:
+
+- **Its configuration revision**, once, before its first receipt:
+  `revisions/<instance-revision>.json`. The record holds the credential-free definition, base URL,
+  environment, secret *name*, priority and private-network permission. It is immutable and verified
+  on read: the definition must hash to the definition revision, and the definition plus instance
+  settings must hash to the instance revision.
+- **A sealed receipt per acquisition**: `receipts/<instanceId>/<yyyy-MM>.jsonl`, appended and
+  flushed before the request returns. A receipt names the instance, connector, both revisions,
+  the requested and provider symbols and range, the outcome (`complete`, `partial`, `empty` or
+  `rejected`), row counts, rejection counts per reason code with up to 20 samples, the first and
+  last admitted session, the declared basis and currency, a digest of the admitted bars and a digest
+  of the raw response pages. Response bodies themselves are not retained (licensing). Refused
+  responses are retained too, so an operator can see why a source supplied nothing.
+
+Evidence is append-only. Disabling an instance or removing it from configuration never deletes it;
+the catalog lists removed instances under `retainedOnlyInstanceIds` and their revisions and
+receipts stay readable. A receipt or revision whose content no longer matches its digest is never
+returned as evidence; receipts are counted under `unverifiableEntries` instead.
+
+Two checks build on the receipts:
+
+- `DeclarativeConnectorEvidence.Verify(receipt, bars)` tells a research replay or report whether the
+  bars it read back are exactly the observations the receipt admitted. The digest ignores decimal
+  scale, symbol case, ordering and the `Source` label, but not the price basis: the same numbers on
+  another basis are a different observation.
+- `DeclarativeConnectorEvidence.FindObservationRevisions(receipts)` finds repeated requests that
+  admitted different observations, and attributes each change to `provider-revised` (same instance
+  revision) or `configuration-changed` (Meridian's own configuration changed). Refused acquisitions
+  are skipped, so an outage is not reported as a correction. Both observation sets stay retained.
+
+Evidence writes use the instance identity and never a secret. A store failure is logged and
+counted (`EvidenceRetentionFailures`) but does not fail the acquisition, because the bars still
+carry the instance as `Source`. Receipts describe acquisitions; they are not accounting records and
+do not change ledger or valuation authority.
+
 ## Security boundaries
 
 - HTTPS only. Plain HTTP is accepted only for a loopback host with `AllowPrivateNetwork`.
@@ -192,9 +244,10 @@ historicalBars.semantics.priceBasis  undeclared-price-basis  priceBasis must be 
   reference data, accounts, positions or execution.
 - No OAuth flows; bearer, header and query secrets only.
 - No CSV, XML, GraphQL, WebSocket, SFTP or SQL transports.
-- Definition revisions are recorded on every acquisition but there is no durable revision-history
-  store yet, and acquisition evidence is held in memory (`LastAcquisition`, `AcquisitionCompleted`)
-  rather than persisted next to stored bars.
-- Instances are configured in `appsettings`, not through the provider-connection UI.
+- Receipts are retained beside the data root, not inside stored bar files; linking a stored bar back
+  to its receipt is by instance (`Source`), symbol and session range. Receipt files are not rotated
+  or compacted yet.
+- Instances are configured in `appsettings`, not through the provider-connection UI; the operator
+  API is read-only and there is no browser or WPF screen over it yet.
 
 See `docs/architecture/universal-provider-connectivity-assessment.md` for the roadmap.

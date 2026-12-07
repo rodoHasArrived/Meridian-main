@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Integrity;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.Utilities;
@@ -91,6 +92,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     private readonly string? _secretReference;
     private readonly string? _secret;
     private readonly TimeProvider _clock;
+    private readonly DeclarativeEvidenceRecorder? _evidence;
     private DeclarativeBarAcquisition? _lastAcquisition;
 
     internal DeclarativeHistoricalDataProvider(
@@ -104,7 +106,8 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         string? secret,
         ILogger? log = null,
         TimeProvider? timeProvider = null,
-        bool enableResilience = true)
+        bool enableResilience = true,
+        DeclarativeEvidenceRecorder? evidence = null)
         : base(http, log, enableResilience, timeProvider,
             new BackfillProviderRuntimeOptions(priority, spec.RateLimitRequests, spec.RateLimitWindow))
     {
@@ -115,6 +118,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         _secretReference = secretReference;
         _secret = secret;
         _clock = timeProvider ?? TimeProvider.System;
+        _evidence = evidence;
         Capabilities = new HistoricalDataCapabilities
         {
             AdjustedPrices = spec.PriceBasis != HistoricalPriceBasis.Raw,
@@ -166,6 +170,12 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     /// <summary>The most recent acquisition evidence, including rejected rows.</summary>
     public DeclarativeBarAcquisition? LastAcquisition => Volatile.Read(ref _lastAcquisition);
 
+    /// <summary>Whether acquisitions are retained durably as receipts beside a retained configuration revision.</summary>
+    public bool RetainsEvidence => _evidence is not null;
+
+    /// <summary>Acquisitions whose receipt could not be retained. The acquisition itself is not failed for this.</summary>
+    public int EvidenceRetentionFailures => _evidence?.Failures ?? 0;
+
     /// <summary>Raised after every acquisition, admitted or rejected.</summary>
     public event Action<DeclarativeBarAcquisition>? AcquisitionCompleted;
 
@@ -199,6 +209,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         var providerSymbol = PresentSymbol(symbol);
         var rows = new List<(int Index, JsonElement Row)>();
         var documents = new List<JsonDocument>();
+        var pageDigests = new List<string>();
         var pages = 0;
         try
         {
@@ -209,6 +220,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
                 var url = BuildUrl(providerSymbol, from, to, cursor);
                 var body = await FetchPageAsync(url, symbol, ct).ConfigureAwait(false);
                 pages++;
+                pageDigests.Add(Sha256Digest.ComputeUtf8(body));
 
                 JsonDocument document;
                 try
@@ -256,7 +268,14 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             if (acquisition.Rejections.Count > 0)
                 Log.Warning("Declarative provider {Provider} admitted {Admitted} and rejected {Rejected} rows for {Symbol}",
                     Name, acquisition.Bars.Count, acquisition.Rejections.Count, symbol);
+            await RetainEvidenceAsync(acquisition, pageDigests).ConfigureAwait(false);
             return acquisition;
+        }
+        catch (DeclarativeResponseRejectedException ex) when (ex.Acquisition is not null && _evidence is not null)
+        {
+            // A refused response is evidence too: it explains why this source supplied nothing.
+            await RetainEvidenceAsync(ex.Acquisition, pageDigests).ConfigureAwait(false);
+            throw;
         }
         finally
         {
@@ -519,6 +538,11 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         Publish(acquisition);
         return new DeclarativeResponseRejectedException(message, acquisition);
     }
+
+    private Task RetainEvidenceAsync(DeclarativeBarAcquisition acquisition, IReadOnlyList<string> pageDigests)
+        => _evidence is null
+            ? Task.CompletedTask
+            : _evidence.RetainAsync(acquisition, pageDigests.Count == 0 ? null : DeclarativeConnectorEvidence.ComputeResponseDigest(pageDigests), Log);
 
     private void Publish(DeclarativeBarAcquisition acquisition)
     {

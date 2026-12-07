@@ -1468,6 +1468,12 @@ public static class UiApiRoutes
     public const string ProviderModuleById = "/api/providers/modules/{moduleId}";
     public const string ProviderModuleEnabled = "/api/providers/modules/{moduleId}/enabled";
     public const string ProviderModuleTest = "/api/providers/modules/{moduleId}/test";
+
+    // Declarative connector catalog and evidence (read-only; validation contacts nothing)
+    public const string DeclarativeConnectors = "/api/providers/declarative-connectors";
+    public const string DeclarativeConnectorValidate = "/api/providers/declarative-connectors/validate";
+    public const string DeclarativeConnectorRevisions = "/api/providers/declarative-connectors/{instanceId}/revisions";
+    public const string DeclarativeConnectorReceipts = "/api/providers/declarative-connectors/{instanceId}/receipts";
     public const string ProviderRestart = "/api/providers/restart";
 
     // Strategy run catalog endpoints (/api/strategies surface)
