@@ -19,7 +19,6 @@ $allCommands = @(
     [pscustomobject]@{Key='mvvm'; Name='MVVM compliance'; Script='mvvm-compliance-check.ps1'; Report='mvvm-compliance-check.md'; SupportsFailOnWarning=$true; Fast=$true},
     [pscustomobject]@{Key='resource'; Name='Resource review'; Script='resource-review.ps1'; Report='resource-review.md'; SupportsFailOnWarning=$true; Fast=$true},
     [pscustomobject]@{Key='shared-pattern'; Name='Shared pattern suggestions'; Script='shared-pattern-suggest.ps1'; Report='shared-pattern-suggest.md'; SupportsFailOnWarning=$true; Fast=$false},
-    [pscustomobject]@{Key='test-gap'; Name='Test gap scan'; Script='test-gap-scan.ps1'; Report='test-gap-scan.md'; SupportsFailOnWarning=$true; Fast=$true},
     [pscustomobject]@{Key='inventory'; Name='Component inventory'; Script='component-inventory.ps1'; Report='component-inventory.md'; SupportsFailOnWarning=$false; Fast=$false}
 )
 

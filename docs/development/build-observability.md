@@ -55,6 +55,9 @@ Logical paths, command arguments and source-hash identities use `/` on Windows a
 Filesystem access still uses the host's native paths. A source edit selects its nearest project
 and transitive test-project consumers; exact existing browser, Node and Python test files keep
 focused selection across hosts. Missing browser siblings select the existing general browser suite.
+A Python or shell script `name.py`/`name.sh` selects `test_name.py`; when none exists it selects the
+`test_name_*.py` family (for example `buildctl.py` selects `test_buildctl_*.py`), labelled as a
+prefix match. Edits under `.githooks/` select `tests/scripts/test_git_hooks.py`.
 
 The graph reads literal `ProjectReference` declarations, not evaluated MSBuild. In particular,
 files under `tests/Shared/` can be linked through `Compile Include` and imported `.props` files

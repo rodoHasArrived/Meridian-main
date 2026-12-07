@@ -68,6 +68,24 @@ public sealed class DataQualityScoringServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ScoreFileAsync_WhenCallerCancels_ThrowsInsteadOfScoringTheFileAsEmpty()
+    {
+        var dir = Path.Combine(_tempDir, "AAPL", "Trade");
+        Directory.CreateDirectory(dir);
+        var filePath = Path.Combine(dir, "2024-01-16.jsonl");
+        await File.WriteAllLinesAsync(
+            filePath,
+            ["{\"Timestamp\":\"2024-01-16T10:00:00Z\",\"Symbol\":\"AAPL\",\"Price\":150.01,\"Size\":100,\"Sequence\":1}"]);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var score = () => _service.ScoreFileAsync(filePath, cts.Token);
+
+        // Before the fix a cancelled read scored completeness and format as 0.0.
+        await score.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task ScoreFileAsync_ShouldPenalizeEmptyFile()
     {
         var dir = Path.Combine(_tempDir, "AAPL", "Trade");
