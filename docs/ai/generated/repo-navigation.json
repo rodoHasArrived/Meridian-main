@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T08:44:15Z",
+  "generatedAt": "2026-12-07T09:41:43Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -4425,6 +4425,22 @@
   ],
   "recentChanges": [
     {
+      "path": "src/Meridian.Ui/dashboard/package-lock.json",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T09:32:21+00:00",
+      "lastCommit": "88387e9e",
+      "lastSummary": "deps(dashboard)(deps): bump lucide-react in /src/Meridian.Ui/dashboard (#3982)",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/package.json",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T09:32:21+00:00",
+      "lastCommit": "88387e9e",
+      "lastSummary": "deps(dashboard)(deps): bump lucide-react in /src/Meridian.Ui/dashboard (#3982)",
+      "touches": 4
+    },
+    {
       "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.tsx",
       "subsystem": "Desktop and UI Workflows",
       "lastModified": "2026-12-07T08:32:05+00:00",
@@ -4463,14 +4479,6 @@
       "lastCommit": "deb43943",
       "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
       "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 12
     },
     {
       "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
@@ -4617,131 +4625,123 @@
       "touches": 1
     },
     {
-      "path": "src/Meridian.Execution/README.md",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 6
+      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.ConfiguredRules.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T02:30:24-07:00",
+      "lastCommit": "431862cd",
+      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Application/README.md",
+      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T02:30:24-07:00",
+      "lastCommit": "431862cd",
+      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.Partitions.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T02:30:24-07:00",
+      "lastCommit": "431862cd",
+      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 14
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/UiEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/FundStructure/SleeveCapitalReservationPlanner.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ledger/FundAmountAllocator.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ledger/FundDealingStrike.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/FundCapitalEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T02:07:53-07:00",
+      "lastCommit": "7a448ef8",
+      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
       "touches": 4
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-3.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 4
+      "path": "src/Meridian.Backtesting/Portfolio/AppendOnlyHistory.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T02:07:53-07:00",
+      "lastCommit": "7a448ef8",
+      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian/UiServer.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 4
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.Views.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T02:07:53-07:00",
+      "lastCommit": "7a448ef8",
+      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Storage/README.md",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Wpf/Features/Accounting/AccountingFeatureModule.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Application/Accounting/ValuationMarkCorrectionService.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.CanonicalActions.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T02:06:33-07:00",
+      "lastCommit": "90ccf8da",
+      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
+      "path": "src/Meridian.Ledger/Ledger.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:06:33-07:00",
+      "lastCommit": "90ccf8da",
+      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Contracts/Ledger/AccountingPostingCommandDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/CorporateActionOperationsContracts.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/Serialization/ExecutionJsonContext.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/Services/IPaperSessionStore.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/Services/JsonlFilePaperSessionStore.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-06T22:30:56-07:00",
-      "lastCommit": "7dad0993",
-      "lastSummary": "Accounting: corporate-action lot plans, paper splits, Postgres break queue, chart and maker-checker at the store, cross-checked marks, reopen screens (#3970)",
+      "path": "src/Meridian.Ledger/README.md",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:06:33-07:00",
+      "lastCommit": "90ccf8da",
+      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
       "touches": 2
     }
   ],

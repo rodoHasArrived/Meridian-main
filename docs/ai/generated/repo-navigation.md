@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-07T08:44:15Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-07T09:41:43Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -251,12 +251,13 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
+| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
+| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
 | `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.tsx` | Desktop and UI Workflows | `32c0752c` (2026-12-07T08:32:05+00:00) | 3 |
 | `src/Meridian.Ui.Shared/Services/MarginControlCenterReadService.cs` | Desktop and UI Workflows | `deb43943` (2026-12-07T06:35:41+00:00) | 5 |
 | `src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
 | `src/Meridian.Risk/Scenarios/MarginStressRunStore.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
 | `src/Meridian.Risk/Scenarios/MarginStressScenarioService.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
-| `src/Meridian.Contracts/Api/UiApiRoutes.cs` | Host and Composition | `de7ca452` (2026-12-07T06:31:49+00:00) | 12 |
 | `src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 9 |
 | `src/Meridian.Ui/dashboard/src/lib/api.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
 | `src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
@@ -265,5 +266,4 @@ Recent source-file activity from the last 14 days.
 | `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.test.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
 | `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
 | `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
-| `src/Meridian.Contracts/Workstation/MarginControlCenterDtos.cs` | Host and Composition | `de7ca452` (2026-12-07T06:31:49+00:00) | 3 |
 
