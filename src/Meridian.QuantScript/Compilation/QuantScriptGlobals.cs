@@ -53,6 +53,17 @@ public sealed class QuantScriptGlobals
         IReadOnlyDictionary<string, double> weights, params PriceSeries[] series) =>
         PortfolioBuilder.CustomWeight(weights, series);
 
+    /// <summary>HiGHS-solved, independently verified minimum-variance portfolio. See <see cref="PortfolioBuilder.MinimumVariance"/>.</summary>
+    public PortfolioOptimizationReport MinimumVariance(MinimumVarianceConstraints constraints, params PriceSeries[] series) =>
+        PortfolioBuilder.MinimumVariance(PortfolioBuilder.Engine, constraints, _cancellationTokenProvider(), series);
+
+    /// <summary>Minimum-cost cash-flow matched (dedicated) portfolio. Returns an explicit outcome; never throws for solver failures.</summary>
+    public Meridian.Optimization.CashFlowMatching.CashFlowMatchingResult MatchCashFlows(Meridian.Optimization.CashFlowMatching.CashFlowMatchingRequest request) =>
+        new Meridian.Optimization.CashFlowMatching.CashFlowMatchingOptimizer(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
+
+    /// <summary>Reports whether the optimisation solver runtime is available, with its version and licence.</summary>
+    public Meridian.Optimization.SolverAvailability OptimizerAvailability() => PortfolioBuilder.OptimizerAvailability();
+
     // ── Standalone statistical helpers ───────────────────────────────────────
     public double SharpeRatio(ReturnSeries r, double riskFreeRate = 0.04) => r.SharpeRatio(riskFreeRate);
     public double SortinoRatio(ReturnSeries r, double riskFreeRate = 0.04) => r.SortinoRatio(riskFreeRate);

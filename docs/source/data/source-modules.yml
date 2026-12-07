@@ -619,6 +619,25 @@ modules:
     todos: []
     last_reviewed: 2026-05-20
 
+  - id: SRC-OPTIMIZATION
+    path: src/Meridian.Optimization
+    name: Optimization
+    layer: Strategy Analytics
+    status: active
+    owner_lane: Strategy Analytics
+    purpose: Governed optimization seam over the HiGHS solver (LP, MIP, convex QP) with explicit outcomes, independent verification, minimum-variance portfolios and cash-flow matching.
+    readme: src/Meridian.Optimization/README.md
+    roadmap_items:
+      - W6-BTSTUDIO-001
+    stage_gates:
+      - ResearchContinuity
+    validation:
+      - dotnet test tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj --filter "FullyQualifiedName~Optimization"
+    diagrams:
+      - DIA-ASSURANCE-LOOP
+    todos: []
+    last_reviewed: 2026-12-07
+
   - id: SRC-MCP
     path: src/Meridian.Mcp
     name: Meridian MCP host

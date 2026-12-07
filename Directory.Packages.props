@@ -127,6 +127,9 @@
 
   <ItemGroup Label="Technical Analysis">
     <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.4" />
+    <!-- HiGHS LP/MIP/convex-QP solver (MIT). Official ERGO-Code wrapper + native runtimes; upstream commit
+         f3f113d230429a8c0014b12ab0dd1a3847e58c55. Provenance: src/Meridian.Optimization/THIRD-PARTY-NOTICES.md -->
+    <PackageVersion Include="Highs.Native" Version="1.16.0" />
   </ItemGroup>
 
   <ItemGroup Label="QuantScript">

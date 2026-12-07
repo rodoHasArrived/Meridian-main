@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T09:41:43Z",
+  "generatedAt": "2026-12-07T22:51:37Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -1108,6 +1108,7 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Domain",
+        "Meridian.Optimization",
         "Meridian.ProcessIsolation",
         "Meridian.ProviderSdk",
         "Meridian.Storage"
@@ -2072,6 +2073,14 @@
       ]
     },
     {
+      "name": "Meridian.Optimization",
+      "path": "src/Meridian.Optimization",
+      "area": "source",
+      "catalogued": false,
+      "subsystem": null,
+      "projectReferences": []
+    },
+    {
       "name": "Meridian.Platform",
       "path": "src/Meridian.Platform",
       "area": "source",
@@ -2123,6 +2132,7 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Domain",
+        "Meridian.Optimization",
         "Meridian.ProcessIsolation",
         "Meridian.ProviderSdk",
         "Meridian.Storage"
@@ -4004,6 +4014,11 @@
     },
     {
       "from": "Meridian.QuantScript",
+      "to": "Meridian.Optimization",
+      "reason": "Meridian.QuantScript references Meridian.Optimization directly via project reference."
+    },
+    {
+      "from": "Meridian.QuantScript",
       "to": "Meridian.ProcessIsolation",
       "reason": "Meridian.QuantScript references Meridian.ProcessIsolation directly via project reference."
     },
@@ -4425,324 +4440,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Ui/dashboard/package-lock.json",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T09:32:21+00:00",
-      "lastCommit": "88387e9e",
-      "lastSummary": "deps(dashboard)(deps): bump lucide-react in /src/Meridian.Ui/dashboard (#3982)",
-      "touches": 4
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 21
     },
     {
-      "path": "src/Meridian.Ui/dashboard/package.json",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T09:32:21+00:00",
-      "lastCommit": "88387e9e",
-      "lastSummary": "deps(dashboard)(deps): bump lucide-react in /src/Meridian.Ui/dashboard (#3982)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T08:32:05+00:00",
-      "lastCommit": "32c0752c",
-      "lastSummary": "Use the design-system Select for the stress day-count picker",
+      "path": "src/Meridian.Application/Composition/Features/MaintenanceFeatureRegistration.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Ui.Shared/Services/MarginControlCenterReadService.cs",
+      "path": "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:35:41+00:00",
-      "lastCommit": "deb43943",
-      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
-      "touches": 5
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 3
     },
     {
-      "path": "src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-07T06:35:41+00:00",
-      "lastCommit": "deb43943",
-      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
+      "path": "src/Meridian.Ui/dashboard/src/types/strategy-builder.types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk/BacktestResult.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Risk/Scenarios/MarginStressRunStore.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-07T06:35:41+00:00",
-      "lastCommit": "deb43943",
-      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
+      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderBacktestService.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Risk/Scenarios/MarginStressScenarioService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-07T06:35:41+00:00",
-      "lastCommit": "deb43943",
-      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
+      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderModels.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
       "touches": 2
+    },
+    {
+      "path": "src/Meridian.Storage/Lifecycle/FileResearchWorkingSetStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Storage/Lifecycle/ResearchWorkingSet.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Storage/Lifecycle/ResearchWorkingSetMarketDataDependencySource.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/ResearchWorkingSetEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T15:18:56-07:00",
+      "lastCommit": "3ba8e057",
+      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/DirectLendingViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/DirectLendingPage.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/CashFlow/FileContractualCashFlowRunStore.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/CashFlows/ContractualCashFlowContracts.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/ContractualCashFlowRunEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashFlowPreview.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/contractual-cash-flow-workbench.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/contractual-cash-flow-workbench.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/contractual-cash-flow.api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/asset-detail-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/contractual-cash-flow.types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/Services/WorkstationContractualCashFlowApiClient.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/CashFlows/ContractualCashFlowScenarioViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/SecurityPassportEditorView.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/CashFlows/ContractualCashFlowRunSummary.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T13:41:07-07:00",
+      "lastCommit": "05d88515",
+      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "touches": 1
     },
     {
       "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.TableViews.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 6
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 6
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Contracts/Workstation/MarginControlCenterDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api/statement-connectors.api.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Risk/Meridian.Risk.csproj",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Risk/README.md",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/Workstation/MarginStressDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Risk/Scenarios/IMarginStressBaselineSource.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/MarginControlStressBaselineSource.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/margin-stress.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T06:31:49+00:00",
-      "lastCommit": "de7ca452",
-      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.ConfiguredRules.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-07T02:30:24-07:00",
-      "lastCommit": "431862cd",
-      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-07T02:30:24-07:00",
-      "lastCommit": "431862cd",
-      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.Partitions.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-07T02:30:24-07:00",
-      "lastCommit": "431862cd",
-      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T02:29:27-07:00",
-      "lastCommit": "6a36cdb4",
-      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
-      "touches": 14
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "touches": 11
     },
     {
       "path": "src/Meridian.Ui.Shared/Endpoints/UiEndpoints.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T02:29:27-07:00",
-      "lastCommit": "6a36cdb4",
-      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
-      "touches": 2
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "touches": 8
     },
     {
-      "path": "src/Meridian.Application/FundStructure/SleeveCapitalReservationPlanner.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T02:29:27-07:00",
-      "lastCommit": "6a36cdb4",
-      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ledger/FundAmountAllocator.cs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-07T02:29:27-07:00",
-      "lastCommit": "6a36cdb4",
-      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ledger/FundDealingStrike.cs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-07T02:29:27-07:00",
-      "lastCommit": "6a36cdb4",
-      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/FundCapitalEndpoints.cs",
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-screen.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T02:29:27-07:00",
-      "lastCommit": "6a36cdb4",
-      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
-      "touches": 1
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "touches": 3
     },
     {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T02:07:53-07:00",
-      "lastCommit": "7a448ef8",
-      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/AppendOnlyHistory.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T02:07:53-07:00",
-      "lastCommit": "7a448ef8",
-      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.Views.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T02:07:53-07:00",
-      "lastCommit": "7a448ef8",
-      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.CanonicalActions.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T02:06:33-07:00",
-      "lastCommit": "90ccf8da",
-      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
+      "path": "src/Meridian.Application/Composition/Startup/CommandServiceRegistration.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ledger/Ledger.cs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-07T02:06:33-07:00",
-      "lastCommit": "90ccf8da",
-      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
+      "path": "src/Meridian.FinancialOperations/Reconciliation/FileStatementToleranceProfileProvider.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ledger/README.md",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-07T02:06:33-07:00",
-      "lastCommit": "90ccf8da",
-      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
+      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementRunWorkflowService.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
       "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-route-state.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/statement-fetch-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T13:29:11-07:00",
+      "lastCommit": "9bf99bfb",
+      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "touches": 1
     }
   ],
   "recentChangesWindowDays": 14,
