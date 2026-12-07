@@ -773,6 +773,7 @@ public static class UiApiRoutes
     public const string ExecutionPortfolio = "/api/execution/portfolio";
     public const string ExecutionHealth = "/api/execution/health";
     public const string ExecutionCapabilities = "/api/execution/capabilities";
+    public const string ExecutionOrderTerms = "/api/execution/order-terms";
     public const string ExecutionAudit = "/api/execution/audit";
     public const string ExecutionControls = "/api/execution/controls";
     public const string ExecutionControlsCircuitBreaker = "/api/execution/controls/circuit-breaker";

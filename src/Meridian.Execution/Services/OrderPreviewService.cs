@@ -60,6 +60,22 @@ public sealed class OrderPreviewService : IOrderPreviewService
         if ((decision.PermissionWarning ?? permission.Warning) is { } warning)
             checks.Add(new("ACCOUNT_PERMISSION_UNKNOWN", "warning", warning));
 
+        // Every term the broker's gateway declares it does not accept is listed, not only the one
+        // admission stopped at. A term that could not be checked is a warning: it does not block,
+        // because submission does not block on it either.
+        var brokerTerms = await _admission.AssessBrokerOrderTermsAsync(
+            prepared, decision.ResolvedOrder, ct).ConfigureAwait(false);
+        foreach (var term in brokerTerms)
+        {
+            if (term.Status == BrokerOrderTermStatus.NotAccepted && term.Code != decision.Refusal?.ReasonCode)
+                checks.Add(new(term.Code, "blocked", term.Message));
+            else if (term.Status == BrokerOrderTermStatus.NotAssessed)
+                checks.Add(new(term.Code, "warning", term.Message));
+        }
+        if (brokerTerms.Count > 0 && brokerTerms.All(term => term.Status == BrokerOrderTermStatus.Accepted))
+            checks.Add(new("BROKER_ORDER_TERMS_CHECKED", "passed",
+                "Order type, time in force and session are among those the broker connection declares it accepts."));
+
         if (request.ClientOrderId is { } id && (_orders is OrderManagementSystem oms
             ? oms.IsClientOrderIdUnavailable(id) : _orders.GetOrder(id) is not null))
             checks.Add(new("DUPLICATE_CLIENT_ORDER_ID", "blocked", "This client order ID is already retained; inspect its outcome before retrying."));
