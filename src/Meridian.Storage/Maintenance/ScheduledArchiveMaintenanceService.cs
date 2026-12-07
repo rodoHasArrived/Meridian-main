@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Meridian.Storage.Interfaces;
-using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -48,25 +47,8 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         IFileMaintenanceService fileMaintenanceService,
         ITierMigrationService tierMigrationService,
         StorageOptions storageOptions)
-        : this(logger, scheduleManager, fileMaintenanceService, tierMigrationService, storageOptions, dispositionAssessor: null)
-    {
-    }
-
-    /// <summary>
-    /// Creates the service with a disposition assessor, so retention enforcement preserves held and
-    /// depended-on market data and retains a receipt for every disposal.
-    /// </summary>
-    public ScheduledArchiveMaintenanceService(
-        ILogger<ScheduledArchiveMaintenanceService> logger,
-        ArchiveMaintenanceScheduleManager scheduleManager,
-        IFileMaintenanceService fileMaintenanceService,
-        ITierMigrationService tierMigrationService,
-        StorageOptions storageOptions,
-        MarketDataDispositionAssessor? dispositionAssessor)
     {
         _logger = logger;
-        _dispositionAssessor = dispositionAssessor;
-        _dispositionReceipts = dispositionAssessor is null ? null : new MarketDataDispositionReceiptLog(storageOptions.RootPath);
         _scheduleManager = scheduleManager;
         _fileMaintenanceService = fileMaintenanceService;
         _tierMigrationService = tierMigrationService;

@@ -1,5 +1,6 @@
 using Meridian.Contracts.Integrity;
 using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Storage.Maintenance;
@@ -15,6 +16,24 @@ public sealed partial class ScheduledArchiveMaintenanceService
 
     /// <summary>Per-file "Preserved" lines kept in an execution log; a per-decision summary follows.</summary>
     private const int MaxPreservedLogLines = 200;
+
+    /// <summary>
+    /// Creates the service with a disposition assessor, so retention enforcement preserves held and
+    /// depended-on market data and retains a receipt for every disposal. Without one (the other
+    /// constructor) retention keeps its age-only behaviour.
+    /// </summary>
+    public ScheduledArchiveMaintenanceService(
+        ILogger<ScheduledArchiveMaintenanceService> logger,
+        ArchiveMaintenanceScheduleManager scheduleManager,
+        IFileMaintenanceService fileMaintenanceService,
+        ITierMigrationService tierMigrationService,
+        StorageOptions storageOptions,
+        MarketDataDispositionAssessor? dispositionAssessor)
+        : this(logger, scheduleManager, fileMaintenanceService, tierMigrationService, storageOptions)
+    {
+        _dispositionAssessor = dispositionAssessor;
+        _dispositionReceipts = dispositionAssessor is null ? null : new MarketDataDispositionReceiptLog(storageOptions.RootPath);
+    }
 
     private async Task<MaintenanceResult> RunGuardedRetentionEnforcementAsync(
         IReadOnlyList<FileInfo> expiredFiles,
