@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Ui.Services;
 
@@ -541,9 +542,7 @@ public sealed class PortablePackagerService
     private async Task<string> ComputeFileChecksumAsync(string filePath, CancellationToken ct)
     {
         using var stream = File.OpenRead(filePath);
-        using var sha256 = SHA256.Create();
-        var hash = await sha256.ComputeHashAsync(stream, ct);
-        return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+        return await Sha256Digest.ComputeAsync(stream, ct);
     }
 
     private async Task<List<string>> VerifyChecksumsAsync(string rootDir, string checksumFile, CancellationToken ct)

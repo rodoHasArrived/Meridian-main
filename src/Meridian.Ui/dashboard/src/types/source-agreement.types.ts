@@ -1,0 +1,64 @@
+/** Mirrors Meridian.Contracts.Api.Quality.SourceAgreementResponse. Nulls are omitted on the wire. */
+export type SourceAgreementStatus =
+  | "no-observations"
+  | "single-source"
+  | "no-concurrent-observations"
+  | "within-tolerance"
+  | "disagreement-recorded";
+
+export type SourceAgreementEventType = "Trade" | "Quote";
+
+export interface SourceAgreementProvider {
+  provider: string;
+  observationCount: number;
+  firstObservedAt: string;
+  lastObservedAt: string;
+  observedSpanSeconds: number;
+  /** Consecutive observations further apart than the gap threshold; quiet markets also produce these. */
+  intervalsOverGapThreshold: number;
+}
+
+export interface SourceAgreementDisagreement {
+  observedAt: string;
+  field: string;
+  provider1: string;
+  /** As recorded by the monitor, four decimal places. */
+  value1: string;
+  provider2: string;
+  value2: string;
+  absoluteDifference: number;
+  relativeDifferencePercent?: number | null;
+  tolerancePercent?: number | null;
+  assetClass?: string | null;
+  severity: string;
+  informational: boolean;
+}
+
+export interface SourceAgreementMethod {
+  comparisonWindowSeconds: number;
+  gapThresholdSeconds: number;
+  retentionDays: number;
+  priceTolerancePercent: number;
+  quoteTolerancePercent: number;
+  volumeTolerancePercent: number;
+  volumeMode: string;
+  assetClass?: string | null;
+  retention: string;
+}
+
+export interface SourceAgreementResponse {
+  symbol: string;
+  utcDate: string;
+  eventType: SourceAgreementEventType;
+  status: SourceAgreementStatus;
+  statusExplanation: string;
+  /** Pairs of provider observations actually compared on the date; zero means nothing was compared. */
+  comparisonsPerformed: number;
+  alertingDisagreementCount: number;
+  informationalDifferenceCount: number;
+  disagreementsReturned: number;
+  providers: SourceAgreementProvider[];
+  disagreements: SourceAgreementDisagreement[];
+  method: SourceAgreementMethod;
+  comparedAt: string;
+}

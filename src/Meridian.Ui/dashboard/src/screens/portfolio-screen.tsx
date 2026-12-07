@@ -1,6 +1,7 @@
 import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
+import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
 import { PortfolioClassificationsPanel } from "@/screens/portfolio-classifications";
 import { PageHeading } from "@/components/ui/page-heading";
 import { DetailFields, DetailPane } from "@/components/meridian/detail-pane";
@@ -1483,6 +1484,7 @@ function PortfolioScreenContent({
         </WorkspaceWorkbenchShell>
         ) : null}
 
+      {showOverview && !retainedSource ? <PortfolioWatchConditionsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioClassificationsPanel /> : null}
 
       {showOverview && !retainedSource ? <AccountBalanceHistoryChart accountId={new URLSearchParams(location.search).get("fundAccountId") ?? new URLSearchParams(location.search).get("accountId")} /> : null}

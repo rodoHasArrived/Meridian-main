@@ -668,7 +668,8 @@ _PROVIDER_ENV_VARS: list[tuple[str, str, str]] = [
 _POSTGRES_DEFAULT_HOST = "localhost"
 _POSTGRES_DEFAULT_PORT = 5432
 _POSTGRES_DOCKER_FIX = (
-    "docker run --rm -p 5432:5432 -e POSTGRES_PASSWORD=secret postgres:16-alpine"
+    "python build/python/cli/buildctl.py dev-db up  # isolated loopback cluster, no Docker; then "
+    "`dev-db env` exports MERIDIAN_TEST_POSTGRES_CONNECTION_STRING (or start Docker for Testcontainers)"
 )
 
 
@@ -2130,8 +2131,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     from dev_environment import add_parser as add_environment_parser
     from validation_metrics import add_parser as add_validation_metrics_parser
+    from dev_db import add_parser as add_dev_db_parser
+    from fixture_index import add_parser as add_fixtures_parser
+    from push_readiness import add_parser as add_push_readiness_parser
+    from integration_env import add_parser as add_integration_env_parser
     add_environment_parser(sub)
+    add_integration_env_parser(sub)
+    add_push_readiness_parser(sub)
     add_validation_metrics_parser(sub)
+    add_dev_db_parser(sub)
+    add_fixtures_parser(sub)
 
     return parser
 
@@ -2173,9 +2182,24 @@ def main() -> int:
     if args.command == "environment":
         from dev_environment import cmd_environment
         return cmd_environment(args, REPO_ROOT)
+    if args.command == "push-readiness":
+        from push_readiness import cmd_push_readiness
+        return cmd_push_readiness(args, REPO_ROOT)
+    if args.command == "integration-env":
+        from integration_env import cmd_integration_env
+        return cmd_integration_env(args, REPO_ROOT)
     if args.command == "validation-metrics":
         from validation_metrics import cmd_validation_metrics
         return cmd_validation_metrics(args, REPO_ROOT)
+    if args.command == "dev-db":
+        from dev_db import cmd_dev_db
+        return cmd_dev_db(args, REPO_ROOT)
+    if args.command == "fixtures":
+        from fixture_index import cmd_fixtures
+        return cmd_fixtures(args, REPO_ROOT)
+    if args.command == "defects":
+        from fixture_index import cmd_defects
+        return cmd_defects(args, REPO_ROOT)
     handler = _COMMANDS.get(args.command)
     if handler is None:
         print(f"Unknown command: {args.command}", file=sys.stderr)

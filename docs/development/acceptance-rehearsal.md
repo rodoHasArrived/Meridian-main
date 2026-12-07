@@ -35,6 +35,14 @@ schemas and drops them afterwards:
 MERIDIAN_LEDGER_CONNECTION_STRING="Host=127.0.0.1;Port=5432;Username=postgres;Password=<password>;Database=meridian" dotnet test tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj --filter "Category=Integration"
 ```
 
+Or let `buildctl.py` provision an isolated loopback database and run the suite exactly as
+`integration-gate` declares it (see [local integration-gate rehearsal](local-integration-gate.md)):
+
+```bash
+python3 build/python/cli/buildctl.py integration-env up
+python3 build/python/cli/buildctl.py integration-env run --suite rehearsal
+```
+
 Without that variable the scenarios start a PostgreSQL container when Docker is available, and are
 skipped with a reason when it is not. Set `MERIDIAN_REHEARSAL_OUTPUT` to write bundles somewhere
 else; a relative path is resolved against the repository root.

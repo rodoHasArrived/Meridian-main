@@ -271,6 +271,12 @@ public static class PrometheusMetrics
         "mdc_wal_replayed_events_total",
         "Total number of WAL records durably replayed to primary storage during recovery");
 
+    // Dedup suppression by source and event type (data-pipeline-009)
+    private static readonly Counter DeduplicatedEventsTotal = Prometheus.Metrics.CreateCounter(
+        "mdc_events_deduplicated_total",
+        "Total number of events suppressed as duplicates, by event source and event type",
+        new CounterConfiguration { LabelNames = new[] { "source", "event_type" } });
+
     // Provider reconnection metrics (labeled by provider and outcome)
     private static readonly Counter ProviderReconnectionAttemptsTotal = Prometheus.Metrics.CreateCounter(
         "mdc_provider_reconnection_attempts_total",
@@ -864,6 +870,10 @@ public static class PrometheusMetrics
     /// Raising it to a per-pass maximum instead would leave the second pass invisible, because
     /// each pass counts from zero.
     /// </param>
+    /// <summary>Counts one event suppressed as a duplicate.</summary>
+    public static void RecordDeduplicated(string source, MarketEventType eventType)
+        => DeduplicatedEventsTotal.WithLabels(source, eventType.ToString()).Inc();
+
     public static void RecordWalReplay(long newlyReplayedEvents)
     {
         if (newlyReplayedEvents <= 0)

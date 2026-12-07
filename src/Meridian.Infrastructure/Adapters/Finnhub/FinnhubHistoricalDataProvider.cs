@@ -100,6 +100,11 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
             using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
+        }
         catch
         {
             return false;

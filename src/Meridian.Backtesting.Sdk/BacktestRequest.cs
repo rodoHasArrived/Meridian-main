@@ -107,8 +107,10 @@ public enum BacktestCommissionKind
 /// Default 0 (liquidate at the last observed price).
 /// </param>
 /// <param name="DelistingGraceDays">
-/// Number of consecutive calendar days without events before an open position's symbol is treated
-/// as delisted. Keeps weekends, holidays, and short data gaps from triggering liquidation (default: 5).
+/// Number of missed sessions without events before an open position's symbol is treated as
+/// delisted. A session is a date on which another symbol in the run produced data, or a weekday
+/// while the whole universe is silent, so weekends, holidays and market closures do not count
+/// (default: 5).
 /// </param>
 /// <param name="PopulateAssetEventsFromSecurityMaster">
 /// When <c>true</c> and <paramref name="AssetEvents"/> is not supplied, the engine builds dividend

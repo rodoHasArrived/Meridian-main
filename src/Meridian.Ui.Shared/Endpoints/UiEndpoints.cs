@@ -251,6 +251,7 @@ public static class UiEndpoints
         app.MapBondReferenceEndpoints(jsonOptions);
         app.MapBondReferencePagingEndpoints(jsonOptions);
         app.MapBondAnalyticsEndpoints(jsonOptions);
+        app.MapFundCapitalEndpoints(jsonOptions);
         app.MapBondWorkflowEndpoints();
         app.MapBondMigrationEndpoints(jsonOptions);
         app.MapOptionReferenceEndpoints(jsonOptions);
@@ -318,6 +319,7 @@ public static class UiEndpoints
         app.MapStrategyLifecycleEndpoints(jsonOptions);
         app.MapCostAndFillPresetEndpoints(jsonOptions);
         app.MapAnalyticalClassificationEndpoints(jsonOptions);
+        app.MapPortfolioWatchConditionEndpoints(jsonOptions);
 
         // Covered-call strategy backtest endpoints (slice 1)
         app.MapCoveredCallEndpoints(jsonOptions);
