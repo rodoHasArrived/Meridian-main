@@ -61,6 +61,43 @@ class CheckInlineSha256Tests(unittest.TestCase):
 
         self.assertEqual(counts, {"src/Meridian.Sample/Mixed.cs": 1})
 
+    def test_instance_spelling_is_counted(self) -> None:
+        """SHA256.Create() is the same open-coded digest as SHA256.HashData. While only the
+        one-shot spelling was tracked, a new file-hash helper built on Create() failed nothing."""
+        counts = count(
+            {
+                "src/Meridian.Sample/Instance.cs": (
+                    "using var sha256 = SHA256.Create();\n"
+                    "var hash = await sha256.ComputeHashAsync(stream, ct);\n"
+                ),
+                "src/Meridian.Sample/Both.cs": (
+                    "using var sha256 = SHA256.Create();\n"
+                    "var b = SHA256.HashData(payload);\n"
+                ),
+            }
+        )
+
+        self.assertEqual(
+            counts,
+            {
+                "src/Meridian.Sample/Both.cs": 2,
+                "src/Meridian.Sample/Instance.cs": 1,
+            },
+        )
+
+    def test_keyed_and_other_algorithm_instances_are_not_counted(self) -> None:
+        counts = count(
+            {
+                "src/Meridian.Sample/Other.cs": (
+                    "using var keyed = HMACSHA256.Create();\n"
+                    "using var wide = SHA512.Create();\n"
+                    "var name = HashAlgorithmName.SHA256;\n"
+                ),
+            }
+        )
+
+        self.assertEqual(counts, {})
+
     def test_canonical_home_is_excluded(self) -> None:
         counts = count(
             {
