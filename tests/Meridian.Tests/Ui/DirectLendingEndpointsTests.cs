@@ -118,6 +118,34 @@ public sealed class DirectLendingEndpointsTests
         runs.ReceivedCalls().Should().BeEmpty("throttling precedes retained-evidence reads or writes");
     }
 
+    [Fact]
+    public async Task ContractualRuns_ListRetainedPacketsForTheLoanToViewers()
+    {
+        var service = new InMemoryDirectLendingService();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        var request = new ContractualCashFlowRequest(new(2026, 6, 30), new(2026, 6, 30, 0, 0, 0, TimeSpan.Zero));
+        var contract = new ContractualCashFlowContract(new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), "USD",
+            [new("main", 1000, 3, Meridian.Contracts.SecurityMaster.DayCountConvention.Actual365, 0.10m)]);
+        var run = new ContractualCashFlowRun(Guid.NewGuid(), ContractualCashFlowSubjectKinds.Loan, loan.LoanId, request.KnowledgeCutoff,
+            contract, request, ContractualCashFlowEngine.Calculate(contract, request), "operator-a");
+        var runs = Substitute.For<IContractualCashFlowRunStore>();
+        runs.ListAsync(ContractualCashFlowSubjectKinds.Loan, loan.LoanId, Arg.Any<CancellationToken>())
+            .Returns(new ContractualCashFlowRunListing[] { new(run.RunId, run, null) });
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IDirectLendingService>(service);
+            services.AddSingleton(runs);
+        }, permissions: UserPermission.ViewDirectLending);
+        var client = app.GetTestClient();
+
+        using var response = await client.GetAsync($"/api/loans/{loan.LoanId}/projections/contractual-runs");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var summaries = await response.Content.ReadFromJsonAsync<ContractualCashFlowRunSummary[]>(new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        summaries!.Should().ContainSingle().Which.Should().Match<ContractualCashFlowRunSummary>(s => s.RunId == run.RunId && s.Verified && s.Actor == "operator-a");
+        (await client.GetAsync($"/api/loans/{Guid.NewGuid()}/projections/contractual-runs")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("not-a-command-id")]
