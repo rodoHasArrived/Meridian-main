@@ -461,3 +461,58 @@ posted through `LedgerPostingConsumer` and `PaperTradingPortfolio`.
   every day end, which scans the whole journal; only multi-currency runs reach it.
 - `BuildAccountSnapshots` still rebuilds every account after any price tick; strategies reading
   `ctx.PortfolioValue` on every bar pay that cost.
+
+---
+
+## Historical JSONL Replay (`JsonlReplayer`, 2026-12-07)
+
+**Scope:** `JsonlReplayer.ReadEventsAsync`, the reader behind every backtest
+(`BacktestEngine.BuildSymbolStreamsAsync`), collector replay mode and the replay endpoints. It
+validates each source line, external-sorts into 4,096-record runs, merges runs 16 at a time, and
+pages the final run back. The daily-bar profile above put it at ~7% of a backtest; with
+intraday or tick data it is most of the run's input cost. Benchmark: `JsonlReplayerBenchmarks`
+(20 symbols of seed-42 synthetic trades, one file per symbol, replayed with a rank map).
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*JsonlReplayer*" --job short
+```
+
+### Findings (100k and 400k events: 25 or 98 sorted runs, two merge passes)
+
+| Cost | Cause |
+|---|---|
+| ~16.5 KB and ~26 µs per event | Every merge pass deserialized each spooled event (to get its sort key) and serialized it again, so an event was parsed 4× and written 3× across two passes. |
+| ~1.6 KB per source line | The required-field check built a case-insensitive `HashSet` of every top-level property name, after a `JsonDocument` parse that was then deserialized element-wise. |
+| Thread-pool hops | Spool streams used 4 KiB buffers (~10 events); on Linux every async `FileStream` refill is a pool work item. Source archives already used 64 KiB. |
+
+### Fixes applied
+
+| Fix | Status | Evidence |
+|---|---|---|
+| Spool lines carry `utcTicks, rank, file, line` ahead of the event JSON; merge passes compare that key and copy lines verbatim; only the final page read deserializes. The JSON is still produced once per run, so the replayed events are the same | ✅ Applied | `JsonlReplayerSpoolEquivalenceTests` (independent in-memory oracle, dense ties, mixed offsets, negative/filtered ranks, 2–16-way merges); existing `JsonlReplayerTests` |
+| Field check scans top-level names with `Utf8JsonReader` (ASCII case-insensitive; escaped or non-ASCII names fall back to the same `OrdinalIgnoreCase` comparison) and deserializes the UTF-8 once | ✅ Applied | `JsonlReplayerSpoolEquivalenceTests.EnvelopeFieldNames_*`; existing missing-field and invalid-envelope tests |
+| Spool streams use 64 KiB buffers (worst case 128 handles × 64 KiB = 8 MiB) | ✅ Applied | Page reads alone: 4 KiB → 64 KiB saved ~1 s of 5.3 s at 400k events |
+
+### Measured effect (4-vCPU Xeon 2.30 GHz container, .NET 10.0.0, Release, workstation GC)
+
+BenchmarkDotNet `--job short` (3 iterations), same host, baseline `origin/main` 7d7b11ab:
+
+| Events | Before | After | Change |
+|---|---|---|---|
+| 100,000 | 2.603 s, 1.65 GB | 1.172 s, 0.92 GB | −55% time, −44% alloc |
+| 400,000 | 10.401 s, 6.63 GB | 4.193 s, 3.70 GB | −60% time, −44% alloc |
+
+A stopwatch harness (not committed) replayed the same data with one late arrival every 7 events,
+ranked and unranked, and hashed every replayed event's JSON. Digests were identical before and
+after (`FC7E9DBB9E641907` at 1k, `8963BB6244A4A77A` at 100k, `0C987B40C9AE0643` at 400k). Warm
+medians for one ranked replay: 3.25 → 1.19 s at 100k (5 reps) and 12.99 → 4.84 s at 400k (3 reps).
+Peak working set was unchanged (~345 MB, mostly fixture generation).
+
+### Remaining replay bottlenecks (not changed)
+
+- Sorting still reads every file under the data root before the first yield, including dates
+  outside the backtest window; `BacktestEngine` filters dates after replay.
+- Each event is still serialized once into its run and deserialized at source and on read-back.
+  Spooling the validated source line instead would remove one round trip but changes which JSON
+  is replayed, so it needs its own equivalence decision.
+- Each 128-record page reopens the final run and allocates fresh stream buffers.
