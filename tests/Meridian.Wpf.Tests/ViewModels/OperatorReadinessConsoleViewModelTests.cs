@@ -1133,5 +1133,8 @@ public sealed class OperatorReadinessConsoleViewModelTests
             ResolveReconciliationBreakRequest request,
             CancellationToken ct = default)
             => throw new NotSupportedException("The readiness console never mutates break state.");
+
+        public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+            => Task.FromResult<ReconciliationTaxonomySnapshot?>(null);
     }
 }

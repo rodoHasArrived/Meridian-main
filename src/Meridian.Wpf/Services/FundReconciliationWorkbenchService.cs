@@ -33,6 +33,7 @@ public interface IFundReconciliationWorkbenchService
         FundReconciliationBreakQueueRow breakRow,
         string operatorName,
         string note,
+        FundReconciliationResolutionDecision decision,
         CancellationToken ct = default);
 
     Task<WorkstationReconciliationActionResult> DismissAsync(
@@ -84,8 +85,12 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             Array.Empty<ReconciliationBreakQueueItem>(),
             ct);
         var runsTask = _runWorkspaceService.GetRecordedRunsAsync(ct);
+        var taxonomyTask = ReadOptionalWorkstationAsync(
+            token => _apiClient.GetCaseTaxonomyAsync(token),
+            (ReconciliationTaxonomySnapshot?)null,
+            ct);
 
-        await Task.WhenAll(reconciliationReadTask, calibrationSummaryTask, breakQueueTask, runsTask).ConfigureAwait(false);
+        await Task.WhenAll(reconciliationReadTask, calibrationSummaryTask, breakQueueTask, runsTask, taxonomyTask).ConfigureAwait(false);
 
         var reconciliationRead = await reconciliationReadTask.ConfigureAwait(false);
         var summary = reconciliationRead.Summary;
@@ -145,7 +150,10 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             MissingRunCount: reconciliationRead.MissingRunCount,
             UnavailableRunCount: reconciliationRead.UnavailableRunCount,
             BreakQueueReadAvailable: breakQueueRead.Available,
-            CalibrationReadAvailable: calibrationRead.Available);
+            CalibrationReadAvailable: calibrationRead.Available)
+        {
+            CaseTaxonomy = (await taxonomyTask.ConfigureAwait(false)).Value
+        };
     }
 
     public async Task<FundReconciliationDetailModel?> GetBreakDetailAsync(
@@ -202,13 +210,19 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             ct);
     }
 
+    // reconciliation-001: resolve and dismiss send the case version the operator reviewed, so the server
+    // runs its guarded casework checks (version, taxonomy, resolution evidence) instead of the unguarded
+    // legacy path that stamped "LegacyResolved". Dismiss records the server's DismissedFalsePositive codes
+    // and, like the browser, needs no independent approval.
     public Task<WorkstationReconciliationActionResult> ResolveAsync(
         FundReconciliationBreakQueueRow breakRow,
         string operatorName,
         string note,
+        FundReconciliationResolutionDecision decision,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(breakRow);
+        ArgumentNullException.ThrowIfNull(decision);
 
         return _apiClient.ResolveBreakAsync(
             breakRow.BreakId,
@@ -216,10 +230,22 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
                 BreakId: breakRow.BreakId,
                 Status: ReconciliationBreakQueueStatus.Resolved,
                 ResolvedBy: operatorName,
-                ResolutionNote: note,
-                OperatorRationale: note),
+                ResolutionNote: AppendEvidence(note, decision.EvidenceReference),
+                OperatorRationale: note)
+            {
+                ExpectedVersion = breakRow.Version,
+                RootCauseCode = decision.RootCauseCode,
+                ResolutionCode = decision.ResolutionCode
+            },
             ct);
     }
+
+    // The resolve request carries no evidence-link list; the server accepts a resolution-specific
+    // evidence reference (for example "journal:JE-1042") when it appears in the resolution note.
+    internal static string AppendEvidence(string note, string? evidenceReference)
+        => string.IsNullOrWhiteSpace(evidenceReference)
+            ? note
+            : $"{note} Evidence: {evidenceReference.Trim()}";
 
     public Task<WorkstationReconciliationActionResult> DismissAsync(
         FundReconciliationBreakQueueRow breakRow,
@@ -236,7 +262,10 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
                 Status: ReconciliationBreakQueueStatus.Dismissed,
                 ResolvedBy: operatorName,
                 ResolutionNote: note,
-                OperatorRationale: note),
+                OperatorRationale: note)
+            {
+                ExpectedVersion = breakRow.Version
+            },
             ct);
     }
 
@@ -402,7 +431,7 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
              EvidenceCount: item.EvidenceCount,
              LastActivityText: item.LastActivityAt.HasValue ? FormatTimestamp(item.LastActivityAt.Value) : FormatTimestamp(item.LastUpdatedAt),
              SignOffChecklist: BuildSignOffChecklist(item))
-        { Lineage = item.Lineage };
+        { Lineage = item.Lineage, Version = item.Version };
     }
 
     internal static string FormatMonetaryTotal(decimal? amount, string? currency, string? unavailableReason)

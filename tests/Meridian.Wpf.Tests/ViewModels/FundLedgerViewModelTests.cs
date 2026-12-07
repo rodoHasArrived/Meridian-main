@@ -372,6 +372,11 @@ public sealed class FundLedgerViewModelTests
                 viewModel.CanResolveSelectedBreak.Should().BeFalse();
                 viewModel.ReconciliationNoteText = "Investigating ledger drift";
                 viewModel.ReconciliationSection.NoteText.Should().Be("Investigating ledger drift");
+                viewModel.CanDismissSelectedBreak.Should().BeTrue();
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("resolve also needs a governed root cause and resolution code");
+                viewModel.SelectedReconciliationRootCauseCode = "LedgerClassification";
+                viewModel.SelectedReconciliationResolutionCode = "EvidenceAccepted";
+                viewModel.ReconciliationEvidenceText = "evidence:broker-statement-2026-06";
                 viewModel.CanResolveSelectedBreak.Should().BeTrue();
                 viewModel.OverviewStatusText.Should().Contain("unresolved security mapping");
             }
@@ -484,6 +489,22 @@ public sealed class FundLedgerViewModelTests
                     viewModel.SelectedBreakQueueItem?.Status == ReconciliationBreakQueueStatus.InReview &&
                     viewModel.ReconciliationDetailLifecycleText.Contains("active review", StringComparison.OrdinalIgnoreCase));
 
+                // reconciliation-001: resolve records a governed root cause and resolution code, and the
+                // evidence that code requires, against the case version the operator reviewed.
+                viewModel.ReconciliationRootCauseOptions.Select(option => option.Code)
+                    .Should().NotContain(["DismissedFalsePositive"], "dismissal has its own action");
+                viewModel.ReconciliationResolutionCodeOptions.Select(option => option.Code)
+                    .Should().NotContain(["DismissedFalsePositive", "LegacyResolved"]);
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("no root cause or resolution code is chosen yet");
+                viewModel.CanDismissSelectedBreak.Should().BeTrue("dismiss needs only an operator and a note");
+                viewModel.SelectedReconciliationRootCauseCode = "CustodianPositionLag";
+                viewModel.SelectedReconciliationResolutionCode = "LedgerAdjusted";
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("LedgerAdjusted needs a journal or ledger-event reference");
+                viewModel.ReconciliationResolutionRequirementText.Should().Contain("journal:");
+                viewModel.ReconciliationEvidenceText = "journal:JE-1042";
+                viewModel.CanResolveSelectedBreak.Should().BeTrue();
+                var reviewedVersion = viewModel.SelectedBreakQueueItem!.Version;
+
                 await viewModel.ResolveSelectedBreakAsync();
                 await WaitForConditionAsync(() =>
                     viewModel.SelectedBreakQueueItem?.Status == ReconciliationBreakQueueStatus.Resolved &&
@@ -494,7 +515,12 @@ public sealed class FundLedgerViewModelTests
                 viewModel.ReconciliationBreakQueueItems.Should().ContainSingle(item =>
                     item.BreakId == "run-fund-ops:price-gap" &&
                     item.Status == ReconciliationBreakQueueStatus.Resolved &&
-                    item.ResolutionNote == "Reviewed custodian statement and matched ledger adjustment.");
+                    item.ResolutionNote == "Reviewed custodian statement and matched ledger adjustment. Evidence: journal:JE-1042");
+                var resolveRequest = fakeApiClient.ResolveRequests.Should().ContainSingle().Subject;
+                resolveRequest.ExpectedVersion.Should().Be(reviewedVersion);
+                resolveRequest.RootCauseCode.Should().Be("CustodianPositionLag");
+                resolveRequest.ResolutionCode.Should().Be("LedgerAdjusted");
+                resolveRequest.OperatorRationale.Should().Be("Reviewed custodian statement and matched ledger adjustment.");
                 viewModel.ReconciliationDetailSignoffText.Should().Contain("Decision captured");
                 viewModel.ReconciliationDetailSignoffText.Should().Contain("close approval blocked");
                 viewModel.ReconciliationAuditRows.Should().Contain(row =>
@@ -758,6 +784,9 @@ public sealed class FundLedgerViewModelTests
                 await WaitForConditionAsync(() => viewModel.ReconciliationEntryRows.Count > 0 && viewModel.ReconciliationSourceDataRows.Count > 0);
 
                 viewModel.CanMatchSelectedReconciliationItems.Should().BeFalse();
+                viewModel.SelectedReconciliationRootCauseCode = "LedgerClassification";
+                viewModel.SelectedReconciliationResolutionCode = "EvidenceAccepted";
+                viewModel.ReconciliationEvidenceText = "evidence:tsla-custodian-statement";
                 viewModel.ReconciliationEntryRows.Should().ContainSingle(row => row.CheckLabel == "TSLA market value");
                 viewModel.ReconciliationSourceDataRows.Should().ContainSingle(row => row.CheckLabel == "TSLA market value");
 
@@ -2479,6 +2508,7 @@ public sealed class FundLedgerViewModelTests
             FundReconciliationBreakQueueRow breakRow,
             string operatorName,
             string note,
+            FundReconciliationResolutionDecision decision,
             CancellationToken ct = default)
             => throw new NotSupportedException();
 

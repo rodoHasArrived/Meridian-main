@@ -1357,6 +1357,7 @@
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="190" />
@@ -1390,7 +1391,52 @@
                                                         Style="{StaticResource SecondaryButtonStyle}"
                                                         TabIndex="25" />
                                             </StackPanel>
-                                            <TextBlock Grid.Row="1"
+                                            <!-- reconciliation-001: governed resolve decision. Tab order follows the note (ties on
+                                                 TabIndex 22 fall back to document order). Dismiss needs none of these. -->
+                                            <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,12,0,0">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="190" />
+                                                    <ColumnDefinition Width="190" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                                    <TextBlock Text="Root cause" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                    <ComboBox ItemsSource="{Binding ReconciliationRootCauseOptions}"
+                                                              DisplayMemberPath="DisplayName"
+                                                              SelectedValuePath="Code"
+                                                              SelectedValue="{Binding SelectedReconciliationRootCauseCode, Mode=TwoWay}"
+                                                              AutomationProperties.AutomationId="ReconciliationRootCauseCombo"
+                                                              AutomationProperties.Name="Root cause"
+                                                              TabIndex="22" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                                    <TextBlock Text="Resolution code" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                    <ComboBox ItemsSource="{Binding ReconciliationResolutionCodeOptions}"
+                                                              DisplayMemberPath="DisplayName"
+                                                              SelectedValuePath="Code"
+                                                              SelectedValue="{Binding SelectedReconciliationResolutionCode, Mode=TwoWay}"
+                                                              AutomationProperties.AutomationId="ReconciliationResolutionCodeCombo"
+                                                              AutomationProperties.Name="Resolution code"
+                                                              TabIndex="22" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Evidence reference (e.g. journal:JE-1042)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                    <TextBox Text="{Binding ReconciliationEvidenceText, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.AutomationId="ReconciliationEvidenceTextBox"
+                                                             AutomationProperties.Name="Evidence reference"
+                                                             TabIndex="22" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
+                                                           Text="{Binding ReconciliationResolutionRequirementText}"
+                                                           Style="{StaticResource CardDescriptionStyle}"
+                                                           Margin="0,8,0,0"
+                                                           TextWrapping="Wrap" />
+                                            </Grid>
+                                            <TextBlock Grid.Row="2"
                                                        Grid.ColumnSpan="3"
                                                        Text="{Binding ReconciliationDetailGuidanceText}"
                                                        Style="{StaticResource CardDescriptionStyle}"

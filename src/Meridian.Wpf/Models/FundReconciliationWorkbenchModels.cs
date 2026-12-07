@@ -62,7 +62,20 @@ public sealed record FundReconciliationWorkbenchSnapshot(
     int MissingRunCount,
     int UnavailableRunCount,
     bool BreakQueueReadAvailable,
-    bool CalibrationReadAvailable);
+    bool CalibrationReadAvailable)
+{
+    /// <summary>Governed root-cause and resolution-code taxonomy; null when the server did not supply it.</summary>
+    public ReconciliationTaxonomySnapshot? CaseTaxonomy { get; init; }
+}
+
+/// <summary>
+/// The governed decision an operator records when resolving a break: a root cause and a resolution code
+/// from the server taxonomy, plus an optional evidence reference such as <c>journal:JE-1042</c>.
+/// </summary>
+public sealed record FundReconciliationResolutionDecision(
+    string RootCauseCode,
+    string ResolutionCode,
+    string? EvidenceReference = null);
 
 public sealed record FundReconciliationCalibrationProfileRow(
     string ToleranceProfileId,
@@ -122,6 +135,9 @@ public sealed record FundReconciliationBreakQueueRow(
     string SignOffChecklist = "Resolution, evidence, and dual-control sign-off required")
 {
     public ReconciliationBreakLineageDto? Lineage { get; init; }
+
+    /// <summary>Case version the operator is looking at; sent with resolve and dismiss so a stale view conflicts.</summary>
+    public long Version { get; init; }
     public string SourceObservationLabel => Lineage is null ? "Identity not established"
         : Lineage.ObservationState == "Cleared" ? "Source cleared" : Lineage.ObservationState;
     public string ObservedOccurrenceAge => Lineage is null ? "Age not tracked"

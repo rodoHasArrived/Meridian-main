@@ -63,6 +63,12 @@ public interface IWorkstationReconciliationApiClient
         string breakId,
         ResolveReconciliationBreakRequest request,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Returns the governed root-cause and resolution-code taxonomy, or <see langword="null"/> when the
+    /// server did not supply one. Resolve stays unavailable without it.
+    /// </summary>
+    Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default);
 }
 
 /// <summary>
@@ -147,6 +153,9 @@ public sealed class WorkstationReconciliationApiClient : IWorkstationReconciliat
     {
         return await ResolveBreakCoreAsync(breakId, request, ct).ConfigureAwait(false);
     }
+
+    public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+        => _apiClient.UiApi.GetReconciliationCaseTaxonomyAsync(ct);
 
     private Task<WorkstationReconciliationActionResult> ReviewBreakCoreAsync(
         string breakId,

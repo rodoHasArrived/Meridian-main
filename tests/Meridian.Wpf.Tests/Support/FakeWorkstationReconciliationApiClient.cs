@@ -18,6 +18,32 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
     public ISet<string> UnavailableRunIds { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public Action? LatestRunDetailReadStarted { get; set; }
 
+    /// <summary>Every resolve or dismiss request the workstation sent, in order.</summary>
+    public List<ResolveReconciliationBreakRequest> ResolveRequests { get; } = [];
+
+    /// <summary>The governed case taxonomy served to the workstation; mirrors the server's codes by default.</summary>
+    public ReconciliationTaxonomySnapshot? CaseTaxonomy { get; set; } = DefaultCaseTaxonomy;
+
+    public static ReconciliationTaxonomySnapshot DefaultCaseTaxonomy { get; } = new(
+        Version: 1,
+        RootCauses:
+        [
+            new("BrokerCashTiming", "BrokerCashTiming", 1, true),
+            new("CustodianPositionLag", "CustodianPositionLag", 1, true),
+            new("LedgerClassification", "LedgerClassification", 1, true),
+            new("DismissedFalsePositive", "DismissedFalsePositive", 1, true)
+        ],
+        ResolutionCodes:
+        [
+            new("LedgerAdjusted", "LedgerAdjusted", 1, true, ["ledger-event:", "journal:"]),
+            new("EvidenceAccepted", "EvidenceAccepted", 1, true, ["report-pack:", "evidence:"]),
+            new("DismissedFalsePositive", "DismissedFalsePositive", 1, true),
+            new("LegacyResolved", "LegacyResolved", 1, true)
+        ]);
+
+    public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+        => Task.FromResult(CaseTaxonomy);
+
     public FakeWorkstationReconciliationApiClient(
         IEnumerable<ReconciliationBreakQueueItem>? breakQueueItems = null,
         IEnumerable<ReconciliationRunDetail>? runDetails = null,
@@ -97,6 +123,7 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
 
         var updated = item with
         {
+            Version = item.Version + 1,
             Status = ReconciliationBreakQueueStatus.InReview,
             AssignedTo = request.AssignedTo,
             LastUpdatedAt = DateTimeOffset.UtcNow,
@@ -117,9 +144,19 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
             return Task.FromResult(new WorkstationReconciliationActionResult(false, "Break was not found.", null));
         }
 
+        ResolveRequests.Add(request);
+        if (request.ExpectedVersion.HasValue && request.ExpectedVersion != item.Version)
+        {
+            return Task.FromResult(new WorkstationReconciliationActionResult(
+                false, "Case version conflict. Review the latest case before confirming.", item));
+        }
+
         var updated = item with
         {
+            Version = item.Version + 1,
             Status = request.Status,
+            RootCauseCode = request.RootCauseCode,
+            ResolutionCode = request.ResolutionCode,
             LastUpdatedAt = DateTimeOffset.UtcNow,
             ResolvedBy = request.ResolvedBy,
             ResolvedAt = DateTimeOffset.UtcNow,

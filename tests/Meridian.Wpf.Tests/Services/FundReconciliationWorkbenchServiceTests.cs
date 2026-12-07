@@ -112,6 +112,66 @@ public sealed class FundReconciliationWorkbenchServiceTests
         snapshot.BreakQueueReadAvailable.Should().BeFalse();
         snapshot.CalibrationReadAvailable.Should().BeFalse();
         snapshot.InReviewBreakCount.Should().Be(0);
+        snapshot.CaseTaxonomy.Should().BeNull("resolve codes are not invented when the server is unreachable");
+    }
+
+    // reconciliation-001: the desktop sends the case version the operator reviewed, so the server runs
+    // its guarded casework checks; resolve carries the governed codes and evidence, dismiss carries
+    // neither and needs no independent approval.
+    [Fact]
+    public async Task ResolveAndDismiss_SendTheReviewedVersion_AndOnlyResolveCarriesTheGovernedDecision()
+    {
+        var start = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        ReconciliationBreakQueueItem Break(string breakId, long version)
+            => new(breakId, "run-fund-ops", "Statement", ReconciliationBreakCategory.CashMismatch,
+                ReconciliationBreakQueueStatus.InReview, 10m, "Cash variance", "ops-1", start, start, Version: version)
+            { FundProfileId = "alpha-fund" };
+        var apiClient = new FakeWorkstationReconciliationApiClient([Break("break-resolve", 7), Break("break-dismiss", 4)]);
+        var context = await CreateContextAsync(apiClient);
+
+        var snapshot = await context.Service.GetSnapshotAsync("alpha-fund");
+        snapshot.CaseTaxonomy.Should().BeSameAs(FakeWorkstationReconciliationApiClient.DefaultCaseTaxonomy);
+        var toResolve = snapshot.BreakQueueItems.Single(row => row.BreakId == "break-resolve");
+        var toDismiss = snapshot.BreakQueueItems.Single(row => row.BreakId == "break-dismiss");
+        toResolve.Version.Should().Be(7);
+        toDismiss.Version.Should().Be(4);
+
+        (await context.Service.ResolveAsync(toResolve, "ops-1", "Bank fee booked.",
+            new FundReconciliationResolutionDecision("BrokerCashTiming", "LedgerAdjusted", " journal:JE-1042 "))).Success.Should().BeTrue();
+        (await context.Service.DismissAsync(toDismiss, "ops-1", "Duplicate statement line.")).Success.Should().BeTrue();
+
+        apiClient.ResolveRequests.Should().HaveCount(2);
+        var resolve = apiClient.ResolveRequests[0];
+        resolve.Status.Should().Be(ReconciliationBreakQueueStatus.Resolved);
+        resolve.ExpectedVersion.Should().Be(7);
+        resolve.RootCauseCode.Should().Be("BrokerCashTiming");
+        resolve.ResolutionCode.Should().Be("LedgerAdjusted");
+        resolve.ResolutionNote.Should().Be("Bank fee booked. Evidence: journal:JE-1042");
+        resolve.OperatorRationale.Should().Be("Bank fee booked.");
+
+        var dismiss = apiClient.ResolveRequests[1];
+        dismiss.Status.Should().Be(ReconciliationBreakQueueStatus.Dismissed);
+        dismiss.ExpectedVersion.Should().Be(4);
+        dismiss.RootCauseCode.Should().BeNull("the server records DismissedFalsePositive for a dismissal");
+        dismiss.ResolutionCode.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dismiss_FromAStaleView_IsRefusedAsAVersionConflict()
+    {
+        var start = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        var item = new ReconciliationBreakQueueItem("break-stale", "run-fund-ops", "Statement",
+            ReconciliationBreakCategory.CashMismatch, ReconciliationBreakQueueStatus.InReview, 10m,
+            "Cash variance", "ops-1", start, start, Version: 3) { FundProfileId = "alpha-fund" };
+        var apiClient = new FakeWorkstationReconciliationApiClient([item]);
+        var context = await CreateContextAsync(apiClient);
+        var row = (await context.Service.GetSnapshotAsync("alpha-fund")).BreakQueueItems.Single();
+        var staleRow = row with { Version = 2 };
+
+        var result = await context.Service.DismissAsync(staleRow, "ops-1", "Duplicate statement line.");
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("version conflict");
     }
 
     [Fact]
@@ -816,6 +876,9 @@ public sealed class FundReconciliationWorkbenchServiceTests
             ResolveReconciliationBreakRequest request,
             CancellationToken ct = default)
             => Task.FromException<WorkstationReconciliationActionResult>(new InvalidOperationException("Workstation API is offline."));
+
+        public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+            => Task.FromException<ReconciliationTaxonomySnapshot?>(new InvalidOperationException("Workstation API is offline."));
     }
 
     private sealed record WorkbenchContext(
