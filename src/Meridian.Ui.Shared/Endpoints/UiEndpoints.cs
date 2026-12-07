@@ -171,6 +171,7 @@ public static class UiEndpoints
         app.MapExternalGlPostingEndpoints(jsonOptions);
         app.MapOnboardingEndpoints(jsonOptions);
         app.MapPortfolioImportEndpoints();
+        app.MapHoldingsMigrationEndpoints();
 
         app.MapStorageEndpoints(jsonOptions);
         app.MapStorageQualityEndpoints(jsonOptions);
