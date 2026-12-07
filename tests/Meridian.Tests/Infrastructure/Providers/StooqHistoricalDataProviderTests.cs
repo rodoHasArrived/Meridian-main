@@ -190,6 +190,26 @@ public sealed class StooqHistoricalDataProviderTests
         rateLimitInfo.RetryAfter!.Value.Should().BeCloseTo(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetDailyBarsAsync_PartialHttpResponse_RejectsUnverifiedCoverage(bool contentRangeOnly)
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = CsvResponse(EodCsvResponse);
+            if (contentRangeOnly)
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 9, 20);
+            else
+                response.StatusCode = HttpStatusCode.PartialContent;
+            return response;
+        });
+        using var provider = new StooqHistoricalDataProvider(new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetDailyBarsAsync("AAPL", null, null))
+            .Should().ThrowAsync<DataProviderException>();
+    }
+
     [Fact]
     public async Task GetDailyBarsAsync_AfterDispose_ThrowsWithoutHttpCall()
     {
