@@ -1,11 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
+import { getReportRunReview, getRetainedReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
 import { ReportReviewPanel } from "@/screens/report-review-panel";
 import { renderWithRouter } from "@/test/render";
 
-vi.mock("@/lib/report-run-review-api", () => ({ getReportRunReview: vi.fn() }));
+vi.mock("@/lib/report-run-review-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/report-run-review-api")>()),
+  getReportRunReview: vi.fn(),
+  getRetainedReportRunReview: vi.fn()
+}));
 const review: ReportRunReview = {
   reviewId: "a".repeat(64), runId: "current", version: 3, snapshotHash: "b".repeat(64),
   periodId: "may", currency: "USD", accountingBasis: "Gaap", baselineRunId: "approved", baselineVersion: 8,
@@ -27,7 +31,7 @@ describe("ReportReviewPanel", () => {
     expect(screen.getByText("0.1%")).toBeInTheDocument();
     expect(screen.getByText("Materiality not assessed")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open prior approved run" })).toHaveAttribute("href", "/reporting/runs/detail?runId=approved");
-    expect(screen.getByText("Current retained version 3")).toBeVisible();
+    expect(screen.getByText("Reviewed run version 3")).toBeVisible();
     const identities = screen.getByText("Comparison identifiers", { exact: true }).closest("details")!;
     expect(identities).not.toHaveAttribute("open");
     expect(identities).toHaveTextContent(review.reviewId);
