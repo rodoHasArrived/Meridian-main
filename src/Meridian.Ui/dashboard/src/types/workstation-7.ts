@@ -1197,6 +1197,20 @@ export interface BackfillQuotaEstimate {
   dailyBackfillAllowance?: number | null;
   observedDailyRemaining?: number | null;
   dailyResetAt?: string | null;
+  queuedCommitment?: BackfillQuotaCommitment | null;
+}
+
+/** Allowance committed by outstanding workstation jobs for the same provider in one UTC day. Estimates, not provider-confirmed usage. */
+export interface BackfillQuotaCommitment {
+  period: string;
+  outstandingJobCount: number;
+  runningJobCount: number;
+  committedUnits: number;
+  unestimatedJobCount: number;
+  dailyRemainingAfterCommitments: number | null;
+  enforced: boolean;
+  wouldBeRefused: boolean;
+  basis: string;
 }
 
 export interface BackfillQuotaReceipt {
