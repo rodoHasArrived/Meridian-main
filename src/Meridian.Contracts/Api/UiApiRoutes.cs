@@ -980,6 +980,7 @@ public static class UiApiRoutes
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";
     public const string ReconciliationCashTransfers = "/api/workstation/reconciliation/cash-transfers";
+    public const string ReconciliationCashTransferCases = "/api/workstation/reconciliation/cash-transfers/cases";
     public const string ReconciliationOpenCases = "/api/workstation/reconciliation/cases";
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";

@@ -127,3 +127,38 @@ public sealed record CashTransferAccountCoverageDto(
     string? MovementSource = null,
     int MovementCount = default,
     int DeclaredTransferCount = default);
+
+/// <summary>
+/// An operator's request to raise reconciliation cases for traced transfers they have chosen.
+/// The transfers are named by key only; the server traces them again and reads every amount from
+/// its own evidence.
+/// </summary>
+public sealed record CashTransferCaseRequestDto(
+    DateOnly AsOfDate = default,
+    IReadOnlyList<string> TransferKeys = default!,
+    int? WindowDays = null,
+    int? LookbackDays = null);
+
+/// <summary>What happened to one requested transfer.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CashTransferCaseOutcome>))]
+public enum CashTransferCaseOutcome
+{
+    /// <summary>A new case was added to the reconciliation queue.</summary>
+    Created = 0,
+
+    /// <summary>A case for this transfer already exists; nothing was added.</summary>
+    AlreadyRaised = 1,
+
+    /// <summary>No case was raised; <see cref="CashTransferCaseResultItemDto.Reason"/> says why.</summary>
+    NotRaised = 2
+}
+
+public sealed record CashTransferCaseResultItemDto(
+    string TransferKey = default!,
+    CashTransferCaseOutcome Outcome = default,
+    string? BreakId = null,
+    string? Reason = null);
+
+public sealed record CashTransferCaseResultDto(
+    DateOnly AsOfDate = default,
+    IReadOnlyList<CashTransferCaseResultItemDto> Cases = default!);

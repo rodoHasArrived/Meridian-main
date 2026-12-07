@@ -213,6 +213,21 @@ public static class CashTransferTracer
             .Select(static (movement, index) => new Leg(index, movement))
             .ToArray();
 
+        // A leg's key must not change when unrelated movements arrive, because a reconciliation
+        // case can be raised against it. A leg with an institution id is keyed by that id; one
+        // without is keyed by its position among identical movements on the same account and day.
+        var occurrences = new Dictionary<(Guid, DateOnly, decimal, string?), int>();
+        foreach (var leg in legs)
+        {
+            if (leg.Movement.ExternalId is not null)
+                continue;
+
+            var content = Content(leg.Movement);
+            occurrences.TryGetValue(content, out var seenSoFar);
+            leg.Occurrence = seenSoFar + 1;
+            occurrences[content] = leg.Occurrence;
+        }
+
         var pairs = new List<(Leg Out, Leg In, bool Sequenced)>();
         var ambiguous = new List<(Leg Leg, int Candidates)>();
         var settled = new HashSet<int>();
@@ -611,7 +626,7 @@ public static class CashTransferTracer
     private static string LegKey(Leg leg)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"{leg.Movement.FundAccountId:N}:{leg.Movement.BookingDate:yyyyMMdd}:{leg.Movement.Amount}:{leg.Movement.ExternalId ?? $"#{leg.Index}"}");
+            $"{leg.Movement.FundAccountId:N}:{leg.Movement.BookingDate:yyyyMMdd}:{leg.Movement.Amount}:{leg.Movement.ExternalId ?? $"#{leg.Occurrence}"}");
 
     private static string SourceLabel(CashMovementSource source)
         => source switch
@@ -636,5 +651,8 @@ public static class CashTransferTracer
     private static string Plural(int count, string noun)
         => string.Create(CultureInfo.InvariantCulture, $"{count} {noun}{(count == 1 ? string.Empty : "s")}");
 
-    private sealed record Leg(int Index, CashMovementObservation Movement);
+    private sealed record Leg(int Index, CashMovementObservation Movement)
+    {
+        public int Occurrence { get; set; }
+    }
 }
