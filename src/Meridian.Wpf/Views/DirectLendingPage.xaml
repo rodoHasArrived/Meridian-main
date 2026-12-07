@@ -469,15 +469,9 @@
                             <Button Grid.Column="1" Content="Refresh list" Command="{Binding RefreshRunsCommand}" Padding="12,4" />
                         </Grid>
                         <TextBlock Text="{Binding RetainedRunsStatusText}" Margin="0,4,0,0" TextWrapping="Wrap" Opacity="0.8" AutomationProperties.Name="Retained runs status" />
-                        <DataGrid ItemsSource="{Binding RetainedRuns}" SelectedItem="{Binding SelectedRetainedRun, Mode=TwoWay}" SelectionMode="Single" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="220" Margin="0,4,0,0" AutomationProperties.Name="Retained cash-flow runs">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Retained" Binding="{Binding Retained}" />
-                                <DataGridTextColumn Header="Request" Binding="{Binding Request}" />
-                                <DataGridTextColumn Header="Events" Binding="{Binding Events}" />
-                                <DataGridTextColumn Header="Net cash" Binding="{Binding NetCash}" />
-                                <DataGridTextColumn Header="Output hash" Binding="{Binding OutputHash}" />
-                            </DataGrid.Columns>
-                        </DataGrid>
+                        <workstation:DenseDataGridControl Table="{Binding RetainedRunsTable}" SelectedItem="{Binding SelectedRetainedRun, Mode=TwoWay}" MaxHeight="220" Margin="0,4,0,0"
+                                                          GridAutomationId="DirectLendingScenarioRetainedRunsGrid"
+                                                          AutomationProperties.Name="Retained cash-flow runs" />
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                             <Button Content="Open selected run" Command="{Binding OpenSelectedRunCommand}" Padding="12,6" Margin="0,0,8,0" />
                             <Button Content="Compare open run with selected" Command="{Binding CompareSelectedRunCommand}" Padding="12,6" />

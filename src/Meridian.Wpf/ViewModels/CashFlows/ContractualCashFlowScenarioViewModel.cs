@@ -132,6 +132,18 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
             "Net cash deltas by date",
             "No net cash differences",
             "Compare two retained runs of this subject to list dated net cash differences.");
+        RetainedRunsTable = new WorkstationTableModel<CashFlowRetainedRunRow>(
+            RetainedRuns,
+            [
+                new("Retained", nameof(CashFlowRetainedRunRow.Retained), 210),
+                new("Request", nameof(CashFlowRetainedRunRow.Request), 320),
+                new("Events", nameof(CashFlowRetainedRunRow.Events), 70),
+                new("Net cash", nameof(CashFlowRetainedRunRow.NetCash), 130),
+                new("Output hash", nameof(CashFlowRetainedRunRow.OutputHash), 160)
+            ],
+            "Retained cash-flow runs",
+            "No retained runs",
+            "Retain a calculated preview to keep a replayable packet; retained runs of this record are listed here.");
         EventsTable = new WorkstationTableModel<CashFlowEventRow>(
             Events,
             [
@@ -191,6 +203,8 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     public IAsyncRelayCommand OpenSelectedRunCommand { get; }
     public IAsyncRelayCommand CompareSelectedRunCommand { get; }
     public ObservableCollection<CashFlowRetainedRunRow> RetainedRuns { get; } = new();
+    /// <summary>Dense-table projection of <see cref="RetainedRuns"/> for the workstation grid control.</summary>
+    public WorkstationTableModel<CashFlowRetainedRunRow> RetainedRunsTable { get; }
     public CashFlowRetainedRunRow? SelectedRetainedRun
     {
         get => _selectedRetainedRun;
