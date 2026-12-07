@@ -176,6 +176,15 @@ public sealed record BacktestRequest(
     public IReadOnlyList<string>? BarSources { get; init; }
 
     /// <summary>
+    /// When set, the run reads only a sealed research working set: before replay the engine checks
+    /// that the working set is active, covers the requested symbols and dates, and that every stored
+    /// partition the run can read is sealed and unchanged, and refuses the run otherwise. The verified
+    /// dataset identity is recorded on the result. <c>null</c> (the default) reads the data root as is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResearchWorkingSetId { get; init; }
+
+    /// <summary>
     /// When set, and the engine has a ledger journal store, every journal the run posts is written
     /// as it happens to an append-only, hash-chained journal under this id (normally the run id),
     /// so the run's books survive a crash and can be re-verified later. Operational only: it does
