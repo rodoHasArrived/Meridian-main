@@ -17,6 +17,7 @@ import { describeBrokerageHouseholdSource, describeBrokerageSessionSource, descr
 import { narrowRowsWithFundScopeContext, useFundScopeNarrowingContext } from "@/lib/operating-scope/fund-scope-context";
 import { useFundAccountScopeSelection } from "@/lib/operating-scope/scope-picker-context";
 import type { AmountPassportReference } from "@/types/amount-passport";
+import { InstrumentSourceAgreement } from "./instrument-dossier.source-agreement";
 import { instrumentCases, instrumentPositions, isLedgerInstrumentId, readInstrumentDossierTab, sameInstrument, type InstrumentPositionRow } from "./instrument-dossier.view-model";
 import type { AccountingWorkspaceResponse, BrokerageHouseholdPortfolio, LedgerBook, LedgerPeriod, LedgerPostedJournalEntry, LedgerPostedJournalEntryLine, PortfolioWorkspaceResponse, SecurityMasterEntry, TradingWorkspaceResponse } from "@/types";
 
@@ -81,13 +82,14 @@ export function InstrumentDossierScreen({ portfolio, trading, accounting, broker
     </header>
     {record ? <RecordIdentitySpine record={record} context={recordContext} /> : null}
     <p className="text-sm text-muted-foreground">{accountId ? `Account ${accountId}` : "All loaded authorized accounts"} · {periodId ? `Period ${periodId}` : "No ledger period selected"}. Source quantities and values are shown per account without combining currencies or positions.</p>
-    <Tabs value={tab} onValueChange={changeTab} tabs={[{ id: "reference", label: "Reference" }, { id: "positions", label: "Positions" }, { id: "ledger", label: "Ledger lines" }, { id: "cases", label: "Cases" }]}>
+    <Tabs value={tab} onValueChange={changeTab} tabs={[{ id: "reference", label: "Reference" }, { id: "positions", label: "Positions" }, { id: "sources", label: "Source agreement" }, { id: "ledger", label: "Ledger lines" }, { id: "cases", label: "Cases" }]}>
       <TabPanel>{tab === "reference" ? <AssetDetailPanel securityId={id} embedded /> : null}</TabPanel>
       <TabPanel><Card><CardHeader><h2 className="card-title font-semibold">Positions by account</h2><CardDescription>Only retained Security Master identities establish an association.</CardDescription></CardHeader><CardContent>
         {positionState.unlinkedCount > 0 ? <p className="mb-3 text-sm text-muted-foreground">{positionState.unlinkedCount} loaded position(s) have no retained instrument identity and are excluded from this dossier.</p> : null}
         {(brokeragePortfolio ? brokerageScope.note : liveScope.note) ? <p className="mb-3 text-sm text-muted-foreground">{brokeragePortfolio ? brokerageScope.note : liveScope.note}</p> : null}
         {!portfolio && !trading && !brokeragePortfolio ? <p>Position sources are unavailable.</p> : positionState.rows.length === 0 ? <p>No identity-linked positions were found in the loaded authorized accounts.</p> : <InstrumentPositionsTable rows={positionState.rows} source={positionSource} observedAt={brokeragePortfolio?.asOf} sourceKey={JSON.stringify([id, accountId, fundScope?.entityId, fundScope?.fundId])} />}
       </CardContent></Card></TabPanel>
+      <TabPanel>{tab === "sources" ? <InstrumentSourceAgreement entry={entry} /> : null}</TabPanel>
       <TabPanel>{tab === "ledger" ? <InstrumentLedger instrumentId={id} /> : null}</TabPanel>
       <TabPanel><Card><CardHeader><h2 className="card-title font-semibold">Reconciliation cases</h2><CardDescription>Cases require explicit instrument lineage and retain their own accounting scope.</CardDescription></CardHeader><CardContent>
         {!accounting ? <p>Reconciliation source is unavailable.</p> : cases.length === 0 ? <p>No cases with retained instrument lineage were found in the loaded scope. Symbol-only and unlinked cases are not assigned to this instrument.</p> : <ul className="space-y-2">{cases.map((item) => {

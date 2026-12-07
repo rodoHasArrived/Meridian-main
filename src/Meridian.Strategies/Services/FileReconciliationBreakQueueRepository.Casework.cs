@@ -1390,7 +1390,23 @@ public partial class ReconciliationBreakQueueRepository
         "LedgerClassification",
         "AccrualTiming",
         "CorporateActionTiming",
-        "DismissedFalsePositive"
+        "DismissedFalsePositive",
+        // reconciliation-005: taxonomy version 2.
+        "DuplicateSourceRecord",
+        "FxRateSource",
+        "TradeBookingError",
+        "PricingSource",
+        "CounterpartyError"
+    };
+
+    // Root causes added in taxonomy version 2; every other code dates from version 1.
+    private static readonly HashSet<string> RootCauseCodesAddedInVersion2 = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DuplicateSourceRecord",
+        "FxRateSource",
+        "TradeBookingError",
+        "PricingSource",
+        "CounterpartyError"
     };
 
     private static readonly HashSet<string> ResolutionCodes = new(StringComparer.OrdinalIgnoreCase)
@@ -1414,8 +1430,9 @@ public partial class ReconciliationBreakQueueRepository
     };
 
     public static ReconciliationTaxonomySnapshot Taxonomy { get; } = new(
-        Version: 1,
-        RootCauses: RootCauseCodes.Select(code => new ReconciliationTaxonomyValue(code, code, 1, true)).ToArray(),
+        Version: 2,
+        RootCauses: RootCauseCodes.Select(code => new ReconciliationTaxonomyValue(
+            code, code, RootCauseCodesAddedInVersion2.Contains(code) ? 2 : 1, true)).ToArray(),
         ResolutionCodes: ResolutionCodes.Select(code => new ReconciliationTaxonomyValue(
             code,
             code,
@@ -1775,6 +1792,36 @@ public partial class ReconciliationBreakQueueRepository
         };
     }
 
+
+    // reconciliation-003: SLA state and age band were stamped only when a case was written, so a quiet
+    // case kept the posture of its last write and never showed a breach. Reads of an active case
+    // project the discrete SLA fields to the read time. Nothing is persisted and the version is
+    // unchanged, so this cannot conflict with a guarded command; the next mutation still stamps and
+    // audits the transition. Two reads agree unless a threshold was crossed between them: the breach
+    // time is the retained one or else the due time, and the continuous BusinessAgeHours and Score
+    // keep their last-written values.
+    private ReconciliationBreakQueueItem ProjectCurrentSla(ReconciliationBreakQueueItem item, DateTimeOffset now)
+    {
+        if (item.Status is not (ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview))
+            return item;
+
+        var policy = _slaPolicyProvider?.ResolvePolicy(item) ?? ReconciliationSlaCalculator.DefaultPolicyFor(item);
+        var sla = ReconciliationSlaCalculator.Compute(item, policy, now, _slaCalendarResolver);
+        if (sla.State == ReconciliationCaseSlaState.Stopped)
+            return item;
+
+        var breached = sla.State == ReconciliationCaseSlaState.Breached;
+        return item with
+        {
+            SlaPolicyId = sla.PolicyId,
+            SlaDueAt = sla.DueAt,
+            SlaWarningAt = sla.WarningAt,
+            SlaBreachedAt = breached ? item.SlaBreachedAt ?? sla.DueAt : item.SlaBreachedAt,
+            SlaBreached = breached,
+            SlaState = sla.State,
+            AgeBand = sla.AgeBand
+        };
+    }
 
     private static bool HasSlaChanged(ReconciliationBreakQueueItem before, ReconciliationBreakQueueItem after)
         => before.SlaState != after.SlaState ||

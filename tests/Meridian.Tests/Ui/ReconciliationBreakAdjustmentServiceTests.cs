@@ -110,10 +110,14 @@ public sealed class ReconciliationBreakAdjustmentServiceTests : IDisposable
 
     [Theory]
     [InlineData(ManualJournalEntryStatusDto.Draft, true)]
+    [InlineData(ManualJournalEntryStatusDto.NeedsFix, true)]
     [InlineData(ManualJournalEntryStatusDto.Submitted, true)]
     [InlineData(ManualJournalEntryStatusDto.Approved, true)]
     [InlineData(ManualJournalEntryStatusDto.Posted, false)]
     [InlineData(ManualJournalEntryStatusDto.Rejected, false)]
+    [InlineData(ManualJournalEntryStatusDto.Reversed, false)]
+    [InlineData(ManualJournalEntryStatusDto.Rebooked, false)]
+    [InlineData(ManualJournalEntryStatusDto.CloseLocked, false)]
     public async Task ResolutionBlocker_HoldsBreakUntilAdjustmentPostsOrIsRejected(
         ManualJournalEntryStatusDto journalStatus, bool blocked)
     {
@@ -127,6 +131,27 @@ public sealed class ReconciliationBreakAdjustmentServiceTests : IDisposable
             blocker.Should().Contain(journalStatus.ToString()).And.Contain("post it or reject it");
         else
             blocker.Should().BeNull();
+    }
+
+    // test-gap-F002: a link the service cannot read, or a journal it cannot find, holds the break
+    // rather than letting it resolve as if no adjustment existed.
+    [Fact]
+    public async Task ResolutionBlocker_HoldsBreakWhoseAdjustmentLinkIsUnreadable()
+    {
+        var item = await SeedBreakAsync("brk-8", variance: 5m);
+        var withBadLink = item with { EvidenceLinks = [$"{ReconciliationBreakAdjustmentService.JournalLinkScheme}{Fund}/not-a-guid"] };
+
+        (await _service.GetResolutionBlockerAsync(withBadLink)).Should().Contain("unreadable adjusting-journal link");
+    }
+
+    [Fact]
+    public async Task ResolutionBlocker_HoldsBreakWhoseLinkedJournalIsMissing()
+    {
+        var item = await SeedBreakAsync("brk-9", variance: 5m);
+        var missing = Guid.Parse("99999999-9999-9999-9999-999999999999");
+        var withMissing = item with { EvidenceLinks = [ReconciliationBreakAdjustmentService.BuildJournalLink(Fund, missing)] };
+
+        (await _service.GetResolutionBlockerAsync(withMissing)).Should().Contain("could not be found");
     }
 
     [Fact]

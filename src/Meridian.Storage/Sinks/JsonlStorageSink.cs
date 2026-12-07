@@ -9,6 +9,7 @@ using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
@@ -1150,17 +1151,31 @@ public sealed class JsonlStorageSink : IStorageSink
                 var files = Directory.Exists(_root)
                     ? Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)
                         .Where(f => _extensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+                        // The data root also holds fills, ledgers and audit trails as .jsonl;
+                        // market-data retention never reaches into those stores.
+                        .Where(f => MarketDataRetentionScope.IsEligible(_root, f))
                         .Select(path => new FileInfo(path))
                         .ToList()
                     : new List<FileInfo>();
+
+                var deletedFiles = 0;
+                long deletedBytes = 0;
 
                 if (_retentionDays is not null)
                 {
                     var cutoff = DateTime.UtcNow.AddDays(-_retentionDays.Value);
                     foreach (var f in files.Where(f => f.LastWriteTimeUtc < cutoff))
                     {
-                        TryDelete(f);
+                        var bytes = RetainedBytes(f);
+                        if (TryDelete(f))
+                        {
+                            deletedFiles++;
+                            deletedBytes += bytes;
+                        }
                     }
+
+                    // Files already removed by age must not count against the size budget below.
+                    files = files.Where(f => { f.Refresh(); return f.Exists; }).ToList();
                 }
 
                 if (_maxBytes is not null)
@@ -1178,8 +1193,25 @@ public sealed class JsonlStorageSink : IStorageSink
                         var target = ordered[idx++];
                         var bytes = RetainedBytes(target);
                         if (TryDelete(target))
+                        {
                             total -= bytes;
+                            deletedFiles++;
+                            deletedBytes += bytes;
+                        }
                     }
+                }
+
+                // Without this an operator cannot tell data that retention removed from data that
+                // never arrived (data-pipeline-012).
+                if (deletedFiles > 0)
+                {
+                    _logger.LogInformation(
+                        "Retention removed {DeletedFiles} market-data files ({DeletedBytes} bytes) under {RootPath}. RetentionDays={RetentionDays}, MaxBytes={MaxBytes}",
+                        deletedFiles,
+                        deletedBytes,
+                        _root,
+                        _retentionDays,
+                        _maxBytes);
                 }
             }
             catch (Exception ex)

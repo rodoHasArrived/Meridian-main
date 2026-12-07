@@ -845,6 +845,8 @@ public sealed partial class WorkstationEndpointsTests
         summary.AutoMatchRate.Should().BeInRange(0m, 1m);
         summary.T0ClosureRate.Should().BeInRange(0m, 1m);
         summary.BreakCountAlertThreshold.Should().BeGreaterThan(0);
+        summary.RootCauses.Sum(row => row.CaseCount).Should().Be(summary.TotalBreakCount,
+            "every case is counted under its root cause or Unassigned");
     }
 
     [Fact]

@@ -157,7 +157,9 @@ public static class ProviderCapabilityDescriptorCatalog
     public static IReadOnlyList<ProviderAdapterFamilyExclusion> ExcludedAdapterFamilies { get; } =
     [
         new("Core", "Shared provider primitives and orchestration, not a vendor adapter family."),
+        new("Ecb", "Reference-rate publisher implementing the Contracts reference FX fixing port, not market-data provider capabilities."),
         new("Failover", "Composite streaming orchestration over catalogued providers, not an independent provider family."),
+        new("NewYorkFed", "Reference-rate publisher implementing the Contracts rate observation port, not market-data provider capabilities."),
         new("Plaid", "Runtime financial-connectivity adapters implement Plaid-specific Contracts ports, not market-data provider capabilities."),
         new("Templates", "Copy-only provider and brokerage scaffolds are not runtime registrations."),
         new("TradeStation", "Mapper-only brokerage assets; no concrete shared-contract runtime adapter exists."),

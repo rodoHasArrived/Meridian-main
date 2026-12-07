@@ -411,79 +411,8 @@ public sealed partial class ProviderLedgerReconciliationService
 
         if (providerProjection?.Balance is not null && internalSnapshot is not null)
         {
-            AddAmountCheck(
-                runId,
-                lifecycle,
-                checks,
-                breaks,
-                "cash-balance",
-                "Cash balance",
-                ReconciliationBreakCategory.CashMismatch,
-                "CASH_BALANCE_MISMATCH",
-                internalSnapshot.CashBalance,
-                providerProjection.Balance.Cash,
-                tolerance,
-                ReconciliationBreakSeverity.High,
-                "internal-ledger",
-                "provider-sync");
-
-            if (internalSnapshot.SecuritiesMarketValue is null)
-            {
-                AddBreak(
-                    runId,
-                    lifecycle,
-                    checks,
-                    breaks,
-                    "securities-market-value",
-                    "Securities market value",
-                    ProviderLedgerReconciliationCheckStatusDto.Blocked,
-                    "INTERNAL_SECURITIES_VALUE_MISSING",
-                    ReconciliationBreakCategory.MissingLedgerCoverage,
-                    ReconciliationBreakSeverity.High,
-                    "internal-ledger",
-                    "provider-sync",
-                    null,
-                    providerProjection.Positions.Sum(static position => position.MarketValue),
-                    "Internal account snapshot does not include securities market value.");
-            }
-            else
-            {
-                AddAmountCheck(
-                    runId,
-                    lifecycle,
-                    checks,
-                    breaks,
-                    "securities-market-value",
-                    "Securities market value",
-                    ReconciliationBreakCategory.AmountMismatch,
-                    "SECURITIES_MARKET_VALUE_MISMATCH",
-                    internalSnapshot.SecuritiesMarketValue.Value,
-                    providerProjection.Positions.Sum(static position => position.MarketValue),
-                    tolerance,
-                    ReconciliationBreakSeverity.High,
-                    "internal-ledger",
-                    "provider-sync");
-            }
-
-            var internalEquity = internalSnapshot.CashBalance
-                + (internalSnapshot.SecuritiesMarketValue ?? 0m)
-                + (internalSnapshot.AccruedInterest ?? 0m)
-                + (internalSnapshot.PendingSettlement ?? 0m);
-            AddAmountCheck(
-                runId,
-                lifecycle,
-                checks,
-                breaks,
-                "total-equity",
-                "Total equity",
-                ReconciliationBreakCategory.AmountMismatch,
-                "TOTAL_EQUITY_MISMATCH",
-                internalEquity,
-                providerProjection.Balance.Equity,
-                tolerance,
-                ReconciliationBreakSeverity.High,
-                "internal-ledger",
-                "provider-sync");
+            AddBalanceAmountChecks(runId, lifecycle, checks, breaks, internalSnapshot, providerProjection.Balance,
+                providerProjection.Positions, tolerance);
         }
         else if (providerProjection is not null && providerProjection.Balance is null)
         {

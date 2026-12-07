@@ -51,6 +51,40 @@ public sealed class BondWorkspaceSnapshotStore(string dataRoot)
         catch (JsonException ex) { throw new InvalidDataException("Retained workflow payload is corrupt.", ex); }
     }
 
+    /// <summary>
+    /// Every retained snapshot of <paramref name="kind"/> for the exact owner scope, with its identity.
+    /// Each envelope is verified against its owner, kind and content hash before it is returned.
+    /// </summary>
+    public async Task<IReadOnlyList<(string Id, T Value)>> ListAsync<T>(AccountCashForecastScopeDto scope, string kind,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (new[] { scope.TenantId, scope.CompanyId, scope.AccountId, scope.BookId, scope.BaseCurrency, kind }.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Exact workflow owner scope and kind are required.");
+        var directory = Path.Combine(_root, Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(scope)));
+        if (!Directory.Exists(directory))
+            return [];
+        var rows = new List<(string Id, T Value)>();
+        foreach (var path in Directory.EnumerateFiles(directory, "*.json").Order(StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            Envelope? envelope;
+            try
+            {
+                await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                envelope = await JsonSerializer.DeserializeAsync<Envelope>(file, cancellationToken: ct).ConfigureAwait(false);
+            }
+            catch (JsonException ex) { throw new InvalidDataException("Retained workflow history is corrupt.", ex); }
+            if (envelope is null || envelope.Kind != kind)
+                continue;
+            var verified = await ReadEnvelopeAsync(SnapshotPath(scope, kind, envelope.Id), scope, kind, envelope.Id, ct).ConfigureAwait(false);
+            try
+            { rows.Add((verified.Id, JsonSerializer.Deserialize<T>(verified.Payload) ?? throw new InvalidDataException("Retained workflow payload is empty."))); }
+            catch (JsonException ex) { throw new InvalidDataException("Retained workflow payload is corrupt.", ex); }
+        }
+        return rows;
+    }
+
     private string SnapshotPath(AccountCashForecastScopeDto scope, string kind, string id)
     {
         ArgumentNullException.ThrowIfNull(scope);

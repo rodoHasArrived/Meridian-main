@@ -168,7 +168,9 @@ and a pull request targeting `main`.
 
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
-Production Certification, including pull requests and merge groups.
+Production Certification, including pull requests and merge groups. Rehearse its suites locally
+against an isolated loopback PostgreSQL with `python3 build/python/cli/buildctl.py integration-env
+run` ([guide](../development/local-integration-gate.md)); the hosted gate stays authoritative.
 
 Eligible PRs use the [hosted repair bot](generated-merge-recovery.md#hosted-pr-repair) for routine
 workstation, contract-manifest, and documentation regeneration in one commit. Commit authored
@@ -583,6 +585,7 @@ Focused engineering references:
 
 - [C#/TypeScript Contract Parity](contract-type-parity.md) *(registry-driven structural parity gate and exemption ratchet)*
 - [Financial Values and Amount Passports](financial-value-pattern.md) *(browser `FinancialValue` entry point and scoped Amount passports)*
+- [Financial Numerical Contracts](financial-numerical-contracts.md) *(currency minor-unit rounding, percent-of-par cost factor, cross-currency reconciliation refusal, imported return parsing)*
 - [Archive Compression and Replay Safety](archive-compression-replay-safety.md) *(recoverable `.jsonl` → `.jsonl.gz` publication protocol)*
 
 Supporting and historical sources:

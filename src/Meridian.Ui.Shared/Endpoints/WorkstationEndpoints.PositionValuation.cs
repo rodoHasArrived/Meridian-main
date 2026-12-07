@@ -36,26 +36,35 @@ public static partial class WorkstationEndpoints
     /// P&amp;L and exposure; without one the row keeps the position's own unrealized P&amp;L and shows
     /// no mark or exposure rather than presenting cost as a price.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="mark"/> is a market quote in the position's <see cref="IPosition.MarkQuotation"/>,
+    /// while <see cref="IPosition.AverageCostBasis"/> is money per unit of quantity. The two are put on
+    /// one basis before they are subtracted or multiplied by quantity, and both price columns are shown
+    /// in the market quotation: a face-value bond reads "98.50" against "98.60", not "0.99" against
+    /// "98.60" with $9.76m of phantom unrealized P&amp;L.
+    /// </remarks>
     internal static WorkstationTradingPositionRow BuildTradingPositionRow(IPosition position, decimal? mark)
     {
+        var quotation = position.MarkQuotation;
         var hasMark = mark is > 0m;
-        var effectiveMark = hasMark ? mark!.Value : position.AverageCostBasis;
-        var liveUnrealized = (effectiveMark - position.AverageCostBasis) * position.ExactQuantity * position.ContractMultiplier;
-        var liveExposure = Math.Abs(position.ExactQuantity * effectiveMark * position.ContractMultiplier);
+        var unitMark = hasMark ? PositionPriceQuotations.ToUnitPrice(mark!.Value, quotation) : position.AverageCostBasis;
+        var liveUnrealized = (unitMark - position.AverageCostBasis) * position.ExactQuantity * position.ContractMultiplier;
+        var liveExposure = Math.Abs(position.ExactQuantity * unitMark * position.ContractMultiplier);
         var unrealized = hasMark ? liveUnrealized : position.UnrealizedPnl;
+        var averageQuote = PositionPriceQuotations.ToQuote(position.AverageCostBasis, quotation);
 
         return new WorkstationTradingPositionRow(
             PositionKey: position.Symbol,
             Symbol: position.Symbol,
             Side: position.ExactQuantity >= 0 ? "Long" : "Short",
             Quantity: Math.Abs(position.ExactQuantity).ToString(CultureInfo.InvariantCulture),
-            AveragePrice: position.AverageCostBasis.ToString("F2", CultureInfo.InvariantCulture),
-            MarkPrice: hasMark ? effectiveMark.ToString("F2", CultureInfo.InvariantCulture) : "—",
+            AveragePrice: averageQuote.ToString("F2", CultureInfo.InvariantCulture),
+            MarkPrice: hasMark ? mark!.Value.ToString("F2", CultureInfo.InvariantCulture) : "—",
             DayPnl: "—",
             UnrealizedPnl: FormatCurrency(unrealized),
             Exposure: hasMark ? FormatCurrency(liveExposure) : "—",
-            AveragePriceExact: position.AverageCostBasis.ToString(CultureInfo.InvariantCulture),
-            MarkPriceExact: hasMark ? effectiveMark.ToString(CultureInfo.InvariantCulture) : null,
+            AveragePriceExact: averageQuote.ToString(CultureInfo.InvariantCulture),
+            MarkPriceExact: hasMark ? mark!.Value.ToString(CultureInfo.InvariantCulture) : null,
             UnrealizedPnlExact: unrealized.ToString(CultureInfo.InvariantCulture),
             ExposureExact: hasMark ? liveExposure.ToString(CultureInfo.InvariantCulture) : null);
     }
@@ -74,7 +83,10 @@ public static partial class WorkstationEndpoints
         foreach (var position in positions)
         {
             var mark = resolveMark(position.Symbol);
-            var price = mark is > 0m ? mark.Value : position.AverageCostBasis;
+            // The resolved mark is a market quote; cost is already money per unit of quantity.
+            var price = mark is > 0m
+                ? PositionPriceQuotations.ToUnitPrice(mark.Value, position.MarkQuotation)
+                : position.AverageCostBasis;
             var value = position.ExactQuantity * price * position.ContractMultiplier;
             gross += Math.Abs(value);
             net += value;
