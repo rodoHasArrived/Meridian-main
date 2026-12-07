@@ -1508,7 +1508,12 @@ def cmd_test(args: argparse.Namespace) -> int:
             test_command.extend(["--filter", getattr(args, "filter")])
         if getattr(args, "settings", None):
             test_command.extend(["--settings", getattr(args, "settings")])
-        for logger in getattr(args, "logger", None) or ["console;verbosity=normal"]:
+        loggers = list(getattr(args, "logger", None) or ["console;verbosity=normal"])
+        if not any(logger.split(";", 1)[0].strip().lower() == "trx" for logger in loggers):
+            # A TRX file lets the run report what was skipped and why (see gated_tests.summarize_trx).
+            from gated_tests import SUMMARY_TRX
+            loggers.append(f"trx;LogFileName={SUMMARY_TRX}")
+        for logger in loggers:
             test_command.extend(["--logger", logger])
         for collector in getattr(args, "collect", []) or []:
             test_command.extend(["--collect", collector])
@@ -1523,10 +1528,19 @@ def cmd_test(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
         status = "passed" if test_code == 0 else "failed"
+        test_results = None
+        try:
+            from gated_tests import render_trx_summary, summarize_trx
+            test_results = summarize_trx(results_directory)
+            if test_results:
+                print("\n".join(render_trx_summary(test_results)))
+        except (OSError, ValueError, ImportError) as exc:
+            print(f"WARN: could not summarize TRX results: {exc}", file=sys.stderr)
         finish_run(
             status=status,
             exitCode=test_code,
             resultsDirectory=str(results_directory),
+            testResults=test_results,
         )
         print(f"Validation run artifact: {run_path}")
         return test_code
@@ -2135,12 +2149,14 @@ def build_parser() -> argparse.ArgumentParser:
     from fixture_index import add_parser as add_fixtures_parser
     from push_readiness import add_parser as add_push_readiness_parser
     from integration_env import add_parser as add_integration_env_parser
+    from gated_tests import add_parser as add_gated_tests_parser
     add_environment_parser(sub)
     add_integration_env_parser(sub)
     add_push_readiness_parser(sub)
     add_validation_metrics_parser(sub)
     add_dev_db_parser(sub)
     add_fixtures_parser(sub)
+    add_gated_tests_parser(sub)
 
     return parser
 
@@ -2200,6 +2216,9 @@ def main() -> int:
     if args.command == "defects":
         from fixture_index import cmd_defects
         return cmd_defects(args, REPO_ROOT)
+    if args.command == "gated-tests":
+        from gated_tests import cmd_gated_tests
+        return cmd_gated_tests(args, REPO_ROOT)
     handler = _COMMANDS.get(args.command)
     if handler is None:
         print(f"Unknown command: {args.command}", file=sys.stderr)

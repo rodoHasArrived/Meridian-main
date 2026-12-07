@@ -241,6 +241,15 @@ class ValidationPlanTests(unittest.TestCase):
         exact = [c["argv"][-1] for c in self.recommend("build/python/cli/toolctl.py")["checks"] if c["id"].startswith("python-")]
         self.assertEqual(exact, ["test_toolctl.py"])
 
+    def test_buildctl_subcommand_modules_map_to_their_buildctl_prefixed_test(self):
+        self.write("build/python/cli/gated_tests.py", "pass")
+        self.write("tests/scripts/test_buildctl_gated_tests.py", "pass")
+        data = self.recommend("build/python/cli/gated_tests.py")
+        exact = [c["argv"][-1] for c in data["checks"] if c["id"].startswith("python-")]
+        self.assertEqual(exact, ["test_buildctl_gated_tests.py"])
+        self.assertIn("Exact existing Python test filename", [c["reason"] for c in data["checks"] if c["id"].startswith("python-")])
+        self.assertNotIn("No exact Python test filename", "\n".join(data["coverageWarnings"]))
+
     def test_shell_scripts_and_tracked_hooks_map_to_existing_tests(self):
         self.write("scripts/dev/install-git-hooks.sh", "#!/bin/sh\n")
         self.write(".githooks/pre-push", "#!/bin/sh\n")

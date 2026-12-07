@@ -253,6 +253,10 @@ public static class UiApiRoutes
     public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
+    public const string StorageWorkingSets = "/api/storage/working-sets";
+    public const string StorageWorkingSetById = "/api/storage/working-sets/{workingSetId}";
+    public const string StorageWorkingSetVerify = "/api/storage/working-sets/{workingSetId}/verify";
+    public const string StorageWorkingSetRetire = "/api/storage/working-sets/{workingSetId}/retire";
 
     // Historical data query endpoints
     public const string HistoricalData = "/api/historical";
