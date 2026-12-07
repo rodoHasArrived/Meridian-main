@@ -380,6 +380,49 @@ and rows already imported under it that are not yet applied are held back with a
 apply-outcome call needs a note, records who made it, and returns `404` when the row has no open
 attempt.
 
+## Loan Due Obligations: Expected, Covered And Outstanding
+
+`Portfolio → Loan book → Facility for obligations and cash-flow scenarios` and the desktop
+`Direct Lending → Obligations` tab read `GET /api/loans/{loanId}/obligations?asOf=YYYY-MM-DD&horizonDays=90`.
+For each obligation in the loan's latest **completed** projection run that is due on or before
+`asOf + horizonDays`, it shows the expected amount, the retained receipts that cover it, what is
+outstanding and how many days it is past due.
+
+- **Expected is not received.** Expected amounts come from the projection run (run id, terms
+  version and engine are shown). Covered amounts come only from retained, non-voided receipts
+  settled on or before `asOf`. A passed due date never marks an obligation covered.
+- **Several receipts, one obligation.** A 100 obligation that receives 60 shows 60 covered and 40
+  outstanding. A later distinct 40 receipt covers it, and the row records how many days late the
+  last receipt settled.
+- **How receipts are attributed.** Each receipt is read through its retained allocations (the same
+  slices loan reconciliation reads). Within one component (interest, principal, fees, commitment
+  fee, penalty) and one currency, it covers the oldest-due obligation first. This is coverage for
+  review (`oldest-due-first-by-component-and-currency/v1`). It does not change the servicing
+  allocation, create a reconciliation run or case, or post anything.
+- **Receipts not counted** are listed with a reason: received beyond every obligation in the
+  window (an overpayment stays explicit), a different currency, no obligation in the window, held
+  as unapplied cash or prepayment, no component named, an invalid allocation, reversed (voided),
+  or a possible duplicate (same external reference, amount, currency and settlement date as an
+  earlier receipt). A possible duplicate covers nothing until the intake is reviewed.
+- **Amended terms.** When an earlier run was produced under different terms, each obligation shows
+  the prior expected amount where it differed, and obligations the new terms no longer expect are
+  listed separately. Both runs stay retained.
+- **Unavailable is not zero.** With no completed projection run the view says obligations are
+  unavailable. When a newer projection run did not complete, the earlier completed run is used and a
+  warning says so.
+- **Reconciliation context.** The latest loan reconciliation run's matched, unmatched and open
+  exception counts are shown. A warning appears when that run used a different projection run.
+  Loan reconciliation still pairs one projected flow with one receipt; a partly paid obligation
+  appears there as missing cash plus unexpected cash, and here as partly covered.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/loans/$loanId/obligations?asOf=2026-10-15&horizonDays=90" -WebSession $operatorSession
+```
+
+Expected result: `status` is `Current`, `Partial` (with `warnings`) or `Unavailable`. A horizon outside
+0–3660 days returns `400`; an unknown loan returns `404`. Reading requires `ViewDirectLending` or
+`ManageDirectLending` and changes nothing.
+
 ## Mandatory Checks
 
 - Confirm provider/provider-connection state is current.
@@ -504,6 +547,23 @@ boundaries and traversal beyond 36,600 dates are refused. Correct the named poli
 restart the host, and retry; do not remove calendar IDs to make a refusal look on track. Existing
 pause and stop rules remain casework decisions. Source clearing does not resolve, approve or sign
 off a case, and does not remove close blockers.
+
+SLA posture is projected at read time for Open and In review cases: a quiet case moves to Warning or
+Breached as time passes without a write, and its breach time is pinned to the policy due time. Stopped
+cases keep their stored posture, and the projection never changes the case version.
+
+A Waive is held, like a Resolve, while the case's adjusting journal is still pending: post it or
+reject it first. When a difference persists into a later run, the new run's case inherits the open
+prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`
+evidence. The prior case stays open; an operator supersedes it. Case taxonomy version 2 adds the
+root-cause codes `DuplicateSourceRecord`, `FxRateSource`, `TradeBookingError`, `PricingSource` and
+`CounterpartyError`.
+
+The calibration summary (`/api/workstation/reconciliation/calibration-summary`) also lists cases per
+root-cause code under `rootCauses`, most cases first, with `Unassigned` last. Each row gives the case
+count, the active count, how many differences recurred under that code, and up to five counterparties
+and source systems with two or more cases. It counts cases only; variances are not summed, because a
+break can be measured in quantity or currency.
 
 ## Ledger, OMS and broker comparison
 

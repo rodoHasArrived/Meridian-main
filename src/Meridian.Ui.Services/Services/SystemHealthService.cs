@@ -98,7 +98,8 @@ public sealed class SystemHealthService
     public async Task<DiagnosticBundle?> GenerateDiagnosticBundleAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return (await _apiClient.PostWithResponseAsync<DiagnosticBundle>(UiApiRoutes.HealthDiagnosticsBundle, null, ct).ConfigureAwait(false)).DataOrLoggedNull("Generate diagnostic bundle");
+        // The health alias is a GET probe; generation is a POST on the diagnostics route.
+        return (await _apiClient.PostWithResponseAsync<DiagnosticBundle>(UiApiRoutes.DiagnosticsBundle, new DiagnosticBundleRequest(), ct).ConfigureAwait(false)).DataOrLoggedNull("Generate diagnostic bundle");
     }
 
     internal static string BuildProviderDiagnosticsRoute(string provider)
@@ -290,8 +291,17 @@ public sealed class ConnectionTestResult
 public sealed class DiagnosticBundle
 {
     public string BundleId { get; set; } = string.Empty;
+
+    /// <summary>Host route that downloads the archive; the host's own file path is never returned.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("downloadUrl")]
     public string FilePath { get; set; } = string.Empty;
+
+    [System.Text.Json.Serialization.JsonPropertyName("sizeBytes")]
     public long FileSizeBytes { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("generatedAtUtc")]
     public DateTime CreatedAt { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("filesIncluded")]
     public List<string> IncludedSections { get; set; } = new();
 }

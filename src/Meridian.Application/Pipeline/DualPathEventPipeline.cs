@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -82,6 +83,13 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     private readonly object _tradeProducerSync = new();
     private readonly object _quoteProducerSync = new();
     private readonly SymbolTable _symbolTable;
+
+    // data-pipeline-007: the frozen struct layout has no room for provenance, so every live trade
+    // and quote used to be rebuilt as source UNKNOWN, without its canonical identity. Provenance is
+    // fixed per symbol (and per path) by the first event routed through it and restored on
+    // reconstitution; an event whose provenance differs takes the slow path, which keeps it whole.
+    private readonly ConcurrentDictionary<int, HotPathProvenance> _tradeProvenance = new();
+    private readonly ConcurrentDictionary<int, HotPathProvenance> _quoteProvenance = new();
     private readonly ILogger<DualPathEventPipeline> _logger;
 
     // Background consumer tasks that drain the ring buffers into the slow path.
@@ -700,6 +708,12 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
         if (evt.Payload is Trade trade)
         {
             var symbolHash = _symbolTable.GetOrAdd(evt.Symbol);
+            if (!HotPathProvenance.Bind(_tradeProvenance, symbolHash, in evt))
+            {
+                Interlocked.Increment(ref _hotTradeFallbacks);
+                return _slowPath.TryPublish(in evt);
+            }
+
             var raw = new RawTradeEvent(
                 evt.Timestamp.UtcTicks,
                 symbolHash,
@@ -722,6 +736,12 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
         if (evt.Payload is BboQuotePayload quote)
         {
             var symbolHash = _symbolTable.GetOrAdd(evt.Symbol);
+            if (!HotPathProvenance.Bind(_quoteProvenance, symbolHash, in evt))
+            {
+                Interlocked.Increment(ref _hotQuoteFallbacks);
+                return _slowPath.TryPublish(in evt);
+            }
+
             var raw = new RawQuoteEvent(
                 evt.Timestamp.UtcTicks,
                 symbolHash,
@@ -887,9 +907,11 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
             SequenceNumber: raw.Sequence);
 
         // The hot-path struct does not carry provenance (its binary layout is frozen by the
-        // batch serializer), so a reconstituted event is honestly UNKNOWN rather than being
-        // misattributed to a hardcoded vendor.
-        return MarketEvent.Trade(ts, symbol, trade, Meridian.Contracts.Domain.MarketDataSources.Unknown, raw.Sequence);
+        // batch serializer); it is restored from the symbol's bound provenance. A struct written
+        // directly by a raw producer has none and is honestly UNKNOWN.
+        return HotPathProvenance.Apply(
+            _tradeProvenance, raw.SymbolHash,
+            MarketEvent.Trade(ts, symbol, trade, Meridian.Contracts.Domain.MarketDataSources.Unknown, raw.Sequence));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -907,8 +929,10 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
             askSize: raw.AskSize,
             sequenceNumber: raw.Sequence);
 
-        // See ReconstituteTrade: the hot-path struct carries no provenance.
-        return MarketEvent.BboQuote(ts, symbol, quote, Meridian.Contracts.Domain.MarketDataSources.Unknown, raw.Sequence);
+        // See ReconstituteTrade: provenance is restored from the symbol's bound provenance.
+        return HotPathProvenance.Apply(
+            _quoteProvenance, raw.SymbolHash,
+            MarketEvent.BboQuote(ts, symbol, quote, Meridian.Contracts.Domain.MarketDataSources.Unknown, raw.Sequence));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1047,5 +1071,55 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
 
         if (dropped > 0)
             Interlocked.Add(ref _hotQuoteDropped, dropped);
+    }
+
+    /// <summary>
+    /// The per-symbol provenance a hot-path struct cannot carry. Bound once per symbol and path;
+    /// never replaced, so structs already in the ring always reconstitute with the provenance
+    /// they were admitted under.
+    /// </summary>
+    private sealed record HotPathProvenance(
+        string Source,
+        byte SchemaVersion,
+        MarketEventTier Tier,
+        string? CanonicalSymbol,
+        byte CanonicalizationVersion,
+        string? CanonicalVenue,
+        Guid? SecurityId)
+    {
+        public static bool Bind(ConcurrentDictionary<int, HotPathProvenance> bound, int symbolHash, in MarketEvent evt)
+        {
+            if (!bound.TryGetValue(symbolHash, out var provenance))
+            {
+                provenance = bound.GetOrAdd(symbolHash, new HotPathProvenance(
+                    evt.Source, evt.SchemaVersion, evt.Tier, evt.CanonicalSymbol,
+                    evt.CanonicalizationVersion, evt.CanonicalVenue, evt.SecurityId));
+            }
+
+            return provenance.Matches(in evt);
+        }
+
+        public static MarketEvent Apply(ConcurrentDictionary<int, HotPathProvenance> bound, int symbolHash, MarketEvent rebuilt)
+            => bound.TryGetValue(symbolHash, out var provenance)
+                ? rebuilt with
+                {
+                    Source = provenance.Source,
+                    SchemaVersion = provenance.SchemaVersion,
+                    Tier = provenance.Tier,
+                    CanonicalSymbol = provenance.CanonicalSymbol,
+                    CanonicalizationVersion = provenance.CanonicalizationVersion,
+                    CanonicalVenue = provenance.CanonicalVenue,
+                    SecurityId = provenance.SecurityId
+                }
+                : rebuilt;
+
+        private bool Matches(in MarketEvent evt)
+            => string.Equals(Source, evt.Source, StringComparison.Ordinal)
+               && SchemaVersion == evt.SchemaVersion
+               && Tier == evt.Tier
+               && string.Equals(CanonicalSymbol, evt.CanonicalSymbol, StringComparison.Ordinal)
+               && CanonicalizationVersion == evt.CanonicalizationVersion
+               && string.Equals(CanonicalVenue, evt.CanonicalVenue, StringComparison.Ordinal)
+               && SecurityId == evt.SecurityId;
     }
 }
