@@ -20,7 +20,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **CI-produced files and reviewed snapshots:** [Generated output delivery](generated-output-delivery.md)
 - **Detailed implementation and tooling guides:** [Development](../development/README.md)
 - **Writing or moving docs:** [Documentation Contribution Guide](../development/documentation-contribution-guide.md)
-- **Repository maintainability reviews:** [2026-12-06 cancellation fixes, dead tooling removal and open decisions](repository-quality-review-2026-12-06.md) and [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated reviews; roadmap registries remain authoritative)*
+- **Repository maintainability reviews:** [2026-12-07 cancellation reported as a result, SHA-256 and helper consolidation, and documentation corrections](repository-quality-review-2026-12-07.md), [2026-12-06 cancellation fixes, dead tooling removal and open decisions](repository-quality-review-2026-12-06.md), and [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated reviews; roadmap registries remain authoritative)*
 - **Dead-code cleanup inventory:** [Dead-Code Inventory](dead-code-inventory.md)
 - **Production readiness and test debt:** [Production Readiness Audit 2026-07-27](production-readiness-audit-2026-07-27.md)
 - **Security Master architecture review:** [Archived review and October dispositions](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#consolidated-october-review-and-dispositions--2026-10-28), with the [remediation working plan](plans/security-master-review-remediation-plan.md). The [2026-08-13 audit](security-master-architecture-audit-2026-08-13.md) remains historical evidence.
@@ -30,6 +30,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **CI/CD ownership and rollout:** [CI/CD validation ownership](ci-cd-optimization.md)
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
+- **Seeded synthetic financial test scenarios:** [Generator, independent oracle and reproduction](synthetic-financial-scenarios.md)
 - **Docs regeneration automation constraints:** [Docs Regeneration Automation — Design Constraints](docs-regeneration-automation-design.md)
 - **Browser/docs regeneration and generated merge conflicts:** [Prepare an isolated repair and reviewed-hash merge](generated-merge-recovery.md)
 - **Free development tools:** [Free Development Tools](free-development-tools.md)

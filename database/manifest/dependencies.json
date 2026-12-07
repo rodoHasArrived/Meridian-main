@@ -13168,6 +13168,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceJsonContext"
     },
     {
@@ -20116,12 +20122,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.HostIdentityDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.IAutomatedJournalScheduleStatusSource"
     },
     {
@@ -20273,12 +20273,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.InsightWidget"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.InstallationEnvironmentVocabulary"
     },
     {
       "kind": "contract-set-member",
@@ -21545,42 +21539,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.PeriodComparisonWindowDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceChangeOutcomes"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceChangeRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceChangeResultDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceItemDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceItemKinds"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceSnapshotDto"
     },
     {
       "kind": "contract-set-member",
@@ -59013,18 +58971,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceChangeResultDto",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceItemDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceSnapshotDto",
-      "target": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceItemDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.PilotAcceptanceEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.PilotAcceptanceEvidenceCategoryDto"
     },
@@ -75674,7 +75620,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "d9e65a8252056f1ef4aa7cf9b2a97f6f49bfb27656990bcd8b689dea6b2c4a3f",
+  "fingerprint": "7d2c0d451e8336eb40f7ca87c8eae9f9495d9300069dfc2265cd1fd1e4b76ca1",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88893,6 +88839,12 @@
     },
     {
       "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
+    },
+    {
+      "classification": "class",
       "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceJsonContext",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceJsonContext"
@@ -95840,12 +95792,6 @@
       "label": "Meridian.Contracts.Workstation.HaircutRuleDto"
     },
     {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.HostIdentityDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.HostIdentityDto"
-    },
-    {
       "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Workstation.IAutomatedJournalScheduleStatusSource",
       "kind": "contract-type",
@@ -96000,12 +95946,6 @@
       "id": "contract:Meridian.Contracts.Workstation.InsightWidget",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.InsightWidget"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Workstation.InstallationEnvironmentVocabulary",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.InstallationEnvironmentVocabulary"
     },
     {
       "classification": "dto",
@@ -97272,42 +97212,6 @@
       "id": "contract:Meridian.Contracts.Workstation.PeriodComparisonWindowDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.PeriodComparisonWindowDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceChangeOutcomes",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.PersonalWorkspaceChangeOutcomes"
-    },
-    {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceChangeRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.PersonalWorkspaceChangeRequest"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceChangeResultDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.PersonalWorkspaceChangeResultDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceItemDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.PersonalWorkspaceItemDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceItemKinds",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.PersonalWorkspaceItemKinds"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.PersonalWorkspaceSnapshotDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.PersonalWorkspaceSnapshotDto"
     },
     {
       "classification": "enum",
@@ -111471,11 +111375,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4607,
-    "contract_set_memberships": 6141,
-    "edges": 12572,
+    "contract_references": 4605,
+    "contract_set_memberships": 6134,
+    "edges": 12563,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6225
+    "nodes": 6218
   }
 }
