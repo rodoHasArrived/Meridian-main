@@ -511,6 +511,9 @@ public static class UiApiRoutes
     public const string SecurityMasterPriceGoldenCopy = "/api/security-master/{securityId:guid}/price-golden-copy";
     public const string SecurityMasterRetainedPriceObservations = "/api/security-master/{securityId:guid}/price-golden-copy/observations";
     public const string SecurityMasterRateObservations = "/api/security-master/rates/observations";
+    public const string ReferenceRateSources = "/api/reference-rates/sources";
+    public const string ReferenceFxFixings = "/api/reference-rates/fx/fixings";
+    public const string ReferenceFxResolve = "/api/reference-rates/fx/resolve";
     public const string SecurityMasterRateIngest = "/api/security-master/rates/ingest";
     public const string SecurityMasterObservedBondFixings = "/api/security-master/{securityId:guid}/observed-bond-fixings";
     public const string SecurityMasterPriceComparison = "/api/security-master/{securityId:guid}/price-comparison";
@@ -1031,6 +1034,8 @@ public static class UiApiRoutes
     public const string DirectLendingContractualRuns = "/api/loans/{subjectId:guid}/projections/contractual-runs";
     public const string DirectLendingContractualRun = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}";
     public const string DirectLendingContractualRunCompare = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}/compare/{otherRunId:guid}";
+    public const string DirectLendingPublishedIndexFixings = "/api/loans/index-fixings/published";
+    public const string DirectLendingRecordPublishedIndexFixings = "/api/loans/index-fixings/published/record";
     public const string DirectLendingServicerStatementPreview = "/api/loans/servicer-statements/preview";
     public const string DirectLendingServicerStatementImport = "/api/loans/servicer-statements/import";
     public const string DirectLendingServicerStatementById = "/api/loans/servicer-statements/{batchId}";
@@ -1082,6 +1087,9 @@ public static class UiApiRoutes
     public const string LedgerAccountBondMonitoring = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-monitoring";
     public const string LedgerAccountBondRisk = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-risk";
     public const string LedgerAccountBondRiskSnapshot = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-risk/{runId}";
+    public const string LedgerAccountAssetLiability = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability";
+    public const string LedgerAccountAssetLiabilityRun = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}";
+    public const string LedgerAccountAssetLiabilityComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/compare/{otherRunId}";
     public const string LedgerAccountBondComparisons = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons";
     public const string LedgerAccountBondComparison = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-comparisons/{runId}";
     public const string LedgerAccountBondPerformance = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-performance";

@@ -1696,6 +1696,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IReportingRunNotifier>(sp => sp.GetRequiredService<ReportRunStreamBroadcaster>());
 
         services.AddBondWorkflowServices();
+        services.AddReferenceRateSources();
         return services;
     }
 
