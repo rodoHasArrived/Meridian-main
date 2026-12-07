@@ -12,7 +12,7 @@ import { getSourceAgreement } from "@/lib/api/source-agreement.api";
 import type { SecurityIdentityDrillIn, SecurityMasterEntry } from "@/types";
 import type { SourceAgreementDisagreement, SourceAgreementProvider, SourceAgreementResponse } from "@/types/source-agreement.types";
 import {
-  disagreementCoverage, fieldLabel, formatPercent, marketDataTickers, readSourceAgreementDate, readSourceAgreementEventType,
+  disagreementCoverage, fieldLabel, formatPercent, formatToleranceMultiple, marketDataTickers, readSourceAgreementDate, readSourceAgreementEventType,
   SOURCE_AGREEMENT_EVENT_TYPES, sourceAgreementStatus, toleranceMultiple, utcTime, utcToday
 } from "./instrument-dossier.source-agreement.view-model";
 
@@ -110,7 +110,7 @@ function SourceAgreementResult({ response }: { response: SourceAgreementResponse
     { id: "second", label: "Second source", render: row => <span className="font-mono">{row.provider2} {row.value2}</span>, exportValue: row => `${row.provider2} ${row.value2}` },
     { id: "relative", label: "Difference", numeric: true, render: row => formatPercent(row.relativeDifferencePercent), exportValue: row => row.relativeDifferencePercent ?? "" },
     { id: "tolerance", label: "Tolerance", numeric: true, render: row => formatPercent(row.tolerancePercent, 3), exportValue: row => row.tolerancePercent ?? "" },
-    { id: "multiple", label: "× tolerance", numeric: true, render: row => { const multiple = toleranceMultiple(row); return multiple == null ? "Not recorded" : `${multiple.toFixed(1)}×`; }, exportValue: row => toleranceMultiple(row) ?? "" },
+    { id: "multiple", label: "× tolerance", numeric: true, render: row => formatToleranceMultiple(toleranceMultiple(row)), exportValue: row => toleranceMultiple(row) ?? "" },
     { id: "classification", label: "Classification", render: row => row.informational ? "Informational" : `Alert · ${row.severity}`, exportValue: row => row.informational ? "Informational" : row.severity }
   ];
   const key = JSON.stringify([response.symbol, response.utcDate, response.eventType]);

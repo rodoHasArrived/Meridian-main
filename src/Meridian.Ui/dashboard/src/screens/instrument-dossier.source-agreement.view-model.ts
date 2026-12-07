@@ -1,3 +1,4 @@
+import { formatNumber, formatPercent as formatSharedPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import type { SecurityIdentityDrillIn, SecurityMasterEntry } from "@/types";
 import type { SourceAgreementDisagreement, SourceAgreementEventType, SourceAgreementResponse, SourceAgreementStatus } from "@/types/source-agreement.types";
 
@@ -71,8 +72,13 @@ export function toleranceMultiple(row: SourceAgreementDisagreement): number | nu
   return row.relativeDifferencePercent / row.tolerancePercent;
 }
 
+/** Percent figures arrive already in percent units (5 means 5%); missing stays "Not available". */
 export function formatPercent(value: number | null | undefined, digits = 4): string {
-  return value == null || !Number.isFinite(value) ? "Not recorded" : `${Number(value.toFixed(digits))}%`;
+  return formatSharedPercent(value, { maximumFractionDigits: digits, fallback: VALUE_STATE_LABELS.unavailable });
+}
+
+export function formatToleranceMultiple(multiple: number | null): string {
+  return multiple == null ? VALUE_STATE_LABELS.unavailable : `${formatNumber(multiple, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×`;
 }
 
 export function fieldLabel(field: string): string {
