@@ -405,3 +405,59 @@ flush shown in the historical snippet above.
 | P2 | Offset dual flush timer intervals | Trivial | Eliminates periodic stalls | ✅ Applied |
 | P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | 🔴 Open |
 | P3 | Batch CanonicalizingPublisher Interlocked counters | Low | Reduces cache-line bouncing | 🔴 Open |
+
+---
+
+## Backtest Replay Hot Path (2026-12-07)
+
+**Scope:** `BacktestEngine.RunAsync` daily-bar replay with ledger posting and day-end ledger
+integrity checks. Benchmark: `BacktestReplayBenchmarks` (synthetic seed-42 random walk, one bar
+per symbol per calendar day; the strategy reads `ctx.Positions` on every bar and trades every few bars).
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- --filter "*BacktestReplay*" --memory
+```
+
+### Findings (sampled-thread-time profile, 40 symbols × 500 days, 20,000 bars, ~8,000 fills)
+
+| Share of replay time | Path | Cause |
+|---|---|---|
+| ~44% | `SimulatedPortfolio.BuildAggregatePositions` via `ctx.Positions` | Every price tick bumped the portfolio state version, so the next `ctx.Positions` read rebuilt every position and copied every open-lot list. Per-bar cost grew with the size of the book. |
+| ~15% | `LedgerCashFlowAttribution.WithClassifiedActivity` per fill | Built and validated an intermediate group-only journal, then built and validated the classified one. |
+| ~7% | JSONL replay read | Not changed. |
+| ~5% | `BacktestLedgerIntegrityValidator.Validate` per day | Not changed. |
+
+### Fixes applied
+
+| Fix | Status | Evidence |
+|---|---|---|
+| A price tick re-marks only that symbol in the cached aggregate positions view (copy-on-write, order preserved); fills, asset events, interest and canonical actions still force a full rebuild | ✅ Applied | `SimulatedPortfolioCacheTests` (2,000-step randomized equivalence against a full rebuild; handed-out views and snapshots unchanged; structural reuse) |
+| `WithClassifiedActivity` builds the group tags once and validates only the finished journal (identical retained tags, in identical order) | ✅ Applied | `LedgerCashFlowCategoryEvidenceTests.ClassifiedActivity_RetainsExactlyTheEvidenceOfGroupingThenClassifying` |
+
+### Measured effect (4-vCPU Xeon 2.1 GHz container, .NET 10, Release, workstation GC)
+
+Interleaved before/after processes, 3 rounds × 3 warm repetitions per configuration (9 samples each).
+Wall time on this shared host varies by ±15–25% between samples, so treat small deltas as noise.
+Result digests (every day-end snapshot's equity, cash and positions, every fill, and the final
+trial balance) were byte-identical before and after in every configuration.
+
+| Symbols × days | Median wall time before → after | Allocated before → after |
+|---|---|---|
+| 10 × 500 | 1,145 → 1,109 ms (noise) | 200 → 174 MB (−13%) |
+| 10 × 2,000 | 1,877 → 1,776 ms (noise) | 843 → 698 MB (−17%) |
+| 40 × 500 | 2,485 → 1,823 ms (−27%) | 1,427 → 847 MB (−41%) |
+| 100 × 250 | 4,269 → 2,858 ms (−33%) | 3,263 → 1,493 MB (−54%) |
+
+Positions-view change only; the attribution change was measured separately: 8.6 → 6.3 µs and
+14.7 → 10.4 KB per `WithClassifiedActivity` call (3-line sale journal, 100k calls × 7 runs), and a
+further 5–7% fewer bytes allocated end to end. That path also runs for every paper and live fill
+posted through `LedgerPostingConsumer` and `PaperTradingPortfolio`.
+
+### Remaining replay bottlenecks (not changed)
+
+- Per-fill journal construction still normalizes metadata and copies tags several times
+  (`JournalEntry` constructor → `JournalEntryMetadata.Normalize`).
+- `BacktestLedgerIntegrityValidator` calls `ledger.GetEntries` for each currency cash account at
+  every day end, which scans the whole journal; only multi-currency runs reach it.
+- `BuildAccountSnapshots` still rebuilds every account after any price tick; strategies reading
+  `ctx.PortfolioValue` on every bar pay that cost.

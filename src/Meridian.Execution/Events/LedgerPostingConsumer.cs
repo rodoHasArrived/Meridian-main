@@ -1449,7 +1449,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     {
         var canonical = string.Join("|", _postingScope, fillId.ToString("D"), activityType, purpose);
         Span<byte> hash = stackalloc byte[32];
-        SHA256.HashData(Encoding.UTF8.GetBytes(canonical), hash);
+        Sha256Digest.ComputeBytes(Encoding.UTF8.GetBytes(canonical), hash);
         Span<byte> guidBytes = stackalloc byte[16];
         hash[..16].CopyTo(guidBytes);
         guidBytes[7] = (byte)((guidBytes[7] & 0x0F) | 0x50);

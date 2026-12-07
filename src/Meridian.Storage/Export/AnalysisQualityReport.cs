@@ -168,6 +168,11 @@ public sealed class AnalysisQualityReportGenerator
             // Check data completeness
             analysis.CompletenessScore = CalculateCompleteness(timestamps);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Caller cancellation is not an analysis error to record and grade.
+            throw;
+        }
         catch (Exception ex)
         {
             _log.Warning(ex, "Failed to analyze file {Path}", file.Path);
@@ -193,9 +198,12 @@ public sealed class AnalysisQualityReportGenerator
         await using (stream)
         using (var reader = new StreamReader(stream))
         {
-            while (!reader.EndOfStream && !ct.IsCancellationRequested)
+            while (!reader.EndOfStream)
             {
-                var line = await reader.ReadLineAsync();
+                // Stopping quietly here would score a partly read file as if it were complete.
+                ct.ThrowIfCancellationRequested();
+
+                var line = await reader.ReadLineAsync(ct);
                 if (string.IsNullOrWhiteSpace(line))
                     continue;
 
