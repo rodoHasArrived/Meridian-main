@@ -461,3 +461,49 @@ posted through `LedgerPostingConsumer` and `PaperTradingPortfolio`.
   every day end, which scans the whole journal; only multi-currency runs reach it.
 - `BuildAccountSnapshots` still rebuilds every account after any price tick; strategies reading
   `ctx.PortfolioValue` on every bar pay that cost.
+
+## Statement Reconciliation Matching (2026-12-07)
+
+`StatementMatchingEngine.Run` matches a whole statement population (positions, cash balances and
+transactions) against the internal book. Every pair stage (exact, tolerance, configured rules,
+candidate) tested each statement row against every internal row. The transaction split pass did
+the same for every unmatched anchor and sorted the whole other side each time. With the synthetic
+population in `StatementMatchingWorkload`, 4× the rows cost about 10× the time and allocation.
+
+| Finding | Cause | Fix | Benchmark |
+|---|---|---|---|
+| Pair stages grew with statement rows × internal rows | Full cross-product scan before the identity predicate | Each stage indexes the unmatched internal rows by the identity its predicate requires (account, security or currency, as-of date). The key uses the same trimmed, ordinal-ignore-case text, and statement rows are tested only against their own bucket | `StatementMatchingBenchmarks` |
+| Split search grew with anchors × population | `CollectSplitPool` filtered and sorted the whole other side for every anchor | Both sides are indexed once per split pass by account, instrument, currency, type and trade date. Settlement date is left out, because a rule may tolerate a difference | `StatementMatchingBenchmarks` |
+
+Buckets keep input order, so the collected pairs and split pools are exactly those the full scan
+produced, in the same sequence. Every predicate still runs. Result sequence, tiers, confidences,
+variances, rule ids and evidence references are unchanged: the order-sensitive digest from
+`StatementMatchingWorkload.Digest` was identical before and after for 24 seeded populations
+(349–772 transactions, with and without configured rules) and at 1,000, 4,000 and 16,000 rows per
+side.
+
+Before and after on one host (Intel Xeon 2.10 GHz, 4 cores, .NET SDK 10.0.100, Release,
+workstation GC). The stopwatch harness took the median of 3 (before) or 5 (after) warm runs.
+BenchmarkDotNet used `--job short` and ran the after state only. This is a shared VM, so compare
+ratios.
+
+| Rows per side | Profile | Median before → after | Allocated before → after |
+|---|---|---|---|
+| 1,000 | default tolerances | 83.6 → 10.0 ms | 8.1 → 3.3 MB |
+| 4,000 | default tolerances | 846 → 74 ms | 83.1 → 12.8 MB |
+| 16,000 | default tolerances | 21,332 → 118 ms | 1,115 → 51 MB |
+| 1,000 | configured rules | 47.6 → 4.7 ms | 8.5 → 3.6 MB |
+| 4,000 | configured rules | 1,142 → 21 ms | 88.1 → 13.9 MB |
+| 16,000 | configured rules | 33,411 → 122 ms | 1,172 → 56 MB |
+
+`StatementMatchingBenchmarks` (after, `--job short`): 4.0 ms / 3.3 MB and 117 ms / 51.2 MB at
+1,000 and 16,000 rows with default tolerances, and 4.8 ms / 3.6 MB and 162 ms / 56.1 MB with
+configured rules.
+
+### Remaining reconciliation bottlenecks (not changed)
+
+- The candidate transaction stage still compares every statement row with every internal row that
+  shares account, instrument, currency and type, across the whole period. A long period with many
+  trades in one instrument keeps that bucket large.
+- `MatchStage` sorts all admissible pairs and allocates two member-key strings per pair for the
+  assignment kernel.
