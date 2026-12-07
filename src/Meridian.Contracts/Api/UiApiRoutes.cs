@@ -496,6 +496,8 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchPendingRevisions = "/api/security-master/workbench/revisions";
     public const string SecurityMasterImport = "/api/security-master/import";
     public const string SecurityMasterImportPlan = "/api/security-master/import/plan";
+    public const string SecurityMasterExchangePackage = "/api/security-master/exchange/package";
+    public const string SecurityMasterExchangeReconcile = "/api/security-master/exchange/reconcile";
     public const string SecurityMasterIngestStatus = "/api/security-master/ingest/status";
     public const string SecurityMasterEdgarIngest = "/api/security-master/ingest/edgar";
 
