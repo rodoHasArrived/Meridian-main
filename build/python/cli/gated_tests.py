@@ -178,23 +178,24 @@ def collect_gating_attributes(root: Path) -> dict[tuple[str, str], GatingAttribu
     return found
 
 
-def load_contract_suites(root: Path) -> dict:
+def load_contract_suites(root: Path) -> dict | None:
+    """The integration-gate suites, or None when the contract is missing or unreadable (lanes unknown)."""
     path = root / CONTRACT
     if not path.is_file():
-        return {}
+        return None
     spec = importlib.util.spec_from_file_location("meridian_integration_contract", path)
     if spec is None or spec.loader is None:
-        return {}
+        return None
     module = importlib.util.module_from_spec(spec)
     previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # read-only: no __pycache__ beside the contract
     try:
         spec.loader.exec_module(module)
-    except Exception:  # noqa: BLE001 - a broken contract means "lane unknown", reported below
-        return {}
+    except Exception:  # noqa: BLE001 - a broken contract means "lanes unknown"; callers say so
+        return None
     finally:
         sys.dont_write_bytecode = previous
-    suites = getattr(module, "SUITES", {})
-    return suites if isinstance(suites, dict) else {}
+    suites = getattr(module, "SUITES", None)
+    return suites if isinstance(suites, dict) else None
 
 
 def filter_selects(expression: str, categories: list[str]) -> bool | None:
@@ -251,7 +252,7 @@ def collect_gated_classes(root: Path, attributes: dict | None = None, suites: di
                           class_traits: dict[str, set[str]] | None = None) -> list[GatedClass]:
     """One entry per (file, class, gating attribute, lane); categories merge class and method traits."""
     attributes = collect_gating_attributes(root) if attributes is None else attributes
-    suites = load_contract_suites(root) if suites is None else suites
+    suites = (load_contract_suites(root) or {}) if suites is None else suites
     by_name: dict[str, list[GatingAttribute]] = {}
     for attribute in attributes.values():
         by_name.setdefault(attribute.name, []).append(attribute)
@@ -408,8 +409,11 @@ def gated_coverage(root: Path, changed_paths: list[str], classes: list[GatedClas
                           "--filter", expression],
             "truncated": len({c["qualified"] for c in group}) > MAX_FILTER_CLASSES,
         })
-    unlaned = [c for c in grouped if not c["lane"] and c["kind"] in {"database", "docker"}]
+    contract_known = load_contract_suites(root) is not None
+    unlaned = [c for c in grouped if contract_known and not c["lane"] and c["kind"] in {"database", "docker"}]
     warnings = []
+    if grouped and not contract_known:
+        warnings.append(f"{CONTRACT} could not be read, so which hosted lane runs these gated tests is unknown.")
     if grouped:
         variables = sorted({v for c in grouped for v in c["variables"] if v.endswith("CONNECTION_STRING")})
         warnings.append(
@@ -500,6 +504,9 @@ def cmd_gated_tests(args: argparse.Namespace, repo_root: Path) -> int:
 
     local = _local(args)
     if args.unlaned:
+        if load_contract_suites(root) is None:
+            print(f"gated-tests: {CONTRACT} is missing or unreadable; hosted lanes are unknown.", file=sys.stderr)
+            return 2
         selected = [c for c in classes if not c.lane and c.kind in {"database", "docker"}]
         if args.json:
             print(json.dumps([asdict(c) for c in selected], indent=2))

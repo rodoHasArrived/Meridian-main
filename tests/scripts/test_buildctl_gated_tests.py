@@ -313,9 +313,18 @@ class LaneTests(SyntheticRepository):
         self.assertFalse(gated.filter_selects("Category=Integration&Category!=LiveProvider", ["Integration", "LiveProvider"]))
         self.assertIsNone(gated.filter_selects("FullyQualifiedName~Foo", ["Integration"]))
 
-    def test_missing_contract_means_no_lane_rather_than_a_crash(self) -> None:
-        (self.root / gated.CONTRACT).unlink()
-        self.assertTrue(all(c.lane is None for c in gated.collect_gated_classes(self.root)))
+    def test_missing_or_broken_contract_reports_unknown_lanes_not_unlaned_tests(self) -> None:
+        for content in (None, "raise RuntimeError('broken contract')\n"):
+            with self.subTest(content=content):
+                contract = self.root / gated.CONTRACT
+                if content is None:
+                    contract.unlink(missing_ok=True)
+                else:
+                    contract.write_text(content, encoding="utf-8")
+                self.assertTrue(all(c.lane is None for c in gated.collect_gated_classes(self.root)))
+                report = gated.gated_coverage(self.root, ["src/Synthetic.Storage/PostgresConfigurationStore.cs"])
+                self.assertEqual(report["unlaned"], [])
+                self.assertTrue(any("could not be read" in w for w in report["warnings"]))
 
 
 class CoverageTests(SyntheticRepository):

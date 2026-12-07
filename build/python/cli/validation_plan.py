@@ -308,10 +308,15 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
             if name.startswith("test_") and path.endswith(".py") and (root / path).is_file():
                 matches.append(path)
             folders = ("tests/scripts", "build/scripts/ai/tests", "build/scripts/docs/tests", "build/python/tests")
+            names = [test_name]
+            if path.startswith("build/python/cli/") and not name.startswith(("test_", "buildctl")):
+                # buildctl subcommand modules are tested as test_buildctl_<module>.py (dev_db, fixture_index).
+                names.append("test_buildctl_" + name)
             for folder in folders:
-                candidate = f"{folder}/{test_name}.py"
-                if (root / candidate).is_file():
-                    matches.append(candidate)
+                for candidate_name in names:
+                    candidate = f"{folder}/{candidate_name}.py"
+                    if (root / candidate).is_file():
+                        matches.append(candidate)
             if path.startswith(".githooks/") and (root / "tests/scripts/test_git_hooks.py").is_file():
                 matches.append("tests/scripts/test_git_hooks.py")
             reason = "Exact existing Python test filename"
