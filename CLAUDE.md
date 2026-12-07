@@ -41,7 +41,7 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
     run immediately before merging, and must check open PR branches for new uses of what it removes.
 14. Before the first push, run the test project for every touched `src/` project (see
     `python build/python/cli/buildctl.py recommend-validation`) and list it under "Checks actually
-    run". Known CI ratchets and their fixes are in `docs/ai/ai-known-errors.md`.
+    run". Never push a commit you have not compiled. Known CI ratchets and their fixes are in `docs/ai/ai-known-errors.md`.
 15. The session that lands a PR or an integration stack closes every PR it includes or supersedes,
     with a one-line pointer to where the work landed.
 
