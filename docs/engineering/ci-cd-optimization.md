@@ -49,8 +49,10 @@ coverage.
 CI and Maintenance concurrency separates event types. Scheduled/manual runs are not cancelled by
 ordinary pushes; manual runs have distinct run IDs. This avoids losing scheduled coverage while
 preserving cancellation of superseded PR/push validation. It does not establish additional runner
-capacity or alter release serialization. Meridian CI additionally never cancels a running `main`
-push run (see the November 25 runner-saturation entry below).
+capacity or alter release serialization. Meridian CI and, since 2026-12-07, legacy CI never cancel
+a running `main` push run (see the November 25 runner-saturation entry below). Legacy CI runs only
+`Secret Scan` on a push, about three minutes, and that scan covers only the push's own commits, so
+cancelling it left those commits unscanned until the nightly full-history scan.
 
 Meridian CI retains exactly its four canonical `scripts/ci.sh` lanes and the existing
 `quality-gate` aggregation; the docs and workflow lanes run in one shared job. Its always-reported
@@ -441,6 +443,25 @@ pending request with a newer request in the same concurrency group. For benchmar
 that includes distinct subjects, refs and commits. This is not a durable FIFO queue. Operators
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
+
+### Docs/workflow lane: one fewer generation pass, four script-test processes — December 7, 2026
+
+`verify-docs-workflows` took 13–15 minutes in one job: docs generation 6.6 and the repository
+script test suite 7.1 (run 47874446911).
+
+- *Generation converges in two passes, not three.* A fresh checkout's second pass changed only
+  `docs/status/example-validation.md`. `validate-examples.py` counted its own previous report,
+  and ran mid-profile, before nine Markdown outputs of the same `core` profile existed. It now
+  excludes its own report and runs last in `core`. A fresh worktree went from three passes
+  (4m38s) to two (3m28s), with the same files scanned less its own report.
+- *Script tests use four module processes in hosted CI.* The suite is about 805 module-seconds
+  led by `test_production_recovery` (247 s) and `test_recovery_evidence` (174 s), which already
+  start first. Two processes took about seven minutes; four approach the 247 s floor. Meridian
+  CI sets `MERIDIAN_CI_SCRIPT_TEST_WORKERS=4`; local runs keep two. Each module stays in its own
+  spawned interpreter with its own pwsh cache. This is not the .NET-process or Vitest-batch
+  promotion governed below; that is being measured separately by CI Concurrency Benchmark.
+
+Expected job time is about 9 minutes; confirm on post-merge runs.
 
 ### Main-push fan-out and CodeQL build removal — December 7, 2026
 
@@ -890,7 +911,7 @@ artifacts; never substitute synthetic Actions IDs or call the local machine `ubu
 The workflow lane requires actionlint 1.7.12 on PATH and Python dependencies from
 `build/scripts/ci/requirements.txt`. Hosted installation verifies the actionlint archive digest.
 External actions use verified full commit SHAs with version comments; Dependabot maintains
-the pins. CodeQL keeps manual C# extraction and its measured cold-restore policy.
+the pins. CodeQL uses no-build C# extraction (December 7) and keeps its measured cold-restore policy.
 SVGs, the dashboard HTML input and generated workstation text assets use LF checkout line
 endings so embedded bytes, bundle hashes and freshness checks match on Windows and Linux.
 
