@@ -2,6 +2,8 @@ import type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTria
 export type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTrialBalanceQueryOptions } from "./ledger-query-options";
 import { UI_API_ROUTES } from "./ui-api-routes.generated";
 import { queryString } from "./endpoint-query-string";
+import { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
+export { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
 
 export const WORKSTATION_API_ENDPOINTS = {
   systemStatus: UI_API_ROUTES.Status,
@@ -210,25 +212,6 @@ export const WORKSTATION_API_ENDPOINT_TEMPLATES = {
 export function evidenceVaultDocumentReviewEndpoint(vaultId: string, documentId: string): string {
   return `/api/workstation/evidence/vault/${encodeURIComponent(vaultId)}/documents/${encodeURIComponent(documentId)}/review`;
 }
-
-export const EXECUTION_API_ENDPOINTS = {
-  ordersSubmit: UI_API_ROUTES.ExecutionOrderSubmit,
-  ordersCancelAll: "/api/execution/orders/cancel-all",
-  positionsActionClose: UI_API_ROUTES.ExecutionPositionActionClose,
-  sessions: UI_API_ROUTES.ExecutionSessions,
-  sessionsCreate: UI_API_ROUTES.ExecutionSessionCreate,
-  audit: UI_API_ROUTES.ExecutionAudit,
-  cancelIncidents: "/api/execution/cancel-incidents",
-  controls: UI_API_ROUTES.ExecutionControls,
-  circuitBreaker: UI_API_ROUTES.ExecutionControlsCircuitBreaker,
-  defaultPositionLimit: UI_API_ROUTES.ExecutionControlsDefaultPositionLimit,
-  symbolPositionLimits: "/api/execution/controls/position-limits",
-  manualOverrides: UI_API_ROUTES.ExecutionControlsManualOverrides,
-  health: "/api/execution/health",
-  account: "/api/execution/account",
-  positionsBlotter: "/api/execution/positions/blotter",
-  positionsActionUpsize: "/api/execution/positions/actions/upsize"
-} as const;
 
 export const BANKING_API_ENDPOINTS = {
   pendingPayments: "/api/banking/payments/pending",
