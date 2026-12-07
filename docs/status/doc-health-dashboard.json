@@ -1,11 +1,11 @@
 {
-  "total_files": 1084,
+  "total_files": 1086,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:83fa22d3e9fc8cd8d02de59c0c82502dcc8ea66e002247361894c3a32e7121cf",
+  "signal_digest": "sha256:68c7185be311e7c70d912604c2a77f2ad4a537628db2500dd50004be7f29db34",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3707,6 +3707,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/reference-rate-sources.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/runbook-template.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3939,6 +3946,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-reference-rates.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
