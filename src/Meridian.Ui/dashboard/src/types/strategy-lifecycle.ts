@@ -59,14 +59,13 @@ export interface StrategyInterventionPreview {
 }
 
 export interface StrategyInterventionHeldOrder {
-  escalationId: string;
   clientOrderId: string | null;
   symbol: string;
   side: string;
   type: string;
   quantity: number;
   limitPrice: number | null;
-  /** PendingApproval or Approved. */
+  /** PendingApproval, Approved or BeingSent. */
   status: string;
   reason: string;
   parkedAt: string;
@@ -78,6 +77,8 @@ export interface StrategyInterventionApprovalQueue {
   count: number | null;
   awaitingDecisionCount: number | null;
   approvedNotSentCount: number | null;
+  /** Orders whose approved release is in progress; they can no longer be withdrawn. */
+  beingSentCount: number | null;
   withheldCount: number | null;
   otherRunCount: number | null;
   orders: StrategyInterventionHeldOrder[];
@@ -144,6 +145,7 @@ export interface StrategyRunResearchComparison {
 
 export type StrategyRevisionEvidenceStanding =
   | "same-version"
+  | "same-inputs-resaved"
   | "to-produce-again"
   | "held-by-both"
   | "held-by-target-only"
@@ -183,8 +185,10 @@ export interface StrategyRevisionAssessment {
   summary: string;
   changedInputs: string[];
   evidence: StrategyRevisionEvidenceLine[];
-  unattributedRunCount: number;
-  otherVersionRunCount: number;
+  unattributedRunCount: number | null;
+  otherVersionRunCount: number | null;
+  /** Approvals that could not be assigned to a version in the caller's scope; null when the history was not read. */
+  unassignedApprovalCount: number | null;
   notes: string[];
   authorityStatement: string;
 }

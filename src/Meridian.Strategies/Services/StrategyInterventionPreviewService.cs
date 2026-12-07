@@ -146,9 +146,10 @@ public sealed class StrategyInterventionPreviewService(
     }
 
     /// <summary>
-    /// The risk gate's unresolved entries for the current run. An entry belongs to the run only
-    /// when it carries the run's identifier: the risk gate records the strategy identifier in its
-    /// place when an order arrives without one, and such an entry is counted as another run's.
+    /// The risk gate's unresolved entries for the current run, one per order. An entry belongs to
+    /// the run only when it carries the run's identifier: the risk gate records the strategy
+    /// identifier in its place when an order arrives without one, and such an entry is counted as
+    /// another run's. An order escalated more than once has several entries and is counted once.
     /// </summary>
     private StrategyInterventionApprovalQueueDto ReadApprovalQueue(
         string strategyId,
@@ -157,7 +158,7 @@ public sealed class StrategyInterventionPreviewService(
     {
         if (heldOrders is null)
         {
-            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, [],
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, null, [],
                 "The approval queue is not active, so orders waiting for risk approval could not be read.");
         }
 
@@ -168,7 +169,7 @@ public sealed class StrategyInterventionPreviewService(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, [],
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, null, [],
                 "The approval queue could not report its held orders.");
         }
 
@@ -176,33 +177,48 @@ public sealed class StrategyInterventionPreviewService(
         var unresolved = held
             .Where(static entry => entry.Status is RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved)
             .ToArray();
-        var otherRun = unresolved.Count(entry =>
-            string.Equals(entry.Request.StrategyId, strategyId, StringComparison.Ordinal) &&
-            (run is null || !string.Equals(entry.RunId, run.RunId, StringComparison.Ordinal)));
+        static string OrderKey(RiskEscalationEntry entry) =>
+            string.IsNullOrWhiteSpace(entry.Request.ClientOrderId) ? $"entry:{entry.EscalationId}" : $"order:{entry.Request.ClientOrderId}";
+        var otherRun = unresolved
+            .Where(entry => string.Equals(entry.Request.StrategyId, strategyId, StringComparison.Ordinal) &&
+                            (run is null || !string.Equals(entry.RunId, run.RunId, StringComparison.Ordinal)))
+            .Select(OrderKey).Distinct(StringComparer.Ordinal).Count();
         if (run is null)
         {
-            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, otherRun, [],
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, otherRun, [],
                 "No open run is bound to this strategy, so no held order can be attributed to it.");
         }
 
+        // One row per order: its latest entry, with the furthest state any of its entries has reached.
         var attributed = unresolved
             .Where(entry => string.Equals(entry.RunId, run.RunId, StringComparison.Ordinal))
-            .OrderBy(static entry => entry.ParkedAt)
-            .ThenBy(static entry => entry.EscalationId, StringComparer.Ordinal)
+            .GroupBy(OrderKey, StringComparer.Ordinal)
+            .Select(static group =>
+            {
+                var entries = group.OrderBy(static entry => entry.ParkedAt)
+                    .ThenBy(static entry => entry.EscalationId, StringComparer.Ordinal).ToArray();
+                var status = entries.Any(static entry => entry.ReleaseInFlight) ? "BeingSent"
+                    : entries.Any(static entry => entry.Status == RiskEscalationStatus.Approved) ? nameof(RiskEscalationStatus.Approved)
+                    : nameof(RiskEscalationStatus.PendingApproval);
+                return (Entries: entries, Latest: entries[^1], Status: status);
+            })
+            .OrderBy(static order => order.Entries[0].ParkedAt)
+            .ThenBy(static order => order.Entries[0].EscalationId, StringComparer.Ordinal)
             .ToArray();
-        var readable = attributed.Where(access.CanReadHeldOrder).ToArray();
-        var rows = readable.Take(MaxOrderRows).Select(static entry => new StrategyInterventionHeldOrderDto(
-            entry.EscalationId,
-            entry.Request.ClientOrderId,
-            entry.Request.Symbol,
-            entry.Request.Side.ToString(),
-            entry.Request.Type.ToString(),
-            entry.Request.Quantity,
-            entry.Request.LimitPrice,
-            entry.Status.ToString(),
-            entry.Reason,
-            entry.ParkedAt)).ToArray();
-        var approved = attributed.Count(static entry => entry.Status == RiskEscalationStatus.Approved);
+        // A row is readable only when every entry of the order is.
+        var readable = attributed.Where(order => order.Entries.All(access.CanReadHeldOrder)).ToArray();
+        var rows = readable.Take(MaxOrderRows).Select(static order => new StrategyInterventionHeldOrderDto(
+            order.Latest.Request.ClientOrderId,
+            order.Latest.Request.Symbol,
+            order.Latest.Request.Side.ToString(),
+            order.Latest.Request.Type.ToString(),
+            order.Latest.Request.Quantity,
+            order.Latest.Request.LimitPrice,
+            order.Status,
+            order.Latest.Reason,
+            order.Entries[0].ParkedAt)).ToArray();
+        var beingSent = attributed.Count(static order => order.Status == "BeingSent");
+        var approved = attributed.Count(static order => order.Status == nameof(RiskEscalationStatus.Approved));
         var detail = attributed.Length == 0
             ? "The approval queue holds no order for this run."
             : readable.Length > MaxOrderRows
@@ -211,8 +227,9 @@ public sealed class StrategyInterventionPreviewService(
         return new(
             attributed.Length == 0 ? StrategyInterventionTokens.ObservedEmpty : StrategyInterventionTokens.Observed,
             attributed.Length,
-            attributed.Length - approved,
+            attributed.Length - approved - beingSent,
             approved,
+            beingSent,
             attributed.Length - readable.Length,
             otherRun,
             rows,
@@ -398,6 +415,9 @@ public sealed class StrategyInterventionPreviewService(
         var effects = new List<StrategyInterventionEffectDto>();
         var heldPhrase = approvalQueue.State switch
         {
+            // With no open run the queue was read, but nothing in it can be tied to a run.
+            StrategyInterventionTokens.Unavailable when approvalQueue.OtherRunCount is not null =>
+                "orders waiting for risk approval (none can be tied to an open run; check the approval queue)",
             StrategyInterventionTokens.Unavailable => "orders waiting for risk approval (the approval queue could not be read; check it)",
             StrategyInterventionTokens.ObservedEmpty => "orders waiting for risk approval (none is held for this run now)",
             _ => $"the {approvalQueue.Count} order(s) of this run held for risk approval"
@@ -434,7 +454,7 @@ public sealed class StrategyInterventionPreviewService(
             effects.Add(new("orders-not-cancelled", StrategyInterventionTokens.EffectWillNot,
                 $"Pausing does not cancel {orderPhrase}. They can still fill while the strategy is paused."));
             effects.Add(new("approval-queue-not-withdrawn", StrategyInterventionTokens.EffectWillNot,
-                $"Pausing does not withdraw {heldPhrase}. An approval given while the strategy is paused can still send them."));
+                $"Pausing does not withdraw {heldPhrase}. They stay in the approval queue, and an approval given while the strategy is paused may still send them."));
         }
         else
         {
@@ -444,8 +464,8 @@ public sealed class StrategyInterventionPreviewService(
             {
                 effects.Add(new("approval-queue-withdrawn", StrategyInterventionTokens.EffectWill,
                     $"The engine attempts to withdraw {heldPhrase}, so a later approval cannot send them. " +
-                    "It withdraws the ones it held in this engine session; one held before the host last restarted stays in the queue. " +
-                    "A withdrawal that fails is reported in the stop result."));
+                    "It withdraws the ones this engine session itself recorded; one held before the host last restarted, or submitted outside the session, stays in the queue. " +
+                    "An order already being sent cannot be withdrawn. A withdrawal that fails is reported in the stop result."));
             }
             else
             {

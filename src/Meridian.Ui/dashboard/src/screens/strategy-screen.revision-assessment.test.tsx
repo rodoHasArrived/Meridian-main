@@ -23,7 +23,7 @@ const revised: StrategyRevisionAssessment = {
     { kind: "live-authorization", label: "Live authorization", standing: "unavailable", baseCount: null, targetCount: null,
       base: [], target: [], detail: "The approval history could not be read here, so this is unknown. Unknown is not none." }
   ],
-  unattributedRunCount: 1, otherVersionRunCount: 0,
+  unattributedRunCount: 1, otherVersionRunCount: 0, unassignedApprovalCount: 0,
   notes: ["1 run(s) of this strategy retained no version and are counted for neither side."],
   authorityStatement: "This lists retained records by the strategy version they were made for. It approves, extends and withdraws nothing."
 };
@@ -72,6 +72,17 @@ it("does not repeat the same records under a second heading when both sides are 
   expect(within(approval).getByText("Compared version").nextElementSibling).toHaveTextContent("Same records");
   expect(within(approval).getAllByText("Approved for paper by synthetic-reviewer")).toHaveLength(1);
   expect(apiGetJson.mock.calls[0][0]).toBe("/api/workstation/runs/bt-v1/revision-assessment?againstRunId=bt-b");
+});
+
+it("does not show a re-saved design as the same version", async () => {
+  apiGetJson.mockResolvedValue({
+    ...revised, isIdentical: true, approvalReusable: false,
+    evidence: [{ ...revised.evidence[1], standing: "same-inputs-resaved", targetCount: 1, target: revised.evidence[1].base }]
+  });
+  render(<StrategyRevisionAssessmentPanel runId="bt-v1" />);
+
+  const approval = await screen.findByRole("listitem", { name: "Paper approval: Design saved again since" });
+  expect(within(approval).getByText("Design saved again since").closest("[data-severity]")).toHaveAttribute("data-severity", "review");
 });
 
 it("says the list is unavailable when the request fails or the answer is not an assessment", async () => {

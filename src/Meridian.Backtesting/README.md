@@ -459,11 +459,13 @@ trade.
     tried, data findings the run reported, assumptions that flatter the result (zero costs,
     uncapped volume, income supplied with the request), whether the result depends on the data
     source (`source-agreement`), and whether the backtest has been re-run. The source line is
-    satisfied when at least two sources ran, none was left out or failed, and every pair made
-    the same trades with no change of sign in the net result or in what the rules added. It
-    needs review when fewer than two sources ran (one source is a comparison that could not be
-    made, not agreement), when a source was not run, when a pair made different trades, or when
-    a sign differs. Its detail gives the trades only one source made, the disputed days of the
+    satisfied when at least two sources ran, every stored source was compared, none failed, and
+    every pair made the same trades, on a day both hold and at least one trade, with no change
+    of sign in the net result or in what the rules added. It needs review when fewer than two
+    sources ran (one source is a comparison that could not be made, not agreement), when a
+    stored source was not compared or not run, when a pair made different trades, shares no day
+    or made no trade, or when a sign differs or is unknown. A comparison that needs review
+    still needs it once it is older than the age limit. Its detail gives the trades only one source made, the disputed days of the
     shared days and the difference in net result, and says that only closes are compared and
     that agreement does not show either source is correct. A definition without trade rules is
     read on its net result. Evidence

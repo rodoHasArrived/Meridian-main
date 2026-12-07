@@ -495,7 +495,8 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
                     new("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m),
                     new("BETA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m)
                 ],
-                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)]),
+                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)],
+                ["ALPHA", "BETA"]),
             options => options.WithStrictOrdering());
         file.UnreadableRecords.Should().Be(0);
         file.Evidence.Should().ContainSingle().Which.Record.SourceAgreement.Should().BeEquivalentTo(recorded.Evidence.SourceAgreement);

@@ -423,20 +423,43 @@ public sealed class StrategyInterventionPreviewTests
         queue.Count.Should().Be(2, "h-1 and h-2 carry this run's identifier and can still send an order");
         queue.AwaitingDecisionCount.Should().Be(1);
         queue.ApprovedNotSentCount.Should().Be(1);
+        queue.BeingSentCount.Should().Be(0);
         queue.WithheldCount.Should().Be(0);
         queue.OtherRunCount.Should().Be(2, "h-4 names an earlier run and h-5 names no run at all");
-        queue.Orders.Select(order => (order.EscalationId, order.Status)).Should().Equal(
-            ("h-1", "PendingApproval"), ("h-2", "Approved"));
+        queue.Orders.Select(order => (order.ClientOrderId, order.Status)).Should().Equal(
+            ("client-h-1", "PendingApproval"), ("client-h-2", "Approved"));
         queue.Orders[0].Should().BeEquivalentTo(new StrategyInterventionHeldOrderDto(
-            "h-1", "client-h-1", "AAPL", "Buy", "Limit", 100m, 187.50m, "PendingApproval", "Order notional above the review band",
+            "client-h-1", "AAPL", "Buy", "Limit", 100m, 187.50m, "PendingApproval", "Order notional above the review band",
             new DateTimeOffset(2026, 11, 2, 14, 30, 0, TimeSpan.Zero)));
         preview.WorkingOrders.Count.Should().Be(3, "held orders have not reached the order book and are not counted in it");
         preview.Effects.Should().Contain(effect =>
             effect.Code == "approval-queue-not-withdrawn" && effect.Applies == Tokens.EffectWillNot &&
             effect.Text == "Pausing does not withdraw the 2 order(s) of this run held for risk approval. " +
-                           "An approval given while the strategy is paused can still send them.");
+                           "They stay in the approval queue, and an approval given while the strategy is paused may still send them.");
         preview.Warnings.Should().Contain(
             "2 order(s) held for risk approval name this strategy but not its current run. This command is not tied to them.");
+    }
+
+    [Fact]
+    public async Task HeldOrders_CountAnOrderOnce_AndSayWhenItIsAlreadyBeingSent()
+    {
+        // One order escalated twice (a second rule held it after the first was approved) is one
+        // order with two entries. Another order's approved release is in progress.
+        //   client-a: entry a-1 approved, entry a-2 waiting  -> one order, approved and not yet sent
+        //   client-b: entry b-1 approved, release in flight  -> one order, being sent
+        var first = Held("a-1", StrategyId, RunId, RiskEscalationStatus.Approved, minute: 0, clientOrderId: "client-a");
+        var second = Held("a-2", StrategyId, RunId, RiskEscalationStatus.PendingApproval, minute: 1, clientOrderId: "client-a");
+        var inFlight = Held("b-1", StrategyId, RunId, RiskEscalationStatus.Approved, minute: 2, clientOrderId: "client-b") with { ReleaseInFlight = true };
+        var fixture = new Fixture(RunType.Paper).WithActiveSession().WithHeldOrders(first, second, inFlight);
+
+        var preview = (await fixture.PreviewAsync(Tokens.ActionStop))!;
+
+        preview.ApprovalQueue.Count.Should().Be(2, "three entries describe two orders");
+        preview.ApprovalQueue.AwaitingDecisionCount.Should().Be(0);
+        preview.ApprovalQueue.ApprovedNotSentCount.Should().Be(1);
+        preview.ApprovalQueue.BeingSentCount.Should().Be(1);
+        preview.ApprovalQueue.Orders.Select(order => (order.ClientOrderId, order.Status)).Should().Equal(
+            ("client-a", "Approved"), ("client-b", "BeingSent"));
     }
 
     [Fact]
@@ -448,8 +471,8 @@ public sealed class StrategyInterventionPreviewTests
 
         preview.Effects.Single(effect => effect.Code == "approval-queue-withdrawn").Text.Should().Be(
             "The engine attempts to withdraw the 2 order(s) of this run held for risk approval, so a later approval cannot send them. " +
-            "It withdraws the ones it held in this engine session; one held before the host last restarted stays in the queue. " +
-            "A withdrawal that fails is reported in the stop result.");
+            "It withdraws the ones this engine session itself recorded; one held before the host last restarted, or submitted outside the session, stays in the queue. " +
+            "An order already being sent cannot be withdrawn. A withdrawal that fails is reported in the stop result.");
     }
 
     [Fact]
@@ -475,7 +498,7 @@ public sealed class StrategyInterventionPreviewTests
     }
 
     [Fact]
-    public async Task HeldOrders_WithNoOpenRun_AreNotAttributed()
+    public async Task HeldOrders_WithNoOpenRun_AreNotAttributed_AndTheEffectDoesNotSayTheQueueWasUnread()
     {
         var fixture = new Fixture(RunType.Paper, ended: true).WithHeldOrders(StandardHeldOrders());
 
@@ -484,6 +507,9 @@ public sealed class StrategyInterventionPreviewTests
         preview.ApprovalQueue.State.Should().Be(Tokens.Unavailable);
         preview.ApprovalQueue.Count.Should().BeNull();
         preview.ApprovalQueue.OtherRunCount.Should().Be(4, "h-1, h-2, h-4 and h-5 name the strategy and none can be tied to an open run");
+        preview.Effects.Single(effect => effect.Code == "approval-queue-not-withdrawn").Text.Should()
+            .Contain("none can be tied to an open run; check the approval queue")
+            .And.NotContain("could not be read");
     }
 
     [Fact]
@@ -500,11 +526,11 @@ public sealed class StrategyInterventionPreviewTests
         none.ApprovalQueue.WithheldCount.Should().Be(2, "access to order rows does not by itself grant held-order rows");
         none.ApprovalQueue.Orders.Should().BeEmpty();
         one.ApprovalQueue.WithheldCount.Should().Be(1);
-        one.ApprovalQueue.Orders.Should().ContainSingle().Which.EscalationId.Should().Be("h-2");
+        one.ApprovalQueue.Orders.Should().ContainSingle().Which.ClientOrderId.Should().Be("client-h-2");
     }
 
     [Fact]
-    public async Task Endpoint_ReadsTheHostsApprovalQueue_AndHoldsBackRowsWithoutTradeAccess()
+    public async Task Endpoint_ReadsTheHostsApprovalQueue_AndListsRowsOnlyForACallerWhoMayManageOrders()
     {
         var root = Directory.CreateTempSubdirectory("meridian-intervention-held-");
         try
@@ -520,20 +546,30 @@ public sealed class StrategyInterventionPreviewTests
             queue.Park(HeldRequest("client-4", "another-strategy"), "Order notional above the review band", runId: "run-other");
             var fixture = new Fixture(RunType.Paper) { ApprovalQueue = queue };
 
-            await using var trader = await fixture.CreateAppAsync(UserPermission.ManageStrategies | UserPermission.ViewTrades);
+            // The approval queue's own listing needs ManageOrders. Trade-view access is not enough.
+            await using var orderDesk = await fixture.CreateAppAsync(UserPermission.ManageStrategies | UserPermission.ManageOrders);
+            await using var tradeViewer = await fixture.CreateAppAsync(UserPermission.ManageStrategies | UserPermission.ViewTrades);
             await using var controller = await fixture.CreateAppAsync(UserPermission.ManageStrategies);
-            var full = await ReadAsync(trader, Tokens.ActionStop);
-            var countsOnly = await ReadAsync(controller, Tokens.ActionStop);
+            var full = await ReadAsync(orderDesk, Tokens.ActionStop);
 
             full.ApprovalQueue.State.Should().Be(Tokens.Observed);
             full.ApprovalQueue.Count.Should().Be(2, "the denied order can no longer be sent and the fourth belongs to another strategy");
             full.ApprovalQueue.AwaitingDecisionCount.Should().Be(1);
             full.ApprovalQueue.ApprovedNotSentCount.Should().Be(1);
             full.ApprovalQueue.Orders.Select(order => order.ClientOrderId).Should().Equal("client-1", "client-2");
-            full.ApprovalQueue.Orders[0].EscalationId.Should().Be(mine.EscalationId);
-            countsOnly.ApprovalQueue.Count.Should().Be(2);
-            countsOnly.ApprovalQueue.WithheldCount.Should().Be(2);
-            countsOnly.ApprovalQueue.Orders.Should().BeEmpty();
+            foreach (var app in new[] { tradeViewer, controller })
+            {
+                var response = await app.GetTestClient().GetAsync($"/api/strategies/{StrategyId}/intervention-preview?action=stop");
+                var body = await response.Content.ReadAsStringAsync();
+                var countsOnly = JsonSerializer.Deserialize<StrategyInterventionPreviewDto>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+                countsOnly.ApprovalQueue.Count.Should().Be(2);
+                countsOnly.ApprovalQueue.WithheldCount.Should().Be(2);
+                countsOnly.ApprovalQueue.Orders.Should().BeEmpty();
+                body.Should().NotContain("client-1").And.NotContain("review band");
+            }
+
+            (await orderDesk.GetTestClient().GetStringAsync($"/api/strategies/{StrategyId}/intervention-preview?action=stop"))
+                .Should().NotContain(mine.EscalationId, "the approval identifier releases the order and is not part of a preview");
             queue.GetUnresolved().Should().HaveCount(3, "reading the preview withdraws nothing");
         }
         finally
@@ -569,8 +605,9 @@ public sealed class StrategyInterventionPreviewTests
         string strategyId,
         string? runId,
         RiskEscalationStatus status = RiskEscalationStatus.PendingApproval,
-        int minute = 0) =>
-        new(escalationId, HeldRequest($"client-{escalationId}", strategyId), "Order notional above the review band",
+        int minute = 0,
+        string? clientOrderId = null) =>
+        new(escalationId, HeldRequest(clientOrderId ?? $"client-{escalationId}", strategyId), "Order notional above the review band",
             RuleName: "Notional band", Actor: "strategy", RunId: runId, CorrelationId: runId,
             ParkedAt: new DateTimeOffset(2026, 11, 2, 14, 30, 0, TimeSpan.Zero).AddMinutes(minute), Status: status);
 

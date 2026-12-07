@@ -53,13 +53,15 @@ public sealed record StrategyInterventionPreviewDto(
 }
 
 /// <summary>
-/// Orders of the strategy's current run that the risk gate is holding: waiting for a decision, or
-/// approved and not yet sent. Either can still become an order after a pause.
+/// Orders of the strategy's current run that the risk gate is holding: waiting for a decision,
+/// approved and not yet sent, or being sent now. One order is counted once however many approval
+/// entries it has.
 /// </summary>
 /// <param name="State">Observed, observed-empty or unavailable.</param>
 /// <param name="Count">Held orders carrying the current run's identifier; null when unavailable.</param>
-/// <param name="AwaitingDecisionCount">Of those, orders no one has decided yet.</param>
-/// <param name="ApprovedNotSentCount">Of those, orders already approved and not yet sent.</param>
+/// <param name="AwaitingDecisionCount">Of those, orders still waiting for a decision.</param>
+/// <param name="ApprovedNotSentCount">Of those, orders approved and not yet sent.</param>
+/// <param name="BeingSentCount">Of those, orders whose approved release is in progress. They can no longer be withdrawn.</param>
 /// <param name="WithheldCount">Of those, orders whose rows the caller may not read.</param>
 /// <param name="OtherRunCount">
 /// Held orders naming this strategy but another run, or no run. Neither command is tied to them.
@@ -69,6 +71,7 @@ public sealed record StrategyInterventionApprovalQueueDto(
     int? Count,
     int? AwaitingDecisionCount,
     int? ApprovedNotSentCount,
+    int? BeingSentCount,
     int? WithheldCount,
     int? OtherRunCount,
     IReadOnlyList<StrategyInterventionHeldOrderDto> Orders,
@@ -76,15 +79,17 @@ public sealed record StrategyInterventionApprovalQueueDto(
 {
     /// <summary>The queue was not read. Unknown is not empty.</summary>
     public static StrategyInterventionApprovalQueueDto NotRead { get; } = new(
-        StrategyInterventionTokens.Unavailable, null, null, null, null, null, [],
+        StrategyInterventionTokens.Unavailable, null, null, null, null, null, null, [],
         "The approval queue was not read, so orders waiting for risk approval are unknown.");
 }
 
-/// <summary>One order the risk gate is holding for the current run.</summary>
-/// <param name="Status">PendingApproval or Approved.</param>
+/// <summary>
+/// One order the risk gate is holding for the current run. It carries no approval identifier:
+/// that identifier releases the order and belongs to the approval queue's own listing.
+/// </summary>
+/// <param name="Status">PendingApproval, Approved or BeingSent.</param>
 /// <param name="Reason">Why the risk gate held the order.</param>
 public sealed record StrategyInterventionHeldOrderDto(
-    string EscalationId,
     string? ClientOrderId,
     string Symbol,
     string Side,

@@ -15,7 +15,7 @@ namespace Meridian.Strategies.Services;
 /// Read-only. A record belongs to a version when the run it is retained on, or the approval
 /// itself, carries that version's artifact identifier. Nothing is inferred from a strategy name
 /// or a version label. Only runs visible to the caller's scope are read, and an approval is read
-/// through its source run. The result describes retained records; whether a version may be
+/// only through a source run that retained the caller's own tenant and company. The result describes retained records; whether a version may be
 /// promoted, started or traded stays with the promotion and authorization services.
 /// </remarks>
 public sealed class StrategyRevisionAssessmentService(
@@ -57,7 +57,8 @@ public sealed class StrategyRevisionAssessmentService(
             return new StrategyRevisionAssessmentDto(
                 diff.RunId, diff.Status, diff.BaseArtifactId, diff.BaseLabel, diff.TargetArtifactId,
                 diff.TargetLabel, IsIdentical: false, ApprovalReusable: false, diff.Summary,
-                ChangedInputs: [], Evidence: [], UnattributedRunCount: 0, OtherVersionRunCount: 0,
+                ChangedInputs: [], Evidence: [], UnattributedRunCount: null, OtherVersionRunCount: null,
+                UnassignedApprovalCount: null,
                 Notes: ["Without two retained versions, records cannot be assigned to one of them."],
                 AuthorityStatement);
         }
@@ -71,13 +72,48 @@ public sealed class StrategyRevisionAssessmentService(
         var unattributed = runs.Count(static run => string.IsNullOrWhiteSpace(run.StrategyArtifactId));
         var otherVersion = runs.Count - unattributed - runs.Count(run => HasVersion(run, baseId) || HasVersion(run, targetId));
 
+        // An approval is read only through a source run that retained the caller's own tenant and
+        // company, as the promotion history is. A run that names no scope is readable as a run,
+        // but the approvals decided on it are not handed to every tenant.
         IReadOnlyList<StrategyPromotionRecord>? approvals = null;
+        int? unassignedApprovals = null;
         if (promotions is not null)
         {
-            // Approvals are scoped through their source run, as the promotion history is.
-            approvals = (await promotions.LoadAllAsync(ct).ConfigureAwait(false))
-                .Where(record => record.Decision == PromotionDecisionKinds.Approved && runsById.ContainsKey(record.SourceRunId))
-                .ToArray();
+            var strategyIds = runs.Select(static run => run.StrategyId).ToHashSet(StringComparer.Ordinal);
+            var assigned = new List<StrategyPromotionRecord>();
+            var unassigned = 0;
+            foreach (var record in await promotions.LoadAllAsync(ct).ConfigureAwait(false))
+            {
+                if (record.Decision != PromotionDecisionKinds.Approved || record.StrategyId is null ||
+                    !strategyIds.Contains(record.StrategyId))
+                {
+                    continue;
+                }
+
+                if (record.SourceRunId is { } sourceRunId && runsById.TryGetValue(sourceRunId, out var source) &&
+                    HasExactScope(source, repositoryScope) &&
+                    !string.IsNullOrWhiteSpace(record.StrategyArtifactId ?? source.StrategyArtifactId))
+                {
+                    assigned.Add(record);
+                }
+                else if (record.SourceRunId is not { } missingRunId || !runsById.ContainsKey(missingRunId))
+                {
+                    // A source run in another tenant or company is that scope's business and is not
+                    // counted. Only an approval whose source run is no longer retained is unassigned.
+                    var elsewhere = record.SourceRunId is null
+                        ? null
+                        : await repository.GetRunByIdAsync(record.SourceRunId, ct).ConfigureAwait(false);
+                    if (elsewhere is null)
+                        unassigned++;
+                }
+                else
+                {
+                    unassigned++;
+                }
+            }
+
+            approvals = assigned;
+            unassignedApprovals = unassigned;
         }
 
         string? VersionOf(StrategyPromotionRecord record) =>
@@ -112,13 +148,26 @@ public sealed class StrategyRevisionAssessmentService(
         };
 
         lines.Add(await AuthorizationLineAsync(diff, approvals, baseId, targetId, VersionOf, ct).ConfigureAwait(false));
-        var evidence = lines.ToArray();
+
+        // While some approvals could not be assigned, "none" is not established for an approval kind.
+        var evidence = lines.Select(line =>
+            unassignedApprovals is > 0 && line.Standing == Tokens.NotHeld && IsApprovalKind(line.Kind)
+                ? line with
+                {
+                    Standing = Tokens.Unavailable,
+                    BaseCount = null,
+                    TargetCount = null,
+                    Detail = "None could be assigned to either version, but some approvals of this strategy could not be assigned at all. Unknown is not none."
+                }
+                : line).ToArray();
+        var otherStrategy = runs.Select(static run => run.StrategyId).Distinct(StringComparer.Ordinal).Count() > 1;
         return new StrategyRevisionAssessmentDto(
             diff.RunId, diff.Status, baseId, diff.BaseLabel, targetId, diff.TargetLabel, diff.IsIdentical,
             diff.ApprovalReusable, Summarize(diff, evidence),
             diff.Sections.Where(static section => section.State == StrategyVersionDiffTokens.Changed)
                 .Select(static section => section.Category.ToString()).ToArray(),
-            evidence, unattributed, otherVersion, BuildNotes(diff, unattributed, otherVersion, approvals is null),
+            evidence, unattributed, otherVersion, unassignedApprovals,
+            BuildNotes(diff, unattributed, otherVersion, approvals is null, unassignedApprovals ?? 0, otherStrategy),
             AuthorityStatement);
     }
 
@@ -213,15 +262,28 @@ public sealed class StrategyRevisionAssessmentService(
                 }
 
                 // Without the authorization service the grant is on record but its present state is unknown.
-                var status = liveAuthorization is null
-                    ? null
-                    : await liveAuthorization.DescribeAsync(record, ct).ConfigureAwait(false);
+                StrategyLiveAuthorizationStatus? status = null;
+                var unverified = false;
+                if (liveAuthorization is not null)
+                {
+                    try
+                    {
+                        status = await liveAuthorization.DescribeAsync(record, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        // An unreadable revocation or artifact record is never read as "no revocation":
+                        // the grant stays listed with its state unknown.
+                        unverified = true;
+                    }
+                }
+
                 var state = status?.State ?? Tokens.Unavailable;
                 var reason = status?.Reason is { Length: > 0 } text ? $" {text}" : string.Empty;
                 items.Add(new StrategyRevisionEvidenceItemDto(
                     record.TargetRunId ?? record.SourceRunId, record.PromotionId, record.PromotedAt,
                     string.Create(CultureInfo.InvariantCulture,
-                        $"Live authorization for {grant.AllowedSymbols.Count} symbol(s), expiring {grant.ExpiresAt:yyyy-MM-dd}: {(status is null ? "current state not read" : state)}.{reason}"),
+                        $"Live authorization for {grant.AllowedSymbols.Count} symbol(s), expiring {grant.ExpiresAt:yyyy-MM-dd}: {(unverified ? "current state could not be verified" : status is null ? "current state not read" : state)}.{reason}"),
                     state));
             }
 
@@ -243,6 +305,7 @@ public sealed class StrategyRevisionAssessmentService(
         var standing = (diff.IsIdentical, baseItems.Count, targetItems.Count) switch
         {
             (_, 0, 0) => Tokens.NotHeld,
+            (true, _, _) when !diff.ApprovalReusable => Tokens.SameInputsResaved,
             (true, _, _) => Tokens.SameVersion,
             (false, > 0, 0) => Tokens.ToProduceAgain,
             (false, 0, > 0) => Tokens.HeldByTargetOnly,
@@ -253,6 +316,8 @@ public sealed class StrategyRevisionAssessmentService(
         {
             Tokens.NotHeld => $"No {lower} is retained for either version.",
             Tokens.SameVersion => $"Both sides are one version, so its {lower} records belong to both.",
+            Tokens.SameInputsResaved =>
+                $"The governed inputs are the same, but the design was saved again after this run. These {lower} records name the earlier saved revision, and the promotion review asks for a backtest of the latest one.",
             Tokens.ToProduceAgain =>
                 $"Retained for {diff.BaseLabel} only. The records name that version and do not cover {diff.TargetLabel}.",
             Tokens.HeldByTargetOnly => $"Retained for {diff.TargetLabel} only.",
@@ -278,7 +343,7 @@ public sealed class StrategyRevisionAssessmentService(
         {
             return diff.ApprovalReusable
                 ? "Both sides are the same version. Its retained evidence and approvals belong to both."
-                : $"The governed inputs are the same, and the retained records name this version. {diff.Summary}";
+                : $"The governed inputs are the same, but the retained records name an earlier saved revision. {diff.Summary}";
         }
 
         var toProduce = lines.Where(static line => line.Standing == Tokens.ToProduceAgain)
@@ -290,7 +355,8 @@ public sealed class StrategyRevisionAssessmentService(
         return unknown == 0 ? text : $"{text} {unknown} kind(s) could not be read.";
     }
 
-    private static string[] BuildNotes(StrategyVersionDiffDto diff, int unattributed, int otherVersion, bool approvalsUnread)
+    private static string[] BuildNotes(
+        StrategyVersionDiffDto diff, int unattributed, int otherVersion, bool approvalsUnread, int unassignedApprovals, bool otherStrategy)
     {
         var notes = new List<string>
         {
@@ -310,6 +376,16 @@ public sealed class StrategyRevisionAssessmentService(
                 $"{otherVersion} run(s) of this strategy belong to other versions and are not shown."));
         }
 
+        if (unassignedApprovals > 0)
+        {
+            notes.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{unassignedApprovals} approval(s) of this strategy could not be assigned to a version here: the run each was decided on is no longer retained, names no tenant and company, or retained no version."));
+        }
+
+        if (otherStrategy)
+            notes.Add("The two runs belong to different strategies. Records of both are read, each under its own version.");
+        if (diff.TargetLabel == StrategyVersionDiffService.CurrentDraftLabel && !diff.IsIdentical)
+            notes.Add("The saved design is read under this run's cost and fill assumptions. A backtest of it under other assumptions is a different version and is not counted for it.");
         if (approvalsUnread)
             notes.Add("The approval history is not available in this host, so approval and authorization lines are unknown.");
         return [.. notes];
@@ -317,6 +393,14 @@ public sealed class StrategyRevisionAssessmentService(
 
     private static StrategyRevisionEvidenceItemDto Item(StrategyRunEntry run, DateTimeOffset recordedAt, string detail) =>
         new(run.RunId, null, recordedAt, detail);
+
+    private static bool IsApprovalKind(string kind) =>
+        kind is Tokens.KindPaperApproval or Tokens.KindLiveApproval or Tokens.KindLiveAuthorization;
+
+    private static bool HasExactScope(StrategyRunEntry run, StrategyRunRepositoryScope scope) =>
+        StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var retained) &&
+        StrategyRunRepositoryVisibility.TryCreateScopeKey(scope, out var requested) &&
+        retained == requested;
 
     private static bool HasVersion(StrategyRunEntry run, string artifactId) =>
         string.Equals(run.StrategyArtifactId, artifactId, StringComparison.Ordinal);

@@ -104,11 +104,11 @@ describe("intervention preview display", () => {
 });
 
 const heldQueue = {
-  state: "observed" as const, count: 3, awaitingDecisionCount: 2, approvedNotSentCount: 1, withheldCount: 1, otherRunCount: 0,
+  state: "observed" as const, count: 3, awaitingDecisionCount: 2, approvedNotSentCount: 1, beingSentCount: 0, withheldCount: 1, otherRunCount: 0,
   orders: [
-    { escalationId: "esc-1", clientOrderId: "client-1", symbol: "MSFT", side: "Buy", type: "Limit", quantity: 100, limitPrice: 414.2,
+    { clientOrderId: "client-1", symbol: "MSFT", side: "Buy", type: "Limit", quantity: 100, limitPrice: 414.2,
       status: "PendingApproval", reason: "Order notional above the review band", parkedAt: "2026-11-20T15:10:00Z" },
-    { escalationId: "esc-2", clientOrderId: null, symbol: "AAPL", side: "Sell", type: "Market", quantity: 25, limitPrice: null,
+    { clientOrderId: null, symbol: "AAPL", side: "Sell", type: "Market", quantity: 25, limitPrice: null,
       status: "Approved", reason: "Order notional above the review band", parkedAt: "2026-11-20T15:12:00Z" }
   ],
   detail: "3 order(s) of this run are held for risk approval."
@@ -122,18 +122,28 @@ describe("orders waiting for risk approval", () => {
     expect(display.heldOrders.splitText).toBe("2 waiting for a decision, 1 approved and not yet sent.");
     expect(display.heldOrders.withheldText).toBe("1 held order(s) are not shown because your access does not cover their account.");
     expect(display.heldOrders.rows).toEqual([
-      { escalationId: "esc-1", symbol: "MSFT", side: "Buy", type: "Limit", quantityText: "100", limitText: "414.20",
+      { rowId: "held-1", symbol: "MSFT", side: "Buy", type: "Limit", quantityText: "100", limitText: "414.20",
         status: "Waiting for a decision", reason: "Order notional above the review band" },
-      { escalationId: "esc-2", symbol: "AAPL", side: "Sell", type: "Market", quantityText: "25", limitText: VALUE_STATE_LABELS.notApplicable,
+      { rowId: "held-2", symbol: "AAPL", side: "Sell", type: "Market", quantityText: "25", limitText: VALUE_STATE_LABELS.notApplicable,
         status: "Approved, not yet sent", reason: "Order notional above the review band" }
     ]);
     expect(display.orders.rows).toHaveLength(1);
   });
 
+  it("says when an order is already being sent and cannot be withdrawn", () => {
+    const display = buildInterventionPreviewDisplay(buildStrategyInterventionPreview({
+      approvalQueue: { ...heldQueue, awaitingDecisionCount: 1, approvedNotSentCount: 1, beingSentCount: 1,
+        orders: [{ ...heldQueue.orders[1], status: "BeingSent" }] }
+    }));
+
+    expect(display.heldOrders.splitText).toBe("1 waiting for a decision, 1 approved and not yet sent, 1 being sent now and past withdrawing.");
+    expect(display.heldOrders.rows[0].status).toBe("Being sent now");
+  });
+
   it("reads an unread or missing queue as unknown, with no rows and no zero", () => {
     const unread = buildInterventionPreviewDisplay(buildStrategyInterventionPreview({
       approvalQueue: { ...heldQueue, state: "unavailable", count: null, awaitingDecisionCount: null, approvedNotSentCount: null,
-        withheldCount: null, detail: "The approval queue is not active, so orders waiting for risk approval could not be read." }
+        beingSentCount: null, withheldCount: null, detail: "The approval queue is not active, so orders waiting for risk approval could not be read." }
     }));
     const missing = buildInterventionPreviewDisplay(buildStrategyInterventionPreview({ approvalQueue: undefined }));
 

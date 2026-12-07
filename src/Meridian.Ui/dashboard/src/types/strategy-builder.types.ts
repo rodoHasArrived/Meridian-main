@@ -1292,6 +1292,8 @@ export interface StrategyBuilderSourceEvidence {
   /** One row per source. Fewer than two that ran means there was nothing to compare. */
   sources: StrategyBuilderSourceRunEvidence[];
   comparisons: StrategyBuilderSourcePairEvidence[];
+  /** Every stored source, compared or not. A stored source missing from `sources` was left out. */
+  storedSources?: string[] | null;
 }
 
 /** Research the server ran on a saved definition and kept. Written once and never changed. */

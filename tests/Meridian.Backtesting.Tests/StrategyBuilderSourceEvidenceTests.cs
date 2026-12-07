@@ -68,7 +68,8 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
                 [
                     // |80 - 100| over their average of 90 is 20 / 90 = 2222.22 basis points, on both disputed days.
                     new("ALPHA", "BETA", StrategyBuilderProviderAgreement.DifferentTrades, 0, 1, 1, 0, 3_125m, 0.03125m, true, true, 30, 2, 0, 0, 2222.22m)
-                ]),
+                ],
+                ["ALPHA", "BETA"]),
             options => options.WithStrictOrdering());
         record.Warnings.Should().Contain(warning => warning.Contains("makes money on one source and loses it on another"));
         record.Backtest.Should().BeNull();
@@ -92,7 +93,7 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
     }
 
     [Fact]
-    public async Task Record_WhenTheNamedSourcesAgree_SatisfiesTheLine_AtTheToleranceAsked()
+    public async Task Record_WhenTheNamedSourcesAgreeButAStoredSourceWasLeftOut_NeedsReview_AndNamesIt()
     {
         // ALPHA and BETA hold the same closes: one dip on session 10, 625 shares bought at 100 and sold at 99.
         // GAMMA disputes it, and is left out by naming the other two.
@@ -112,13 +113,16 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
                     new("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m),
                     new("BETA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m)
                 ],
-                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)]),
+                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)],
+                ["ALPHA", "BETA", "GAMMA"]),
             options => options.WithStrictOrdering());
 
+        // Naming two of three stored sources cannot make the line quiet: the third is on record as not compared.
         var line = Line((await service.GetFileAsync("tenant", "company", saved.DefinitionId))!);
-        line.Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
         line.Detail.Should().Be(
-            "ALPHA and BETA made the same 1 trade; 0 of 30 shared days are disputed at 25 bp. The net result is the same. " + AgreementCaveat);
+            "ALPHA and BETA made the same 1 trade; 0 of 30 shared days are disputed at 25 bp. The net result is the same. "
+            + "GAMMA is stored and was not compared. " + AgreementCaveat);
     }
 
     [Fact]

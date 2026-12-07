@@ -192,7 +192,13 @@ public sealed record StrategyBuilderSourcePairEvidence(
 public sealed record StrategyBuilderSourceEvidence(
     decimal PriceToleranceBasisPoints,
     IReadOnlyList<StrategyBuilderSourceRunEvidence> Sources,
-    IReadOnlyList<StrategyBuilderSourcePairEvidence> Comparisons);
+    IReadOnlyList<StrategyBuilderSourcePairEvidence> Comparisons,
+    IReadOnlyList<string>? StoredSources = null)
+{
+    /// <summary>Stored sources the comparison did not include, for example because the request named a subset.</summary>
+    public IReadOnlyList<string> UncomparedSources() =>
+        [.. (StoredSources ?? []).Where(stored => !Sources.Any(source => string.Equals(source.Source, stored, StringComparison.Ordinal)))];
+}
 
 /// <summary>
 /// Research the server ran on a saved definition and kept. A record is written once and never

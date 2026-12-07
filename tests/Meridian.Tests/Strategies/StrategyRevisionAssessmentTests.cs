@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
@@ -60,6 +61,7 @@ public sealed class StrategyRevisionAssessmentTests
         Line(assessment, Tokens.KindWalkForward).Base.Single().Detail.Should()
             .Be("Walk-forward evidence over 4 window(s), recorded on the backtest run");
         assessment.AuthorityStatement.Should().Be(StrategyRevisionAssessmentService.AuthorityStatement);
+        assessment.UnassignedApprovalCount.Should().Be(0);
         fixture.Promotions.Writes.Should().Be(0, "reading the assessment must not record a decision");
     }
 
@@ -214,6 +216,7 @@ public sealed class StrategyRevisionAssessmentTests
         Line(assessment, Tokens.KindBacktest).BaseCount.Should().Be(1);
         Line(assessment, Tokens.KindWalkForward).Standing.Should().Be(Tokens.NotHeld);
         Line(assessment, Tokens.KindPaperApproval).Standing.Should().Be(Tokens.NotHeld);
+        assessment.UnassignedApprovalCount.Should().Be(0, "another company's approval is not counted, even as unassigned");
     }
 
     [Fact]
@@ -244,6 +247,117 @@ public sealed class StrategyRevisionAssessmentTests
         backtests.BaseCount.Should().Be(12);
         backtests.Base.Select(item => item.RunId).Should().Equal(
             Enumerable.Range(2, 10).Reverse().Select(index => $"bt-v1-{index:00}"));
+    }
+
+    [Fact]
+    public async Task ADesignSavedAgainWithoutAChange_IsNotReadAsTheSameVersion_BecausePromotionAsksForANewBacktest()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var designer = await StrategyVersionDiffTests.Fixture.CreateAsync(timeout.Token);
+        var artifactId = await designer.Artifacts.RetainAsync(
+            StrategyArtifact.FromScopedDesigner(designer.Document, designer.Scope, designer.Realism), timeout.Token);
+        var run = designer.CreateRun(designer.Document, designer.Realism).WithStrategyArtifact(artifactId) with
+        {
+            WalkForwardEvidence = new StrategyRunWalkForwardEvidence(1.1, 0.06m, 0.8, 4, Start)
+        };
+        await designer.Runs.RecordRunAsync(run, timeout.Token);
+        // A rename does not change a governed input, but it is a new saved revision.
+        await designer.Designs.SaveAsync(designer.Scope, "operator",
+            designer.Document with { Name = "Renamed design" }, designer.Document.Revision, timeout.Token);
+        var service = new StrategyRevisionAssessmentService(designer.Runs, designer.Service, new RecordingPromotionStore());
+
+        var assessment = (await service.GetAsync(run.RunId, null, ReadScope, timeout.Token))!;
+
+        assessment.IsIdentical.Should().BeTrue();
+        assessment.ApprovalReusable.Should().BeFalse();
+        var walkForward = Line(assessment, Tokens.KindWalkForward);
+        walkForward.Standing.Should().Be(Tokens.SameInputsResaved);
+        walkForward.Detail.Should().Be(
+            "The governed inputs are the same, but the design was saved again after this run. These out-of-sample evidence records " +
+            "name the earlier saved revision, and the promotion review asks for a backtest of the latest one.");
+        assessment.Evidence.Should().NotContain(line => line.Standing == Tokens.SameVersion);
+        assessment.Summary.Should().StartWith("The governed inputs are the same, but the retained records name an earlier saved revision.");
+    }
+
+    [Fact]
+    public async Task AChangedDesignThatNoRunHasUsed_HoldsNothing_SoEverythingTheRunsVersionHoldsIsToBeProducedAgain()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var designer = await StrategyVersionDiffTests.Fixture.CreateAsync(timeout.Token);
+        var artifactId = await designer.Artifacts.RetainAsync(
+            StrategyArtifact.FromScopedDesigner(designer.Document, designer.Scope, designer.Realism), timeout.Token);
+        var run = designer.CreateRun(designer.Document, designer.Realism).WithStrategyArtifact(artifactId) with
+        {
+            WalkForwardEvidence = new StrategyRunWalkForwardEvidence(1.1, 0.06m, 0.8, 4, Start)
+        };
+        await designer.Runs.RecordRunAsync(run, timeout.Token);
+        await designer.Designs.SaveAsync(designer.Scope, "operator",
+            designer.Document with { Universe = [.. designer.Document.Universe, "qqq"] }, designer.Document.Revision, timeout.Token);
+        var service = new StrategyRevisionAssessmentService(designer.Runs, designer.Service, new RecordingPromotionStore());
+
+        var assessment = (await service.GetAsync(run.RunId, null, ReadScope, timeout.Token))!;
+
+        assessment.IsIdentical.Should().BeFalse();
+        assessment.ChangedInputs.Should().Equal("Universe");
+        Line(assessment, Tokens.KindWalkForward).Should().BeEquivalentTo(
+            new { Standing = Tokens.ToProduceAgain, BaseCount = 1, TargetCount = 0 });
+        assessment.Notes.Should().Contain(note => note.StartsWith("The saved design is read under this run's cost and fill assumptions."));
+    }
+
+    [Fact]
+    public async Task AnApprovalThatCannotBeTiedToAVersionInTheCallersScope_IsCountedAsUnassigned_AndNoneIsNotClaimed()
+    {
+        using var fixture = new Fixture();
+        var one = await fixture.RunAsync("bt-v1", fixture.VersionOne, RunType.Backtest, result: true);
+        await fixture.RunAsync("bt-v2", fixture.VersionTwo, RunType.Backtest, result: true);
+        // The paper run this live approval was decided on is no longer in the run store.
+        fixture.Approve("promo-orphan", one with { RunId = "paper-gone", RunType = RunType.Paper }, RunType.Live, "live-v1", fixture.VersionOne);
+        // A run that names no tenant and company is readable as a run; its approval is not handed to every tenant.
+        var legacy = await fixture.RunAsync("bt-legacy", fixture.VersionOne, RunType.Backtest, result: true, scoped: false);
+        fixture.Approve("promo-legacy-scope", legacy, RunType.Paper, "paper-legacy", fixture.VersionOne);
+
+        var assessment = (await fixture.Service().GetAsync("bt-v1", "bt-v2", ReadScope))!;
+
+        assessment.UnassignedApprovalCount.Should().Be(2);
+        foreach (var kind in new[] { Tokens.KindPaperApproval, Tokens.KindLiveApproval, Tokens.KindLiveAuthorization })
+        {
+            var line = Line(assessment, kind);
+            line.Standing.Should().Be(Tokens.Unavailable, "an approval that could not be assigned may belong to either version");
+            line.BaseCount.Should().BeNull();
+            line.Base.Should().BeEmpty();
+        }
+
+        Line(assessment, Tokens.KindBacktest).BaseCount.Should().Be(2, "the legacy run itself is visible and carries version one");
+        assessment.Notes.Should().Contain(note => note.StartsWith("2 approval(s) of this strategy could not be assigned to a version here"));
+    }
+
+    [Fact]
+    public async Task AnUnreadableRevocationRecord_LeavesTheAuthorizationListedWithItsStateUnknown()
+    {
+        using var fixture = new Fixture();
+        var paper = await fixture.RunAsync("paper-v1", fixture.VersionOne, RunType.Paper);
+        await fixture.RunAsync("bt-v2", fixture.VersionTwo, RunType.Backtest, result: true);
+        fixture.Approve("promo-live", paper, RunType.Live, "live-v1", fixture.VersionOne,
+            grant: Grant(expires: new DateTimeOffset(2027, 4, 1, 0, 0, 0, TimeSpan.Zero)));
+        fixture.CorruptRevocation("live-v1");
+
+        var assessment = (await fixture.Service(withAuthorization: true).GetAsync("paper-v1", "bt-v2", ReadScope))!;
+
+        var grant = Line(assessment, Tokens.KindLiveAuthorization).Base.Single();
+        grant.State.Should().Be(Tokens.Unavailable, "a revocation record that cannot be read is never read as no revocation");
+        grant.Detail.Should().Be("Live authorization for 1 symbol(s), expiring 2027-04-01: current state could not be verified.");
+    }
+
+    [Fact]
+    public async Task RunsOfTwoDifferentStrategies_AreSaidToBeSo()
+    {
+        using var fixture = new Fixture();
+        await fixture.RunAsync("bt-v1", fixture.VersionOne, RunType.Backtest, result: true);
+        await fixture.RunAsync("bt-other", fixture.VersionTwo, RunType.Backtest, result: true, strategyId: "another-strategy");
+
+        var assessment = (await fixture.Service().GetAsync("bt-v1", "bt-other", ReadScope))!;
+
+        assessment.Notes.Should().Contain("The two runs belong to different strategies. Records of both are read, each under its own version.");
     }
 
     internal static StrategyRevisionEvidenceLineDto Line(StrategyRevisionAssessmentDto assessment, string kind) =>
@@ -294,17 +408,20 @@ public sealed class StrategyRevisionAssessmentTests
             int validationReferences = 0,
             string company = "synthetic-company",
             string strategyId = StrategyId,
-            int startedAfterDays = 0)
+            int startedAfterDays = 0,
+            bool scoped = true)
         {
             var run = new StrategyRunEntry(
                 runId, strategyId, "Synthetic momentum", runType, Start.AddDays(startedAfterDays),
                 EndedAt: result ? Start.AddDays(startedAfterDays).AddHours(1) : null,
                 Metrics: result ? PassingResult() : null,
-                ParameterSet: new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["workstationTenantId"] = "synthetic-tenant",
-                    ["workstationCompanyId"] = company
-                },
+                ParameterSet: scoped
+                    ? new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["workstationTenantId"] = "synthetic-tenant",
+                        ["workstationCompanyId"] = company
+                    }
+                    : null,
                 ParentRunId: parent,
                 PaperValidationReferences: [.. Enumerable.Range(1, validationReferences).Select(index => $"paper-validation-{index}")],
                 WalkForwardEvidence: walkForward
@@ -333,6 +450,14 @@ public sealed class StrategyRevisionAssessmentTests
                 StrategyArtifactId = artifactId,
                 LiveAuthorization = grant
             });
+
+        /// <summary>Leaves a revocation record for the run that is not valid JSON.</summary>
+        public void CorruptRevocation(string runId)
+        {
+            var directory = Path.Combine(_root.FullName, "strategies", "authorization-revocations");
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, Sha256Digest.ComputeUtf8(runId) + ".json"), "{ not json");
+        }
 
         public void Dispose() => _root.Delete(recursive: true);
 

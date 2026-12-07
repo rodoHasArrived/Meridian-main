@@ -6,6 +6,7 @@ import type { StrategyRevisionAssessment, StrategyRevisionEvidenceItem, Strategy
 
 const STANDINGS: Record<StrategyRevisionEvidenceStanding, { label: string; severity: "ready" | "review" | "info" }> = {
   "same-version": { label: "Same version", severity: "ready" },
+  "same-inputs-resaved": { label: "Design saved again since", severity: "review" },
   "to-produce-again": { label: "Not held by the compared version", severity: "review" },
   "held-by-both": { label: "Each version has its own", severity: "info" },
   "held-by-target-only": { label: "Compared version only", severity: "info" },

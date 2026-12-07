@@ -113,7 +113,7 @@ export function StrategyInterventionPreviewPanel({ load }: { load: InterventionP
               ariaLabel="Orders of this run waiting for risk approval"
               columns={HELD_ORDER_COLUMNS}
               rows={display.heldOrders.rows}
-              getRowId={(row) => row.escalationId}
+              getRowId={(row) => row.rowId}
               getRowAriaLabel={(row) => `${row.side} ${row.symbol}, ${row.quantityText}, ${row.status}`}
               emptyText="No held orders are listed."
               maxVisibleRows={null}

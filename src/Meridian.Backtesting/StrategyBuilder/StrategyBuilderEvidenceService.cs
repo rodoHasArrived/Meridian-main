@@ -696,7 +696,8 @@ public sealed class StrategyBuilderEvidenceService(
                 pair.Prices.Sum(price => price.OnlyInSecond),
                 // Max over nullable values skips an instrument with no shared day and is null when none has one.
                 pair.Prices.Max(price => price.LargestDifferenceBasisPoints)))
-        ]);
+        ],
+        response.StoredSources);
 
     /// <summary>Most pairs of sources a review line describes; the rest are counted.</summary>
     private const int MaxDescribedSourcePairs = 4;
@@ -720,13 +721,24 @@ public sealed class StrategyBuilderEvidenceService(
         }
 
         string[] ids = [entry.Record.EvidenceId];
-        if (tooOld(entry))
-        {
-            return new("source-agreement", SourceTitle, false, StrategyBuilderReadinessStatus.Stale,
-                $"The latest source comparison was {age(entry)}, more than {maxEvidenceAgeDays} days ago.", ids);
-        }
-
         var study = entry.Record.SourceAgreement!;
+        var old = tooOld(entry);
+
+        // A comparison that raised a question keeps raising it when it ages: an advisory line
+        // that went quiet with time would let the question lapse without anyone answering it.
+        StrategyBuilderReadinessRequirement Read(bool question, string detail) => new(
+            "source-agreement", SourceTitle, false,
+            question ? StrategyBuilderReadinessStatus.ReviewRequired
+                : old ? StrategyBuilderReadinessStatus.Stale : StrategyBuilderReadinessStatus.Satisfied,
+            !old ? detail
+                : question ? $"{detail} This comparison was also {age(entry)}, more than {maxEvidenceAgeDays} days ago."
+                : $"The latest source comparison was {age(entry)}, more than {maxEvidenceAgeDays} days ago.",
+            ids);
+
+        var uncompared = study.UncomparedSources();
+        var leftOut = uncompared.Count == 0
+            ? ""
+            : $" {string.Join(", ", uncompared)} {(uncompared.Count == 1 ? "is" : "are")} stored and {(uncompared.Count == 1 ? "was" : "were")} not compared.";
         var ran = study.Sources.Where(source => source.Status == StrategyBuilderProviderRunStatus.Ran).ToArray();
         var notRun = study.Sources.Where(source => source.Status != StrategyBuilderProviderRunStatus.Ran).ToArray();
         var unrun = string.Concat(notRun.Select(source => source.Status == StrategyBuilderProviderRunStatus.IncompleteCoverage
@@ -742,12 +754,15 @@ public sealed class StrategyBuilderEvidenceService(
                 0 => "No source could be run on its own bars",
                 _ => "No two sources were set against each other"
             };
-            return new("source-agreement", SourceTitle, false, StrategyBuilderReadinessStatus.ReviewRequired,
-                $"{only}, so the result's dependence on its data source cannot be assessed. This is not agreement between sources.{unrun}", ids);
+            return Read(question: true,
+                $"{only}, so the result's dependence on its data source cannot be assessed. This is not agreement between sources.{unrun}{leftOut}");
         }
 
-        static bool Flagged(StrategyBuilderSourcePairEvidence pair) =>
-            pair.Agreement == StrategyBuilderProviderAgreement.DifferentTrades || pair.NetPnlSignDiffers || pair.RuleContributionSignDiffers == true;
+        // The rules' sign is unknown for a pair when the definition has rules and one run had no baseline.
+        var hasRules = ran.Any(source => source.RuleContribution is not null);
+        bool Flagged(StrategyBuilderSourcePairEvidence pair) =>
+            pair.Agreement == StrategyBuilderProviderAgreement.DifferentTrades || pair.NetPnlSignDiffers || pair.RuleContributionSignDiffers == true
+            || Vacuous(pair) is not null || (hasRules && pair.RuleContributionSignDiffers is null);
 
         // Pairs that raise a question are described first, so a long list never hides one.
         var ordered = study.Comparisons.OrderByDescending(Flagged).ToArray();
@@ -759,13 +774,23 @@ public sealed class StrategyBuilderEvidenceService(
                 + (flagged > MaxDescribedSourcePairs
                     ? $", {(flagged - MaxDescribedSourcePairs).ToString(CultureInfo.InvariantCulture)} of them with different trades or a result of opposite sign."
                     : ".");
-        return new("source-agreement", SourceTitle, false,
-            flagged > 0 || notRun.Length > 0 ? StrategyBuilderReadinessStatus.ReviewRequired : StrategyBuilderReadinessStatus.Satisfied,
-            string.Join(" ", ordered.Take(MaxDescribedSourcePairs).Select(pair => DescribePair(pair, study.PriceToleranceBasisPoints)))
-            + more + unrun
-            + " Only daily closes are compared, and agreement between sources does not show that either is correct.",
-            ids);
+        return Read(
+            question: flagged > 0 || notRun.Length > 0 || uncompared.Count > 0,
+            string.Join(" ", ordered.Take(MaxDescribedSourcePairs).Select(pair =>
+                DescribePair(pair, study.PriceToleranceBasisPoints)
+                + (Vacuous(pair) is { } nothing ? $" {nothing}" : "")
+                + (hasRules && pair.RuleContributionSignDiffers is null ? " Whether the rules added value on both is not known: one run had no baseline." : "")))
+            + more + unrun + leftOut
+            + " Only daily closes are compared, and agreement between sources does not show that either is correct.");
     }
+
+    /// <summary>Why two runs that did not disagree still show nothing: no day in common, or no trade on either.</summary>
+    private static string? Vacuous(StrategyBuilderSourcePairEvidence pair) =>
+        pair.SharedDays == 0
+            ? "The two hold no day in common, so no close was compared."
+            : pair.SharedEntries == 0 && pair.OnlyInFirst == 0 && pair.OnlyInSecond == 0
+                ? "Neither run made a trade, so the sources were not tested against each other."
+                : null;
 
     private static string DescribePair(StrategyBuilderSourcePairEvidence pair, decimal toleranceBasisPoints)
     {

@@ -80,20 +80,22 @@ export interface InterventionOrderRow {
 }
 
 export interface InterventionHeldOrderRow {
-  escalationId: string;
+  /** Position in the list; the preview carries no approval identifier. */
+  rowId: string;
   symbol: string;
   side: string;
   type: string;
   quantityText: string;
   limitText: string;
-  /** "Waiting for a decision" or "Approved, not yet sent". */
+  /** "Waiting for a decision", "Approved, not yet sent" or "Being sent now". */
   status: string;
   reason: string;
 }
 
 const HELD_STATUS_LABELS: Record<string, string> = {
   PendingApproval: "Waiting for a decision",
-  Approved: "Approved, not yet sent"
+  Approved: "Approved, not yet sent",
+  BeingSent: "Being sent now"
 };
 
 /** Shown when the service sent no approval-queue reading. Unknown is not empty. */
@@ -130,7 +132,8 @@ export function buildInterventionPreviewDisplay(preview: StrategyInterventionPre
   const heldRows = queue?.state === "observed" && Array.isArray(queue.orders) ? queue.orders : [];
   const heldWithheld = !queue || queue.state === "unavailable" ? null : queue.withheldCount;
   const heldSplit = queue?.state === "observed" && queue.awaitingDecisionCount != null && queue.approvedNotSentCount != null
-    ? `${queue.awaitingDecisionCount} waiting for a decision, ${queue.approvedNotSentCount} approved and not yet sent.`
+    ? `${queue.awaitingDecisionCount} waiting for a decision, ${queue.approvedNotSentCount} approved and not yet sent`
+      + (queue.beingSentCount ? `, ${queue.beingSentCount} being sent now and past withdrawing.` : ".")
     : null;
   const mode = preview.runMode ? ` (${preview.runMode.toLowerCase()} run)` : "";
 
@@ -160,8 +163,8 @@ export function buildInterventionPreviewDisplay(preview: StrategyInterventionPre
     heldOrders: {
       detail: queue?.detail?.trim() || APPROVAL_QUEUE_NOT_READ,
       splitText: heldSplit,
-      rows: heldRows.map((order) => ({
-        escalationId: order.escalationId,
+      rows: heldRows.map((order, index) => ({
+        rowId: `held-${index + 1}`,
         symbol: order.symbol,
         side: formatEnumLabel(order.side, VALUE_STATE_LABELS.unavailable),
         type: formatEnumLabel(order.type, VALUE_STATE_LABELS.unavailable),

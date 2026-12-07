@@ -62,7 +62,7 @@ The review is computed on each read from the retained records. It stores nothing
 | Variants tried | No | A sweep is retained, the saved parameters are the ones it selected, and the trials-adjusted probability is at least 0.95 | Missing or review; not applicable without parameters |
 | Data findings | No | The latest backtest's data-quality report listed no findings; the run's other warnings stay with the record | Review |
 | Assumptions | No | The latest backtest charged slippage or commission, capped orders by a share of volume, and credited no cash events supplied with the request | Review, naming each assumption |
-| Data sources | No | A source comparison of the saved revision is retained, within the age limit; at least two sources ran and none was left out or failed; every pair made the same trades (`Identical` or `SameTradesDifferentResult`) and neither the net result nor what the rules added changes sign | Missing, stale, or review when fewer than two sources ran, a source lacked an instrument or its run failed, a pair made different trades, or a sign differs |
+| Data sources | No | A source comparison of the saved revision is retained, within the age limit; at least two sources ran and none was left out or failed; every stored source was compared; every pair made the same trades (`Identical` or `SameTradesDifferentResult`), on at least one day both hold and at least one trade, and neither the net result nor what the rules added changes sign or is unknown | Missing; stale when an agreeing comparison is too old; review when fewer than two sources ran, a stored source was not compared, a source lacked an instrument or its run failed, a pair made different trades, a sign differs or the rules' sign is unknown, or the pair shares no day or made no trade. A comparison that needs review still needs it when it is old |
 | Reproduction | No | The last completed re-run of the latest backtest gave the same result | Missing, review when no re-run has completed, stale when the last completed one diverged. An attempt that could not run never clears a divergence. |
 
 Outcome: `EvidenceIncomplete` when a mandatory line is missing or stale; `FindingsToReview`
@@ -79,6 +79,12 @@ dependence of the result on its data cannot be assessed, which is neither agreem
 difference of zero. A satisfied line still says that only daily closes are compared and that
 agreement between sources does not show either is correct; both can carry the same error. Up
 to four pairs are described, those with a finding first; the rest are counted.
+
+The record keeps the list of every stored source beside the ones compared. A request that names
+a subset is kept, and the line then names the stored sources left out and asks for review, so a
+comparison cannot be made quiet by leaving out the source that disagrees. The size of a
+difference in net result between sources that made the same trades is given and not judged:
+two vendors rarely agree to the cent, and what difference matters is the reviewer's call.
 
 **Which evidence counts.** A record counts toward the saved revision when it was run on that
 revision, or on one with the same economic fingerprint: the revision hash computed with the
@@ -183,7 +189,10 @@ Each is a test in `tests/Meridian.Tests/Ui/StrategyBuilderEvidenceEndpointsTests
 | One stored source | The comparison is kept with one source and no pair; the line needs review and says the comparison could not be made. |
 | A source comparison names a source that is not stored, or a negative tolerance | Refused; nothing is kept. |
 | A source lacked an instrument, or its run failed, while two others agreed | The line needs review and names the source. |
-| A source comparison is 91 days old, or was run on a revision whose parameter then changed | Stale; superseded and the line returns to missing. Neither changes the outcome, because the line is advisory. |
+| An agreeing source comparison is 91 days old, or was run on a revision whose parameter then changed | Stale; superseded and the line returns to missing. Neither changes the outcome, because the line is advisory. |
+| A source comparison with a result of opposite sign is 91 days old | Still needs review, and says it is also old. The outcome stays findings to review. |
+| Two of three stored sources are named and agree | Kept; the line needs review and names the third as stored and not compared. |
+| Two sources agree but share no day, or neither made a trade | Needs review: nothing was tested. |
 | A record written before source comparisons existed | Still read; no record is counted unreadable. |
 | A cost study whose levels stop below the slippage the backtest charged | The cost line needs review. |
 | A re-run diverges, then a later attempt cannot run | The backtest stays stale. |

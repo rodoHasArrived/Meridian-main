@@ -28,7 +28,7 @@ public sealed partial class WorkstationEndpointsTests
             await using var app = await CreateAppAsync(
                 services => RegisterRevisionAssessment(services, root.FullName, promotions),
                 currentUserPermissions: UserPermission.ViewStrategies);
-            var (first, second) = await SeedTwoVersionsAsync(app.Services, tenantScoped: false);
+            var (first, second) = await SeedTwoVersionsAsync(app.Services, scope: "tenant-test");
             promotions.Records.Add(new StrategyPromotionRecord(
                 "promo-paper", first.StrategyId, first.StrategyName, RunType.Backtest, RunType.Paper, first.RunId, "paper-v1",
                 1.5, 0.02m, 0.10m, PromotionDecisionKinds.Approved, first.StartedAt.AddDays(1), ApprovedBy: "synthetic-reviewer")
@@ -69,7 +69,7 @@ public sealed partial class WorkstationEndpointsTests
             await using var app = await CreateAppAsync(
                 services => RegisterRevisionAssessment(services, root.FullName, new StrategyRevisionAssessmentTests.RecordingPromotionStore()),
                 currentUserPermissions: UserPermission.ViewStrategies);
-            var (first, second) = await SeedTwoVersionsAsync(app.Services, tenantScoped: true);
+            var (first, second) = await SeedTwoVersionsAsync(app.Services, scope: "tenant-elsewhere");
             var route = $"/api/workstation/runs/{first.RunId}/revision-assessment?againstRunId={second.RunId}";
 
             (await app.GetTestClient().GetAsync(route)).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -80,6 +80,41 @@ public sealed partial class WorkstationEndpointsTests
                 services => RegisterRevisionAssessment(services, root.FullName, new StrategyRevisionAssessmentTests.RecordingPromotionStore()),
                 currentUserPermissions: UserPermission.ViewTrades);
             (await denied.GetTestClient().GetAsync(route)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RevisionAssessment_OverHttp_DoesNotHandOutApprovalsDecidedOnRunsThatNameNoTenant()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-revision-assessment-http-");
+        try
+        {
+            var promotions = new StrategyRevisionAssessmentTests.RecordingPromotionStore();
+            await using var app = await CreateAppAsync(
+                services => RegisterRevisionAssessment(services, root.FullName, promotions),
+                currentUserPermissions: UserPermission.ViewStrategies);
+            var (first, second) = await SeedTwoVersionsAsync(app.Services, scope: null);
+            promotions.Records.Add(new StrategyPromotionRecord(
+                "promo-paper", first.StrategyId, first.StrategyName, RunType.Backtest, RunType.Paper, first.RunId, "paper-v1",
+                1.5, 0.02m, 0.10m, PromotionDecisionKinds.Approved, first.StartedAt.AddDays(1), ApprovedBy: "synthetic-reviewer")
+            {
+                StrategyArtifactId = first.StrategyArtifactId
+            });
+
+            var response = await app.GetTestClient().GetAsync(
+                $"/api/workstation/runs/{first.RunId}/revision-assessment?againstRunId={second.RunId}");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadAsStringAsync()).Should().NotContain("promo-paper").And.NotContain("synthetic-reviewer");
+            var assessment = await response.Content.ReadFromJsonAsync<StrategyRevisionAssessmentDto>(ServerJsonOptions);
+            assessment!.UnassignedApprovalCount.Should().Be(1);
+            StrategyRevisionAssessmentTests.Line(assessment, Tokens.KindPaperApproval).Standing.Should().Be(Tokens.Unavailable);
+            // The runs themselves are legacy-visible, so run-held evidence is still read.
+            StrategyRevisionAssessmentTests.Line(assessment, Tokens.KindWalkForward).Standing.Should().Be(Tokens.ToProduceAgain);
         }
         finally
         {
@@ -101,7 +136,7 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     private static async Task<(StrategyRunEntry First, StrategyRunEntry Second)> SeedTwoVersionsAsync(
-        IServiceProvider services, bool tenantScoped)
+        IServiceProvider services, string? scope)
     {
         var artifacts = services.GetRequiredService<StrategyArtifactRegistry>();
         var runs = services.GetRequiredService<IStrategyRepository>();
@@ -113,16 +148,16 @@ public sealed partial class WorkstationEndpointsTests
                 "synthetic-momentum", StrategyAuthoringRoute.Code, "synthetic-revision",
                 new Dictionary<string, string>(StringComparer.Ordinal) { ["lookback"] = lookback },
                 ["SPY"], "synthetic-dataset", "synthetic-realism"));
-            // Scoped runs name a tenant this host does not serve; unscoped ones are legacy-visible.
+            // The test host serves tenant and company "tenant-test". A run with no scope is legacy-visible.
             var run = new StrategyRunEntry(
                 runId, "synthetic-momentum", "Synthetic momentum", RunType.Backtest, started, EndedAt: null, Metrics: null,
-                ParameterSet: tenantScoped
-                    ? new Dictionary<string, string>(StringComparer.Ordinal)
+                ParameterSet: scope is null
+                    ? null
+                    : new Dictionary<string, string>(StringComparer.Ordinal)
                     {
-                        ["workstationTenantId"] = "tenant-elsewhere",
-                        ["workstationCompanyId"] = "company-elsewhere"
-                    }
-                    : null,
+                        ["workstationTenantId"] = scope,
+                        ["workstationCompanyId"] = scope
+                    },
                 WalkForwardEvidence: walkForward
                     ? new StrategyRunWalkForwardEvidence(1.1, 0.06m, 0.8, 4, started.AddHours(2))
                     : null)

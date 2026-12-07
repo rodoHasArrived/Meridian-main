@@ -42,6 +42,7 @@ export function buildStrategyInterventionPreview(overrides: Partial<StrategyInte
       count: 0,
       awaitingDecisionCount: 0,
       approvedNotSentCount: 0,
+      beingSentCount: 0,
       withheldCount: 0,
       otherRunCount: 0,
       orders: [],
