@@ -261,7 +261,9 @@ export function PortfolioWatchConditionsPanel() {
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" disabled={busy || conditions.length === 0} onClick={checkNow}>Check now</Button>
+            <Button type="button" size="sm" disabled={busy || conditions.length === 0}
+              disabledReason={conditions.length === 0 ? "Save a watch condition before checking." : busy ? "Wait for the current change to finish." : null}
+              onClick={checkNow}>Check now</Button>
             <Button type="button" variant="outline" size="sm" disabled={busy || mode !== null || catalog.status !== "ready"}
               onClick={() => { resetFeedback(); setForm({ ...EMPTY_WATCH_CONDITION_FORM, metric: metrics[0]?.metric ?? "" }); setMode({ kind: "create" }); }}>
               New condition
