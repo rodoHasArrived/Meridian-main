@@ -572,6 +572,40 @@ public static class DirectLendingEndpoints
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
 
+        group.MapGet("/servicer-statements/loan-numbers", async (HttpContext context) =>
+        {
+            var service = ResolveServicerStatementService(context);
+            return service is null
+                ? ServiceUnavailable()
+                : Results.Json(await service.ListServicerLoanNumbersAsync(context.RequestAborted).ConfigureAwait(false), jsonOptions);
+        })
+        .WithName("GetServicerLoanNumbers")
+        .Produces<IReadOnlyList<ServicerLoanNumberDto>>(StatusCodes.Status200OK);
+
+        mutationGroup.MapDelete("/servicer-statements/loan-numbers", async (string? servicer, string? number, HttpContext context) =>
+        {
+            var service = ResolveServicerStatementService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            if (string.IsNullOrWhiteSpace(servicer) || string.IsNullOrWhiteSpace(number))
+            {
+                return Results.Problem("Both the servicer name and the servicer loan number are required.", statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var removed = await service.RemoveServicerLoanNumberAsync(servicer, number, context.RequestAborted).ConfigureAwait(false);
+            return removed ? Results.NoContent() : Results.NotFound();
+        })
+        .WithName("RemoveServicerLoanNumber")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
         group.MapGet("/servicer-statements/{batchId:guid}", async (Guid batchId, HttpContext context) =>
         {
             var service = ResolveServicerStatementService(context);
