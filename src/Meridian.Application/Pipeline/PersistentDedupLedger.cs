@@ -654,7 +654,8 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// Trade, quote, book snapshot and bar payloads have explicit identities. Other payloads
-    /// use sequence identity, which suppresses replays that retain the original sequence.
+    /// use sequence identity, which suppresses replays that retain the original sequence, or,
+    /// when the event carries no sequence, timestamp identity.
     /// </remarks>
     private string ComputeEventKey(MarketEvent evt)
     {
@@ -700,10 +701,17 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
                 // collide (constant 0) or defeat dedup entirely (fabricated counters).
                 resolvedPrefix + $"agg:{(byte)agg.Timeframe}:{agg.StartTime.UtcTicks}",
 
-            _ =>
+            _ when evt.Sequence > 0 =>
                 // Fallback: sequence-number identity (see the scope remarks above) — only
                 // dedups replays that preserve the original sequence numbering.
-                resolvedPrefix + $"seq:{evt.Sequence}"
+                resolvedPrefix + $"seq:{evt.Sequence}",
+
+            _ =>
+                // Unsequenced fallback: a constant "seq:0" collapsed every such event for a
+                // (source, symbol, type) into one per TTL window (data-pipeline-006). The event
+                // timestamp keeps distinct events apart while a replay of the same event, which
+                // keeps its timestamp, is still suppressed.
+                resolvedPrefix + $"unseq:{evt.Timestamp.UtcTicks}"
         };
     }
 
@@ -810,20 +818,33 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             _ => type.ToString()
         };
 
+    // data-pipeline-008: identity v2. The instant is keyed in UTC ticks, so one print reported with
+    // two offsets is one identity; the price drops trailing-zero scale, so 100.5 and 100.50 are one
+    // identity; and the provider sequence is part of the key, so two genuine prints that share a
+    // timestamp, price, size, side and venue are not suppressed as duplicates of each other.
+    private static ReadOnlySpan<byte> TradeIdentityVersion => "v2|"u8;
+
     private static int WriteTradeIdentity(Contracts.Domain.Models.Trade trade, Span<byte> buffer)
     {
         var pos = 0;
-        pos += WriteInt64Utf8(trade.Timestamp.Ticks, buffer[pos..]);
+        TradeIdentityVersion.CopyTo(buffer);
+        pos += TradeIdentityVersion.Length;
+        pos += WriteInt64Utf8(trade.Timestamp.UtcTicks, buffer[pos..]);
         buffer[pos++] = (byte)'|';
-        pos += WriteDecimalUtf8(trade.Price, buffer[pos..]);
+        pos += WriteDecimalUtf8(NormalizeScale(trade.Price), buffer[pos..]);
         buffer[pos++] = (byte)'|';
         pos += WriteInt64Utf8(trade.Size, buffer[pos..]);
         buffer[pos++] = (byte)'|';
         pos += WriteAggressorUtf8(trade.Aggressor, buffer[pos..]);
         buffer[pos++] = (byte)'|';
         pos += WriteStringUtf8(trade.Venue, buffer[pos..]);
+        buffer[pos++] = (byte)'|';
+        pos += WriteInt64Utf8(trade.SequenceNumber, buffer[pos..]);
         return pos;
     }
+
+    // Dividing by one at the maximum decimal scale yields the value at its smallest exact scale.
+    private static decimal NormalizeScale(decimal value) => value / 1.0000000000000000000000000000m;
 
     private static int WriteQuoteIdentity(Contracts.Domain.Models.BboQuotePayload quote, Span<byte> buffer)
     {

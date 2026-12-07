@@ -30,6 +30,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **CI/CD ownership and rollout:** [CI/CD validation ownership](ci-cd-optimization.md)
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
+- **Seeded synthetic financial test scenarios:** [Generator, independent oracle and reproduction](synthetic-financial-scenarios.md)
 - **Docs regeneration automation constraints:** [Docs Regeneration Automation — Design Constraints](docs-regeneration-automation-design.md)
 - **Browser/docs regeneration and generated merge conflicts:** [Prepare an isolated repair and reviewed-hash merge](generated-merge-recovery.md)
 - **Free development tools:** [Free Development Tools](free-development-tools.md)
@@ -167,7 +168,9 @@ and a pull request targeting `main`.
 
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
-Production Certification, including pull requests and merge groups.
+Production Certification, including pull requests and merge groups. Rehearse its suites locally
+against an isolated loopback PostgreSQL with `python3 build/python/cli/buildctl.py integration-env
+run` ([guide](../development/local-integration-gate.md)); the hosted gate stays authoritative.
 
 Eligible PRs use the [hosted repair bot](generated-merge-recovery.md#hosted-pr-repair) for routine
 workstation, contract-manifest, and documentation regeneration in one commit. Commit authored

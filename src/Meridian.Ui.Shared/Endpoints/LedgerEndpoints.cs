@@ -1554,6 +1554,7 @@ public static partial class LedgerEndpoints
             }
 
             workbench = await FundStructureEndpoints.AttachCertifiedCapitalAmountsAsync(workbench, context).ConfigureAwait(false);
+            workbench = PrivateCapitalPerformanceCalculator.Attach(workbench, workbench.CertifiedCapitalAsOf);
             return Results.Json(workbench, jsonOptions);
         })
         .WithName("GetLedgerPrivateCapitalCapitalAccountWorkbench").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)

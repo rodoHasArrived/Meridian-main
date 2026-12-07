@@ -76,7 +76,8 @@ Commit the regenerated reviewed files in the same push. The `.githooks/pre-push`
 `bash scripts/dev/install-git-hooks.sh` enforces the whitespace part for pushed C#/VB files, and
 blocks a push that changes `src/`, `docs/`, `tests/`, `build/` or `.github/` unless `regen` last ran
 on exactly the pushed tree. If it blocks, rerun `regen --fix` and commit; agents must not set
-`MERIDIAN_SKIP_REGEN_CHECK`.
+`MERIDIAN_SKIP_REGEN_CHECK`. `python build/python/cli/buildctl.py push-readiness` predicts those
+hook results read-only (`--run-pre-push` runs the hook itself) without pushing.
 
 Use the narrowest relevant command:
 

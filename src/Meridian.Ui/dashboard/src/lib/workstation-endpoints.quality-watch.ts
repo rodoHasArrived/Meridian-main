@@ -6,3 +6,7 @@ import { UI_API_ROUTES } from "./ui-api-routes.generated";
 export function qualitySymbolGapAnalysisEndpoint(symbol: string, date: string): string {
   return UI_API_ROUTES.QualityGapAnalysis + queryString({ symbol, date });
 }
+
+export function qualitySourceAgreementEndpoint(symbol: string, date: string, eventType: string): string {
+  return UI_API_ROUTES.QualitySourceAgreement.replace("{symbol}", encodeURIComponent(symbol)) + queryString({ date, eventType });
+}

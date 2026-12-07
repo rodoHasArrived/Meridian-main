@@ -227,6 +227,31 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertEqual(checks[0]["argv"], ["python", "-m", "unittest", "discover", "-s", "tests/scripts", "-p", "test_example_tool.py"])
         self.assertEqual(len(checks[0]["paths"]), 2)
 
+    def test_module_family_is_used_only_without_an_exact_test(self):
+        self.write("build/python/cli/toolctl.py", "pass")
+        self.write("tests/scripts/test_toolctl_build.py", "pass")
+        self.write("tests/scripts/test_toolctl_regen.py", "pass")
+        self.write("tests/scripts/test_toolctlother.py", "pass")
+        data = self.recommend("build/python/cli/toolctl.py")
+        family = sorted(c["argv"][-1] for c in data["checks"] if c["id"].startswith("python-"))
+        self.assertEqual(family, ["test_toolctl_build.py", "test_toolctl_regen.py"])
+        self.assertTrue(all("prefix match" in c["reason"] for c in data["checks"] if c["id"].startswith("python-")))
+        self.assertNotIn("No exact Python test filename", "\n".join(data["coverageWarnings"]))
+        self.write("tests/scripts/test_toolctl.py", "pass")
+        exact = [c["argv"][-1] for c in self.recommend("build/python/cli/toolctl.py")["checks"] if c["id"].startswith("python-")]
+        self.assertEqual(exact, ["test_toolctl.py"])
+
+    def test_shell_scripts_and_tracked_hooks_map_to_existing_tests(self):
+        self.write("scripts/dev/install-git-hooks.sh", "#!/bin/sh\n")
+        self.write(".githooks/pre-push", "#!/bin/sh\n")
+        self.write("tests/scripts/test_install_git_hooks.py", "pass")
+        self.write("tests/scripts/test_git_hooks.py", "pass")
+        self.write("scripts/dev/unmapped.sh", "#!/bin/sh\n")
+        data = self.recommend("scripts/dev/install-git-hooks.sh", ".githooks/pre-push", "scripts/dev/unmapped.sh")
+        selected = sorted(c["argv"][-1] for c in data["checks"] if c["id"].startswith("python-"))
+        self.assertEqual(selected, ["test_git_hooks.py", "test_install_git_hooks.py"])
+        self.assertIn("No exact Python test filename found for scripts/dev/unmapped.sh", "\n".join(data["coverageWarnings"]))
+
     def test_dynamic_missing_malformed_and_unknown_coverage_warn(self):
         self.project("src/Core", ["$(CoreRoot)/Dynamic.csproj", "../Gone/Gone.csproj"])
         self.write("src/Broken/Broken.csproj", "<Project")
@@ -368,6 +393,15 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertIn("Final checks (by risk tier): bash scripts/ci.sh (optional); Meridian CI / quality-gate", docs)
         self.assertNotIn("Required final checks", docs)
         self.assertIn("Final checks (by risk tier): bash scripts/ci.sh; Meridian CI", render("scripts/ci.sh"))
+        self.assertIn("Meridian CI / integration-gate [rehearse locally: python3 build/python/cli/buildctl.py "
+                      "integration-env run]", docs)
+
+    def test_integration_gate_names_its_local_rehearsal_without_weakening_it(self):
+        gate = next(c for c in self.recommend("src/a.cs")["requiredFinalChecks"] if c["id"] == "integration-gate")
+        self.assertTrue(gate["required"])
+        self.assertEqual(gate["kind"], "github")
+        self.assertEqual(gate["localRehearsal"],
+                         ["python3", "build/python/cli/buildctl.py", "integration-env", "run"])
 
     def test_cli_base_argument_includes_branch_scope_and_never_runs_checks(self):
         def git(*args):

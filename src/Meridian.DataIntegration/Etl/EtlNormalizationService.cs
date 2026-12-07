@@ -98,10 +98,13 @@ public sealed class EtlNormalizationService
         try
         {
             if (!record.Fields.TryGetValue("timestamp", out var timestampRaw) ||
-                !DateTimeOffset.TryParse(timestampRaw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var timestamp))
+                !DateTime.TryParse(timestampRaw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedTimestamp))
             {
                 return ValueTask.FromResult(Reject("invalid_timestamp", "Missing or invalid timestamp."));
             }
+
+            if (!TryResolveTimestamp(parsedTimestamp, timestampRaw!, definition.SourceTimeZoneId, out var timestamp, out var timestampReject))
+                return ValueTask.FromResult(timestampReject!);
 
             if (!record.Fields.TryGetValue("symbol", out var symbol) || string.IsNullOrWhiteSpace(symbol))
                 return ValueTask.FromResult(Reject("missing_symbol", "Symbol is required."));
@@ -133,6 +136,51 @@ public sealed class EtlNormalizationService
         {
             return ValueTask.FromResult(Reject("normalization_error", ex.Message));
         }
+    }
+
+    /// <summary>
+    /// A partner timestamp with no UTC offset is ambiguous. It used to be assumed UTC, which
+    /// silently shifted every row of a partner that writes local exchange time
+    /// (data-pipeline-010). It now resolves only through the job's declared source time zone.
+    /// </summary>
+    private static bool TryResolveTimestamp(
+        DateTime parsed,
+        string raw,
+        string? sourceTimeZoneId,
+        out DateTimeOffset timestamp,
+        out NormalizationOutcome? reject)
+    {
+        reject = null;
+        if (parsed.Kind != DateTimeKind.Unspecified)
+        {
+            // Z or an explicit offset: the instant is unambiguous.
+            timestamp = DateTimeOffset.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
+            return true;
+        }
+
+        timestamp = default;
+        if (string.IsNullOrWhiteSpace(sourceTimeZoneId))
+        {
+            reject = Reject("ambiguous_timestamp",
+                "Timestamp has no UTC offset and the job declares no sourceTimeZoneId.");
+            return false;
+        }
+
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(sourceTimeZoneId.Trim(), out var zone))
+        {
+            reject = Reject("unknown_time_zone", $"Unknown sourceTimeZoneId '{sourceTimeZoneId}'.");
+            return false;
+        }
+
+        if (zone.IsInvalidTime(parsed) || zone.IsAmbiguousTime(parsed))
+        {
+            reject = Reject("ambiguous_timestamp",
+                $"Timestamp '{raw}' does not name a single instant in time zone '{zone.Id}' (daylight-saving transition).");
+            return false;
+        }
+
+        timestamp = new DateTimeOffset(parsed, zone.GetUtcOffset(parsed)).ToUniversalTime();
+        return true;
     }
 
     private static NormalizationOutcome Reject(string code, string message) => new()
