@@ -494,6 +494,9 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
                 (SecurityMasterService)sp.GetRequiredService<ISecurityMasterService>(),
                 sp.GetService<Meridian.Application.SecurityMaster.Validation.ISecurityValidationService>()));
             services.AddSingleton<SecurityMasterImportPlanner>();
+            services.AddSingleton<SecurityMasterExchangeExporter>();
+            services.AddSingleton<SecurityMasterExchangeReconciler>();
+            services.AddSingleton<SecurityMasterExchangeReviewer>();
             // ADR-034 bitemporal term reads.
             services.AddSingleton<SecurityMasterValidTimeQuery>();
             services.AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader>(
