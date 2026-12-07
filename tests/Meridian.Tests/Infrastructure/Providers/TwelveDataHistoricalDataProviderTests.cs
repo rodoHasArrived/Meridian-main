@@ -121,13 +121,84 @@ public sealed class TwelveDataHistoricalDataProviderTests
     }
 
     [Theory]
+    [InlineData("AAPL", "1day", "USD")]
+    [InlineData("MSFT", "1min", "USD")]
+    [InlineData("MSFT", "1day", "")]
+    public async Task GetDailyBarsAsync_InvalidInstrumentMetadata_RejectsObservation(
+        string returnedSymbol, string interval, string currency)
+    {
+        var response = TimeSeriesResponse
+            .Replace("\"symbol\": \"MSFT\"", $"\"symbol\": \"{returnedSymbol}\"", StringComparison.Ordinal)
+            .Replace("\"interval\": \"1day\"", $"\"interval\": \"{interval}\"", StringComparison.Ordinal)
+            .Replace("\"currency\": \"USD\"", $"\"currency\": \"{currency}\"", StringComparison.Ordinal);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler),
+            rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        await provider.Invoking(p => p.GetDailyBarsAsync("MSFT",
+                new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4)))
+            .Should().ThrowAsync<DataProviderException>();
+    }
+
+    [Fact]
+    public async Task GetDailyBarsAsync_MissingMetadata_RejectsNonemptyHistory()
+    {
+        const string response = """
+            {"status":"ok","values":[{"datetime":"2024-01-02","open":"10","high":"12",
+            "low":"9","close":"11","volume":"100"}]}
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler),
+            rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        await provider.Invoking(p => p.GetDailyBarsAsync("MSFT",
+                new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2)))
+            .Should().ThrowAsync<DataProviderException>().WithMessage("*missing instrument identity*");
+    }
+
+    [Fact]
+    public async Task GetDailyBarsAsync_QualifiedExchangeMismatch_RejectsOtherVenue()
+    {
+        var response = TimeSeriesResponse
+            .Replace("\"currency\": \"USD\"", "\"currency\": \"USD\", \"exchange\": \"NASDAQ\"", StringComparison.Ordinal);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler),
+            rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        await provider.Invoking(p => p.GetDailyBarsAsync("MSFT:NYSE",
+                new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4)))
+            .Should().ThrowAsync<DataProviderException>().WithMessage("*exchange differs*");
+    }
+
+    [Fact]
+    public async Task GetDailyBarsAsync_ChangesCurrencyAcrossWindows_RejectsAggregate()
+    {
+        var from = new DateOnly(2000, 1, 1);
+        var calls = 0;
+        var clock = new TestClock();
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            clock.Advance();
+            var window = ReadWindow(request);
+            return JsonResponse(DailyBody(window.Start, window.End,
+                currency: ++calls == 1 ? "USD" : "EUR"));
+        });
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler),
+            rateLimiterRegistry: new RateLimiterRegistry(timeProvider: clock));
+
+        await provider.Invoking(p => p.GetDailyBarsAsync("MSFT", from, from.AddDays(5001)))
+            .Should().ThrowAsync<DataProviderException>().WithMessage("*metadata changed*");
+        calls.Should().Be(2);
+    }
+
+    [Theory]
     [InlineData("bad-date", "1", "1")]
     [InlineData("2024-01-03", "bad-price", "1")]
     [InlineData("2024-01-03", "0", "1")]
     [InlineData("2024-01-03", "1", "bad-volume")]
     public async Task GetDailyBarsAsync_MixedValidAndMalformedRows_RefusesPartialCoverage(string date, string open, string volume)
     {
-        var body = "{\"status\":\"ok\",\"values\":[" +
+        var body = "{\"meta\":{\"symbol\":\"MSFT\",\"interval\":\"1day\",\"currency\":\"USD\"},\"status\":\"ok\",\"values\":[" +
             "{\"datetime\":\"2024-01-02\",\"open\":\"1\",\"high\":\"2\",\"low\":\"1\",\"close\":\"1\"}," +
             $"{{\"datetime\":\"{date}\",\"open\":\"{open}\",\"high\":\"2\",\"low\":\"1\",\"close\":\"1\",\"volume\":\"{volume}\"}}]}}";
         using var handler = new StubHttpMessageHandler(_ => JsonResponse(body));
@@ -144,7 +215,7 @@ public sealed class TwelveDataHistoricalDataProviderTests
         var body = DailyBody(from, from);
         using var document = JsonDocument.Parse(body);
         var row = document.RootElement.GetProperty("values")[0].GetRawText();
-        using var handler = new StubHttpMessageHandler(_ => JsonResponse($"{{\"status\":\"ok\",\"values\":[{row},{row}]}}"));
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse($"{{\"meta\":{{\"symbol\":\"MSFT\",\"interval\":\"1day\",\"currency\":\"USD\"}},\"status\":\"ok\",\"values\":[{row},{row}]}}"));
         using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler), rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         await provider.Invoking(p => p.GetDailyBarsAsync("MSFT", from, from.AddDays(1)))
@@ -270,7 +341,7 @@ public sealed class TwelveDataHistoricalDataProviderTests
             requests.Add(window);
             (window.End.DayNumber - window.Start.DayNumber + 1).Should().BeLessThanOrEqualTo(5000);
             clock.Advance();
-            return JsonResponse(DailyBody(window.Start, window.End));
+            return JsonResponse(DailyBody(window.Start, window.End, symbol: "BTC/USD"));
         });
         using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler), rateLimiterRegistry: new RateLimiterRegistry(timeProvider: clock));
 
@@ -490,9 +561,10 @@ public sealed class TwelveDataHistoricalDataProviderTests
     private static string ErrorBody(int code, string message)
         => JsonSerializer.Serialize(new { status = "error", code, message });
 
-    private static string DailyBody(DateOnly start, DateOnly end)
+    private static string DailyBody(DateOnly start, DateOnly end, string symbol = "MSFT", string currency = "USD")
         => JsonSerializer.Serialize(new
         {
+            meta = new { symbol, interval = "1day", currency },
             status = "ok",
             values = Enumerable.Range(start.DayNumber, end.DayNumber - start.DayNumber + 1).Reverse()
                 .Select(day => new

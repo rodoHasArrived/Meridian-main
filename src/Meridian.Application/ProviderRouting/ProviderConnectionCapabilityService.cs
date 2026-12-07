@@ -1,0 +1,209 @@
+using Meridian.Contracts.Api;
+using Meridian.Core.Config;
+using Meridian.ProviderSdk;
+
+namespace Meridian.Application.ProviderRouting;
+
+/// <summary>
+/// Reports, for each connection a tenant owns, what the connection is configured to do capability by
+/// capability and why. It reads retained configuration and the adapter catalog only: it contacts no
+/// institution, and it never states what an institution has granted to an account.
+/// </summary>
+public sealed class ProviderConnectionCapabilityService
+{
+    internal const string ScopeNote =
+        "This is Meridian's configuration. It is not evidence of what the institution permits on the account, and it does not show whether the connection is reachable now.";
+
+    internal const string AssumedNote =
+        "Capabilities marked as assumed come from the connection's type; no adapter registered them, so nothing has checked that this provider offers them.";
+
+    private readonly UI.ConfigStore _store;
+    private readonly IProviderFamilyCatalogService _catalog;
+    private readonly TimeProvider _time;
+
+    public ProviderConnectionCapabilityService(
+        UI.ConfigStore store,
+        IProviderFamilyCatalogService catalog,
+        TimeProvider? timeProvider = null)
+    {
+        _store = store;
+        _catalog = catalog;
+        _time = timeProvider ?? TimeProvider.System;
+    }
+
+    /// <summary>Reports every connection retained for the authorized tenant.</summary>
+    public Task<IReadOnlyList<ProviderConnectionCapabilityReportDto>> GetReportsForTenantAsync(
+        string tenantId,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ct.ThrowIfCancellationRequested();
+        var tenant = tenantId.Trim();
+
+        var cfg = _store.Load();
+        var section = ProviderRoutingConfigExtensions.GetSection(cfg);
+        // A connection id configured more than once has no single owner and is never routable, so it
+        // is not reported, as in the connection list.
+        var connections = (section.Connections ?? [])
+            .GroupBy(connection => connection.ConnectionId, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .Select(group => group.Single())
+            .Where(connection => string.Equals(connection.TenantId, tenant, StringComparison.Ordinal))
+            .ToArray();
+        if (connections.Length == 0)
+            return Task.FromResult<IReadOnlyList<ProviderConnectionCapabilityReportDto>>([]);
+
+        var bindings = ProviderRoutingConfigExtensions.GetEffectiveBindings(cfg)
+            .Where(binding => binding.Enabled)
+            .ToArray();
+        var configuredPolicies = (section.Policies ?? [])
+            .Select(policy => policy.Capability)
+            .ToHashSet();
+        var policies = ProviderRoutingConfigExtensions.GetEffectivePolicies(cfg)
+            .GroupBy(policy => policy.Capability)
+            .ToDictionary(group => group.Key, group => ProviderRoutingMapper.ToPolicy(group.First()));
+        var certifications = (section.Certifications ?? [])
+            .GroupBy(certification => certification.ConnectionId, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
+        var adapters = new Dictionary<string, IProviderFamilyAdapter?>(StringComparer.OrdinalIgnoreCase);
+        var now = _time.GetUtcNow();
+
+        var reports = connections
+            .Select(connection =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!adapters.TryGetValue(connection.ProviderFamilyId, out var adapter))
+                {
+                    adapter = _catalog.GetFamily(connection.ProviderFamilyId);
+                    adapters[connection.ProviderFamilyId] = adapter;
+                }
+
+                certifications.TryGetValue(connection.ConnectionId, out var certification);
+                return BuildReport(connection, adapter, bindings, policies, configuredPolicies, certification, now);
+            })
+            .OrderBy(report => report.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(report => report.ConnectionId, StringComparer.Ordinal)
+            .ToArray();
+        return Task.FromResult<IReadOnlyList<ProviderConnectionCapabilityReportDto>>(reports);
+    }
+
+    internal static ProviderConnectionCapabilityReportDto BuildReport(
+        ProviderConnectionConfig connection,
+        IProviderFamilyAdapter? adapter,
+        IReadOnlyList<ProviderBindingConfig> enabledBindings,
+        IReadOnlyDictionary<ProviderCapabilityKind, ProviderSafetyPolicy> policies,
+        IReadOnlySet<ProviderCapabilityKind> configuredPolicies,
+        ProviderCertificationConfig? certification,
+        DateTimeOffset now)
+    {
+        var rows = new List<ProviderConnectionCapabilityRowDto>();
+        foreach (var capability in Enum.GetValues<ProviderCapabilityKind>())
+        {
+            var bound = enabledBindings
+                .Where(binding => binding.Capability == capability &&
+                    string.Equals(binding.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            // The router checks Enabled before it asks what a connection offers. Asking as if enabled
+            // keeps a disabled connection's rows, each then reported as disabled.
+            var support = ProviderConnectionCapabilitySupport.Evaluate(connection with { Enabled = true }, adapter, capability);
+            // A capability the connection neither offers nor is bound to is not a row: listing all
+            // twenty-three kinds for every connection would bury the ones that matter.
+            if (bound.Length == 0 && support.Basis is ProviderCapabilitySupportBasis.NotSupported
+                    or ProviderCapabilitySupportBasis.NotRequestedByTemplate)
+            {
+                continue;
+            }
+
+            var policy = policies.TryGetValue(capability, out var configured)
+                ? configured
+                : ProviderSafetyPolicy.DefaultFor(capability);
+            var accountScoped = bound.Count(binding => binding.Target?.AccountId is not null);
+            var (state, reason) = Describe(connection, capability, support, bound.Length, accountScoped, policy);
+            rows.Add(new ProviderConnectionCapabilityRowDto(
+                Capability: capability.ToString(),
+                Support: support.Basis.ToString(),
+                State: state,
+                Reason: reason,
+                IsAccountCapability: ProviderSafetyModes.IsAccountCapability(capability),
+                SendsInstructions: ProviderConnectionCapabilitySupport.IsInstructionCapability(capability),
+                EnabledBindingCount: bound.Length,
+                AccountScopedBindingCount: accountScoped,
+                SafetyMode: policy.Mode.ToString(),
+                RequiresExplicitBinding: policy.RequireExplicitBinding,
+                RequiresProductionReady: policy.RequireProductionReady,
+                PolicyIsDefault: !configuredPolicies.Contains(capability)));
+        }
+
+        var notes = new List<string> { ScopeNote };
+        if (rows.Any(row => row.Support == nameof(ProviderCapabilitySupportBasis.AssumedFromConnectionType)))
+            notes.Add(AssumedNote);
+
+        return new ProviderConnectionCapabilityReportDto(
+            ConnectionId: connection.ConnectionId,
+            DisplayName: connection.DisplayName,
+            ProviderFamilyId: connection.ProviderFamilyId,
+            ConnectionType: connection.ConnectionType.ToString(),
+            ConnectionMode: connection.ConnectionMode.ToString(),
+            Enabled: connection.Enabled,
+            ProductionReady: connection.ProductionReady,
+            ExternalAccountId: connection.ExternalAccountId,
+            Certification: certification is null
+                ? null
+                : new ProviderConnectionCertificationSummaryDto(
+                    certification.Status,
+                    certification.LastRunAt,
+                    certification.ExpiresAt,
+                    Expired: certification.ExpiresAt is { } expires && expires <= now),
+            Capabilities: rows,
+            Notes: notes);
+    }
+
+    private static (string State, string Reason) Describe(
+        ProviderConnectionConfig connection,
+        ProviderCapabilityKind capability,
+        ProviderCapabilitySupportEvaluation support,
+        int boundCount,
+        int accountScopedCount,
+        ProviderSafetyPolicy policy)
+    {
+        if (!connection.Enabled)
+            return ("ConnectionDisabled", "The connection is disabled, so nothing is routed to it.");
+
+        if (support.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode)
+            return ("BlockedByConnectionMode", support.Reason!);
+
+        if (!support.IsSupported)
+        {
+            // Only reachable with a binding: the binding names a capability the connection does not offer.
+            return ("BoundButNotSupported",
+                $"A binding sends '{capability}' to this connection, but {LowerFirst(support.Reason!)} The binding is skipped.");
+        }
+
+        if (boundCount == 0)
+        {
+            return ("NotBound",
+                "No enabled binding sends this capability to the connection, so it is never selected for it.");
+        }
+
+        // The router gates a request that names an account unless the binding is for an account.
+        if (policy.RequireExplicitBinding && ProviderSafetyModes.IsAccountCapability(capability) && accountScopedCount == 0)
+        {
+            return ("NeedsAccountScopedBinding",
+                $"The policy for '{capability}' requires a binding for a specific account. The bindings here are not account-specific, so a request for an account is not routed.");
+        }
+
+        if (policy.RequireProductionReady && !connection.ProductionReady)
+        {
+            return ("NotProductionReady",
+                $"The policy for '{capability}' requires a production-ready connection, and this one is not marked production ready.");
+        }
+
+        return ("Configured", boundCount == 1
+            ? "One enabled binding sends this capability to the connection. A binding applies only to requests within its own scope."
+            : $"{boundCount} enabled bindings send this capability to the connection. A binding applies only to requests within its own scope.");
+    }
+
+    private static string LowerFirst(string value)
+        => value.Length == 0 ? value : char.ToLowerInvariant(value[0]) + value[1..];
+}
