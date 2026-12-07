@@ -199,6 +199,10 @@ classDiagram
     }
     class Meridian_Contracts_DirectLending_ServicerStatementApplyMode["ServicerStatementApplyMode"] {
     }
+    class Meridian_Contracts_DirectLending_ServicerStatementApplyOutcomeRequestDto["ServicerStatementApplyOutcomeRequestDto"] {
+        +string Note
+        +bool WasApplied
+    }
     class Meridian_Contracts_DirectLending_ServicerStatementApplyRequestDto["ServicerStatementApplyRequestDto"] {
         +string? AppliedBy
         +ServicerStatementApplyMode? DefaultMode

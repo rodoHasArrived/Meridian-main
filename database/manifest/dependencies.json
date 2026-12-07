@@ -5632,6 +5632,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyOutcomeRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyRequestDto"
     },
     {
@@ -18718,6 +18724,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferAccountCoverageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCaseOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCaseRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCaseResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCaseResultItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCurrencyPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferLegDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferTraceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferTraceItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferTraceStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ChangeSinglePrincipalDeclarationRequestDto"
     },
     {
@@ -27245,6 +27311,12 @@
       "label": "",
       "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyMode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyOutcomeRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -54909,6 +54981,48 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferCaseResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCaseResultItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferCaseResultItemDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCaseOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferTraceDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferAccountCoverageDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferTraceDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferCurrencyPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferTraceDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferTraceItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferTraceItemDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferLegDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferTraceItemDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferTraceStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ChangeSinglePrincipalDeclarationRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
     },
@@ -75266,7 +75380,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "aacc34241573fcc2fc17405b3da949c0c14caf67d7c74417202f44a0492443d9",
+  "fingerprint": "feff815a94c0263461c68e893022ac695d74e0731c5b78a4cfee8654e757a0b6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -80946,6 +81060,12 @@
       "id": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyMode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.DirectLending.ServicerStatementApplyMode"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyOutcomeRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.ServicerStatementApplyOutcomeRequestDto"
     },
     {
       "classification": "dto",
@@ -94032,6 +94152,66 @@
       "id": "contract:Meridian.Contracts.Workstation.CashSyncWindow",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.CashSyncWindow"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferAccountCoverageDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferAccountCoverageDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferCaseOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferCaseOutcome"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferCaseRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferCaseRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferCaseResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferCaseResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferCaseResultItemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferCaseResultItemDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferCurrencyPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferCurrencyPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferLegDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferLegDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferTraceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferTraceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferTraceItemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferTraceItemDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferTraceStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferTraceStatus"
     },
     {
       "classification": "dto",
@@ -110755,11 +110935,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4591,
-    "contract_set_memberships": 6106,
-    "edges": 12504,
+    "contract_references": 4598,
+    "contract_set_memberships": 6118,
+    "edges": 12523,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6171
+    "nodes": 6182
   }
 }
