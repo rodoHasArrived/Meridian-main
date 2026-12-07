@@ -280,20 +280,30 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
                     "Exact existing development launcher test file", [path])
             else:
                 warnings.add(f"No exact Node test filename found for {path}; select focused proof manually.")
-        elif path.endswith(".py"):
+        elif path.endswith((".py", ".sh")) or path.startswith(".githooks/"):
             name = PurePosixPath(path).stem.replace("-", "_")
             test_name = name if name.startswith("test_") else "test_" + name
             matches = []
-            if name.startswith("test_") and (root / path).is_file():
+            if name.startswith("test_") and path.endswith(".py") and (root / path).is_file():
                 matches.append(path)
-            for folder in ("tests/scripts", "build/scripts/ai/tests", "build/scripts/docs/tests", "build/python/tests"):
+            folders = ("tests/scripts", "build/scripts/ai/tests", "build/scripts/docs/tests", "build/python/tests")
+            for folder in folders:
                 candidate = f"{folder}/{test_name}.py"
                 if (root / candidate).is_file():
                     matches.append(candidate)
+            if path.startswith(".githooks/") and (root / "tests/scripts/test_git_hooks.py").is_file():
+                matches.append("tests/scripts/test_git_hooks.py")
+            reason = "Exact existing Python test filename"
+            if not matches and not name.startswith("test_"):
+                # Module families such as buildctl.py -> test_buildctl_*.py.
+                for folder in folders:
+                    if (root / folder).is_dir():
+                        matches += [f"{folder}/{test.name}" for test in (root / folder).glob(f"{test_name}_*.py")]
+                reason = "Existing Python test family for this module (name prefix match)"
             for candidate in sorted(set(matches)):
                 track(candidate)
                 add("python-" + candidate.removesuffix(".py").replace("/", "-"), ["python", "-m", "unittest", "discover", "-s",
-                    str(PurePosixPath(candidate).parent), "-p", PurePosixPath(candidate).name], "Exact existing Python test filename", [path])
+                    str(PurePosixPath(candidate).parent), "-p", PurePosixPath(candidate).name], reason, [path])
             if not matches:
                 warnings.add(f"No exact Python test filename found for {path}; select focused proof manually.")
         elif not (path.startswith(("docs/", ".codex/", ".claude/", ".agents/")) or path.endswith(".md")):
