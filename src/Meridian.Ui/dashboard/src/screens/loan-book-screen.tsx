@@ -10,6 +10,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ContractualCashFlowWorkbench } from "@/components/meridian/contractual-cash-flow-workbench";
+import { FinancialArrangementBuilder } from "@/components/meridian/financial-arrangement-builder";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Landmark } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -244,8 +246,22 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             <LoanScenarioSection loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName }))} />
           </>
         ) : null}
+        <HypotheticalArrangementSection />
       </CardContent>
     </Card>
+  );
+}
+
+/** The builder is opened on demand: it calls its template route only when an operator asks for it. */
+function HypotheticalArrangementSection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-4 grid gap-3">
+      <Button type="button" size="sm" variant="outline" className="justify-self-start" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {open ? "Close hypothetical arrangement builder" : "Model a hypothetical loan or bond"}
+      </Button>
+      {open ? <FinancialArrangementBuilder /> : null}
+    </div>
   );
 }
 
