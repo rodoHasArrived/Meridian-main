@@ -13,9 +13,9 @@ This inventory is generated from `.github/workflows/*.yml` and `.github/workflow
 | `.github/workflows/ci-concurrency-benchmark.yml` | CI Concurrency Benchmark | workflow_dispatch |
 | `.github/workflows/ci-metrics.yml` | CI Operational Metrics | schedule, workflow_dispatch |
 | `.github/workflows/ci.yml` | CI | workflow_call, pull_request, merge_group, push, schedule, workflow_dispatch |
-| `.github/workflows/codeql.yml` | CodeQL | workflow_call, pull_request, merge_group, push, schedule, workflow_dispatch |
+| `.github/workflows/codeql.yml` | CodeQL | workflow_call, pull_request, merge_group, schedule, workflow_dispatch |
 | `.github/workflows/copilot-setup-steps.yml` | Copilot Setup Steps | workflow_dispatch, push, pull_request |
-| `.github/workflows/demo-smoke.yml` | Demo Smoke | pull_request, push, workflow_dispatch |
+| `.github/workflows/demo-smoke.yml` | Demo Smoke | pull_request, schedule, workflow_dispatch |
 | `.github/workflows/dependency-locks.yml` | Dependency Lock Candidates | pull_request, workflow_dispatch |
 | `.github/workflows/design-system-package.yml` | Design System Package | workflow_dispatch, pull_request, push |
 | `.github/workflows/desktop-evaluation-prerelease.yml` | Desktop Evaluation Prerelease | workflow_dispatch |
@@ -25,21 +25,21 @@ This inventory is generated from `.github/workflows/*.yml` and `.github/workflow
 | `.github/workflows/documentation.yml` | Documentation Automation | workflow_dispatch |
 | `.github/workflows/generated-repair-publish.yml` | Generated Repair Publisher | pull_request_target, push, schedule, workflow_dispatch, workflow_run |
 | `.github/workflows/generated-repair.yml` | Generated Repair | pull_request_target, workflow_run, workflow_dispatch |
-| `.github/workflows/golden-path-validation.yml` | Golden Path Validation | pull_request, push, workflow_dispatch |
+| `.github/workflows/golden-path-validation.yml` | Golden Path Validation | pull_request, schedule, workflow_dispatch |
 | `.github/workflows/ibapi-runtime.yml` | IB API Official Runtime | workflow_dispatch, schedule |
 | `.github/workflows/ibapi-smoke.yml` | IB API Smoke Build | pull_request, push, workflow_dispatch |
 | `.github/workflows/maintenance.yml` | Maintenance | pull_request, push, schedule, workflow_dispatch |
 | `.github/workflows/meridian-ci.yml` | Meridian CI | workflow_call, pull_request, push, merge_group, workflow_dispatch |
-| `.github/workflows/pipeline-benchmark.yml` | Pipeline Budget Benchmark | workflow_dispatch, pull_request, push |
+| `.github/workflows/pipeline-benchmark.yml` | Pipeline Budget Benchmark | workflow_dispatch, pull_request, schedule |
 | `.github/workflows/production-certification.yml` | Production Certification | workflow_call, workflow_dispatch, schedule |
 | `.github/workflows/provider-validation.yml` | Provider Validation | workflow_dispatch, schedule |
 | `.github/workflows/publish-smoke.yml` | Publish Smoke | workflow_call, workflow_dispatch |
 | `.github/workflows/release-readiness.yml` | Release Readiness | schedule, workflow_dispatch |
-| `.github/workflows/roadmap-source-docs.yml` | Roadmap Source Docs | workflow_dispatch, pull_request, push |
+| `.github/workflows/roadmap-source-docs.yml` | Roadmap Source Docs | workflow_dispatch, pull_request |
 | `.github/workflows/roadmap-tools-manual.yml` | Roadmap Tools (Manual) | workflow_dispatch |
 | `.github/workflows/robinhood-options-smoke.yml` | Robinhood Options Smoke | workflow_dispatch |
 | `.github/workflows/schema-control.yml` | PostgreSQL Schema Control | pull_request, workflow_dispatch |
 | `.github/workflows/service-backed-integrations.yml` | Service-backed Integrations | workflow_call |
 | `.github/workflows/targeted-test.yml` | Targeted Test | workflow_dispatch |
 | `.github/workflows/web-screenshot-capture.yml` | Web Screenshot Capture | workflow_dispatch, schedule, pull_request |
-| `.github/workflows/windows-desktop-build.yml` | Windows Desktop Build | pull_request, push, workflow_dispatch |
+| `.github/workflows/windows-desktop-build.yml` | Windows Desktop Build | pull_request, schedule, workflow_dispatch |

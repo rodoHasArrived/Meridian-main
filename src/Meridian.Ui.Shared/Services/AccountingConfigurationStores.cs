@@ -18,9 +18,39 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed class InMemoryAccountingConfigurationStore :
     IAccountingConfigurationStore,
+    IAccountingConfigurationRevisionStore,
     Meridian.Application.Composition.INonProductionOnlyService
 {
     private readonly Dictionary<string, AccountingConfigurationWorkspaceDto> _workspaces = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<AccountingConfigurationRevisionDto> _revisions = [];
+
+    public Task RetainRevisionAsync(AccountingConfigurationRevisionDto revision, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(revision);
+        lock (_revisions)
+        {
+            if (AccountingConfigurationRevisions.RequiresAppend(_revisions, revision))
+                _revisions.Add(revision);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<AccountingConfigurationRevisionDto>> ListRevisionsAsync(
+        string fundProfileId,
+        Guid? ledgerBookId = null,
+        CancellationToken ct = default,
+        string? tenantId = null,
+        string? companyId = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_revisions)
+        {
+            return Task.FromResult(AccountingConfigurationRevisions.Order(_revisions.Where(item =>
+                AccountingConfigurationRevisions.SameScope(item, fundProfileId, ledgerBookId, tenantId, companyId))));
+        }
+    }
 
     public Task<AccountingConfigurationWorkspaceDto?> GetAsync(
         string fundProfileId,
@@ -133,7 +163,8 @@ public sealed class FileAccountingConfigurationStore :
     JsonFileSnapshotStore<FileAccountingConfigurationStore.AccountingConfigurationSnapshot>,
     IAccountingConfigurationStore,
     IAccountingActionAuditStore,
-    IAccountingAuditChainVerifier
+    IAccountingAuditChainVerifier,
+    IAccountingConfigurationRevisionStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -464,15 +495,51 @@ public sealed class FileAccountingConfigurationStore :
     private static string? NormalizeOptional(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    /// <summary>
+    /// Appends an activated configuration revision to the snapshot. Idempotent on the configuration
+    /// version; a retained version with different content is refused, never replaced.
+    /// </summary>
+    public async Task RetainRevisionAsync(AccountingConfigurationRevisionDto revision, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(revision);
+        await using var storeLock = await CrossProcessFileLock
+            .AcquireAsync(_storeLockPath, CrossProcessLockTimeout, ct).ConfigureAwait(false);
+        await UpdateSnapshotAsync(
+            snapshot =>
+            {
+                var retained = snapshot.Revisions ?? [];
+                return AccountingConfigurationRevisions.RequiresAppend(retained, revision)
+                    ? snapshot with { Revisions = [.. retained, revision] }
+                    : snapshot;
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<AccountingConfigurationRevisionDto>> ListRevisionsAsync(
+        string fundProfileId,
+        Guid? ledgerBookId = null,
+        CancellationToken ct = default,
+        string? tenantId = null,
+        string? companyId = null)
+        => ReadSnapshotAsync(
+            snapshot => AccountingConfigurationRevisions.Order((snapshot.Revisions ?? []).Where(item =>
+                AccountingConfigurationRevisions.SameScope(item, fundProfileId, ledgerBookId, tenantId, companyId))),
+            ct);
+
     /// <param name="AuditChain">
     /// The tamper-evident chain over <paramref name="AuditEvents"/>, in append order. Null in a
     /// snapshot written before chaining existed — those events are pre-chain and are reported as
     /// such by verification rather than presented as protected.
     /// </param>
+    /// <param name="Revisions">
+    /// Activated configuration revisions, append-only. Null in a snapshot written before revision
+    /// retention existed.
+    /// </param>
     public sealed record AccountingConfigurationSnapshot(
         IReadOnlyList<AccountingConfigurationWorkspaceDto> Workspaces,
         IReadOnlyList<AccountingActionAuditEventDto> AuditEvents,
-        AccountingAuditChainState? AuditChain = null)
+        AccountingAuditChainState? AuditChain = null,
+        IReadOnlyList<AccountingConfigurationRevisionDto>? Revisions = null)
     {
         public static AccountingConfigurationSnapshot Empty { get; } = new([], []);
     }

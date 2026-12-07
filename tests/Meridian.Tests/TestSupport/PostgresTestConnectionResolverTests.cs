@@ -58,4 +58,66 @@ public sealed class PostgresTestConnectionResolverTests
         Assert.Null(PostgresTestServer.ResolveExternalConnectionString(Domain, values.GetValueOrDefault));
         Assert.False(values.ContainsKey(Domain));
     }
+
+    [Theory]
+    [InlineData("Host=localhost;Port=5432;Database=meridian;Username=postgres;Password=meridian-certification")]
+    [InlineData("Host=127.0.0.1;Database=t")]
+    [InlineData("Host=127.0.0.2:5433;Database=t")]
+    [InlineData("Host=::1;Database=t")]
+    [InlineData("Host=[::1]:5432;Database=t")]
+    [InlineData("Host=/var/run/postgresql;Database=t")]
+    [InlineData("Host=localhost,127.0.0.1;Database=t")]
+    public void LoopbackAndUnixSocketEndpointsAreAccepted(string connectionString)
+    {
+        PostgresTestServer.EnsureIsolatedTestEndpoint(connectionString, Domain, _ => null);
+    }
+
+    [Theory]
+    [InlineData("Host=prod-ledger.internal;Database=meridian;Username=svc;Password=SuperSecret-123")]
+    [InlineData("Host=10.0.0.12;Database=meridian;Password=SuperSecret-123")]
+    [InlineData("Host=localhost,prod-ledger.internal;Database=meridian;Password=SuperSecret-123")]
+    [InlineData("Host=localhost.evil.example;Database=meridian;Password=SuperSecret-123")]
+    [InlineData("Database=meridian;Password=SuperSecret-123")]
+    public void RemoteOrUnstatedHostsAreRefusedWithoutDisclosingThePassword(string connectionString)
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => PostgresTestServer.EnsureIsolatedTestEndpoint(connectionString, Domain, _ => null));
+
+        Assert.Contains(Domain, error.Message);
+        Assert.Contains(PostgresTestServer.AllowRemoteEnvironmentVariable, error.Message);
+        Assert.DoesNotContain("SuperSecret-123", error.Message);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("true")]
+    [InlineData(" TRUE ")]
+    public void ExplicitOptInAllowsARemoteDisposableServer(string optIn)
+    {
+        var values = new Dictionary<string, string?> { [PostgresTestServer.AllowRemoteEnvironmentVariable] = optIn };
+
+        PostgresTestServer.EnsureIsolatedTestEndpoint(
+            "Host=test-db.internal;Database=t", Domain, values.GetValueOrDefault);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("yes")]
+    [InlineData("")]
+    public void OtherOptInValuesDoNotAllowARemoteServer(string optIn)
+    {
+        var values = new Dictionary<string, string?> { [PostgresTestServer.AllowRemoteEnvironmentVariable] = optIn };
+
+        Assert.Throws<InvalidOperationException>(() => PostgresTestServer.EnsureIsolatedTestEndpoint(
+            "Host=test-db.internal;Database=t", Domain, values.GetValueOrDefault));
+    }
+
+    [Fact]
+    public void UnparseableConnectionStringIsRefusedWithoutEchoingIt()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => PostgresTestServer.EnsureIsolatedTestEndpoint(
+            "Host=localhost;NotAKeyword=SuperSecret-123", Domain, _ => null));
+
+        Assert.DoesNotContain("SuperSecret-123", error.Message);
+    }
 }
