@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:ffcb4b86f6404a801df854a9fe781db30cdf3b0b76ea9a2f9cd62680163a2c71",
+  "signal_digest": "sha256:008c9c78c6e37d69ee2ab858f59fbdbc866450e56661a2bc4c3f3e326328766b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2692,13 +2692,6 @@
       "stale": false
     },
     {
-      "path": "docs/engineering/financial-numerical-contracts.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/engineering/financial-value-pattern.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2945,6 +2938,13 @@
     },
     {
       "path": "docs/engineering/repository-quality-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/repository-quality-review-2026-12-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
