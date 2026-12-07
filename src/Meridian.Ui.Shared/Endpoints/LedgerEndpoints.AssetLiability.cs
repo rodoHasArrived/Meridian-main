@@ -1,0 +1,78 @@
+using Meridian.Contracts.Api;
+using Meridian.Contracts.FixedIncome;
+using Meridian.Instruments.FixedIncome;
+using Meridian.Storage.FixedIncome;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Meridian.Ui.Shared.Endpoints;
+
+public static partial class LedgerEndpoints
+{
+    private const string AssetLiabilitySnapshotKind = "asset-liability";
+
+    /// <summary>
+    /// Account asset-liability analysis: a hypothetical, read-only calculation over accepted holdings and a
+    /// supplied liability profile, retained under its run identity and never rewritten.
+    /// </summary>
+    public static void MapLedgerAssetLiabilityEndpoints(this WebApplication app)
+    {
+        OversightRead(app.MapPost(UiApiRoutes.LedgerAccountAssetLiability, async (
+            Guid ledgerBookId, Guid accountId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var request = await BondWorkflowEndpoints.BodyAsync<AssetLiabilityAnalysisRequest>(context).ConfigureAwait(false);
+                if (request.Liabilities is null || request.OpeningLiquidity is null)
+                    return Results.BadRequest(new { error = "A liability profile and opening liquidity rows are required." });
+                var store = context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>();
+                request = request with { RunId = string.IsNullOrWhiteSpace(request.RunId) ? Guid.NewGuid().ToString("D") : request.RunId.Trim() };
+                var retained = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(scope.ForecastScope, AssetLiabilitySnapshotKind,
+                    request.RunId!, context.RequestAborted).ConfigureAwait(false);
+                if (retained is not null)
+                    return System.Text.Json.JsonSerializer.Serialize(retained.Request) == System.Text.Json.JsonSerializer.Serialize(request)
+                        ? Results.Json(retained.Result, BondWorkflowEndpoints.Json)
+                        : Results.Conflict(new { error = "This analysis run identity already names different inputs. Start a new run to change inputs." });
+                var result = await context.RequestServices.GetRequiredService<IAssetLiabilityAnalysisService>()
+                    .AnalyzeAsync(scope.ForecastScope, request, context.RequestAborted).ConfigureAwait(false);
+                await store.RetainAsync(scope.ForecastScope, AssetLiabilitySnapshotKind, result.RunId,
+                    new AssetLiabilityAnalysisSnapshotDto(request, result), context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(result, BondWorkflowEndpoints.Json);
+            }).ConfigureAwait(false)).WithName("AnalyzeAccountAssetLiability"));
+
+        OversightRead(app.MapGet(UiApiRoutes.LedgerAccountAssetLiability, async (
+            Guid ledgerBookId, Guid accountId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var rows = await context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>()
+                    .ListAsync<AssetLiabilityAnalysisSnapshotDto>(scope.ForecastScope, AssetLiabilitySnapshotKind, context.RequestAborted)
+                    .ConfigureAwait(false);
+                return Results.Json(rows.Select(row => AssetLiabilityRunHistory.Summarize(row.Value.Result))
+                    .OrderByDescending(row => row.GeneratedAt).ThenBy(row => row.RunId, StringComparer.Ordinal).ToArray(), BondWorkflowEndpoints.Json);
+            }).ConfigureAwait(false)).WithName("ListAccountAssetLiabilityRuns"));
+
+        OversightRead(app.MapGet(UiApiRoutes.LedgerAccountAssetLiabilityRun, async (
+            Guid ledgerBookId, Guid accountId, string runId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var retained = await context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>()
+                    .ReadAsync<AssetLiabilityAnalysisSnapshotDto>(scope.ForecastScope, AssetLiabilitySnapshotKind, runId, context.RequestAborted)
+                    .ConfigureAwait(false);
+                return retained is null ? Results.NotFound() : Results.Json(retained, BondWorkflowEndpoints.Json);
+            }).ConfigureAwait(false)).WithName("GetAccountAssetLiabilityRun"));
+
+        OversightRead(app.MapGet(UiApiRoutes.LedgerAccountAssetLiabilityComparison, async (
+            Guid ledgerBookId, Guid accountId, string runId, string otherRunId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var store = context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>();
+                var baseline = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(scope.ForecastScope, AssetLiabilitySnapshotKind, runId,
+                    context.RequestAborted).ConfigureAwait(false);
+                var compare = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(scope.ForecastScope, AssetLiabilitySnapshotKind, otherRunId,
+                    context.RequestAborted).ConfigureAwait(false);
+                return baseline is null || compare is null
+                    ? Results.NotFound()
+                    : Results.Json(AssetLiabilityRunHistory.Compare(baseline.Result, compare.Result), BondWorkflowEndpoints.Json);
+            }).ConfigureAwait(false)).WithName("CompareAccountAssetLiabilityRuns"));
+    }
+}
