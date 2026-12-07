@@ -5,7 +5,9 @@ namespace Meridian.Tests.Ui;
 
 /// <summary>
 /// Posting-rule formulas and allocations generate journal amounts, so they round to the line
-/// currency's minor unit (whole yen) rather than to cents.
+/// currency's minor unit (whole yen) rather than to cents. The rule lines declare JPY explicitly:
+/// <see cref="GeneratedPostingLineDto"/> defaults an omitted currency to USD (a retained contract
+/// default, recorded as a known gap in docs/engineering/financial-numerical-contracts.md).
 /// </summary>
 public sealed partial class AccountingConfigurationServiceTests
 {
@@ -41,8 +43,8 @@ public sealed partial class AccountingConfigurationServiceTests
                 ],
                 GeneratedPostings:
                 [
-                    new GeneratedPostingLineDto("debit-cash", "Assets:Cash", AccountingTemplateLineSideDto.Debit, "source-amount", 0m),
-                    new GeneratedPostingLineDto("credit-income", "Income:Interest", AccountingTemplateLineSideDto.Credit, "source-amount", 0m)
+                    new GeneratedPostingLineDto("debit-cash", "Assets:Cash", AccountingTemplateLineSideDto.Debit, "source-amount", 0m, "JPY"),
+                    new GeneratedPostingLineDto("credit-income", "Income:Interest", AccountingTemplateLineSideDto.Credit, "source-amount", 0m, "JPY")
                 ]),
             Actor: "controller"));
 
@@ -92,8 +94,8 @@ public sealed partial class AccountingConfigurationServiceTests
                 Allocations: [],
                 GeneratedPostings:
                 [
-                    new GeneratedPostingLineDto("debit-cash", "Assets:Cash", AccountingTemplateLineSideDto.Debit, "fee-15pct", 0m),
-                    new GeneratedPostingLineDto("credit-income", "Income:Interest", AccountingTemplateLineSideDto.Credit, "fee-15pct", 0m)
+                    new GeneratedPostingLineDto("debit-cash", "Assets:Cash", AccountingTemplateLineSideDto.Debit, "fee-15pct", 0m, "JPY"),
+                    new GeneratedPostingLineDto("credit-income", "Income:Interest", AccountingTemplateLineSideDto.Credit, "fee-15pct", 0m, "JPY")
                 ]),
             Actor: "controller"));
 

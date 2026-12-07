@@ -85,5 +85,8 @@ These were found but not changed in this batch. Each needs a methodology or migr
   family-office balance sheet add account amounts without checking currency.
 - **Bond exposure.** `AggregatePortfolioExposureProvider` values bond positions at a raw
   percentage-of-par mark.
+- **Posting-rule line currency.** `GeneratedPostingLineDto.Currency` defaults to `USD`. A rule
+  line that omits its currency is labelled USD even when the dry-run event is in another currency.
+  Changing the default changes the serialized contract, so it needs a compatibility decision.
 - **FX translation.** `FxTranslationService` has no production caller. It rounds to 2 decimals and
   subtracts amounts in two different currencies to produce its "adjustment".
