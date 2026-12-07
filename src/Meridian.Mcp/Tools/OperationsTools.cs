@@ -46,11 +46,11 @@ public sealed class OperationsTools(LedgerApiClient api)
         var query = new Dictionary<string, string?>
         {
             ["status"] = status is null ? null : RequireOneOf(status, BreakStatuses, nameof(status)),
-            ["fundAccountId"] = RequireText(fundAccountId, nameof(fundAccountId)),
+            ["fundAccountId"] = OptionalBoundedFilter(fundAccountId, nameof(fundAccountId)),
             ["ledgerBookId"] = string.IsNullOrWhiteSpace(ledgerBookId) ? null : RequireGuid(ledgerBookId, nameof(ledgerBookId)).ToString("D"),
-            ["team"] = RequireText(team, nameof(team)),
-            ["assignee"] = RequireText(assignee, nameof(assignee)),
-            ["counterparty"] = RequireText(counterparty, nameof(counterparty)),
+            ["team"] = OptionalBoundedFilter(team, nameof(team)),
+            ["assignee"] = OptionalBoundedFilter(assignee, nameof(assignee)),
+            ["counterparty"] = OptionalBoundedFilter(counterparty, nameof(counterparty)),
         };
         return ReadAsync("Reconciliation breaks", "api/workstation/reconciliation/break-queue", null, query, ct);
     }
@@ -91,7 +91,7 @@ public sealed class OperationsTools(LedgerApiClient api)
             throw new ArgumentOutOfRangeException(nameof(take), "take must be between 1 and 100.");
         return ReadAsync("Security Master search", "api/workstation/security-master/securities", null, new Dictionary<string, string?>
         {
-            ["query"] = RequireText(query, nameof(query)) ?? throw new ArgumentException("A search query is required.", nameof(query)),
+            ["query"] = OptionalBoundedFilter(query, nameof(query)) ?? throw new ArgumentException("A search query is required.", nameof(query)),
             ["take"] = take.ToString(CultureInfo.InvariantCulture),
             ["activeOnly"] = activeOnly ? "true" : "false",
         }, ct);
@@ -139,12 +139,12 @@ public sealed class OperationsTools(LedgerApiClient api)
             throw new ArgumentException("fromUtc must not be after toUtc.", nameof(fromUtc));
         return ReadAsync("Audit trail", "api/execution/audit/search", null, new Dictionary<string, string?>
         {
-            ["searchText"] = RequireText(searchText, nameof(searchText)),
-            ["orderId"] = RequireText(orderId, nameof(orderId)),
+            ["searchText"] = OptionalBoundedFilter(searchText, nameof(searchText)),
+            ["orderId"] = OptionalBoundedFilter(orderId, nameof(orderId)),
             ["objectKind"] = objectKind is null ? null : RequireOneOf(objectKind, AuditObjectKinds, nameof(objectKind)),
-            ["objectId"] = RequireText(objectId, nameof(objectId)),
-            ["actor"] = RequireText(actor, nameof(actor)),
-            ["runId"] = RequireText(runId, nameof(runId)),
+            ["objectId"] = OptionalBoundedFilter(objectId, nameof(objectId)),
+            ["actor"] = OptionalBoundedFilter(actor, nameof(actor)),
+            ["runId"] = OptionalBoundedFilter(runId, nameof(runId)),
             ["fromUtc"] = fromUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             ["toUtc"] = toUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
@@ -205,7 +205,7 @@ public sealed class OperationsTools(LedgerApiClient api)
         return match ?? throw new ArgumentException($"Unsupported value. Accepted values: {string.Join(", ", allowed)}.", parameter);
     }
 
-    private static string? RequireText(string? value, string parameter)
+    private static string? OptionalBoundedFilter(string? value, string parameter)
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
