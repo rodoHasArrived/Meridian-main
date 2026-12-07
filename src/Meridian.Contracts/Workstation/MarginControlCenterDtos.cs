@@ -33,6 +33,10 @@ public sealed record MarginControlAccountDto(
     DateTimeOffset? CertifiedAtUtc = null,
     string? CertificationNote = null);
 
+/// <param name="Currency">
+/// Currency the provider reported the position in, upper-cased; null when no row carried one and
+/// <see cref="MarginPositionCurrencies.Mixed"/> when the symbol's rows disagree.
+/// </param>
 public sealed record MarginPositionContributionDto(
     string Symbol = default!,
     decimal Quantity = default,
@@ -44,7 +48,8 @@ public sealed record MarginPositionContributionDto(
     int TaxLotCount = default,
     int OptionLifecycleEventCount = default,
     string? SecurityId = null,
-    string? SecurityMasterSource = null);
+    string? SecurityMasterSource = null,
+    string? Currency = null);
 
 public sealed record MarginControlPrimeSummaryDto(
     string ProviderId = default!,
@@ -91,3 +96,9 @@ public sealed record MarginCertificationResultDto(
     DateTimeOffset CertifiedAtUtc = default,
     string Note = default!,
     string Status = default!);
+
+public static class MarginPositionCurrencies
+{
+    /// <summary>The position's rows were reported in more than one currency.</summary>
+    public const string Mixed = "MIXED";
+}

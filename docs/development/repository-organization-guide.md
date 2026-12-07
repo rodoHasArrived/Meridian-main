@@ -287,7 +287,7 @@ rules. Start at [the docs front door](../README.md); this guide does not maintai
 | Architecture, domain vocabulary, decisions | `docs/architecture/`, `docs/domain/`, `docs/adr/` |
 | Roadmap/source truth | `docs/roadmap/data/`, `docs/source/data/` |
 | Generated views and reports | Their existing registered output paths; update inputs/generators |
-| Superseded or historical records | `archive/docs/`, with a replacement link or archive rationale |
+| Superseded or historical records | Kept in place with a status note and a replacement link, or deleted with explicit approval; there is no `archive/` folder (see the [retired material policy](../README.md#retired-material-policy)) |
 
 Do not recreate retired `docs/audits/` or `docs/uml/` lanes. Use the owning audience path and
 `docs/diagrams/` for current material. Repository archives are outside `docs/`.

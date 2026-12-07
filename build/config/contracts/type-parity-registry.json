@@ -790,6 +790,156 @@
       "typescript_interface": "UpdateSetupAssistantProgressRequestDto"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationAssignmentDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationAssignment"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationRevisionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationRevision"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationSchemeDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationScheme"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationCatalogDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationCatalog"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "CreateAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "CreateAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "UpdateAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "UpdateAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "RestoreAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "RestoreAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ArchiveAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ArchiveAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassifiedExposureBucketDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassifiedExposureBucket"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassifiedExposureReportDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassifiedExposureReport"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassificationSymbolMoveDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassificationSymbolMove"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassificationChangePreviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassificationChangePreview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchMetricDescriptorDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchMetricDescriptor"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionDefinitionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionDefinition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionRevisionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionRevision"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchEvaluationDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchEvaluation"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchCondition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionCatalogDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionCatalog"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "CreatePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "CreatePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "RevisePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "RevisePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "RestorePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "RestorePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "ArchivePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "ArchivePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PreviewPortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PreviewPortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionPreviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionPreview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchEvaluationRunDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchEvaluationRun"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
       "csharp_record": "SetupUpgradeCheckDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",

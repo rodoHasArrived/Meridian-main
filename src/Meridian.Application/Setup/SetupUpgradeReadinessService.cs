@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
 using Meridian.Application.Composition;
+using Meridian.Application.UI;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.FundAccounts;
@@ -13,7 +14,7 @@ using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Meridian.Ui.Shared.Services.SetupAssistant;
+namespace Meridian.Application.Setup;
 
 /// <summary>One database store whose migration ledger can be inspected read-only.</summary>
 /// <param name="Domain">Persistence domain id, matching <see cref="PersistenceStatusSnapshot"/>.</param>

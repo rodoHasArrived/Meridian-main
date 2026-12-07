@@ -1,11 +1,11 @@
 {
-  "total_files": 1076,
+  "total_files": 1086,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:65aec6395ff5bdf8e7efc8dcd5b1a4370c25b057c3e37f995cbe6ce84b719e6a",
+  "signal_digest": "sha256:68c7185be311e7c70d912604c2a77f2ad4a537628db2500dd50004be7f29db34",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1285,6 +1285,13 @@
       "stale": false
     },
     {
+      "path": "docs/adr/037-local-first-personal-workspace-authority.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/adr/_template.md",
       "has_heading": true,
       "todo_count": 4,
@@ -2077,6 +2084,20 @@
     },
     {
       "path": "docs/development/github-actions-testing.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/local-dev-tools.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/local-integration-gate.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2944,6 +2965,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/repository-quality-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2973,6 +3001,13 @@
     },
     {
       "path": "docs/engineering/strategy-lifecycle-assessment.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/synthetic-financial-scenarios.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3595,6 +3630,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/journal-file-import.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/ledger-currency-backfill.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3659,6 +3701,13 @@
     },
     {
       "path": "docs/operators/reconciliation-operations.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/reference-rate-sources.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3897,6 +3946,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-reference-rates.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4218,6 +4274,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/holdings-snapshot-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/interactive-brokers-api-compatibility.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4289,6 +4352,13 @@
     },
     {
       "path": "docs/reference/reconciliation-break-taxonomy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/statement-transaction-lineage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

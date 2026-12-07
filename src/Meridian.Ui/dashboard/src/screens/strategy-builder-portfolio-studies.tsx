@@ -42,7 +42,7 @@ const toneOf = (value: number | null | undefined) => (typeof value !== "number" 
 // Sleeve lines after the combined one; the palette repeats past six sleeves, and the legend and
 // the table alternative name every line.
 const SLEEVE_COLORS = [
-  "var(--chart-benchmark, #6B7480)",
+  "var(--chart-secondary, #606870)",
   "var(--chart-crosshair, #C56343)",
   "var(--chart-primary, #29323A)",
   "var(--chart-drawdown, #B54B42)",

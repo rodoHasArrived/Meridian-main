@@ -12,7 +12,7 @@ using Meridian.Identity.Auth;
 using Meridian.Testing;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
-using Meridian.Ui.Shared.Services.SetupAssistant;
+using Meridian.Application.Setup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -321,12 +321,10 @@ public sealed class SetupAssistantTests
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(ReadinessThatHangs_TimesOutToUnverified));
         var (config, _) = await CreateConfigAsync(artifacts.RootPath, DataSourceKind.Synthetic);
-        var service = new SetupAssistantService(
+        var service = CreateService(
             config,
-            new ServiceCollection().AddSingleton<IRuntimeReadinessService>(new HangingReadiness()).BuildServiceProvider(),
-            () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
-            TimeSpan.FromMilliseconds(50),
-            TimeProvider.System);
+            new ServiceCollection().AddSingleton<IRuntimeReadinessService>(new HangingReadiness()),
+            TimeSpan.FromMilliseconds(50));
 
         var plan = await service.GetAsync("operator");
 
@@ -392,9 +390,8 @@ public sealed class SetupAssistantTests
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(config);
         builder.Services.AddSingleton<IRuntimeReadinessService>(new FakeReadiness(HealthyChecks()));
-        builder.Services.AddSingleton<SetupAssistantService>();
+        builder.Services.AddSingleton(sp => new SetupAssistantService(config.CoreStore, sp));
         await using var app = builder.Build();
         app.Use(async (context, next) =>
         {
@@ -475,12 +472,34 @@ public sealed class SetupAssistantTests
         return (config, path);
     }
 
-    private static SetupAssistantService CreateService(ConfigStore config, IServiceCollection services) =>
-        new(config,
-            services.BuildServiceProvider(),
+    /// <summary>
+    /// Mirrors the Ui.Shared registration: the host's brokerage configuration and completed
+    /// first-run choice are passed in as delegates over the same services.
+    /// </summary>
+    private static SetupAssistantService CreateService(
+        ConfigStore config,
+        IServiceCollection services,
+        TimeSpan? readinessTimeout = null)
+    {
+        var provider = services.BuildServiceProvider();
+        return new SetupAssistantService(
+            config.CoreStore,
+            provider,
+            () => provider.GetService<BrokerageConfiguration>() is { } brokerage
+                ? new SetupBrokerageEvidence(brokerage.Gateway, brokerage.LiveExecutionEnabled)
+                : null,
+            async (username, ct) =>
+            {
+                var firstRun = provider.GetService<FirstRunExperienceService>();
+                if (firstRun is null)
+                    return null;
+                var status = await firstRun.GetAsync(username, ct);
+                return status.IsComplete ? status.StarterKitId : null;
+            },
             () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
-            TimeSpan.FromSeconds(5),
+            readinessTimeout ?? TimeSpan.FromSeconds(5),
             TimeProvider.System);
+    }
 
     private sealed class FakeReadiness(IReadOnlyList<RuntimeLifecycleCheckDto> checks) : IRuntimeReadinessService
     {
@@ -522,7 +541,8 @@ public sealed class SetupAssistantTests
 [Collection("Sequential")]
 public sealed class SetupAssistantCredentialProtectionTests : IDisposable
 {
-    private const string Secret = "Sup3r-Synthetic-Secret";
+    // Generated per run so the test carries no credential-shaped literal for secret scanners.
+    private static readonly string Secret = "synthetic-" + Guid.NewGuid().ToString("N");
     private readonly Dictionary<string, string?> _original = new();
 
     public SetupAssistantCredentialProtectionTests()
@@ -560,7 +580,7 @@ public sealed class SetupAssistantCredentialProtectionTests : IDisposable
             $"Host=db.invalid;Database=meridian;Username=meridian;Password={Secret}");
 
         // Public constructor: the real persistence probe the host's status and readiness use.
-        var service = new SetupAssistantService(config, new ServiceCollection().BuildServiceProvider());
+        var service = new SetupAssistantService(config.CoreStore, new ServiceCollection().BuildServiceProvider());
         await service.UpdateProgressAsync("operator", new UpdateSetupAssistantProgressRequestDto("accounting-reconciliation", null, null));
         var plan = await service.RecheckAsync("operator");
 

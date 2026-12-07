@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson, apiPutJson } from "@/lib/api/http-client";
 import type { SetupAssistantPlanDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
@@ -98,16 +99,15 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
       <div className="grid gap-2 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-start">
         <label htmlFor={profileSelectId} className="text-sm font-medium">What do you want to do with Meridian?</label>
         <div className="space-y-1">
-          <select
+          <Select
             id={profileSelectId}
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
             value={vm.selectedProfileId}
             disabled={busy}
             onChange={(event) => { if (event.target.value) void run(() => api.update(selectProfileRequest(event.target.value))); }}
           >
             <option value="">Choose a goal…</option>
             {plan.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
-          </select>
+          </Select>
           {selectedProfile ? <p className="text-xs text-muted-foreground">{selectedProfile.description}</p> : null}
         </div>
       </div>

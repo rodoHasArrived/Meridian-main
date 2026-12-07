@@ -44,6 +44,17 @@ public static partial class WorkstationEndpoints
                 return Results.Problem("Feature capability settings service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
             }
 
+            // A permanent capability cannot be switched off. Saying so is better than answering
+            // 200 with the capability still on, which reads as a toggle that silently failed.
+            var descriptor = service.Find(capabilityKey);
+            if (descriptor is { IsPermanent: true } && !request.IsEnabled)
+            {
+                return Results.Problem(
+                    $"Feature capability '{descriptor.CapabilityKey}' is permanent and cannot be disabled. {FeatureCapabilitySettingsService.PermanentCapabilityReason}",
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Capability cannot be disabled");
+            }
+
             var response = await service
                 .SetAsync(capabilityKey, request.IsEnabled, context.RequestAborted)
                 .ConfigureAwait(false);
@@ -55,6 +66,7 @@ public static partial class WorkstationEndpoints
         .Produces<FeatureCapabilitySettingsResponse>(200)
         .Produces(403)
         .Produces(404)
+        .Produces(409)
         .Produces(501);
     }
 }

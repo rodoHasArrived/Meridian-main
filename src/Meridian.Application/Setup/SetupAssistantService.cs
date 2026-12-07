@@ -5,11 +5,11 @@ using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Credentials;
-using Meridian.Execution.Sdk;
 using Meridian.Storage.Archival;
+using Meridian.Application.UI;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Meridian.Ui.Shared.Services.SetupAssistant;
+namespace Meridian.Application.Setup;
 
 /// <summary>
 /// Gathers setup evidence from the host's authoritative services and keeps each operator's
@@ -22,27 +22,48 @@ public sealed class SetupAssistantService
 
     private readonly ConfigStore _configStore;
     private readonly IServiceProvider _services;
+    private readonly Func<SetupBrokerageEvidence?> _brokerage;
+    private readonly Func<string, CancellationToken, Task<string?>> _completedStarterKit;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<SetupProviderEvidence>>> _providers;
     private readonly Func<PersistenceStatusSnapshot> _persistence;
     private readonly TimeSpan _readinessTimeout;
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    [ActivatorUtilitiesConstructor]
-    public SetupAssistantService(ConfigStore configStore, IServiceProvider services)
-        : this(configStore, services, PersistenceConfigurationStatus.Evaluate, DefaultReadinessTimeout, TimeProvider.System)
+    /// <param name="configStore">The host configuration store the composition root loads.</param>
+    /// <param name="services">Resolves the optional readiness service and migration receipt.</param>
+    /// <param name="brokerage">The host's bound brokerage posture, or <see langword="null"/> when it does not report one.</param>
+    /// <param name="completedStarterKit">The starter kit an operator chose in completed first-run onboarding, if any.</param>
+    /// <param name="providers">
+    /// The host's provider readiness rows (credentials and connection tests, never secrets), or
+    /// <see langword="null"/> when the host has no provider readiness read model.
+    /// </param>
+    public SetupAssistantService(
+        ConfigStore configStore,
+        IServiceProvider services,
+        Func<SetupBrokerageEvidence?>? brokerage = null,
+        Func<string, CancellationToken, Task<string?>>? completedStarterKit = null,
+        Func<CancellationToken, Task<IReadOnlyList<SetupProviderEvidence>>>? providers = null)
+        : this(configStore, services, brokerage, completedStarterKit, PersistenceConfigurationStatus.Evaluate, DefaultReadinessTimeout, TimeProvider.System, providers)
     {
     }
 
     internal SetupAssistantService(
         ConfigStore configStore,
         IServiceProvider services,
+        Func<SetupBrokerageEvidence?>? brokerage,
+        Func<string, CancellationToken, Task<string?>>? completedStarterKit,
         Func<PersistenceStatusSnapshot> persistence,
         TimeSpan readinessTimeout,
-        TimeProvider time)
+        TimeProvider time,
+        Func<CancellationToken, Task<IReadOnlyList<SetupProviderEvidence>>>? providers = null)
     {
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        _brokerage = brokerage ?? (static () => null);
+        _completedStarterKit = completedStarterKit ?? (static (_, _) => Task.FromResult<string?>(null));
+        _providers = providers ?? (static _ => Task.FromResult<IReadOnlyList<SetupProviderEvidence>>([]));
         _persistence = persistence ?? throw new ArgumentNullException(nameof(persistence));
         _readinessTimeout = readinessTimeout;
         _time = time ?? TimeProvider.System;
@@ -184,12 +205,15 @@ public sealed class SetupAssistantService
             ? null
             : new SetupSchemaEvidence(receipt.LedgerReady, receipt.FundAccountsReady, receipt.FundStructureReady);
 
-        var brokerageConfiguration = _services.GetService<BrokerageConfiguration>();
-        var brokerage = brokerageConfiguration is null
-            ? null
-            : new SetupBrokerageEvidence(
-                string.IsNullOrWhiteSpace(brokerageConfiguration.Gateway) ? "paper" : brokerageConfiguration.Gateway.Trim(),
-                brokerageConfiguration.LiveExecutionEnabled);
+        SetupBrokerageEvidence? brokerage;
+        try
+        {
+            brokerage = _brokerage();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            brokerage = null;
+        }
 
         var providers = await ReadProviderEvidenceAsync(ct).ConfigureAwait(false);
         var marketDataProvider = marketDataSource is null || marketDataSource.Equals("synthetic", StringComparison.OrdinalIgnoreCase)
@@ -215,28 +239,18 @@ public sealed class SetupAssistantService
     }
 
     /// <summary>
-    /// Reads the host's provider readiness read model. Any failure or timeout yields no evidence,
+    /// Reads the host's provider readiness rows. Any failure or timeout yields no evidence,
     /// which the planner reports as "configured but not verified", never as verified.
     /// </summary>
     private async Task<IReadOnlyList<SetupProviderEvidence>> ReadProviderEvidenceAsync(CancellationToken ct)
     {
-        var readiness = _services.GetService<ProviderReadinessService>();
-        if (readiness is null)
-            return [];
-
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(_readinessTimeout);
         try
         {
-            var summary = await readiness.GetReadinessAsync(timeout.Token).ConfigureAwait(false);
-            return summary.Providers
-                .Select(row => new SetupProviderEvidence(
-                    ProviderCredentialCatalog.NormalizeProviderId(row.ProviderId),
-                    row.DisplayName,
-                    row.Status,
-                    row.CredentialState,
-                    row.VerificationState,
-                    row.LastVerifiedAt))
+            var providers = await _providers(timeout.Token).ConfigureAwait(false);
+            return providers
+                .Select(provider => provider with { ProviderId = ProviderCredentialCatalog.NormalizeProviderId(provider.ProviderId) })
                 .ToArray();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -371,16 +385,10 @@ public sealed class SetupAssistantService
         if (stored.ProfileId is not null)
             return stored;
 
-        var firstRun = _services.GetService<FirstRunExperienceService>();
-        if (firstRun is null)
-            return stored;
-
-        var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
-        return status.IsComplete
-            && !string.IsNullOrWhiteSpace(status.StarterKitId)
-            && SetupAssistantPlanner.IsKnownProfile(status.StarterKitId)
-                ? stored with { ProfileId = SetupAssistantPlanner.CanonicalProfileId(status.StarterKitId) }
-                : stored;
+        var starterKit = await _completedStarterKit(username, ct).ConfigureAwait(false);
+        return !string.IsNullOrWhiteSpace(starterKit) && SetupAssistantPlanner.IsKnownProfile(starterKit)
+            ? stored with { ProfileId = SetupAssistantPlanner.CanonicalProfileId(starterKit) }
+            : stored;
     }
 
     private async Task<SetupAssistantProgress> ReadProgressAsync(string username, CancellationToken ct)

@@ -33,6 +33,10 @@ from authority to approve or post journals.
 
 ## Important workflows
 
+`Ledger.GetEntries(account, from, to)` and `Ledger.GetRunningBalance(account, from, to)` read the
+account's own lines from its balance index, in journal order (timestamp, then posting order), so
+their cost follows that account's lines rather than the size of the journal.
+
 `Ledger(LedgerPolicy)` binds a ledger to `IChartOfAccounts` and a functional currency: unknown
 accounts, lines without currency and lines in another functional currency are rejected before
 anything is posted. `PostLines` overloads without currency stamp the functional currency. The

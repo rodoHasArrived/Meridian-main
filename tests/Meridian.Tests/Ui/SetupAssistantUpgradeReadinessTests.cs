@@ -11,7 +11,7 @@ using Meridian.Storage.Migrations;
 using Meridian.Testing;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
-using Meridian.Ui.Shared.Services.SetupAssistant;
+using Meridian.Application.Setup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -98,6 +98,38 @@ public sealed class SetupAssistantUpgradeReadinessTests
 
         SetupAssistantService.FindProvider(providers, "Alpaca").Should().NotBeNull();
         SetupAssistantService.FindProvider(providers, "polygon").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CollectEvidence_MatchesHostProviderRowsToTheConfiguredSource()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(CollectEvidence_MatchesHostProviderRowsToTheConfiguredSource));
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath, DataSource: DataSourceKind.Alpaca));
+        IReadOnlyList<SetupProviderEvidence> rows =
+        [
+            new("Alpaca", "Alpaca", ProviderReadinessStatusDto.Ready, ProviderCredentialStateDto.Verified, ProviderVerificationStateDto.Verified, Now)
+        ];
+        var service = CreateAssistant(config, _ => Task.FromResult(rows));
+
+        var evidence = await service.CollectEvidenceAsync(CancellationToken.None);
+
+        evidence.MarketDataProvider.Should().NotBeNull();
+        evidence.MarketDataProvider!.ProviderId.Should().Be("alpaca");
+        evidence.BrokerageProvider.Should().BeNull("the paper gateway needs no provider evidence");
+    }
+
+    [Fact]
+    public async Task CollectEvidence_TreatsAFailedProviderReadAsNoEvidence()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(CollectEvidence_TreatsAFailedProviderReadAsNoEvidence));
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath, DataSource: DataSourceKind.Alpaca));
+        var service = CreateAssistant(config, _ => throw new InvalidOperationException("readiness read model failed"));
+
+        var evidence = await service.CollectEvidenceAsync(CancellationToken.None);
+
+        evidence.MarketDataProvider.Should().BeNull("a failed read is reported as configured but not verified, never as verified");
     }
 
     // ── Migration ledger comparison (pure) ───────────────────────────────────────────
@@ -236,7 +268,7 @@ public sealed class SetupAssistantUpgradeReadinessTests
         ];
 
         var service = new SetupUpgradeReadinessService(
-            config,
+            config.CoreStore,
             new ServiceCollection().BuildServiceProvider(),
             () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.Partial, ["ledger", "fund-accounts", "fund-structure"], ["reporting"]),
             Sources,
@@ -268,13 +300,13 @@ public sealed class SetupAssistantUpgradeReadinessTests
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(config);
         builder.Services.AddSingleton(new SetupUpgradeReadinessService(
-            config,
+            config.CoreStore,
             new ServiceCollection().BuildServiceProvider(),
             () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
             _ => [],
             TimeSpan.FromSeconds(5),
             TimeProvider.System));
-        builder.Services.AddSingleton<SetupAssistantService>();
+        builder.Services.AddSingleton(sp => new SetupAssistantService(config.CoreStore, sp));
         await using var app = builder.Build();
         app.Use(async (context, next) =>
         {
@@ -347,6 +379,19 @@ public sealed class SetupAssistantUpgradeReadinessTests
 
         return new SetupUpgradeEvidence("1.4.0", "/srv/meridian/appsettings.json", true, null, "/srv/meridian/data", true, 50L * 1024 * 1024 * 1024, false, all);
     }
+
+    private static SetupAssistantService CreateAssistant(
+        ConfigStore config,
+        Func<CancellationToken, Task<IReadOnlyList<SetupProviderEvidence>>> providers) =>
+        new(
+            config.CoreStore,
+            new ServiceCollection().BuildServiceProvider(),
+            () => new SetupBrokerageEvidence("paper", false),
+            null,
+            () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
+            TimeSpan.FromSeconds(5),
+            TimeProvider.System,
+            providers);
 
     private static async Task<ConfigStore> CreateConfigAsync(string root)
     {

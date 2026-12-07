@@ -248,8 +248,41 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<InitialAccountBootstrapService>();
         services.TryAddSingleton<DemoTenantProvisioner>();
         services.TryAddSingleton<FirstRunExperienceService>();
-        services.TryAddSingleton<Meridian.Ui.Shared.Services.SetupAssistant.SetupAssistantService>();
-        services.TryAddSingleton<Meridian.Ui.Shared.Services.SetupAssistant.SetupUpgradeReadinessService>();
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupAssistantService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp,
+            brokerage: () => sp.GetService<Meridian.Execution.Sdk.BrokerageConfiguration>() is { } brokerage
+                ? new Meridian.Application.Setup.SetupBrokerageEvidence(
+                    string.IsNullOrWhiteSpace(brokerage.Gateway) ? "paper" : brokerage.Gateway.Trim(),
+                    brokerage.LiveExecutionEnabled)
+                : null,
+            completedStarterKit: async (username, ct) =>
+            {
+                var firstRun = sp.GetService<FirstRunExperienceService>();
+                if (firstRun is null)
+                    return null;
+                var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
+                return status.IsComplete ? status.StarterKitId : null;
+            },
+            providers: async ct =>
+            {
+                var readiness = sp.GetService<ProviderReadinessService>();
+                if (readiness is null)
+                    return [];
+                var summary = await readiness.GetReadinessAsync(ct).ConfigureAwait(false);
+                return summary.Providers
+                    .Select(row => new Meridian.Application.Setup.SetupProviderEvidence(
+                        row.ProviderId,
+                        row.DisplayName,
+                        row.Status,
+                        row.CredentialState,
+                        row.VerificationState,
+                        row.LastVerifiedAt))
+                    .ToArray();
+            }));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp));
         services.TryAddSingleton<DesktopWorkstationLaunchService>();
         services.TryAddSingleton<DesktopLaunchTicketService>();
         if (!isProductionComposition)
@@ -275,6 +308,8 @@ public static partial class WorkstationServiceCollectionExtensions
             new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>(),
                 sp.GetRequiredService<IStrategyRunLedgerArchive>()));
         services.TryAddSingleton<IStrategyRepository>(sp => sp.GetRequiredService<StrategyRunStore>());
+        // Retained backtests are dependents of the market data they read: retention preserves it.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource, RetainedBacktestMarketDataDependencySource>());
         services.TryAddSingleton(sp =>
             new Meridian.Strategies.Artifacts.StrategyArtifactRegistry(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton<IResearchRunRecorder, StrategyRunResearchRecorder>();
@@ -318,6 +353,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetRequiredService<ScopedStrategyDesignStore>()));
         services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new AnalyticalClassificationStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new PortfolioWatchConditionStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new DesignerBacktestService(
             ResolveConfigDataRoot(sp),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
@@ -579,6 +616,9 @@ public static partial class WorkstationServiceCollectionExtensions
             sp => Path.Combine(ResolveWorkstationDataDirectory(sp), "three-way-reconciliation"));
         services.TryAddSingleton(sp => new MarginCertificationStore(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<MarginControlCenterReadService>();
+        services.TryAddSingleton(sp => new Meridian.Risk.Scenarios.MarginStressRunStore(ResolveWorkstationDataDirectory(sp)));
+        services.TryAddSingleton<Meridian.Risk.Scenarios.IMarginStressBaselineSource, MarginControlStressBaselineSource>();
+        services.TryAddSingleton<Meridian.Risk.Scenarios.MarginStressScenarioService>();
         // Reconcile statement runs against Meridian's own retained account records (positions + cash +
         // journal-projected ledger transactions) instead of the fail-closed empty book. Replace (not
         // TryAdd) so this wins over the EmptyInternalReconciliationPopulationProvider that
@@ -1204,6 +1244,11 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingActionAuditStore auditStore
                 ? auditStore
                 : sp.GetRequiredService<FileAccountingConfigurationStore>());
+        // Activated configuration revisions live beside the workspace they retain.
+        services.TryAddSingleton<IAccountingConfigurationRevisionStore>(sp =>
+            sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingConfigurationRevisionStore revisionStore
+                ? revisionStore
+                : sp.GetRequiredService<FileAccountingConfigurationStore>());
         services.TryAddSingleton<FileFundProfileTenancyRegistry>(sp =>
             new FileFundProfileTenancyRegistry(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "tenancy", "fund-profile-tenancy.json")));
@@ -1448,6 +1493,7 @@ public static partial class WorkstationServiceCollectionExtensions
                         sp.GetRequiredService<ConfigStore>(), importStore, sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<IFundAccountService>(),
                         sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
+        services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.HoldingsMigrationService>();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(
@@ -1674,6 +1720,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IReportingRunNotifier>(sp => sp.GetRequiredService<ReportRunStreamBroadcaster>());
 
         services.AddBondWorkflowServices();
+        services.AddReferenceRateSources();
         return services;
     }
 
