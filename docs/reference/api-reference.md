@@ -2010,8 +2010,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1290](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1290) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1293](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1293) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1291](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1291) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1294](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1294) |
 
 ### WorkstationEndpoints.OperatorTriage
 
