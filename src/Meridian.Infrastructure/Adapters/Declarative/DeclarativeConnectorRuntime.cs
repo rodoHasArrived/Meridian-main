@@ -1,8 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text;
+using Meridian.Contracts.Integrity;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk.Declarative;
@@ -209,9 +208,9 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
             }
 
             var environment = string.IsNullOrWhiteSpace(instance.Environment) ? "production" : instance.Environment.Trim().ToLowerInvariant();
-            var instanceRevision = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n',
+            var instanceRevision = "sha256:" + Sha256Digest.ComputeUtf8(string.Join('\n',
                 spec.Revision, id, spec.BaseUri.AbsoluteUri, environment, secretReference ?? string.Empty,
-                instance.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture), instance.AllowPrivateNetwork ? "private" : "public"))));
+                instance.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture), instance.AllowPrivateNetwork ? "private" : "public"));
             found.Add(new(instance with { InstanceId = id }, spec,
                 new DeclarativeConnectorProvenance(id, spec.ConnectorId, spec.ConnectorVersion, spec.Revision, instanceRevision,
                     environment, spec.BaseUri.Host, spec.PriceBasis, spec.Currency),

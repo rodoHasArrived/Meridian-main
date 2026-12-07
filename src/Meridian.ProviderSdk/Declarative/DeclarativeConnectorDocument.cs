@@ -1,10 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Integrity;
 using Meridian.Infrastructure.Adapters.Core;
 
 namespace Meridian.ProviderSdk.Declarative;
@@ -317,7 +316,7 @@ public static partial class DeclarativeConnectorDocument
 
     /// <summary>Content revision of a definition: <c>sha256:</c> over its canonical export.</summary>
     public static string ComputeRevision(DeclarativeConnectorDefinition definition)
-        => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Export(definition))));
+        => "sha256:" + Sha256Digest.ComputeUtf8(Export(definition));
 
     /// <summary>Validates a provider or instance identifier, adding diagnostics under <paramref name="path"/>.</summary>
     public static void ValidateIdentifier(string? id, string path, ICollection<DeclarativeConnectorDiagnostic> diagnostics)
