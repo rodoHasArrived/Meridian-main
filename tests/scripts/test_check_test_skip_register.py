@@ -862,3 +862,14 @@ class EscapeCharacterTests(unittest.TestCase):
         self.assertEqual(MODULE.join_literals(r'"\e"'), "\x1b")
         self.assertEqual(MODULE.join_literals(r'"e"'), "e")
         self.assertNotEqual(MODULE.join_literals(r'"\e"'), MODULE.join_literals(r'"e"'))
+
+
+def test_upcoming_reviews_warns_within_window_only():
+    today = dt.date(2026, 12, 7)
+    entries = [
+        {"path": "a.cs", "owner": "o", "review_by": "2026-12-20"},
+        {"path": "b.cs", "owner": "o", "review_by": "2027-02-01"},
+        {"path": "c.cs", "owner": "o", "review_by": "2026-12-01"},
+    ]
+    warnings = MODULE.upcoming_reviews(entries, today)
+    assert len(warnings) == 1 and warnings[0].startswith("a.cs")

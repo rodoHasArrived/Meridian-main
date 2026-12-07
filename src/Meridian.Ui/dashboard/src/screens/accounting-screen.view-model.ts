@@ -48,6 +48,7 @@ import type {
   CapitalAccountWorkbench,
   CertifyAccountingReportPackageRequest,
   ClosePeriodLockResult,
+  ClosePeriodReopenResult,
   ClosePeriodPlan,
   CreateLateAdjustmentRequest,
   CreateLedgerBookRequest,
@@ -64,6 +65,7 @@ import type {
   LedgerJournalLine,
   LedgerTrialBalanceLine,
   LockClosePeriodRequest,
+  ReopenClosePeriodRequest,
   ManualJournalEntryDraft,
   ManualJournalEntryLine,
   ManualJournalEntryWorkbench,
@@ -98,6 +100,7 @@ import {
 } from "react";
 import { buildCalibrationSummaryViewState } from "./accounting-calibration-summary.view-model";
 import type { AssetAccountingWorkflowViewModel } from "./accounting-screen.asset-workflow";
+import type { AccountingClosePeriodReopenViewModel } from "./accounting-screen.close-cockpit.reopen";
 import { accountingBasisDisplayName, buildBasisBridgeViewState } from "./accounting-screen.basis-bridge.view-model";
 import {
   formatBytes,
@@ -2426,6 +2429,10 @@ export interface AccountingCloseReportPackageViewModel {
   buildReportPackage: () => Promise<void>;
   certifyPackage: () => Promise<void>;
   lockClosePeriod: () => Promise<void>;
+  /** Governed reopen of a locked period; absent on hand-built view states. */
+  reopen?: AccountingClosePeriodReopenViewModel;
+  /** The loaded close plan's ledger book, used to prefill period adjustments. */
+  closePlanLedgerBookId?: string | null;
   queueClosingEntries: () => Promise<void>;
   configureClosePlan: () => Promise<void>;
   signOffNextTask: () => Promise<void>;
@@ -2467,6 +2474,8 @@ export interface AccountingCloseReportPackageServices {
   reviewCloseEvidence: (request: ReviewCloseEvidenceRequest) => Promise<ClosePeriodPlan>;
   configureClosePlan: (request: UpsertClosePeriodPlanConfigurationRequest) => Promise<ClosePeriodPlan>;
   lockClosePeriod: (request: LockClosePeriodRequest) => Promise<ClosePeriodLockResult>;
+  /** Optional so existing service fakes stay valid; the default services always supply it. */
+  reopenClosePeriod?: (request: ReopenClosePeriodRequest) => Promise<ClosePeriodReopenResult>;
   buildPackage: (request: AccountingReportPackageRequest) => Promise<AccountingReportPackageBundle>;
   certifyPackage: (request: CertifyAccountingReportPackageRequest) => Promise<AccountingReportPackageBundle>;
   getExportManifest: (packageId: string, artifactId: string) => Promise<ReportExportArtifactManifest>;

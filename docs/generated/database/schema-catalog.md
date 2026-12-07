@@ -16,6 +16,7 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | [`money_market`](modules/money_market.md) | `money-market` | 4 | 0 | 0 | 0 | `4c336b5362a4` |
 | [`operator_triage`](modules/operator_triage.md) | `operator-triage` | 2 | 0 | 0 | 0 | `48b74e6e5f43` |
 | [`public`](modules/public.md) | - | 0 | 0 | 0 | 0 | `d50d95b1e1f1` |
+| [`reconciliation_casework`](modules/reconciliation_casework.md) | `reconciliation-casework` | 9 | 1 | 1 | 0 | `1908ec9309aa` |
 | [`reporting`](modules/reporting.md) | `reporting` | 20 | 18 | 21 | 0 | `33a0abf15576` |
 | [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 145 | 19 | 45 | 0 | `d02b0e68fad6` |
 

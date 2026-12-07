@@ -976,7 +976,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             PrivateCapitalBankingSchema = configuration.GetSchema(BankingStartup.SchemaVariable, BankingStartup.DefaultSchema),
             EnablePeriodLocking = configuration.GetBoolean("MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING", true),
             RequireGovernedPostingCommand = requireGovernedProductionWrites,
-            RequireExpectedVersion = requireGovernedProductionWrites
+            RequireExpectedVersion = requireGovernedProductionWrites,
+            ChartEnforcement = LedgerChartEnforcement.Parse(configuration["MERIDIAN_LEDGER_CHART_ENFORCEMENT"])
         };
 
     private static string FirstConfiguredValue(params string?[] values)

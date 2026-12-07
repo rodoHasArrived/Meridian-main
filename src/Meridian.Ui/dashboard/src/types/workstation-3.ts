@@ -360,6 +360,87 @@ export interface ClosePeriodLockResult {
   outcome: VerifiedOperationOutcome;
 }
 
+/**
+ * Governed reopen of a locked close period (`ReopenClosePeriodRequestDto`). The server replaces
+ * `actor` and `role` with the authenticated controller and derives the action origin, so the
+ * browser sends placeholders for those fields and never relies on them.
+ */
+export interface ReopenClosePeriodRequest {
+  workflowId: string;
+  expectedWorkflowVersion: number;
+  actor: string;
+  role: string;
+  rationale: string;
+  incidentId: string;
+  justification: string;
+  approvalReference: string;
+  impactSummary: string;
+  evidenceLinks: string[];
+  correlationId?: string | null;
+  actionOrigin?: OperationsActionOrigin | null;
+}
+
+export interface ClosePeriodReopenResult {
+  isReopened: boolean;
+  plan?: ClosePeriodPlan | null;
+  transition?: OperationsTransitionResult | null;
+  closingEntriesGate?: ClosePostingGate | null;
+  issues: AccountingConfigurationValidationIssue[];
+}
+
+/**
+ * Source-linked prior-period adjustment (`PreparePeriodAdjustmentRequest`). The `prepare` route
+ * drafts the inverse in an open target period; `schedule-mark-reversal` requires
+ * `reversePeriodEndMark` and schedules the reversal of a period-end mark instead.
+ */
+export interface PreparePeriodAdjustmentRequest {
+  ledgerBookId: string;
+  sourceJournalEntryId: string;
+  targetPeriodId: string;
+  /** `YYYY-MM-DD`. */
+  accountingDate: string;
+  intentId: string;
+  reason: string;
+  reversePeriodEndMark: boolean;
+}
+
+/** One adjustment the intake did not turn into a new draft. `disposition` is numeric on the wire. */
+export interface PeriodAdjustmentIntakeSkip {
+  journalEntryId: string;
+  idempotencyKey: string;
+  reason: string;
+  disposition?: number | string | null;
+  existingStatus?: ManualJournalEntryStatus | null;
+}
+
+/** The subset of a created manual journal draft the adjustment panel shows. */
+export interface PeriodAdjustmentCreatedDraft {
+  journalEntryId: string;
+  status: ManualJournalEntryStatus;
+  accountingDate: string;
+  periodId?: string | null;
+  currency?: string | null;
+  memo?: string | null;
+}
+
+export interface PeriodAdjustmentIntakeResult {
+  created: PeriodAdjustmentCreatedDraft[];
+  skipped: PeriodAdjustmentIntakeSkip[];
+}
+
+/** The subset of `AutomatedJournalScheduleWorkItem` returned by `schedule-mark-reversal`. */
+export interface PeriodEndMarkReversalSchedule {
+  scheduleId: string;
+  kind?: string | null;
+  periodId: string;
+  dueDate: string;
+  state?: string | null;
+  scheduledForUtc?: string | null;
+  lastSummary?: string | null;
+  blockers: string[];
+  journalEntryIds: string[];
+}
+
 export interface CloseOperatingCoverageItem {
   controlId: string;
   label: string;

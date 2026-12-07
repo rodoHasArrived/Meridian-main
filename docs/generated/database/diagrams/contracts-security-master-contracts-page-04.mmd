@@ -1,5 +1,44 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_IssuerFactSnapshot["IssuerFactSnapshot"] {
+        +DateTimeOffset AsOfUtc
+        +EdgarXbrlFact? Assets
+        +string Cik
+        +EdgarXbrlFact? CommonStockSharesIssued
+        +EdgarXbrlFact? EarningsPerShareDiluted
+        +EdgarXbrlFact? EntityFileNumber
+        +EdgarXbrlFact? Liabilities
+        +EdgarXbrlFact? NetIncomeLoss
+        +EdgarXbrlFact? OperatingCashFlow
+        +EdgarXbrlFact? PublicFloat
+        +EdgarXbrlFact? Revenue
+        +EdgarXbrlFact? Security12bTitle
+    }
+    class Meridian_Contracts_SecurityMaster_LotQuantity["LotQuantity"] {
+        +decimal Amount
+        +decimal Multiplier
+        +SecurityLotUnitKind UnitKind
+    }
+    class Meridian_Contracts_SecurityMaster_MultiAssetCoverageSpecification["MultiAssetCoverageSpecification"] {
+        +string AssetClass
+        +string DisplayName
+        +IReadOnlyList~string~ EconomicTerms
+        +bool HardBlocker
+        +string LedgerClassification
+        +IReadOnlyList~string~ ProviderFeeds
+        +IReadOnlyList~string~ ReconciliationSignals
+        +IReadOnlyList~string~ RequiredIdentifiers
+        +bool RequiresOperationalProfileReview
+        +string Summary
+    }
+    class Meridian_Contracts_SecurityMaster_NotionalLot["NotionalLot"] {
+        +decimal CurrentNotional
+        +DateOnly EffectiveDate
+        +string LotId
+        +decimal OriginalNotional
+        +Guid SecurityId
+        +decimal UpfrontPayment
+    }
     class Meridian_Contracts_SecurityMaster_OfferCorporateActionTerms["OfferCorporateActionTerms"] {
         +string EventType
         +DateOnly? ExpiryDate
@@ -369,6 +408,11 @@ classDiagram
         +decimal? PostPaydownFactor
         +decimal? PrincipalAmount
     }
+    class Meridian_Contracts_SecurityMaster_ProposeCorporateActionLotPlanRequestDto["ProposeCorporateActionLotPlanRequestDto"] {
+        +Guid CaseId
+        +string CompanyId
+        +string TenantId
+    }
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCode["ProviderAssetClassCode"] {
         +string CatalogAssetClass
         +string Code
@@ -444,47 +488,6 @@ classDiagram
         +string Rationale
         +CorporateActionCaseScopeDto? ScopeAssertion
         +string TenantId
-    }
-    class Meridian_Contracts_SecurityMaster_RecordCorporateActionSourceProposalRequestDto["RecordCorporateActionSourceProposalRequestDto"] {
-        +string Actor
-        +string? ClaimedEconomicFingerprint
-        +string? CorrelationId
-        +CorporateActionSourceDisplayMetadataDto? DisplayMetadata
-        +Guid? ProposalId
-        +CorporateActionDto ProposedAction
-        +CorporateActionProviderEventIdentityDto ProviderIdentity
-        +string? Reason
-        +Guid? SupersedesProposalId
-    }
-    class Meridian_Contracts_SecurityMaster_RecordRawPriceRequest["RecordRawPriceRequest"] {
-        +decimal Price
-        +DateTimeOffset PriceAsOf
-        +SecurityPriceQuotationEvidence? Quotation
-        +string RecordedBy
-        +Guid SecurityId
-        +string SourceId
-        +SecurityPriceUnit Unit
-    }
-    class Meridian_Contracts_SecurityMaster_RedemptionCorporateActionTerms["RedemptionCorporateActionTerms"] {
-        +decimal? CashPerUnit
-        +string EventType
-        +bool? IsMakeWhole
-        +bool? IsPartial
-        +decimal? PricePercentOfPar
-    }
-    class Meridian_Contracts_SecurityMaster_ReferenceChangeCorporateActionTerms["ReferenceChangeCorporateActionTerms"] {
-        +string EventType
-        +DateOnly? FinalTradingDate
-        +string? Reason
-        +Guid? SuccessorSecurityId
-    }
-    class Meridian_Contracts_SecurityMaster_RejectCorporateActionSourceProposalRequestDto["RejectCorporateActionSourceProposalRequestDto"] {
-        +string Actor
-        +string? CorrelationId
-        +long ExpectedVersion
-        +string IdempotencyKey
-        +Guid ProposalId
-        +string Reason
     }
     Meridian_Contracts_SecurityMaster_OtcAuctionSettlementData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
     Meridian_Contracts_SecurityMaster_OtcCollateralAgreementDto --> Meridian_Contracts_SecurityMaster_OtcEligibleCollateralDto
