@@ -127,8 +127,153 @@ public sealed class YahooFinanceHistoricalDataProviderTests
         bar.Source.Should().Be("yahoo");
         bar.SessionDate.Should().Be(new DateOnly(2024, 2, 1));
         bar.AdjustedClose.Should().Be(50m);
-        bar.SplitFactor.Should().Be(0.5m);
+        // A 0.5 adjusted-to-close ratio without a declared split event is not split evidence.
+        bar.SplitFactor.Should().BeNull();
         bar.DividendAmount.Should().Be(1.25m);
+    }
+
+    [Theory]
+    [InlineData(4, 1, 4.0)]
+    [InlineData(1, 8, 0.125)]
+    [InlineData(3, 2, 1.5)]
+    public async Task DeclaredSplitEvent_IsTheOnlySplitEvidence(int numerator, int denominator, double expected)
+    {
+        var barTime = new DateTimeOffset(2020, 8, 31, 13, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var events = new
+        {
+            splits = new Dictionary<string, object>
+            {
+                [barTime.ToString()] = new { date = barTime, numerator, denominator, splitRatio = $"{numerator}:{denominator}" }
+            }
+        };
+        using var http = CreateHttpClient(_ => CreateJsonResponse(BuildDailyResponse(
+            "AAPL", [barTime], [127m], [131m], [126m], [129m], [225_702_700L], [126.5m],
+            exchangeTimeZone: "America/New_York", eventsOverride: events)));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+
+        var bar = (await provider.GetAdjustedDailyBarsAsync("AAPL", new DateOnly(2020, 8, 31), new DateOnly(2020, 8, 31)))
+            .Should().ContainSingle().Subject;
+
+        bar.SplitFactor.Should().Be((decimal)expected);
+        bar.DividendAmount.Should().BeNull("split evidence does not imply a dividend");
+        bar.PriceBasis.Should().Be(HistoricalPriceBasis.SplitAdjusted);
+    }
+
+    [Fact]
+    public async Task NeutralSplitAndZeroDividendEvents_DeclareNothing()
+    {
+        var barTime = new DateTimeOffset(2024, 3, 1, 14, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var events = new
+        {
+            splits = new Dictionary<string, object> { [barTime.ToString()] = new { date = barTime, numerator = 1, denominator = 1 } },
+            dividends = new Dictionary<string, object> { [barTime.ToString()] = new { date = barTime, amount = 0m } },
+        };
+        using var http = CreateHttpClient(_ => CreateJsonResponse(BuildDailyResponse(
+            "MSFT", [barTime], [100m], [101m], [99m], [100m], [10L], [99m],
+            exchangeTimeZone: "America/New_York", eventsOverride: events)));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+
+        var bar = (await provider.GetAdjustedDailyBarsAsync("MSFT", new DateOnly(2024, 3, 1), new DateOnly(2024, 3, 1)))
+            .Should().ContainSingle().Subject;
+
+        bar.SplitFactor.Should().BeNull();
+        bar.DividendAmount.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task EventsStampedDifferentlyFromBars_AttachToTheirExchangeLocalSession()
+    {
+        // New York: the bar is stamped at the 09:30 open, the dividend at 08:00 local.
+        var nyBar = new DateTimeOffset(2024, 2, 9, 14, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var nyDividend = new DateTimeOffset(2024, 2, 9, 13, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var nyEvents = new
+        {
+            dividends = new Dictionary<string, object> { [nyDividend.ToString()] = new { date = nyDividend, amount = 0.24m } },
+        };
+        using (var http = CreateHttpClient(_ => CreateJsonResponse(BuildDailyResponse(
+            "AAPL", [nyBar], [188m], [189m], [187m], [188.5m], [1000L], [188.26m],
+            exchangeTimeZone: "America/New_York", eventsOverride: nyEvents))))
+        using (var provider = new YahooFinanceHistoricalDataProvider(http))
+        {
+            var bar = (await provider.GetAdjustedDailyBarsAsync("AAPL", new DateOnly(2024, 2, 9), new DateOnly(2024, 2, 9)))
+                .Should().ContainSingle().Subject;
+            bar.DividendAmount.Should().Be(0.24m);
+        }
+
+        // Sydney: the session of 2024-03-05 opens on 2024-03-04 UTC, so UTC dates would misattribute it.
+        var sydBar = new DateTimeOffset(2024, 3, 4, 23, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var sydPriorBar = new DateTimeOffset(2024, 3, 3, 23, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var sydSplit = new DateTimeOffset(2024, 3, 4, 22, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var sydEvents = new
+        {
+            splits = new Dictionary<string, object> { [sydSplit.ToString()] = new { date = sydSplit, numerator = 2, denominator = 1 } },
+        };
+        using (var http = CreateHttpClient(_ => CreateJsonResponse(BuildDailyResponse(
+            "BHP.AX", [sydPriorBar, sydBar], [40m, 20m], [41m, 21m], [39m, 19m], [40m, 20m], [10L, 20L], [40m, 20m],
+            exchangeTimeZone: "Australia/Sydney", offset: 39600, eventsOverride: sydEvents))))
+        using (var provider = new YahooFinanceHistoricalDataProvider(http))
+        {
+            var bars = await provider.GetAdjustedDailyBarsAsync("BHP.AX", new DateOnly(2024, 3, 4), new DateOnly(2024, 3, 5));
+            bars.Select(b => (b.SessionDate, b.SplitFactor)).Should().Equal(
+                (new DateOnly(2024, 3, 4), (decimal?)null),
+                (new DateOnly(2024, 3, 5), (decimal?)2m));
+        }
+    }
+
+    [Fact]
+    public async Task InvalidOrConflictingEvents_RejectTheResponse()
+    {
+        var barTime = new DateTimeOffset(2024, 5, 1, 13, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var laterSameSession = barTime + 3600;
+        var scenarios = new object[]
+        {
+            new { splits = new Dictionary<string, object> { [barTime.ToString()] = new { date = barTime, numerator = 2, denominator = 0 } } },
+            new { dividends = new Dictionary<string, object> { [barTime.ToString()] = new { date = barTime, amount = -0.5m } } },
+            new { dividends = new Dictionary<string, object> { [barTime.ToString()] = new { date = barTime } } },
+            new
+            {
+                dividends = new Dictionary<string, object>
+                {
+                    [barTime.ToString()] = new { date = barTime, amount = 0.50m },
+                    [laterSameSession.ToString()] = new { date = laterSameSession, amount = 0.55m },
+                }
+            },
+        };
+
+        foreach (var events in scenarios)
+        {
+            using var http = CreateHttpClient(_ => CreateJsonResponse(BuildDailyResponse(
+                "IBM", [barTime], [100m], [101m], [99m], [100m], [10L], [99m],
+                exchangeTimeZone: "America/New_York", eventsOverride: events)));
+            using var provider = new YahooFinanceHistoricalDataProvider(http);
+
+            var fetch = () => provider.GetAdjustedDailyBarsAsync("IBM", new DateOnly(2024, 5, 1), new DateOnly(2024, 5, 1));
+
+            await fetch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Yahoo Finance*");
+        }
+    }
+
+    [Fact]
+    public async Task IdenticalDuplicateEvents_Collapse()
+    {
+        var barTime = new DateTimeOffset(2024, 5, 1, 13, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var events = new
+        {
+            dividends = new Dictionary<string, object>
+            {
+                [barTime.ToString()] = new { date = barTime, amount = 0.50m },
+                [(barTime + 60).ToString()] = new { date = barTime + 60, amount = 0.50m },
+            }
+        };
+        using var http = CreateHttpClient(_ => CreateJsonResponse(BuildDailyResponse(
+            "IBM", [barTime], [100m], [101m], [99m], [100m], [10L], [99m],
+            exchangeTimeZone: "America/New_York", eventsOverride: events)));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+
+        var bar = (await provider.GetAdjustedDailyBarsAsync("IBM", new DateOnly(2024, 5, 1), new DateOnly(2024, 5, 1)))
+            .Should().ContainSingle().Subject;
+
+        bar.DividendAmount.Should().Be(0.50m);
     }
 
     [Theory]
@@ -246,7 +391,8 @@ public sealed class YahooFinanceHistoricalDataProviderTests
         decimal[] adjustedCloses,
         IReadOnlyDictionary<string, decimal>? dividends = null,
         string? exchangeTimeZone = null,
-        long? offset = null)
+        long? offset = null,
+        object? eventsOverride = null)
     {
         var payload = new
         {
@@ -284,7 +430,7 @@ public sealed class YahooFinanceHistoricalDataProviderTests
                                 }
                             }
                         },
-                        events = dividends is null
+                        events = eventsOverride ?? (dividends is null
                             ? null
                             : new
                             {
@@ -294,7 +440,7 @@ public sealed class YahooFinanceHistoricalDataProviderTests
                                     {
                                         amount = pair.Value
                                     })
-                            }
+                            })
                     }
                 },
                 error = (object?)null
