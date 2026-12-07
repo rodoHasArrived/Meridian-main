@@ -218,6 +218,37 @@ public sealed partial class PortableDataPackager
             // even when the caller elects to skip market-data file checksum checks.
             await ValidatePortableLedgerAsync(packagePath, manifest, ct);
 
+            // A package missing a file its manifest declares is incomplete. Import used to extract
+            // what was there and report success, so a truncated package passed silently
+            // (data-pipeline-013). Refuse it before anything reaches the destination.
+            var missingFiles = await VerifyFilesInPackageAsync(packagePath, manifest, format, ct);
+            if (missingFiles.Count > 0)
+            {
+                var failure = ImportResult.CreateFailure(
+                    packagePath,
+                    $"Package is incomplete: {missingFiles.Count} file(s) declared in the manifest are missing.");
+                failure.PackageId = manifest.PackageId;
+                failure.Manifest = manifest;
+                failure.ValidationErrors = missingFiles
+                    .Select(path => new ValidationError
+                    {
+                        FilePath = path,
+                        ErrorType = "MissingFile",
+                        Message = "File is declared in the manifest but absent from the package"
+                    })
+                    .ToArray();
+                return failure;
+            }
+
+            if (validateChecksums)
+            {
+                var unverified = manifest.Files.Count(file => string.IsNullOrEmpty(file.ChecksumSha256));
+                if (unverified > 0)
+                {
+                    warnings.Add($"{unverified} manifest file(s) declare no checksum and were imported unverified");
+                }
+            }
+
             // Create destination directory
             Directory.CreateDirectory(destinationDirectory);
 
@@ -350,6 +381,11 @@ public sealed partial class PortableDataPackager
                 Issues = issues.ToArray(),
                 MissingFiles = missingFiles.ToArray()
             };
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled validation has not found the package invalid.
+            throw;
         }
         catch (Exception ex)
         {

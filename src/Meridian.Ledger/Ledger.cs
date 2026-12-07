@@ -114,7 +114,7 @@ public sealed class Ledger : IReadOnlyLedger
                 totals = AccountTotals.Empty;
 
             _accountTotals[line.Account] = totals.Add(line.Debit, line.Credit, entry.Timestamp);
-            var snapshot = AddAccountBalanceSnapshot(line);
+            var snapshot = AddAccountBalanceSnapshot(entry, line);
             AddDimensionalBalanceSnapshot(line, snapshot);
             AddScopedPostingIndexes(entry.JournalEntryId, line, snapshot.Sequence);
         }
@@ -127,13 +127,7 @@ public sealed class Ledger : IReadOnlyLedger
 
     /// <summary>Returns all individual ledger lines posted to <paramref name="account"/>.</summary>
     public IReadOnlyList<LedgerEntry> GetEntries(LedgerAccount account)
-    {
-        ArgumentNullException.ThrowIfNull(account);
-        return _journal
-            .SelectMany(j => j.Lines)
-            .Where(l => l.Account == account)
-            .ToList();
-    }
+        => GetEntries(account, from: null, to: null);
 
     /// <summary>
     /// Returns all individual ledger lines posted to <paramref name="account"/> within the supplied time range.
@@ -143,11 +137,20 @@ public sealed class Ledger : IReadOnlyLedger
         ArgumentNullException.ThrowIfNull(account);
         EnsureValidRange(from, to);
 
-        return _journal
-            .Where(j => IsWithinRange(j.Timestamp, from, to))
-            .SelectMany(j => j.Lines)
-            .Where(l => l.Account == account)
-            .ToList();
+        if (!_accountBalanceSnapshots.TryGetValue(account, out var snapshots))
+            return [];
+
+        // The account's snapshots hold its lines ordered by (timestamp, posting sequence), which is
+        // journal order: the journal is timestamp-ordered with equal timestamps in posting order,
+        // and a line always carries its journal's timestamp. Reading the range from them costs the
+        // account's own lines rather than a scan of the whole journal.
+        var start = from.HasValue ? FirstAccountBalanceSnapshotAtOrAfter(snapshots, from.Value) : 0;
+        var end = to.HasValue ? LastAccountBalanceSnapshotAtOrBefore(snapshots, to.Value) : snapshots.Count - 1;
+        var result = new List<LedgerEntry>(Math.Max(0, end - start + 1));
+        for (var index = start; index <= end; index++)
+            result.Add(snapshots[index].Line);
+
+        return result;
     }
 
     /// <summary>
@@ -447,25 +450,27 @@ public sealed class Ledger : IReadOnlyLedger
         EnsureValidRange(from, to);
 
         var points = new List<LedgerBalancePoint>();
+        if (!_accountBalanceSnapshots.TryGetValue(account, out var snapshots))
+            return points;
+
         var runningBalance = from.HasValue
             ? GetBalanceAsOf(account, from.Value.AddTicks(-1))
             : 0m;
 
-        foreach (var journalEntry in _journal)
+        // Read the range from the account's journal-ordered snapshots (see GetEntries) rather than
+        // scanning the whole journal. One journal's lines to the account are contiguous there,
+        // because its lines share a timestamp and take consecutive posting sequences.
+        var index = from.HasValue ? FirstAccountBalanceSnapshotAtOrAfter(snapshots, from.Value) : 0;
+        var end = to.HasValue ? LastAccountBalanceSnapshotAtOrBefore(snapshots, to.Value) + 1 : snapshots.Count;
+        while (index < end)
         {
-            if (!IsWithinRange(journalEntry.Timestamp, from, to))
-                continue;
-
+            var journalEntry = snapshots[index].Journal;
             var debit = 0m;
             var credit = 0m;
-
-            foreach (var line in journalEntry.Lines)
+            for (; index < end && ReferenceEquals(snapshots[index].Journal, journalEntry); index++)
             {
-                if (line.Account != account)
-                    continue;
-
-                debit += line.Debit;
-                credit += line.Credit;
+                debit += snapshots[index].Line.Debit;
+                credit += snapshots[index].Line.Credit;
             }
 
             if (debit == 0m && credit == 0m)
@@ -658,7 +663,7 @@ public sealed class Ledger : IReadOnlyLedger
         return result;
     }
 
-    private AccountBalanceSnapshot AddAccountBalanceSnapshot(LedgerEntry line)
+    private AccountBalanceSnapshot AddAccountBalanceSnapshot(JournalEntry entry, LedgerEntry line)
     {
         if (!_accountBalanceSnapshots.TryGetValue(line.Account, out var snapshots))
         {
@@ -672,7 +677,9 @@ public sealed class Ledger : IReadOnlyLedger
             line.Debit,
             line.Credit,
             Debits: 0m,
-            Credits: 0m);
+            Credits: 0m,
+            line,
+            entry);
         var index = FindAccountBalanceInsertIndex(snapshots, snapshot);
         snapshots.Insert(index, snapshot);
         RecalculateAccountBalanceSnapshots(snapshots, index);
@@ -1057,6 +1064,24 @@ public sealed class Ledger : IReadOnlyLedger
         return result;
     }
 
+    private static int FirstAccountBalanceSnapshotAtOrAfter(
+        IReadOnlyList<AccountBalanceSnapshot> snapshots,
+        DateTimeOffset timestamp)
+    {
+        var low = 0;
+        var high = snapshots.Count;
+        while (low < high)
+        {
+            var mid = low + ((high - low) / 2);
+            if (snapshots[mid].Timestamp < timestamp)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+
+        return low;
+    }
+
     private int LastPostingCountSnapshotAtOrBefore(DateTimeOffset timestamp)
     {
         var low = 0;
@@ -1145,7 +1170,9 @@ public sealed class Ledger : IReadOnlyLedger
         decimal DebitDelta,
         decimal CreditDelta,
         decimal Debits,
-        decimal Credits);
+        decimal Credits,
+        LedgerEntry Line,
+        JournalEntry Journal);
 
     private sealed record DimensionalBalanceSeries(
         LedgerAccount Account,

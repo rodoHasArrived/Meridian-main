@@ -672,6 +672,65 @@ other validation codes are `400`. A host without the preset store answers `503`.
 declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
 list them.
 
+### Portfolio watch conditions (`/api/portfolio/watch-conditions*`)
+
+Saved, revisable checks over the cross-strategy exposure the caller can read. The browser surface is
+**Your watch conditions** on Portfolio → Overview. Source:
+[`PortfolioWatchConditionEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/PortfolioWatchConditionEndpoints.cs)
+and [`PortfolioWatchConditionStore`](../../src/Meridian.Strategies/Services/PortfolioWatchConditionStore.cs).
+
+A condition measures one metric from a closed catalog. Each metric has a fixed unit, and the catalog
+response publishes its accepted range:
+
+| Metric | Unit | Accepted thresholds |
+|--------|------|---------------------|
+| `gross-exposure` | money | at least 0 |
+| `net-exposure` | money | any value; net can be negative |
+| `symbol-share-of-gross` | percent | 0 to 100; takes an optional symbol, and with none it watches the largest holding |
+| `unrealised-loss` | money | at least 0 |
+| `position-count` | count | a whole number of at least 0 |
+
+The condition flags the portfolio when the measured value is `above` or `below` the threshold.
+Its only action is `flag-for-investigation`. A request for any other action is refused with
+`action_not_permitted` (`403`). A watch condition never blocks, sizes or submits orders and never
+changes the governed pre-trade risk limits.
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/portfolio/watch-conditions` | Metric catalog, shared conditions and the caller's personal ones, with revision history and the caller's last evaluation; `?includeArchived=true` adds archived ones | `ViewTrades` |
+| POST | `/api/portfolio/watch-conditions` | Save a condition at revision 1 (`visibility`, `definition`, `reason`); `201` | `ViewTrades`; `shared` also needs `ModifyConfig` |
+| PUT | `/api/portfolio/watch-conditions/{conditionId}` | Add a revision (`expectedRevision`, `definition`, `reason`) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/watch-conditions/{conditionId}/restore` | Copy an earlier revision forward (`expectedRevision`, `revision`, `reason`); evaluates nothing | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/watch-conditions/{conditionId}/archive` | Stop evaluating; revisions and evaluations are kept (`expectedRevision`, `reason`) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/watch-conditions/preview` | Measure a draft `definition` against current exposure; saves nothing | `ViewTrades` |
+| POST | `/api/portfolio/watch-conditions/evaluate` | Measure every active condition the caller can see and retain one evaluation each | `ViewTrades` |
+
+Preview and evaluate build the measured exposure with the same fund-scope filter and cost-basis
+valuation as `/api/portfolio/exposure`. A result therefore measures the figure the caller reads, and
+it never includes accounts the caller cannot see.
+
+Each retained evaluation records the revision and threshold it used. `changed` compares it with the
+same caller's previous evaluation of that condition, because another reader of a shared condition
+measures a different account scope. Nothing evaluates conditions in the background.
+
+The store file carries a `schemaVersion`:
+
+- A file written by a newer schema is refused with `unsupported_schema` (`409`) and left untouched.
+- Stored fields this host does not recognize are kept on save and reported in `compatibilityNotes`.
+- A condition whose current revision uses a retired metric is kept and reports `not-evaluable`. Such a
+  revision cannot be restored (`incompatible_revision`).
+
+Failures return `{ code, error, problems }`:
+
+| Status | Codes |
+|--------|-------|
+| `404` | `unknown_condition` (another user's personal condition is not disclosed), `unknown_revision` |
+| `403` | `not_permitted`, `action_not_permitted` |
+| `409` | `stale_revision`, `duplicate_name`, `archived`, `unsupported_schema` |
+| `400` | other validation codes |
+
+A host without the store or the aggregate portfolio service answers `503`.
+
 ### Risk (`/api/risk/*`)
 
 | Method | Route | Description |

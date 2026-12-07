@@ -101,6 +101,36 @@ public sealed class FileReconciliationBreakQueueLineageTests : IDisposable
         recurring.OccurrenceFirstObservedAt.Should().Be(_start.AddDays(4));
     }
 
+    // reconciliation-004: the next run's case for a persisting difference inherits the open case's owner,
+    // team and root cause and links to it; the prior case stays open for an operator to supersede.
+    [Fact]
+    public async Task Persisting_difference_carries_owner_team_and_root_cause_into_the_next_runs_case()
+    {
+        var repo = Repository();
+        await Add(repo, "one", 1m);
+        await repo.ObserveCompletedRunAsync(Run("one", 0, new ReconciliationBreakObservation("one", "security-1")));
+        var one = (await repo.GetByIdAsync("one"))!;
+        var assigned = await repo.ApplyCaseworkCommandAsync(new ReconciliationCaseworkCommand(
+            "one", ReconciliationCaseworkAction.Assign, "ops-lead", "assign-one", "assign-one", "test",
+            one.Version, Reason: "Owner for the custody cash break.", Assignee: "analyst-1"));
+        assigned.Item!.AssignedTo.Should().Be("analyst-1");
+        var rooted = await repo.ApplyCaseworkCommandAsync(new ReconciliationCaseworkCommand(
+            "one", ReconciliationCaseworkAction.SetRootCause, "analyst-1", "root-one", "root-one", "test",
+            assigned.Item.Version, Reason: "Custodian books a day late.", RootCauseCode: "CustodianPositionLag"));
+        rooted.Item!.RootCauseCode.Should().Be("CustodianPositionLag");
+
+        await Add(repo, "two", 9m);
+        await repo.ObserveCompletedRunAsync(Run("two", 2, new ReconciliationBreakObservation("two", "security-1")));
+
+        var two = (await Repository().GetByIdAsync("two"))!;
+        two.AssignedTo.Should().Be("analyst-1");
+        two.RootCauseCode.Should().Be("CustodianPositionLag");
+        two.EvidenceLinks.Should().Contain("reconciliation-break://one");
+        var prior = (await Repository().GetByIdAsync("one"))!;
+        prior.Status.Should().Be(ReconciliationBreakQueueStatus.Open, "superseding is a governed operator action");
+        prior.Lineage!.ObservationState.Should().Be("Aging");
+    }
+
     [Fact]
     public async Task Failure_partial_and_older_runs_do_not_clear_prior_observations()
     {

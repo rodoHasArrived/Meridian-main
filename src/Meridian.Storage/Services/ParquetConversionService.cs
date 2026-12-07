@@ -71,20 +71,38 @@ public sealed class ParquetConversionService
                 if (fileDate == null || fileDate >= today || fileDate < cutoff)
                     continue;
 
-                // Check if Parquet version already exists
+                // An existing copy counts as converted only while it is at least as new as its
+                // source. A late append to a completed day used to leave the Parquet copy stale
+                // forever, because existence alone skipped it (data-pipeline-015).
                 var parquetPath = GetParquetOutputPath(jsonlPath);
+                var refreshingStaleCopy = false;
                 if (File.Exists(parquetPath))
                 {
-                    summary.SkippedAlreadyConverted++;
-                    continue;
+                    if (File.GetLastWriteTimeUtc(parquetPath) >= File.GetLastWriteTimeUtc(jsonlPath))
+                    {
+                        summary.SkippedAlreadyConverted++;
+                        continue;
+                    }
+
+                    refreshingStaleCopy = true;
                 }
 
-                var convertedRecords = await ConvertJsonlFileToParquetAsync(jsonlPath, parquetPath, ct);
+                var (convertedRecords, unparseableLines) = await ConvertJsonlFileToParquetAsync(jsonlPath, parquetPath, ct);
+                if (unparseableLines > 0)
+                {
+                    summary.UnparseableLinesSkipped += unparseableLines;
+                    _log.Warning("Skipped {UnparseableLines} unparseable lines converting {Source} to Parquet",
+                        unparseableLines, jsonlPath);
+                }
+
                 if (convertedRecords == 0)
                 {
                     summary.SkippedEmpty++;
                     continue;
                 }
+
+                if (refreshingStaleCopy)
+                    summary.StaleCopiesRefreshed++;
 
                 summary.FilesConverted++;
                 summary.RecordsConverted += convertedRecords;
@@ -158,7 +176,7 @@ public sealed class ParquetConversionService
         return Path.Combine(_parquetOutputDir, baseName);
     }
 
-    private async Task<long> ConvertJsonlFileToParquetAsync(
+    private async Task<(long Records, long UnparseableLines)> ConvertJsonlFileToParquetAsync(
         string jsonlPath,
         string parquetPath,
         CancellationToken ct)
@@ -167,9 +185,10 @@ public sealed class ParquetConversionService
 
         var schema = await DiscoverSchemaAsync(jsonlPath, ct).ConfigureAwait(false);
         if (schema.Length == 0)
-            return 0;
+            return (0, 0);
 
         long convertedRecords = 0;
+        long unparseableLines = 0;
 
         // Written to a temp file and renamed into place only when complete. The skip check
         // in ConvertAsync treats an existing output as converted, so a truncated file left
@@ -192,7 +211,10 @@ public sealed class ParquetConversionService
                     continue;
 
                 if (!TryParseRecord(line, out var record))
+                {
+                    unparseableLines++;
                     continue;
+                }
 
                 batch.Add(record);
                 if (batch.Count >= DefaultRowGroupSize)
@@ -211,7 +233,7 @@ public sealed class ParquetConversionService
             }
         }, ct).ConfigureAwait(false);
 
-        return convertedRecords;
+        return (convertedRecords, unparseableLines);
     }
 
     private async Task<DataField[]> DiscoverSchemaAsync(string path, CancellationToken ct)
@@ -391,5 +413,12 @@ public sealed class ConversionSummary
     public long BytesSaved { get; set; }
     public int SkippedAlreadyConverted { get; set; }
     public int SkippedEmpty { get; set; }
+
+    /// <summary>Existing Parquet copies rewritten because their source changed after conversion.</summary>
+    public int StaleCopiesRefreshed { get; set; }
+
+    /// <summary>Source lines that could not be parsed as JSON records and are absent from the Parquet copies.</summary>
+    public long UnparseableLinesSkipped { get; set; }
+
     public int Errors { get; set; }
 }

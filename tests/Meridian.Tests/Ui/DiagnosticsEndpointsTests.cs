@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -207,6 +208,111 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
         var payload = root.GetRawText().ToLowerInvariant();
         payload.Should().NotContain("secret");
         payload.Should().NotContain("accountnumber");
+    }
+
+    [Fact]
+    public async Task DiagnosticBundle_GenerateListAndDownload_ReturnsTheArchiveTheHostRetained()
+    {
+        var dataRoot = Path.Combine(_tempRoot, "data");
+        Directory.CreateDirectory(Path.Combine(dataRoot, "_logs"));
+        await File.WriteAllTextAsync(
+            Path.Combine(dataRoot, "_logs", "meridian-20261207.log"),
+            "2026-12-07T08:00:00Z provider auth failed secretKey=bundle-log-secret");
+        var outputDirectory = Path.Combine(_tempRoot, "bundles");
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(dataRoot, outputDirectory: outputDirectory)));
+        using var client = app.GetTestClient();
+
+        using var generated = await client.PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new
+        {
+            includeLogs = true,
+            includeConfiguration = false,
+            includeMetrics = false,
+            includeEnvironmentVariables = false,
+            logDays = 7
+        });
+
+        generated.StatusCode.Should().Be(HttpStatusCode.Created, await generated.Content.ReadAsStringAsync());
+        using var receipt = JsonDocument.Parse(await generated.Content.ReadAsStringAsync());
+        var bundleId = receipt.RootElement.GetProperty("bundleId").GetString()!;
+        receipt.RootElement.GetProperty("redactionApplied").GetBoolean().Should().BeTrue();
+        receipt.RootElement.TryGetProperty("path", out _).Should().BeFalse("a host-local path is not returned to clients");
+        var files = receipt.RootElement.GetProperty("filesIncluded").EnumerateArray().Select(file => file.GetString()).ToArray();
+        files.Should().Contain(file => file!.Contains("meridian-20261207", StringComparison.Ordinal));
+        files.Should().NotContain(file => file!.Contains("environment", StringComparison.OrdinalIgnoreCase));
+        var downloadUrl = receipt.RootElement.GetProperty("downloadUrl").GetString();
+        downloadUrl.Should().Be($"/api/diagnostics/bundles/{bundleId}/download");
+
+        using var listing = JsonDocument.Parse(await client.GetStringAsync(UiApiRoutes.DiagnosticsBundles));
+        listing.RootElement.GetProperty("bundles").EnumerateArray()
+            .Select(bundle => bundle.GetProperty("bundleId").GetString())
+            .Should().ContainSingle().Which.Should().Be(bundleId);
+
+        using var download = await client.GetAsync(downloadUrl);
+        download.StatusCode.Should().Be(HttpStatusCode.OK);
+        download.Content.Headers.ContentType!.MediaType.Should().Be("application/zip");
+        await using var archiveStream = await download.Content.ReadAsStreamAsync();
+        using var archive = new System.IO.Compression.ZipArchive(archiveStream);
+        archive.Entries.Select(entry => entry.FullName).Should().Contain("manifest.json");
+        foreach (var entry in archive.Entries)
+        {
+            using var reader = new StreamReader(entry.Open());
+            (await reader.ReadToEndAsync()).Should().NotContain("bundle-log-secret");
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(31)]
+    public async Task DiagnosticBundle_Generate_RefusesALogWindowOutsideTheSupportedRange(int logDays)
+    {
+        var outputDirectory = Path.Combine(_tempRoot, "bundles");
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(_tempRoot, outputDirectory: outputDirectory)));
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new { logDays });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Directory.Exists(outputDirectory).Should().BeFalse("no bundle is generated for a refused request");
+    }
+
+    [Theory]
+    [InlineData("..%2F..%2Fetc%2Fpasswd")]
+    [InlineData("diag_20261207_080000_zzz")]
+    [InlineData("diag_20261207_080000_0123456789abcdef012")]
+    public async Task DiagnosticBundle_Download_ReturnsNotFoundForUnknownOrMalformedIdentifiers(string bundleId)
+    {
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(_tempRoot, outputDirectory: Path.Combine(_tempRoot, "bundles"))));
+
+        using var response = await app.GetTestClient().GetAsync($"/api/diagnostics/bundles/{bundleId}/download");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task DiagnosticBundle_RoutesRequireViewDiagnostics()
+    {
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(_tempRoot, outputDirectory: Path.Combine(_tempRoot, "bundles"))));
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-Permissions", nameof(UserPermission.ManageCredentials));
+
+        using var generate = await client.PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new { logDays = 3 });
+        using var list = await client.GetAsync(UiApiRoutes.DiagnosticsBundles);
+
+        generate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        list.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task DiagnosticBundle_WithoutBundleService_ReportsUnavailable()
+    {
+        await using var app = await CreateAppAsync(_ => { });
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new { logDays = 3 });
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }
 
     [Fact]

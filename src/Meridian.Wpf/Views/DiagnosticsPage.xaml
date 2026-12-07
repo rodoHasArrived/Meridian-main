@@ -108,6 +108,66 @@
                 </StackPanel>
             </Border>
 
+            <!-- Diagnostic Bundle Card -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24"
+                    AutomationProperties.AutomationId="DiagnosticBundleCard">
+                <StackPanel>
+                    <TextBlock Text="Diagnostic Bundle" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+                    <TextBlock Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="Generates a zip on the Meridian host, downloads it, and saves it to the folder below. Secrets, tokens, account identifiers, and connection strings are always redacted by the host." />
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <CheckBox Content="Logs" IsChecked="{Binding BundleIncludeLogs}" Margin="0,0,16,8"
+                                  AutomationProperties.AutomationId="DiagnosticBundleIncludeLogsCheckBox" />
+                        <CheckBox Content="Configuration (redacted)" IsChecked="{Binding BundleIncludeConfiguration}" Margin="0,0,16,8"
+                                  AutomationProperties.AutomationId="DiagnosticBundleIncludeConfigurationCheckBox" />
+                        <CheckBox Content="Metrics" IsChecked="{Binding BundleIncludeMetrics}" Margin="0,0,16,8"
+                                  AutomationProperties.AutomationId="DiagnosticBundleIncludeMetricsCheckBox" />
+                        <CheckBox Content="Environment variables (redacted)" IsChecked="{Binding BundleIncludeEnvironment}" Margin="0,0,16,8"
+                                  AutomationProperties.AutomationId="DiagnosticBundleIncludeEnvironmentCheckBox" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                            <TextBlock Text="Log days (1–30)" VerticalAlignment="Center" Margin="0,0,8,0"
+                                       Foreground="{DynamicResource ConsoleTextSecondaryBrush}" />
+                            <TextBox Width="56" Text="{Binding BundleLogDays, UpdateSourceTrigger=LostFocus}"
+                                     IsEnabled="{Binding BundleIncludeLogs}"
+                                     AutomationProperties.Name="Log days"
+                                     AutomationProperties.AutomationId="DiagnosticBundleLogDaysTextBox" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource PrimaryButtonStyle}"
+                                Click="ExportBundle_Click"
+                                IsEnabled="{Binding CanExportBundle, Mode=OneWay}"
+                                Margin="0,0,8,8"
+                                AutomationProperties.AutomationId="DiagnosticBundleExportButton">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE896;" FontFamily="{StaticResource SymbolThemeFontFamily}"
+                                           FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Export Diagnostic Bundle" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource GhostButtonStyle}"
+                                Click="OpenBundleFolder_Click"
+                                Visibility="{Binding HasSavedBundle, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Margin="0,0,8,8"
+                                AutomationProperties.AutomationId="DiagnosticBundleOpenFolderButton">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE838;" FontFamily="{StaticResource SymbolThemeFontFamily}"
+                                           FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Open Bundle Folder" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding BundleExportStatus}" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Foreground="{DynamicResource ConsoleTextSecondaryBrush}"
+                               AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.AutomationId="DiagnosticBundleStatusText" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,4,0,0"
+                               Foreground="{DynamicResource ConsoleTextSecondaryBrush}">
+                        <Run Text="Save folder: " /><Run Text="{Binding BundleSaveDirectory, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
             <!-- Diagnostic Output Card -->
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                 <StackPanel>
@@ -289,15 +349,6 @@
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource GhostButtonStyle}"
-                                Click="ExportBundle_Click"
-                                Margin="0,0,8,8">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xE896;" FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                           FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                <TextBlock Text="Export Diagnostic Bundle" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                        <Button Style="{StaticResource GhostButtonStyle}"
                                 Click="OpenLogsFolder_Click"
                                 Margin="0,0,0,8">
                             <StackPanel Orientation="Horizontal">
@@ -329,7 +380,8 @@
                                  Background="{DynamicResource ConsoleBackgroundMediumBrush}"
                                  BorderThickness="0"
                                  Padding="12"
-                                 Text="Run a diagnostic check to see output here." />
+                                 AutomationProperties.AutomationId="DiagnosticOutputText"
+                                 Text="{Binding DiagnosticOutput, Mode=OneWay}" />
                     </Border>
                 </StackPanel>
             </Border>
