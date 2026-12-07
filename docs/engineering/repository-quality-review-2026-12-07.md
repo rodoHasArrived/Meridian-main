@@ -37,8 +37,14 @@ against the source before editing.
 | Brokerage `CheckHealthAsync` (base, Alpaca, Robinhood, template) rethrows caller cancellation | It returned `Unhealthy`. The one caller, `BrokerageExecutionReconciliationService`, already rethrows cancellation | New tests on the base gateway: cancellation throws; a broker failure and a broker-side timeout still report unhealthy |
 | `PortableDataPackager.ValidatePackageAsync` and `DataQualityScoringService` rethrow caller cancellation | A cancelled validation returned `IsValid = false`; a cancelled score returned 0.0 for completeness and format, and the public `ScoreFileAsync` persists its score | New tests: a valid package throws when cancelled and then validates; a cancelled score throws |
 | Eight file-hash helpers use `Sha256Digest` | Each opened its own `SHA256.Create()` and hex-encoded the result. All produced lowercase hex or raw bytes, which the owner produces identically | Existing checksum, catalog, tier-migration and packaging tests |
-| `check-inline-sha256.py` also counts `SHA256.Create()` | The ratchet matched only `SHA256.HashData`, so the helpers above were invisible to it and a new one would not have failed. Deferred on 2026-12-06. The baseline also listed two files that no longer hash anything | Two new script tests; the baseline now holds 16 files and 22 call sites, three of them `Create()` sites that remain |
+| `check-inline-sha256.py` also counts `SHA256.Create()` | The ratchet matched only `SHA256.HashData`, so the helpers above were invisible to it and a new one would not have failed. Deferred on 2026-12-06. The baseline also listed two files that no longer hash anything | Two new script tests; the baseline now holds 16 files and 21 call sites, three of them `Create()` sites that remain |
 | `src/README.md` names every project, with a guard | It listed 23 of 45 projects. Nothing checked it | `test_src_readme_lists_every_project.py` failed on the old file and passes now |
+| `DataValidator`, `ExportVerifier`, `AnalysisQualityReportGenerator` and `IngestionJobService` rethrow caller cancellation | A cancelled directory validation returned a partial list; a cancelled manifest read returned "Failed to parse manifest"; a cancelled read ended the file early and the report was still graded; a cancelled job load or write was logged and dropped. None has a production caller that cancels today | New tests with a pre-cancelled token for the first three. The ingestion paths have no deterministic test without a new seam |
+| One `DockerAvailability` in `Meridian.TestSupport` | Seven identical private Docker probes in database test skip attributes, one commented "duplicated because its helper is file-scoped" | The test projects build; skip behavior is unchanged |
+| `AccountingHandoffCoordinator` and `SharedResiliencePolicies` use `Backoff.ExponentialDelay` | Both computed the same doubling schedule inline (1 s capped at 30 s; 2 s uncapped) | New test compares the shared calculation with both replaced formulas for attempts 1 to 12 |
+| `LedgerPostingConsumer.CreateDeterministicGuid` uses `Sha256Digest.ComputeBytes` | It wrote the same raw digest bytes with `SHA256.HashData`. The uppercase fill hash beside it is deliberately left alone | Existing posting consumer tests |
+| Documentation corrected | Three statement reconciliation interfaces that are concrete classes; two wrong type names in the UI Shared README; a script named `.mjs` that is `.py`; three guides sending superseded material to an `archive/` folder that no longer exists; a removed SecurityMaster `Compatibility/` folder | Each claim checked against the tree |
+| `tools/codex/test-gap-scan.ps1` removed from the Codex quality suite and skill | The script does not exist, so the suite recorded a failure on every run | By inspection; `pwsh` is not available here |
 
 The cancellation changes are behavior changes: a caller that cancels now observes
 `OperationCanceledException` instead of a negative result. A provider or broker failure, and a
@@ -51,41 +57,6 @@ command now catches cancellation and returns the `Cancelled` exit code; left to 
 shutdown handling would have exited 0 where the command used to exit with `ValidationFailed`. The
 shared provider contract test gave each real-network probe a five-second token and required no
 exception; it now accepts that one cancellation and still fails on any other exception.
-
-## Verified but not included
-
-These were implemented and built during this review, then taken out to keep the pull request near
-the repository's 40-file guideline. Each is ready for a follow-up.
-
-- **Four more cancellation sites, in code with no production caller.** `DataValidator`
-  (`ValidateDirectoryAsync` returns a partial list), `ExportVerifier.VerifyExportAsync` ("Failed to
-  parse manifest"), `AnalysisQualityReportGenerator` (a cancelled read ends the file early and the
-  report is still graded) and `IngestionJobService` load and persist. Pre-cancelled-token tests
-  exist for the first three; the ingestion paths have no deterministic test without a new seam.
-- **Seven identical Docker probes in test skip attributes** can move to one
-  `Meridian.TestSupport.DockerAvailability`. Every consuming project already references it.
-- **Two backoff calculations** equal `Backoff.ExponentialDelay` for every attempt:
-  `AccountingHandoffCoordinator` (1 s doubling, capped at 30 s) and `SharedResiliencePolicies`
-  (2 s doubling).
-- **One more hash site.** `LedgerPostingConsumer.CreateDeterministicGuid` writes raw digest bytes
-  with `SHA256.HashData`; `Sha256Digest.ComputeBytes` writes the same bytes. Left out because it
-  derives posting identifiers and deserves its own review.
-- **Confirmed documentation errors:**
-  - `src/Meridian.FinancialOperations/README.md` names `IStatementReconciliationService`,
-    `IStatementReconciliationOrchestrator` and `IStatementValidationService`; all three are concrete
-    classes without the `I`.
-  - `src/Meridian.Ui.Shared/README.md` says `SecureReportingDistributionApplicationService` (it is
-    `ReportingSecureDistributionApplicationService`) and `AddWorkstationServices` (it is
-    `AddWorkstationSharedServices`).
-  - `Meridian Design System/CONTRIBUTING.md` runs `node scripts/compile_bundle_extensions.mjs`; the
-    script is `compile_bundle_extensions.py`.
-  - Three guides under `docs/development/` send superseded material to `archive/docs/`, which the
-    [retired material policy](../README.md#retired-material-policy) says no longer exists.
-  - `docs/architecture/project-structure.md` describes a SecurityMaster `Compatibility/` folder that
-    is gone.
-  - `.codex/skills/desktop-test-generation/SKILL.md` and `tools/codex/run-codex-quality-suite.ps1`
-    call `tools/codex/test-gap-scan.ps1`, which does not exist, so the suite records a failure on
-    every run.
 
 ## Removal candidates found, not acted on
 

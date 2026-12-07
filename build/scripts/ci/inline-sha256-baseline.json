@@ -4,7 +4,7 @@
     "src/Meridian.Application/SecurityMaster/CanonicalSymbolRegistryMigrationService.cs": 1,
     "src/Meridian.Audit/Compliance/ComplianceModels.cs": 1,
     "src/Meridian.Backtesting/BacktestStudioRunOrchestrator.cs": 1,
-    "src/Meridian.Execution/Events/LedgerPostingConsumer.cs": 2,
+    "src/Meridian.Execution/Events/LedgerPostingConsumer.cs": 1,
     "src/Meridian.Execution/Events/TradeFillPostingStore.cs": 1,
     "src/Meridian.FinancialOperations/Banking/PaymentBankEvidenceFactory.cs": 1,
     "src/Meridian.Identity/Application/LoginSessionService.cs": 2,
@@ -18,6 +18,6 @@
     "src/Meridian.Wpf/Services/ArchiveHealthService.cs": 1,
     "src/Meridian.Wpf/Services/RetentionAssuranceService.cs": 1
   },
-  "total": 22,
+  "total": 21,
   "tracked_call": "SHA256.HashData | SHA256.Create("
 }
