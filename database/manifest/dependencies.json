@@ -4318,6 +4318,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream"
     },
     {
@@ -14560,6 +14572,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.CreateStatementToleranceProfileRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.ExecutedStatementTolerancePolicy"
     },
     {
@@ -14567,6 +14585,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.IReconciliationApiService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest"
     },
     {
       "kind": "contract-set-member",
@@ -14602,6 +14626,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ReviseStatementToleranceProfileRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementCashToleranceRuleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementImportSummaryDto"
     },
     {
@@ -14620,6 +14656,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementPositionToleranceRuleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementReconciliationRunAuthorization"
     },
     {
@@ -14627,6 +14669,54 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceImpactPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileOrigins"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileVersionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
     },
     {
       "kind": "contract-set-member",
@@ -43065,6 +43155,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream",
       "target": "contract:Meridian.Contracts.CashFlows.CashFlowAmortization"
     },
@@ -53895,6 +53997,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.CreateStatementToleranceProfileRequest",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.RetainedStatementCaseEvidence",
       "target": "contract:Meridian.Contracts.Reconciliation.ExecutedStatementTolerancePolicy"
     },
@@ -53915,6 +54029,54 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementMatchResidual"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ReviseStatementToleranceProfileRequest",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceImpactPreviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceChangeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileVersionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileVersionDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementCashToleranceRuleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementPositionToleranceRuleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
     },
     {
       "kind": "contract-reference",
@@ -78662,7 +78824,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "ff77ff8e788767eb15df0b39b61f1b0cd7c55cbff09b1b987dbd8cf327ddfa7f",
+  "fingerprint": "c2a76cdf25eca20c6ed8ae4f7e38971e3548e45ebae410dffe6e730b70b0adbb",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83028,6 +83190,18 @@
       "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunComparison",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunListing"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary"
     },
     {
       "classification": "record",
@@ -93272,6 +93446,12 @@
       "label": "Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.CreateStatementToleranceProfileRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.CreateStatementToleranceProfileRequest"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Reconciliation.ExecutedStatementTolerancePolicy",
       "kind": "contract-type",
@@ -93282,6 +93462,12 @@
       "id": "contract:Meridian.Contracts.Reconciliation.IReconciliationApiService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.IReconciliationApiService"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest"
     },
     {
       "classification": "dto",
@@ -93314,6 +93500,18 @@
       "label": "Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.ReviseStatementToleranceProfileRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ReviseStatementToleranceProfileRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementCashToleranceRuleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementCashToleranceRuleDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Reconciliation.StatementImportSummaryDto",
       "kind": "contract-type",
@@ -93332,6 +93530,12 @@
       "label": "Meridian.Contracts.Reconciliation.StatementMatchResidual"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementPositionToleranceRuleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementPositionToleranceRuleDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Reconciliation.StatementReconciliationRunAuthorization",
       "kind": "contract-type",
@@ -93342,6 +93546,54 @@
       "id": "contract:Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceChangeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceChangeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceImpactPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceImpactPreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceProfileDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileOrigins",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceProfileOrigins"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileVersionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceProfileVersionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
     },
     {
       "classification": "service_contract",
@@ -115767,11 +116019,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4815,
-    "contract_set_memberships": 6430,
-    "edges": 13070,
+    "contract_references": 4827,
+    "contract_set_memberships": 6445,
+    "edges": 13097,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6443
+    "nodes": 6458
   }
 }
