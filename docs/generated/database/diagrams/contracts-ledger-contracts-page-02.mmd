@@ -35,6 +35,119 @@ classDiagram
     }
     class Meridian_Contracts_AccountingSystem_IExternalGlConfirmationGate["IExternalGlConfirmationGate"] {
     }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto["TrialBalanceFileAcceptRequestDto"] {
+        +string Actor
+        +TrialBalanceFileRequestDto File
+        +string PreviewToken
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptResultDto["TrialBalanceFileAcceptResultDto"] {
+        +bool AlreadyAccepted
+        +AccountingSystemImportDetailDto Import
+        +TrialBalanceFileReceiptDto Receipt
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto["TrialBalanceFileBalanceScopeDto"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileClassificationDto["TrialBalanceFileClassificationDto"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto["TrialBalanceFileCurrencyTotalDto"] {
+        +bool Balanced
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +decimal Difference
+        +int RowCount
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto["TrialBalanceFileExportDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +string Content
+        +string ContentSha256
+        +string Currency
+        +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
+        +string FileName
+        +string FundProfileId
+        +Guid LedgerBookId
+        +IReadOnlyList~string~ Limitations
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +int RowCount
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileExportRequestDto["TrialBalanceFileExportRequestDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +string? CompanyId
+        +DateOnly? FiscalYearStart
+        +string FundProfileId
+        +Guid LedgerBookId
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +string? RetainedEarningsAccountCode
+        +string? TenantId
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto["TrialBalanceFileIssueDto"] {
+        +string Code
+        +string? Field
+        +string Message
+        +int? RowNumber
+        +TrialBalanceFileIssueSeverityDto Severity
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueSeverityDto["TrialBalanceFileIssueSeverityDto"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto["TrialBalanceFilePreviewDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +bool CanAccept
+        +TrialBalanceFileClassificationDto Classification
+        +string ContentSha256
+        +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
+        +string FundProfileId
+        +string InterpretationSha256
+        +IReadOnlyList~TrialBalanceFileIssueDto~ Issues
+        +Guid? LedgerBookId
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +string PreviewToken
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto["TrialBalanceFileReceiptDto"] {
+        +DateTimeOffset AcceptedAtUtc
+        +string Actor
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +TrialBalanceFileClassificationDto Classification
+        +string? CompanyId
+        +string ContentSha256
+        +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
+        +string FileName
+        +string FundProfileId
+        +string ImportId
+        +string InterpretationSha256
+        +Guid? LedgerBookId
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto["TrialBalanceFileRequestDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +IReadOnlyDictionary~string__string~? ColumnMap
+        +string? CompanyId
+        +string Content
+        +string FileName
+        +DateOnly? FiscalYearStart
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +string? RetainedEarningsAccountCode
+        +TrialBalanceFileSignConventionDto SignConvention
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileRowDto["TrialBalanceFileRowDto"] {
+        +string AccountCode
+        +string AccountName
+        +string AccountType
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +string ExternalAccountId
+        +int RowNumber
+        +string? SourceRecordId
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileSchema["TrialBalanceFileSchema"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto["TrialBalanceFileSignConventionDto"] {
+    }
     class Meridian_Contracts_Ledger_AccountingActionAuditEventDto["AccountingActionAuditEventDto"] {
         +string Action
         +string Actor
@@ -471,119 +584,28 @@ classDiagram
         +int RulesBlockedByRegressionTests
         +int RulesMissingCurrentVersionRegressionTests
     }
-    class Meridian_Contracts_Ledger_AccountingTemplateLineSideDto["AccountingTemplateLineSideDto"] {
-    }
-    class Meridian_Contracts_Ledger_AccountingTreatmentKindDto["AccountingTreatmentKindDto"] {
-    }
-    class Meridian_Contracts_Ledger_ActivateAccountingConfigurationRequest["ActivateAccountingConfigurationRequest"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string Actor
-        +string? CompanyId
-        +string? CorrelationId
-        +IReadOnlyList~string~? EvidenceLinks
-        +string FundProfileId
-        +Guid? LedgerBookId
-        +IReadOnlyList~string~? ReportGroupPrincipalIds
-        +string? TenantId
-    }
-    class Meridian_Contracts_Ledger_ActivateAutomatedPostingGrantRequest["ActivateAutomatedPostingGrantRequest"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string? CompanyId
-        +string FinancialAccountId
-        +Guid GrantId
-        +Guid LedgerBookId
-        +string MappingRevision
-        +Guid PeriodId
-        +string PolicyId
-        +string PolicyVersion
-        +string SourceMode
-    }
-    class Meridian_Contracts_Ledger_ActivateLedgerBookControlsRequestDto["ActivateLedgerBookControlsRequestDto"] {
-        +string EvidenceReference
-        +long ExpectedVersion
-        +string PreflightDigest
-        +string Reason
-    }
-    class Meridian_Contracts_Ledger_AllocationRuleBasisDto["AllocationRuleBasisDto"] {
-    }
-    class Meridian_Contracts_Ledger_AllocationRuleDto["AllocationRuleDto"] {
-        +string AllocationRuleId
-        +AllocationRuleBasisDto Basis
-        +string? Description
-        +string? FormulaId
-        +LedgerDimensionSetDto? TargetDimensions
-        +decimal Weight
-    }
-    class Meridian_Contracts_Ledger_AppendIntercompanyAccountBindingRequest["AppendIntercompanyAccountBindingRequest"] {
-        +Guid BindingId
-        +string ChartAccountNodeId
-        +DateOnly EffectiveFrom
-        +DateOnly? EffectiveTo
-        +Guid? ExpectedPreviousRevisionId
-        +IReadOnlyList~string~ HistoricalNames
-        +bool IsArchived
-        +Guid LedgerBookId
-        +string Reason
-        +Guid RevisionId
-    }
-    class Meridian_Contracts_Ledger_AppendLegacyIntercompanyAttributionRequest["AppendLegacyIntercompanyAttributionRequest"] {
-        +LegacyIntercompanyAttributionDto Attribution
-        +Guid? ExpectedPreviousAttributionId
-    }
-    class Meridian_Contracts_Ledger_ApproveConsolidationTransitionRequestDto["ApproveConsolidationTransitionRequestDto"] {
-        +string PreviewFingerprint
-        +Guid PreviewId
-    }
-    class Meridian_Contracts_Ledger_ApprovePostingRulePromotionRequest["ApprovePostingRulePromotionRequest"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string Actor
-        +string ApprovalId
-        +string? CompanyId
-        +string? CorrelationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +string FundProfileId
-        +Guid? LedgerBookId
-        +string Notes
-        +IReadOnlyList~string~? ReportGroupPrincipalIds
-        +DateTimeOffset? RequestedAtUtc
-        +string? RequestedBy
-    }
-    class Meridian_Contracts_Ledger_ApprovePrivateCapitalCommitmentRequest["ApprovePrivateCapitalCommitmentRequest"] {
-        +string? Rationale
-        +int Revision
-    }
-    class Meridian_Contracts_Ledger_AssetAccountingApprovalReceiptDto["AssetAccountingApprovalReceiptDto"] {
-        +string ApprovalId
-        +DateTimeOffset ApprovedAtUtc
-        +string Approver
-        +string CandidateFingerprint
-        +string CanonicalContentBase64
-        +string ContentHashSha256
-        +string SubjectId
-    }
-    class Meridian_Contracts_Ledger_AssetAccountingDraftCapabilitiesDto["AssetAccountingDraftCapabilitiesDto"] {
-        +AssetAccountingApprovalReceiptDto? Approval
-        +string? ApproveBlockedReason
-        +string? AuthenticatedActor
-        +bool CanApprove
-        +string CandidateFingerprint
-        +bool CanPost
-        +int DraftVersion
-        +string FundProfileId
-        +bool HasPendingPost
-        +Guid JournalEntryId
-        +Guid LedgerBookId
-        +JournalEntryLifecycleActionRequestDto? PendingPostCommand
-    }
-    class Meridian_Contracts_Ledger_AssetAccountingPostIntentDto["AssetAccountingPostIntentDto"] {
-        +PostPostingRuleJournalCandidateRequestDto CanonicalRequest
-        +string DocumentId
-        +JournalEntryLifecycleActionRequestDto OriginalCommand
-        +string OriginalCommandHash
-        +string VaultId
-    }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptResultDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueSeverityDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileClassificationDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRowDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileClassificationDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRowDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto
     Meridian_Contracts_Ledger_AccountingActionAuditEventDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingAuditChainAnchorRecord --> Meridian_Contracts_Ledger_AccountingAuditChainAnchorPhase
     Meridian_Contracts_Ledger_AccountingAuditChainIntegrityException --> Meridian_Contracts_Ledger_AccountingAuditChainVerification
@@ -596,7 +618,6 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingBasisProjectionSetDto --> Meridian_Contracts_Ledger_AccountingBasisProjectionItemDto
     Meridian_Contracts_Ledger_AccountingBasisProjectionSetRequestDto --> Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto
     Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
-    Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto --> Meridian_Contracts_Ledger_AccountingTreatmentKindDto
     Meridian_Contracts_Ledger_AccountingBookContextDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingReadinessStateDto
@@ -606,13 +627,11 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingConfigurationWorkspaceDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingConfigurationWorkspaceDto --> Meridian_Contracts_Ledger_AccountingRuleTestCaseDto
     Meridian_Contracts_Ledger_AccountingConfigurationWorkspaceDto --> Meridian_Contracts_Ledger_AccountingRulesStudioDto
-    Meridian_Contracts_Ledger_AccountingJournalPreviewLineDto --> Meridian_Contracts_Ledger_AccountingTemplateLineSideDto
     Meridian_Contracts_Ledger_AccountingJournalTemplatePreviewDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingJournalTemplatePreviewDto --> Meridian_Contracts_Ledger_AccountingJournalPreviewLineDto
     Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingPolicyRulePackDto
     Meridian_Contracts_Ledger_AccountingPolicyQuery --> Meridian_Contracts_Ledger_AccountingBasisKindDto
-    Meridian_Contracts_Ledger_AccountingPolicyRuleDto --> Meridian_Contracts_Ledger_AccountingTreatmentKindDto
     Meridian_Contracts_Ledger_AccountingPolicyRulePackDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingBookContextDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingApprovalStateDto
@@ -629,7 +648,6 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto
     Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleFormulaDto
     Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleVersionDto
-    Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AllocationRuleDto
     Meridian_Contracts_Ledger_AccountingRuleDryRunMatchDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingRuleFormulaDto --> Meridian_Contracts_Ledger_AccountingRuleFormulaKindDto
     Meridian_Contracts_Ledger_AccountingRuleTestCaseResultDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
@@ -637,5 +655,3 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingRulesStudioDto --> Meridian_Contracts_Ledger_AccountingRulesStudioPromotionQueueItemDto
     Meridian_Contracts_Ledger_AccountingRulesStudioDto --> Meridian_Contracts_Ledger_AccountingRulesStudioRuleRowDto
     Meridian_Contracts_Ledger_AccountingRulesStudioDto --> Meridian_Contracts_Ledger_AccountingRulesStudioSummaryDto
-    Meridian_Contracts_Ledger_AllocationRuleDto --> Meridian_Contracts_Ledger_AllocationRuleBasisDto
-    Meridian_Contracts_Ledger_AssetAccountingDraftCapabilitiesDto --> Meridian_Contracts_Ledger_AssetAccountingApprovalReceiptDto
