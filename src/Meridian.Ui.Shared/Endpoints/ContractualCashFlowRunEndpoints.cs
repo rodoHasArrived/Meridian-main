@@ -104,6 +104,31 @@ internal static class ContractualCashFlowRunEndpoints
         .Produces<ContractualCashFlowRunComparison>().Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
     }
 
+    /// <summary>
+    /// Retrieval path for retained packets: an operator chooses a run from its request facts instead of
+    /// needing its identity. Runs bound to another tenant/company stay invisible, as they do by identity.
+    /// Callers map this on their literal runs route so the route stays statically resolvable.
+    /// </summary>
+    internal static async Task<IResult> ListRunsAsync(HttpContext context, string kind, Guid subjectId, JsonSerializerOptions json)
+    {
+        if (!ContractualCashFlowSubjectKinds.IsSupported(kind))
+            throw new ArgumentException("Unsupported contractual cash-flow subject kind.", nameof(kind));
+        if (!await ExistsAsync(context, kind, subjectId).ConfigureAwait(false))
+            return Results.NotFound();
+        var store = context.RequestServices.GetRequiredService<IContractualCashFlowRunStore>();
+        var listings = await store.ListAsync(kind, subjectId, context.RequestAborted).ConfigureAwait(false);
+        var visible = listings
+            .Where(listing => listing.Run is null || CanReadBoundRun(listing.Run, context))
+            .Select(ContractualCashFlowRunSummary.From)
+            .ToArray();
+        return Results.Json(visible, json);
+    }
+
+    internal static RouteHandlerBuilder WithContractualCashFlowRunListMetadata(this RouteHandlerBuilder route, string kind,
+        UserPermission view, UserPermission modify)
+        => route.WithName("ListContractual" + kind + "CashFlowRuns").RequireAnyPermission(view, modify)
+            .Produces<ContractualCashFlowRunSummary[]>().Produces(StatusCodes.Status404NotFound);
+
     private static bool DraftChecksEnabled(HttpContext context) =>
         (context.RequestServices.GetService<CompositionConfiguration>()?.HostConfiguration
             ?? context.RequestServices.GetService<IConfiguration>())?

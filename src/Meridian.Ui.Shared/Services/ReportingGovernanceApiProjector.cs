@@ -64,14 +64,22 @@ public static class ReportingGovernanceApiProjector
             run.Readiness is null ? null : Project(run.Readiness),
             run.Approval is null
                 ? null
-                : new ReportingGovernanceApprovalDto(
-                    Project(run.Approval.Authority),
-                    run.Approval.ApprovedAtUtc,
-                    run.Approval.DecisionNote),
+                : ProjectApproval(run.RunId, run.Approval),
             run.Release is null ? null : Project(run.Release),
             Safe(run.AuditTrail).Select(Project).ToArray(),
             normalizedParameters,
             caller is null ? [] : ProjectRunActions(run, caller, normalizedParameters));
+    }
+
+    private static ReportingGovernanceApprovalDto ProjectApproval(string runId, ReportingApprovalReceipt approval)
+    {
+        ReportingReviewEvidenceReceipt.TryParse(approval.DecisionNote, runId, out var evidence, out var operatorNote);
+        return new ReportingGovernanceApprovalDto(
+            Project(approval.Authority),
+            approval.ApprovedAtUtc,
+            approval.DecisionNote,
+            operatorNote,
+            evidence);
     }
 
     public static ReportingGovernanceRestatementDto ProjectRestatement(ReportingRestatementRequest request) =>

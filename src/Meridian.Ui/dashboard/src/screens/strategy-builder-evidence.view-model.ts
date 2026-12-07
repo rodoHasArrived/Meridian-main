@@ -13,6 +13,7 @@ import type {
   StrategyBuilderReadinessStatus,
   StrategyBuilderRecordEvidenceRequest,
   StrategyBuilderReproductionCheck,
+  StrategyBuilderSourceEvidence,
   StrategyBuilderThesis
 } from "@/types";
 import { NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
@@ -23,20 +24,24 @@ export const DIRTY_RECORD_REASON = "Save your changes first: evidence is recorde
 export const MAX_THESIS_FIELD_LENGTH = 4000;
 export const MAX_NOTE_LENGTH = 2000;
 
-export const EVIDENCE_KINDS: readonly StrategyBuilderEvidenceKind[] = ["Backtest", "WalkForward", "CostSensitivity", "Sweep"];
+export const EVIDENCE_KINDS: readonly StrategyBuilderEvidenceKind[] = ["Backtest", "WalkForward", "CostSensitivity", "Sweep", "SourceAgreement"];
+/** Why a source comparison cannot be recorded while the tolerance entered for that study is not a usable number. */
+export const TOLERANCE_RECORD_REASON = "Fix the price tolerance on the Data sources tab.";
 
 const KIND_LABELS: Record<StrategyBuilderEvidenceKind, string> = {
   Backtest: "Backtest",
   WalkForward: "Walk-forward",
   CostSensitivity: "Cost study",
-  Sweep: "Sweep"
+  Sweep: "Sweep",
+  SourceAgreement: "Source comparison"
 };
 
 const RECORD_LABELS: Record<StrategyBuilderEvidenceKind, string> = {
   Backtest: "Record backtest",
   WalkForward: "Record walk-forward",
   CostSensitivity: "Record cost study",
-  Sweep: "Record sweep"
+  Sweep: "Record sweep",
+  SourceAgreement: "Record source comparison"
 };
 
 export const evidenceKindLabel = (kind: StrategyBuilderEvidenceKind | string) =>
@@ -106,6 +111,8 @@ export interface StudyInputs {
   walkForwardSettings: { trainingDays: number; testDays: number; stepDays: number; anchoredTraining: boolean } | null;
   walkForwardObjective: StrategyBuilderObjective;
   slippageLevels: number[];
+  /** The tolerance entered on the Data sources tab; null while that text is not a usable number. */
+  priceToleranceBasisPoints: number | null;
 }
 
 /** Why one kind of research cannot be recorded right now, or null. Each study gives the reason its own Run button gives. */
@@ -115,6 +122,7 @@ export function recordBlocker(kind: StrategyBuilderEvidenceKind, context: {
   sweepBlocker: string | null;
   walkForwardBlocker: string | null;
   slippageError: string | null;
+  toleranceError: string | null;
   noteError: string | null;
 }): string | null {
   if (context.dirty) return DIRTY_RECORD_REASON;
@@ -124,6 +132,7 @@ export function recordBlocker(kind: StrategyBuilderEvidenceKind, context: {
     case "Sweep": return context.sweepBlocker;
     case "WalkForward": return context.walkForwardBlocker;
     case "CostSensitivity": return context.slippageError;
+    case "SourceAgreement": return context.toleranceError ? TOLERANCE_RECORD_REASON : null;
     default: return null;
   }
 }
@@ -161,6 +170,8 @@ export function buildRecordEvidenceRequest(
         : null;
     case "CostSensitivity":
       return { ...base, slippageBasisPoints: inputs.slippageLevels };
+    case "SourceAgreement":
+      return inputs.priceToleranceBasisPoints === null ? null : { ...base, priceToleranceBasisPoints: inputs.priceToleranceBasisPoints };
   }
 }
 
@@ -203,7 +214,31 @@ export function evidenceHeadline({ record }: Pick<StrategyBuilderEvidenceEntry, 
     const tried = pluralizeCount(record.sweep.runs + record.sweep.priorTrials, "variant");
     return known(deflated) ? `${tried} tried; deflated Sharpe ${formatDecimal(deflated, 2)}` : `${tried} tried; deflated Sharpe ${NOT_AVAILABLE}`;
   }
+  if (record.kind === "SourceAgreement" && record.sourceAgreement) return sourceEvidenceHeadline(record.sourceAgreement);
   return NOT_AVAILABLE;
+}
+
+/**
+ * "2 sources · same trades · 3 of 250 days disputed". One source reads as a comparison that could
+ * not be made, never as agreement.
+ */
+function sourceEvidenceHeadline(study: StrategyBuilderSourceEvidence): string {
+  const ran = study.sources.filter((source) => source.status === "Ran").length;
+  const notRun = study.sources.length - ran;
+  const parts = [pluralizeCount(ran, "source")];
+  const [only] = study.comparisons;
+  if (!only) {
+    parts.push("cannot be compared");
+  } else {
+    parts.push(study.comparisons.some((pair) => pair.agreement === "DifferentTrades") ? "different trades" : "same trades");
+    parts.push(study.comparisons.length === 1
+      ? `${only.disputedDays} of ${pluralizeCount(only.sharedDays, "day")} disputed`
+      : `up to ${pluralizeCount(Math.max(...study.comparisons.map((pair) => pair.disputedDays)), "day")} disputed in a pair`);
+    if (study.comparisons.some((pair) => pair.netPnlSignDiffers)) parts.push("result changes sign");
+    else if (study.comparisons.some((pair) => pair.ruleContributionSignDiffers)) parts.push("rules' contribution changes sign");
+  }
+  if (notRun > 0) parts.push(`${notRun} not run`);
+  return parts.join(" · ");
 }
 
 const CHECK: Record<StrategyBuilderReproductionCheck["outcome"], { label: string; status: string }> = {

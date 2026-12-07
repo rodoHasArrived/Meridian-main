@@ -585,6 +585,7 @@ Focused engineering references:
 
 - [C#/TypeScript Contract Parity](contract-type-parity.md) *(registry-driven structural parity gate and exemption ratchet)*
 - [Financial Values and Amount Passports](financial-value-pattern.md) *(browser `FinancialValue` entry point and scoped Amount passports)*
+- [Financial Numerical Contracts](financial-numerical-contracts.md) *(currency minor-unit rounding, percent-of-par cost factor, cross-currency reconciliation refusal, imported return parsing)*
 - [Archive Compression and Replay Safety](archive-compression-replay-safety.md) *(recoverable `.jsonl` → `.jsonl.gz` publication protocol)*
 
 Supporting and historical sources:

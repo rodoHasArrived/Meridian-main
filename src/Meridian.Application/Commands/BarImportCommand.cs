@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Config;
 using Meridian.Platform.Results;
@@ -16,6 +17,12 @@ internal sealed class BarImportCommand(AppConfig cfg, ILogger log, StorageCatalo
 {
     private const string Flag = "--import-bars-csv";
     private const string Example = "--import-bars-csv ./pcg-pa.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw";
+
+    private const string PreviewFlag = "--import-bars-preview";
+    private const string AppendFlag = "--import-bars-append";
+    private const string PlanHashFlag = "--import-bars-plan-hash";
+    private const string NewSessionsOnlyFlag = "--import-bars-new-sessions-only";
+    private const string AppendExample = "--import-bars-csv ./pcg-pa.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw --import-bars-append --import-bars-plan-hash <hash from --import-bars-preview>";
 
     public IReadOnlyList<string> Triggers { get; } = [Flag];
 
@@ -45,6 +52,18 @@ internal sealed class BarImportCommand(AppConfig cfg, ILogger log, StorageCatalo
 
         var dataRoot = CliArguments.GetValue(args, "--import-bars-data-root") ?? cfg.DataRoot;
         var source = CliArguments.GetValue(args, "--import-bars-source") ?? "csv-import";
+        var newSessionsOnly = CliArguments.HasFlag(args, NewSessionsOnlyFlag);
+
+        if (CliArguments.HasFlag(args, PreviewFlag))
+            return await PreviewAsync(csvPath, dataRoot, symbol, source, priceBasis, newSessionsOnly, ct).ConfigureAwait(false);
+
+        if (CliArguments.HasFlag(args, AppendFlag))
+        {
+            var planHash = CliArguments.RequireValue(args, PlanHashFlag, AppendExample);
+            if (planHash is null)
+                return CliResult.Fail(ErrorCode.RequiredFieldMissing);
+            return await AppendAsync(csvPath, dataRoot, symbol, planHash, source, priceBasis, newSessionsOnly, ct).ConfigureAwait(false);
+        }
 
         try
         {
@@ -69,6 +88,97 @@ internal sealed class BarImportCommand(AppConfig cfg, ILogger log, StorageCatalo
             return CliResult.Fail(ErrorCode.ValidationFailed);
         }
     }
+
+    private static async Task<CliResult> PreviewAsync(
+        string csvPath, string dataRoot, string symbol, string source, HistoricalPriceBasis priceBasis, bool newSessionsOnly, CancellationToken ct)
+    {
+        try
+        {
+            var plan = await HistoricalBarIncrementalImport
+                .PlanAsync(csvPath, dataRoot, symbol, source, priceBasis, newSessionsOnly, ct)
+                .ConfigureAwait(false);
+            WritePlan(plan);
+            return CliResult.Ok();
+        }
+        catch (FormatException ex)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+    }
+
+    private async Task<CliResult> AppendAsync(
+        string csvPath, string dataRoot, string symbol, string planHash, string source,
+        HistoricalPriceBasis priceBasis, bool newSessionsOnly, CancellationToken ct)
+    {
+        try
+        {
+            var receipt = await HistoricalBarIncrementalImport
+                .ApplyAsync(csvPath, dataRoot, symbol, planHash, source, priceBasis, newSessionsOnly, ct: ct)
+                .ConfigureAwait(false);
+            if (receipt.WrittenSessions == 0)
+            {
+                Console.WriteLine($"Nothing to import: the store already holds every session in the file for {receipt.Plan.Symbol}.");
+                return CliResult.Ok();
+            }
+
+            log.Information(
+                "Appended {SessionCount} daily bars for {Symbol} ({FirstSession} to {LastSession}); receipt {ReceiptPath}",
+                receipt.WrittenSessions, receipt.Plan.Symbol, receipt.Plan.FirstNewSession, receipt.Plan.LastNewSession, receipt.ReceiptPath);
+            Console.WriteLine(
+                $"Appended {receipt.WrittenSessions} new session(s) for {receipt.Plan.Symbol} " +
+                $"({receipt.Plan.FirstNewSession:yyyy-MM-dd} to {receipt.Plan.LastNewSession:yyyy-MM-dd}); " +
+                $"{receipt.Plan.IdenticalSessions} already held, {receipt.Plan.RevisedSessions} revised and not applied.");
+            Console.WriteLine($"Stored at: {receipt.WrittenPath}");
+            Console.WriteLine($"Receipt: {receipt.ReceiptPath}");
+            await RefreshCatalogAsync(dataRoot, ct).ConfigureAwait(false);
+            return CliResult.Ok();
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+    }
+
+    private static void WritePlan(HistoricalBarImportPlan plan)
+    {
+        Console.WriteLine($"Bar import preview for {plan.Symbol} (price basis {plan.PriceBasis}{(plan.PriceBasisDeclaredByFile ? ", declared by the file" : string.Empty)})");
+        Console.WriteLine($"  Stored:    {plan.StoredSessions} session(s){FormatRange(plan.StoredFirstSession, plan.StoredLastSession)}");
+        Console.WriteLine($"  Incoming:  {plan.IncomingSessions} session(s)");
+        Console.WriteLine($"  New:       {plan.NewSessions}{FormatRange(plan.FirstNewSession, plan.LastNewSession)}" +
+            (plan.NewSessionsInsideStoredRange > 0 ? $", {plan.NewSessionsInsideStoredRange} fill gaps in the stored range" : string.Empty));
+        Console.WriteLine($"  Identical: {plan.IdenticalSessions} (skipped)");
+        Console.WriteLine($"  Revised:   {plan.RevisedSessions} (never applied; stored values are kept)");
+        foreach (var revision in plan.Revisions.Take(10))
+        {
+            Console.WriteLine(
+                $"    {revision.SessionDate:yyyy-MM-dd}: stored close {revision.Stored.Close.ToString(CultureInfo.InvariantCulture)}, " +
+                $"incoming {revision.Incoming.Close.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (plan.Revisions.Count > 10)
+            Console.WriteLine($"    ... {plan.Revisions.Count - 10} more");
+        if (plan.CommonRevisionCloseRatio is { } ratio)
+            Console.WriteLine($"  Every revision shares close ratio {ratio.ToString(CultureInfo.InvariantCulture)}.");
+        foreach (var warning in plan.Warnings)
+            Console.WriteLine($"  Warning: {warning}");
+        Console.WriteLine($"  Source SHA-256: {plan.SourceContentSha256}");
+        Console.WriteLine($"  Plan hash:      {plan.PlanHash}");
+        if (plan.CanApply)
+        {
+            Console.WriteLine(plan.NewSessions == 0
+                ? "Nothing to import."
+                : $"Apply with: --import-bars-append --import-bars-plan-hash {plan.PlanHash} (and the same file, symbol, basis and options).");
+        }
+        else
+        {
+            Console.WriteLine($"Cannot apply: {string.Join(", ", plan.Blockers)}.");
+        }
+    }
+
+    private static string FormatRange(DateOnly? first, DateOnly? last) =>
+        first is { } from && last is { } to ? $" ({from:yyyy-MM-dd} to {to:yyyy-MM-dd})" : string.Empty;
 
     /// <summary>
     /// Backtests discover symbols from the storage catalog when it has entries, so bars imported

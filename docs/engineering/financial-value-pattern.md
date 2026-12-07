@@ -47,3 +47,32 @@ nullable values must use `FinancialValue`. Do not use zero-as-dash for nullable 
 
 Focused coverage: `exact-financial-value.test.ts`, `financial-value.test.tsx`,
 `TrialBalanceTable.test.tsx`, and `FinancialValueReadContractTests`.
+
+## Server-side numeric contracts
+
+These boundaries keep a mathematically valid operation from producing a financially meaningless
+number. Each has focused coverage named beside it.
+
+- **Price quotation on positions.** `IPosition.AverageCostBasis` is money per unit of quantity. A
+  face-value bond's quantity is face and its market quotes are a percentage of par, so the
+  position carries `IPosition.MarkQuotation` (`PositionPriceQuotation.PercentOfPar`). Convert a
+  live quote with `PositionPriceQuotations.ToUnitPrice` before comparing it with cost or
+  multiplying it by quantity, and convert back with `ToQuote` for anything read as a market price
+  (the risk snapshot's `SymbolExposure.ReferencePrice`, which `OrderNotionalResolver` scales
+  itself). Do not divide or multiply by 100 inline. Consumers: the risk exposure snapshot,
+  workstation position rows and filled exposure. Coverage: `AggregatePortfolioExposureProviderTests`,
+  `WorkstationPositionValuationTests`, `FixedIncomeFillBookingTests`.
+- **Unavailable is not zero.** A comparison that lacks one side is `null` and exports as an empty
+  cell. Shadow-NAV variance without a retained reported NAV is unavailable, and a consolidation
+  that includes such a cut is unavailable too. Coverage: `ReportPackWorkflowServiceTests`,
+  `reporting-screen.test.tsx`.
+- **Unrepresentable results are per figure.** A solved yield whose effective annual rate does not
+  fit in `decimal` is reported as `YieldUnrepresentable` for that yield
+  (`BondWorkflowPricing.TryEffectiveAnnualYield`); it does not refuse the rest of the bond
+  workflow. Coverage: `BondWorkflowPricingTests`.
+- **Command amounts are exact at the stored scale.** Direct-lending projections are
+  `numeric(24,2)` and PostgreSQL rounds on insert, while the aggregate JSON keeps every digit.
+  Commands refuse an amount with more decimals than the loan currency's minor units allow, capped
+  at two (`DirectLendingAmountPrecision`); they never round it. JPY loans take whole yen.
+  Coverage: `DirectLendingAmountPrecisionTests` and the PostgreSQL integration test
+  `Amounts_WithMorePrecisionThanTheProjectionColumns_AreRefusedSoBothReadPathsAgree`.

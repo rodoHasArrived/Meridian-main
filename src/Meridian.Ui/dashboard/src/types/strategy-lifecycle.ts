@@ -54,6 +54,35 @@ export interface StrategyInterventionPreview {
   };
   effects: StrategyInterventionEffect[];
   warnings: string[];
+  /** The run's orders held for risk approval. Absent from a service that predates the reading. */
+  approvalQueue?: StrategyInterventionApprovalQueue | null;
+}
+
+export interface StrategyInterventionHeldOrder {
+  clientOrderId: string | null;
+  symbol: string;
+  side: string;
+  type: string;
+  quantity: number;
+  limitPrice: number | null;
+  /** PendingApproval, Approved or BeingSent. */
+  status: string;
+  reason: string;
+  parkedAt: string;
+}
+
+/** Orders the risk gate holds for the current run. They are not in the order book. */
+export interface StrategyInterventionApprovalQueue {
+  state: StrategyInterventionReadState;
+  count: number | null;
+  awaitingDecisionCount: number | null;
+  approvedNotSentCount: number | null;
+  /** Orders whose approved release is in progress; they can no longer be withdrawn. */
+  beingSentCount: number | null;
+  withheldCount: number | null;
+  otherRunCount: number | null;
+  orders: StrategyInterventionHeldOrder[];
+  detail: string;
 }
 
 export type StrategyRunResearchComparisonStatus =
@@ -112,4 +141,54 @@ export interface StrategyRunResearchComparison {
   measures: StrategyRunBehaviourMeasure[];
   notes: string[];
   method: string;
+}
+
+export type StrategyRevisionEvidenceStanding =
+  | "same-version"
+  | "same-inputs-resaved"
+  | "to-produce-again"
+  | "held-by-both"
+  | "held-by-target-only"
+  | "not-held"
+  | "unavailable";
+
+export interface StrategyRevisionEvidenceItem {
+  runId: string;
+  promotionId: string | null;
+  recordedAt: string;
+  detail: string;
+  /** Present state of a live authorization; null for every other kind. */
+  state: string | null;
+}
+
+export interface StrategyRevisionEvidenceLine {
+  kind: string;
+  label: string;
+  standing: StrategyRevisionEvidenceStanding;
+  /** Null when the source could not be read. Unknown is never shown as zero. */
+  baseCount: number | null;
+  targetCount: number | null;
+  base: StrategyRevisionEvidenceItem[];
+  target: StrategyRevisionEvidenceItem[];
+  detail: string;
+}
+
+export interface StrategyRevisionAssessment {
+  runId: string;
+  status: "compared" | "unversioned" | "no-comparison";
+  baseArtifactId: string | null;
+  baseLabel: string;
+  targetArtifactId: string | null;
+  targetLabel: string;
+  isIdentical: boolean;
+  approvalReusable: boolean;
+  summary: string;
+  changedInputs: string[];
+  evidence: StrategyRevisionEvidenceLine[];
+  unattributedRunCount: number | null;
+  otherVersionRunCount: number | null;
+  /** Approvals that could not be assigned to a version in the caller's scope; null when the history was not read. */
+  unassignedApprovalCount: number | null;
+  notes: string[];
+  authorityStatement: string;
 }

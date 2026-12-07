@@ -221,7 +221,7 @@ public sealed class StrategyVersionDiffTests
         IReadOnlyList<StrategyVersionDiffSection> sections, StrategyVersionChangeCategory category) =>
         sections.Single(section => section.Category == category).Changes;
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         public DirectoryInfo Root { get; } = Directory.CreateTempSubdirectory("meridian-version-diff-");
         public StrategyRunRepositoryScope Scope { get; } = new(ReadScope.TenantId, ReadScope.CompanyId);

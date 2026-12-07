@@ -34,7 +34,31 @@ public static class WorkflowServiceCollectionExtensions
         services.AddSingleton<IOperatorSurfaceVisitStore>(sp => new FileOperatorSurfaceVisitStore(
             ResolveDataRoot(sp),
             sp.GetRequiredService<ILogger<FileOperatorSurfaceVisitStore>>()));
+        // Which installation this host is (stable per data root, declared environment classification),
+        // and the operator's personal workspace items exchanged between devices by host revision.
+        services.AddSingleton<IInstallationIdentityProvider>(sp => new FileInstallationIdentityStore(
+            ResolveDataRoot(sp),
+            ResolveDeclaredEnvironment(sp),
+            sp.GetRequiredService<ILogger<FileInstallationIdentityStore>>()));
+        services.AddSingleton<IPersonalWorkspaceStore>(sp => new FilePersonalWorkspaceStore(
+            ResolveDataRoot(sp),
+            sp.GetRequiredService<IInstallationIdentityProvider>(),
+            sp.GetRequiredService<ILogger<FilePersonalWorkspaceStore>>()));
         return services;
+    }
+
+    /// <summary>
+    /// The administrator-declared environment classification. Read from configuration
+    /// (<c>Meridian:Installation:Environment</c>) or the <c>MERIDIAN_INSTALLATION_ENVIRONMENT</c>
+    /// variable; never copied with a data root and never inferred.
+    /// </summary>
+    private static string? ResolveDeclaredEnvironment(IServiceProvider services)
+    {
+        var configuration = services.GetService<Microsoft.Extensions.Configuration.IConfiguration>();
+        var configured = configuration?["Meridian:Installation:Environment"];
+        return string.IsNullOrWhiteSpace(configured)
+            ? Environment.GetEnvironmentVariable("MERIDIAN_INSTALLATION_ENVIRONMENT")
+            : configured;
     }
 
     private static string ResolveDataRoot(IServiceProvider services)

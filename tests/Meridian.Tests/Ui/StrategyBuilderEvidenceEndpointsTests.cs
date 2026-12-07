@@ -9,6 +9,8 @@ using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
 using Meridian.Storage.Backfill;
@@ -187,6 +189,7 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
     [InlineData(StrategyBuilderEvidenceKind.WalkForward)]
     [InlineData(StrategyBuilderEvidenceKind.CostSensitivity)]
     [InlineData(StrategyBuilderEvidenceKind.Sweep)]
+    [InlineData(StrategyBuilderEvidenceKind.SourceAgreement)]
     public async Task Record_AStudyOverAWindowWithNoTradingDays_IsNotKeptAsEvidence(StrategyBuilderEvidenceKind kind)
     {
         var backtest = await PairWindowAsync();
@@ -468,6 +471,109 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task SourceComparison_OfTwoSourcesThatAgree_SatisfiesItsLine_UntilAParameterChanges()
+    {
+        // Both sources close at 80 on session 10 and at 100 the day after: 50,000 / 80 = 625 shares
+        // bought at 100 and sold at 99 three days later, a loss of 625 on each source.
+        var sessions = Weekdays(new DateOnly(2021, 3, 1), 30);
+        await StoreSourceAsync("DIP", "ALPHA", sessions, OneDip);
+        await StoreSourceAsync("DIP", "BETA", sessions, OneDip);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var definition = BuyTheDip();
+        var saved = await SaveAsync(client, definition);
+
+        var recorded = await RecordAsync(client, saved, new(
+            StrategyBuilderEvidenceKind.SourceAgreement, saved.Revision, DipWindow(sessions), PriceToleranceBasisPoints: 25m, Sources: ["alpha", "beta"]));
+        var file = await ResearchAsync(client, saved.DefinitionId);
+
+        recorded.Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded);
+        recorded.Evidence!.SourceAgreement.Should().BeEquivalentTo(
+            new StrategyBuilderSourceEvidence(
+                25m,
+                [
+                    new("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m),
+                    new("BETA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m)
+                ],
+                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)],
+                ["ALPHA", "BETA"]),
+            options => options.WithStrictOrdering());
+        file.UnreadableRecords.Should().Be(0);
+        file.Evidence.Should().ContainSingle().Which.Record.SourceAgreement.Should().BeEquivalentTo(recorded.Evidence.SourceAgreement);
+        Requirement(file, "source-agreement").Should().BeEquivalentTo(new
+        {
+            Mandatory = false,
+            Status = StrategyBuilderReadinessStatus.Satisfied,
+            Detail = "ALPHA and BETA made the same 1 trade; 0 of 30 shared days are disputed at 25 bp. The net result is the same. "
+                + "Only daily closes are compared, and agreement between sources does not show that either is correct.",
+            EvidenceIds = new[] { recorded.Evidence.EvidenceId }
+        });
+        file.Review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.EvidenceIncomplete, "the mandatory evidence is still missing");
+
+        // Moving the threshold changes what the strategy trades, so the comparison no longer describes it.
+        var revised = await SaveAsync(
+            client, definition with { Parameters = new Dictionary<string, double> { ["dip_below"] = 90d } }, saved);
+        var afterRevision = await ResearchAsync(client, saved.DefinitionId);
+
+        afterRevision.CurrentRevision.Should().Be(revised.Revision);
+        afterRevision.Evidence.Should().ContainSingle().Which.Applicability.Should().Be(StrategyBuilderEvidenceApplicability.Superseded);
+        Requirement(afterRevision, "source-agreement").Should().BeEquivalentTo(new
+        {
+            Status = StrategyBuilderReadinessStatus.Missing,
+            EvidenceIds = Array.Empty<string>()
+        });
+        afterRevision.Review.SupersededEvidence.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SourceComparison_WithOneStoredSource_IsKept_AndItsLineNeedsReview()
+    {
+        var sessions = Weekdays(new DateOnly(2021, 3, 1), 30);
+        await StoreSourceAsync("DIP", "ALPHA", sessions, OneDip);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var saved = await SaveAsync(client, BuyTheDip());
+
+        var recorded = await RecordAsync(client, saved, new(StrategyBuilderEvidenceKind.SourceAgreement, saved.Revision, DipWindow(sessions)));
+        var file = await ResearchAsync(client, saved.DefinitionId);
+
+        recorded.Evidence!.SourceAgreement!.PriceToleranceBasisPoints.Should().Be(10m, "the study's default applies when the request names none");
+        recorded.Evidence.SourceAgreement.Sources.Should().ContainSingle().Which.Should().Be(
+            new StrategyBuilderSourceRunEvidence("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m));
+        recorded.Evidence.SourceAgreement.Comparisons.Should().BeEmpty();
+        var line = Requirement(file, "source-agreement");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired, "one source is a comparison that could not be made, not agreement");
+        line.Detail.Should().Be(
+            "The comparison ran on one source only (ALPHA), so the result's dependence on its data source cannot be assessed. "
+            + "This is not agreement between sources.");
+        line.EvidenceIds.Should().Equal(recorded.Evidence.EvidenceId);
+    }
+
+    [Fact]
+    public async Task SourceComparison_NamingASourceThatIsNotStored_IsRefusedAndKeepsNothing()
+    {
+        var sessions = Weekdays(new DateOnly(2021, 3, 1), 30);
+        await StoreSourceAsync("DIP", "ALPHA", sessions, OneDip);
+        await StoreSourceAsync("DIP", "BETA", sessions, OneDip);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var saved = await SaveAsync(client, BuyTheDip());
+
+        var response = await client.PostAsJsonAsync(
+            $"{Base}/definitions/{saved.DefinitionId}/research/evidence",
+            new StrategyBuilderRecordEvidenceRequest(StrategyBuilderEvidenceKind.SourceAgreement, saved.Revision, DipWindow(sessions), Sources: ["ALPHA", "GAMMA"]),
+            Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderEvidenceResult>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Refused);
+        result.Evidence.Should().BeNull();
+        result.Error.Should().Contain("GAMMA").And.Contain("Stored sources: ALPHA, BETA");
+        (await ResearchAsync(client, saved.DefinitionId)).Evidence.Should().BeEmpty();
+        Directory.Exists(Path.Combine(_dataRoot, "strategies", "builder-research")).Should().BeFalse("a refused request keeps nothing");
+    }
+
+    [Fact]
     public async Task ViewOnlyOperator_CanReadResearchButNotRecordIt_AndAnotherTenantSeesNone()
     {
         var backtest = await PairWindowAsync();
@@ -577,6 +683,62 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
         await File.WriteAllTextAsync(path, csv.ToString());
         await CsvHistoricalBarImporter.ImportAsync(path, _dataRoot, symbol, priceBasis: HistoricalPriceBasis.Raw);
         File.Delete(path);
+    }
+
+    /// <summary>Buys half the portfolio in X the day after a close below <c>dip_below</c> and sells three days later.</summary>
+    private static StrategyDefinition BuyTheDip() => new()
+    {
+        Name = "Buy the dip",
+        Instruments = [new() { Alias = "X", Symbol = "DIP" }],
+        Parameters = new Dictionary<string, double> { ["dip_below"] = 95d },
+        Rules =
+        [
+            new()
+            {
+                Name = "dip",
+                Entry = "X.close < dip_below",
+                Notional = "0.5 * portfolio_value",
+                Legs = [new() { Instrument = "X", Side = TradeLegSide.Buy }],
+                Exits = [new() { Reason = "time", When = "holding_days >= 3" }]
+            }
+        ]
+    };
+
+    /// <summary>100 throughout, except 80 on session 10 and 99 on sessions 12 to 16.</summary>
+    private static decimal OneDip(int session) => session switch
+    {
+        10 => 80m,
+        >= 12 and <= 16 => 99m,
+        _ => 100m
+    };
+
+    /// <summary>The whole stored window on 100,000 with no costs and no volume cap.</summary>
+    private static StrategyBuilderBacktestRequest DipWindow(IReadOnlyList<DateOnly> sessions) =>
+        new(null, sessions[0], sessions[^1], InitialCash: 100_000m, MaxParticipationRate: 0m, SlippageBasisPoints: 0m,
+            CommissionPerShare: 0m, CommissionMinimum: 0m, CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly);
+
+    /// <summary>
+    /// Stores one source's daily bars beside whatever the symbol already has, every bar with the
+    /// same open, high, low and close. The CSV import refuses a second set for a symbol, so the
+    /// events are written in the stored shape directly.
+    /// </summary>
+    private async Task StoreSourceAsync(string symbol, string source, IReadOnlyList<DateOnly> sessions, Func<int, decimal> close)
+    {
+        var csv = new StringBuilder("Date,Open,High,Low,Close,Volume\n");
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            var price = close(i);
+            csv.Append(CultureInfo.InvariantCulture, $"{sessions[i]:yyyy-MM-dd},{price},{price},{price},{price},1000000\n");
+        }
+
+        using var reader = new StringReader(csv.ToString());
+        var bars = CsvHistoricalBarImporter.Parse(reader, symbol, source, HistoricalPriceBasis.Raw);
+        var directory = Path.Combine(_dataRoot, symbol, "HistoricalBar");
+        Directory.CreateDirectory(directory);
+        var lines = bars.Select(bar => JsonSerializer.Serialize(
+            MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, source, bar.SequenceNumber),
+            MarketDataJsonContext.HighPerformanceOptions));
+        await File.WriteAllLinesAsync(Path.Combine(directory, $"bars_{source.ToLowerInvariant()}_{sessions[0]:yyyy-MM-dd}.jsonl"), lines);
     }
 
     private static List<DateOnly> Weekdays(DateOnly start, int count)

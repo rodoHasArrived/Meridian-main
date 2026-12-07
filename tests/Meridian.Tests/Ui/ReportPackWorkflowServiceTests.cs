@@ -3115,6 +3115,47 @@ public sealed class ReportPackWorkflowServiceTests
     }
 
     [Fact]
+    public void ReportingPayload_PortfolioCutWithoutReportedNav_LeavesShadowNavVarianceUnavailable()
+    {
+        // Shadow NAV 1,000,000 and no reported-NAV line: there is nothing to compare against, so
+        // the variance is unknown. It used to read 0 - "reconciled" - for a cut nobody compared,
+        // and that zero was then summed into the company consolidation.
+        var workflow = new ReportPackWorkflowService();
+        var created = workflow.Create(
+            "fund-beta",
+            "acct-main",
+            "2026-05",
+            new VersionedReportTemplateIdDto("shadow-nav-pack", 1),
+            "report.author",
+            [
+                SourcePortfolioReportingLine("portfolio.gross-exposure", "evidence-gross", "1000000"),
+                SourcePortfolioReportingLine("portfolio.shadow-nav", "evidence-shadow-nav", "1000000")
+            ]);
+        workflow.Transition(created.ReportId, ReportPackWorkflowStateDto.InReview, "reviewer", "reviewer");
+        workflow.Transition(created.ReportId, ReportPackWorkflowStateDto.Approved, "approver", "approver");
+        workflow.Publish(
+            created.ReportId,
+            "publisher",
+            "publisher",
+            "controller",
+            "sha256:portfolio-cut-no-reported-nav",
+            "manifest-portfolio-no-reported-nav",
+            "vault/report-packs/manifest-portfolio-no-reported-nav.json",
+            CompleteLineProvenanceEvidenceLinks("evidence-gross", "evidence-shadow-nav"));
+
+        var payload = new ReportPackRunReadService(
+            new DefaultReportingTemplateCatalog(),
+            workflowService: workflow).BuildPayload();
+
+        var cut = payload.PortfolioCuts.Should().NotBeNull().And.ContainSingle().Subject;
+        cut.ShadowNav.Should().Be(1_000_000m);
+        cut.ShadowNavVariance.Should().BeNull();
+        payload.CrossFundConsolidations.Should().NotBeNull();
+        payload.CrossFundConsolidations!.Should().OnlyContain(row => row.ShadowNavVariance == null,
+            "one cut without a comparison leaves the consolidated variance unknown");
+    }
+
+    [Fact]
     public void ReportingPayload_SourceBackedPortfolioCuts_SurfaceExposureCashPnlAndShadowNav()
     {
         var workflow = new ReportPackWorkflowService();

@@ -377,7 +377,9 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                  RecurringJournalEvidenceGuard.IsRecurring(existing.TreasuryContext?.IdempotencyKey) ||
                  existing.RequiresValuationMarkEvidence || existing.ValuationMarkEvidenceJson is not null ||
                  ValuationMarkEvidenceGuard.IsValuation(existing.TreasuryContext?.IdempotencyKey) ||
-                 IsConsolidationDraft(existing) || existing.PriorPeriodAdjustmentSource is not null || IsOpeningCorrectionDraft(existing))
+                 IsConsolidationDraft(existing) || existing.PriorPeriodAdjustmentSource is not null || IsOpeningCorrectionDraft(existing) ||
+                 // A file-imported draft answers for its source journal; a resave cannot re-key it.
+                 Meridian.FinancialOperations.Ledger.Exchange.JournalFileStaging.IsImportIdentity(existing.TreasuryContext?.IdempotencyKey))
                 ? (request.Draft.TreasuryContext ?? existing.TreasuryContext) is { } valuationContext
                     ? valuationContext with { IdempotencyKey = existing.TreasuryContext?.IdempotencyKey }
                     : existing.TreasuryContext
@@ -1782,6 +1784,15 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             {
                 TreasuryContext = (correction.TreasuryContext ?? new TreasuryLedgerContextDto()) with
                 { IdempotencyKey = $"portfolio-opening-correction:{posted.JournalEntryId:D}:{correctionId:D}" }
+            };
+        }
+        if (Meridian.FinancialOperations.Ledger.Exchange.JournalFileStaging.IsImportIdentity(posted.TreasuryContext?.IdempotencyKey))
+        {
+            // The imported key is the posted original's ledger idempotency key; a correction reusing it would collide.
+            correction = correction with
+            {
+                TreasuryContext = (correction.TreasuryContext ?? new TreasuryLedgerContextDto()) with
+                { IdempotencyKey = Meridian.FinancialOperations.Ledger.Exchange.JournalFileStaging.CorrectionIdentity(posted.JournalEntryId, correctionId) }
             };
         }
         if (posted.ThreeWayFeeCorrection is not null)

@@ -196,6 +196,20 @@ class PushReadinessTests(unittest.TestCase):
         item = next(i for i in report["checks"] if i["id"] == "whitespace")
         self.assertEqual(item["status"], "info")
         self.assertIn("./lib/Example.cs", item["remedy"])
+        self.assertIn("run --run-pre-push", item["detail"])
+        real_run = subprocess.run
+
+        def stub_hook(command, *args, **kwargs):
+            if command[0] == "bash":  # the tracked hook would run dotnet format; not under test here
+                return subprocess.CompletedProcess(command, 0, "", "")
+            return real_run(command, *args, **kwargs)
+
+        with patch.object(readiness.shutil, "which", return_value="/usr/bin/dotnet"), \
+                patch.object(readiness.subprocess, "run", side_effect=stub_hook):
+            report = self.inspect(run_pre_push=True)
+        detail = next(i["detail"] for i in report["checks"] if i["id"] == "whitespace")
+        self.assertIn("see pre-push-run below", detail)
+        self.assertEqual(self.status(report, "pre-push-run"), "pass")
 
     def test_pr_size_excludes_declared_generated_outputs(self) -> None:
         for index in range(readiness.HAND_AUTHORED_FILE_BUDGET):

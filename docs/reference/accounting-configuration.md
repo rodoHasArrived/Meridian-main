@@ -57,6 +57,9 @@ Routes follow the existing local API shape:
 | `POST` | `/api/ledger/accounting-configuration/posting-rules/tests` | Executes posted ad-hoc test cases, or the workspace's saved test cases when none are supplied, through the same dry-run engine and returns pass/fail assertion evidence, including generated posting-line content and dimension assertions when supplied. |
 | `POST` | `/api/ledger/accounting-configuration/activate` | Activates the configuration only when validation has no critical issue and retained activation approval evidence is attached. |
 | `GET` | `/api/ledger/accounting-configuration/audit` | Lists append-only accounting action audit events. |
+| `GET` | `/api/ledger/accounting-configuration/revisions` | Lists retained activated configuration revisions for the scope, oldest activation first, without their content. Ledger read permission only. |
+| `GET` | `/api/ledger/accounting-configuration/revisions/{configurationVersion}` | Returns the retained chart, templates, posting rules, rule test cases and per-rule definition digests that were active under that configuration version; `404` when no revision was retained, `409` when the retained content no longer matches its digest. |
+| `POST` | `/api/ledger/accounting-configuration/impact` | Read-only rule-change impact assessment: evaluates the saved rule test cases (and any supplied synthetic events) under a retained revision (default: the latest) and under the current workspace, and reports rule-definition changes, chart-account changes and, per scenario, whether the journal is unchanged, changed, newly blocked, newly postable or blocked in both. Posts, activates, audits and retains nothing. |
 | `GET` | `/api/ledger/audit-integrity` | Verifies, without appending, every hash-chained audit log the composition retains: the accounting-action chain (file-backed or PostgreSQL store) and the PostgreSQL ledger-event chain. Each chain reports `verified`, `broken` (with failure kind and chain position), `not-configured`, `unavailable`, or `not-started` (the store keeps the chain but nothing is chained yet, so no record is protected); `allVerified` is true only when every configured chain verified. Requires `AdminMaintenance`; returns counts and classifications only, no audit content. The browser workstation runs it on demand from Accounting → Configuration. |
 | `POST` | `/api/ledger/journal-entry-workbench/evidence` | Attaches or replaces one typed evidence attachment on a mutable manual journal entry with version guard, line-id validation, evidence-link retention, and `manual-je.attach-evidence` audit. |
 | `POST` | `/api/ledger/journal-entry-workbench/lifecycle-action` | Applies governed manual journal lifecycle actions. Posted entries are not edited by reversal/rebook; those actions require a correction reason and retained reversal, rebook, correction, approval, or review evidence that identifies the posted journal entry or accounting period, transition the original posted entry to `Reversed` or `Rebooked`, and create separate correction drafts that preserve source evidence attachments. Close-lock actions require close evidence that identifies the journal entry or accounting period; close-locked entries reject direct reversal/rebook and must use governed late-adjustment or restatement workflows. |
@@ -99,6 +102,40 @@ Configuration activation now includes retained activation evidence and promotion
 Manual journal lifecycle actions append audit events for approval, posting, close-lock, and generated correction drafts. Human action origin is required for lifecycle transitions; assistant or automation-origin requests may draft support but cannot approve, post, reverse, rebook, or lock entries. Draft save and approval submission are accepted only for `Draft`, `NeedsFix`, or `Rejected` entries; submitted, approved, posted, reversed, rebooked, and close-locked entries must move through lifecycle actions or correction workflows and cannot be resubmitted directly. Approval and rejection actions require reviewer notes before the submitted entry transitions; posting and close-lock actions require operator notes before the approved or posted entry transitions. Close-lock actions also require retained close, period-lock, sign-off, certification, approval, or review evidence that identifies the journal entry or accounting period before the posted entry is frozen. Reversal and rebook actions require retained reversal, rebook, correction, approval, or review evidence that identifies the posted journal entry or accounting period before the posted entry is transitioned or a correction draft is generated; direct reversal/rebook is blocked once the entry is close-locked, so post-close correction flows must use late-adjustment or restatement governance. The service validates the generated correction draft before mutating the posted source entry, so invalid custom rebook lines cannot mark the original entry `Rebooked` while retaining a broken correction. The transitioned original entry and the generated correction draft both carry typed reversal/rebook link objects, and the correction draft carries its own generated-draft lifecycle transition so clients can render correction provenance without parsing memo text or audit action names. Requests can also carry period-lock posture; locked periods reject save, submit, evidence attachment, approval, posting, rejection, reversal, and rebook mutations, while validation remains non-posting and returns a critical `manual-je.period-locked` issue.
 
 Manual journal normalization now treats `LedgerDimensionSetDto` as the canonical dimensional accounting envelope. Header dimensions are trimmed and retained with deterministic external-GL dimension keys; line dimensions inherit fund/entity and external GL scope from the header, while line-specific entity, instrument/security, tax-lot, and cost-center values override or enrich that scope. Save can retain incomplete drafts with dimension warnings, but approval validation requires fund and entity dimensions on the header and each normalized line.
+
+## Retained Configuration Revisions
+
+The workspace store keeps one editable workspace per scope, and every edit flips it back to `Draft`
+over the content that was active. Journals generated by posting rules name the selected rule id and
+rule version, but before revisions existed the definition behind those names was replaced by the next
+edit. `IAccountingConfigurationRevisionStore` now retains an immutable copy of each activated
+configuration:
+
+- **Capture.** Activation retains the configuration it saved, read back from the store
+  (`Capture = Activation`). If that capture did not happen — an interrupted activation, or a scope
+  activated before this existed — the next mutation retains the stored workspace while it is still
+  `Active`, immediately before the draft edit replaces it (`Capture = SupersededActiveWorkspace`).
+  A draft is never retained, and a configuration version that was never captured while active stays
+  absent; nothing is reconstructed from current configuration.
+- **Digests.** `ContentDigest` is SHA-256 over canonical JSON of the chart, templates, rules and rule
+  test cases. Each rule also carries a definition digest over what decides its journal (source event,
+  template, effective window, priority, scope, conditions, formulas, allocations, generated postings)
+  and not over its label, description, version history or promotion approval.
+- **Append-only.** Stores are idempotent on the configuration version and refuse different content
+  under a retained version. PostgreSQL (`V_ledger_090__accounting_configuration_revisions.sql`)
+  additionally refuses `UPDATE` and `DELETE` on the table; the file store keeps revisions in the
+  configuration snapshot under the same cross-process lock as workspace saves.
+- **Retained rule versions are immutable.** Activation is refused with the critical issue
+  `posting-rule.retained-version-redefined` when a rule keeps a version label that a retained revision
+  holds with a different definition. Save the change as a new rule version instead.
+- **Impact assessment is a comparison, not verification.** Both sides run through the same dry-run
+  evaluator, so the assessment describes what a change does to journal outcomes; the independent
+  expectations on rule test cases remain the verification of either configuration.
+
+Not covered: posting candidates still evaluate against the current workspace whether it is active or
+draft, as before. Requiring an active configuration (or the latest retained revision) for posting is a
+governance decision left to the owner; the impact assessment reports `CandidateStatus` so a reviewer
+can see when a draft is in force.
 
 ---
 

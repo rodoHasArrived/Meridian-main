@@ -221,7 +221,8 @@ class DocumentationWorkflowTests(unittest.TestCase):
         event = workflow["on"]["pull_request"]
         # Body and label edits only mattered to the retired phase scope gate.
         self.assertEqual({"opened", "synchronize", "reopened", "ready_for_review"}, set(event["types"]))
-        self.assertEqual(event["paths"], workflow["on"]["push"]["paths"])
+        # Meridian CI validates main on every push; this path-filtered check is PR-only.
+        self.assertNotIn("push", workflow["on"])
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertNotIn("scope-gate", workflow["jobs"])
         self.assertFalse((REPO_ROOT / "tools/roadmap/enforce_phase_scope.py").exists())

@@ -42,6 +42,8 @@ with retained evidence and carries no ranking.
 
 | Plan | Purpose |
 |---|---|
+| [External financial connectivity review: the order terms a broker connection accepts](financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
+| [External financial connectivity review: public reference-rate publishers](financial-connectivity-review-2026-12-07-reference-rates.md) | New York Fed rate fixings and ECB exchange fixings as credential-free sources, loan index fixings compared with and recorded from the publisher, FX rate-set quotes filled from a dated reference fixing; ranked follow-ups |
 | [External financial connectivity review: what a connection can do](financial-connectivity-review-2026-12-07.md) | One capability rule for router and operator report, order execution refused on read-only connections, unsupported REST paging refused; ranked follow-ups |
 | [External financial connectivity review: transfers between accounts](financial-connectivity-review-2026-12-06-cash-in-transit.md) | Cash in transit between a fund's own accounts, loan identification on servicer statements, and the opportunities ranked behind them |
 | [External financial connectivity review: treasury cash basis](financial-connectivity-review-2026-12-06.md) | Per-currency external cash, unobserved accounts and reported pending settlement; ranked follow-ups |

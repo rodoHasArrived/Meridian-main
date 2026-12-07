@@ -147,6 +147,45 @@ class ValidationRunnerTests(unittest.TestCase):
         self.assertIn("--no-build", commands[-1])
         self.assertIn("--no-restore", commands[-1])
 
+    def test_default_run_adds_a_trx_logger_and_records_observed_skips(self) -> None:
+        trx = (
+            '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+            '<UnitTestResult testName="Ledger.Posts" outcome="Passed" />'
+            '<UnitTestResult testName="Ledger.Store" outcome="NotExecuted"><Output><ErrorInfo><Message>'
+            'Ledger PostgreSQL tests are skipped because Docker is unavailable. Start Docker.'
+            '</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>'
+        )
+
+        def run(command):
+            if command[1] == "test":
+                results = Path(command[command.index("--results-directory") + 1])
+                (results / "buildctl-summary.trx").write_text(trx, encoding="utf-8")
+            return 0
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            repo_root = Path(temp_dir)
+            with (
+                patch.object(self.buildctl, "REPO_ROOT", repo_root),
+                patch.object(self.buildctl, "_get_active_repo_build_processes", return_value=[]),
+                patch.object(self.buildctl, "_prune_for_isolation"),
+                patch.object(self.buildctl, "_run_passthrough", side_effect=run),
+                redirect_stdout(io.StringIO()) as output,
+                redirect_stderr(io.StringIO()),
+            ):
+                exit_code = self.buildctl.cmd_test(self._args(run_id="trx-run"))
+            payload = json.loads((repo_root / ".ai/validation-runs/trx-run.json").read_text(encoding="utf-8"))
+        self.assertEqual(exit_code, 0)
+        self.assertIn("1 database-gated test(s) did not run", output.getvalue())
+        self.assertEqual(payload["testResults"]["skipped"], 1)
+        self.assertEqual(payload["testResults"]["databaseGatedSkipped"], 1)
+        self.assertEqual(payload["testResults"]["skipReasons"][0]["reason"],
+                         "Ledger PostgreSQL tests are skipped because Docker is unavailable.")
+
+        exit_code, commands, payload, _ = self._run_test(self._args(run_id="logger-run"))
+        loggers = [commands[-1][i + 1] for i, arg in enumerate(commands[-1]) if arg == "--logger"]
+        self.assertEqual(loggers, ["console;verbosity=normal", "trx;LogFileName=buildctl-summary.trx"])
+        self.assertIsNone(payload["testResults"])  # no TRX written by the stub, and that is not an error
+
     def test_skip_restore_still_builds_once_before_test(self) -> None:
         exit_code, commands, _, _ = self._run_test(self._args(skip_restore=True, isolation_key="existing-output"))
 

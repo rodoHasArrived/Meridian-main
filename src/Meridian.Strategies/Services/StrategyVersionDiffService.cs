@@ -20,7 +20,7 @@ public sealed class StrategyVersionDiffService(
     StrategyArtifactRegistry artifacts,
     ScopedStrategyDesignStore? designs = null)
 {
-    private const string CurrentDraftLabel = "Current saved design";
+    internal const string CurrentDraftLabel = "Current saved design";
 
     /// <summary>
     /// Compares <paramref name="runId"/> with <paramref name="againstRunId"/>, or with the current

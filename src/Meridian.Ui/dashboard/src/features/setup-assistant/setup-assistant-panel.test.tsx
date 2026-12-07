@@ -1,0 +1,198 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { renderWithRouter } from "@/test/render";
+import type { SetupAssistantPlanDto, SetupCapabilityDto, SetupPlanStepDto } from "@/types";
+import { SetupAssistantPanel, describeSaveFailure, type SetupAssistantApi } from "./setup-assistant-panel";
+import { buildSetupAssistantViewModel, toggleDeferralRequest } from "./setup-assistant.view-model";
+
+function capability(overrides: Partial<SetupCapabilityDto>): SetupCapabilityDto {
+  return {
+    id: "local-workspace",
+    label: "Local workstation",
+    outcome: "Open Meridian and keep local workspace data.",
+    status: "Ready",
+    statusDetail: "Every required prerequisite is verified by the host.",
+    requiredPrerequisiteIds: [],
+    optionalPrerequisiteIds: [],
+    limitations: [],
+    firstUseLabel: "Open the workstation",
+    firstUseRoute: "/",
+    usesSyntheticData: false,
+    isSelected: true,
+    wasPreviouslyVerified: false,
+    lastVerifiedAtUtc: null,
+    hasRegressed: false,
+    ...overrides
+  };
+}
+
+const ledgerStep: SetupPlanStepDto = {
+  order: 1,
+  prerequisiteId: "persistence-ledger",
+  label: "Ledger database connection",
+  status: "NotConfigured",
+  detail: "No ledger database connection is configured; this store runs in memory and loses data on restart.",
+  remediation: {
+    summary: "Set MERIDIAN_DATABASE_URL in the host environment and restart Meridian.",
+    actionLabel: null,
+    route: null,
+    configurationKeys: ["MERIDIAN_DATABASE_URL", "MERIDIAN_LEDGER_CONNECTION_STRING"],
+    requiresHostRestart: true,
+    documentationPath: "docs/reference/environment-variables.md"
+  },
+  unblocksCapabilityIds: ["investment-accounting"],
+  isDeferred: false
+};
+
+function plan(overrides: Partial<SetupAssistantPlanDto> = {}): SetupAssistantPlanDto {
+  return {
+    evaluatedAtUtc: "2026-12-07T12:00:00Z",
+    evaluatedBy: "host",
+    selectedProfileId: "accounting-reconciliation",
+    additionalCapabilityIds: [],
+    environment: {
+      applicationVersion: "1.0.0",
+      operatingSystem: "Linux",
+      runtimeVersion: ".NET 10",
+      configurationPath: "/srv/meridian/appsettings.json",
+      configurationFileExists: true,
+      dataRoot: "/srv/meridian/data",
+      dataRootExists: true,
+      dataRootFreeBytes: 20 * 1024 ** 3,
+      persistenceMode: "none",
+      marketDataSource: "synthetic",
+      existingInstallationDetected: true,
+      existingInstallationSignals: ["A host configuration file exists."]
+    },
+    profiles: [
+      { id: "minimal-offline", label: "Minimal or offline", description: "Local only.", capabilityIds: ["local-workspace"] },
+      { id: "accounting-reconciliation", label: "Investment accounting", description: "Books and close.", capabilityIds: ["local-workspace", "investment-accounting"] }
+    ],
+    capabilities: [
+      capability({}),
+      capability({
+        id: "investment-accounting",
+        label: "Investment accounting",
+        status: "NotConfigured",
+        statusDetail: "Needs: Ledger database connection (not configured)",
+        firstUseLabel: null,
+        firstUseRoute: null,
+        wasPreviouslyVerified: true,
+        lastVerifiedAtUtc: "2026-12-01T09:00:00Z",
+        hasRegressed: true
+      }),
+      capability({ id: "live-execution", label: "Live trading", status: "RestrictedByAuthorization", isSelected: false, firstUseLabel: null, firstUseRoute: null })
+    ],
+    prerequisites: [
+      { id: "persistence-ledger", label: "Ledger database connection", status: "NotConfigured", detail: "", authority: "HostEnvironment", remediation: null, isDeferred: false },
+      { id: "persistence-security-master", label: "Security Master database connection", status: "NotConfigured", detail: "", authority: "HostEnvironment", remediation: null, isDeferred: true }
+    ],
+    plan: [ledgerStep],
+    notices: ["Readiness is evaluated by the Meridian host each time this page loads."],
+    ...overrides
+  };
+}
+
+function fakeApi(initial: SetupAssistantPlanDto): SetupAssistantApi & { update: ReturnType<typeof vi.fn>; recheck: ReturnType<typeof vi.fn> } {
+  return {
+    load: vi.fn().mockResolvedValue(initial),
+    update: vi.fn().mockResolvedValue(initial),
+    recheck: vi.fn().mockResolvedValue(initial)
+  };
+}
+
+describe("SetupAssistantPanel", () => {
+  it("lists missing prerequisites with where they are configured, and flags regressions in words", async () => {
+    renderWithRouter(<SetupAssistantPanel api={fakeApi(plan())} />);
+
+    const steps = await screen.findByRole("list", { name: "Setup steps" });
+    expect(within(steps).getByText("1. Ledger database connection")).toBeInTheDocument();
+    expect(within(steps).getByText("MERIDIAN_DATABASE_URL")).toBeInTheDocument();
+    expect(within(steps).getByText("Takes effect after the host restarts.")).toBeInTheDocument();
+    expect(within(steps).getByText(/Unblocks: Investment accounting/)).toBeInTheDocument();
+
+    const capabilities = screen.getByRole("list", { name: "Selected capabilities" });
+    expect(within(capabilities).getByText("Not configured")).toBeInTheDocument();
+    expect(within(capabilities).getByText(/it is no longer ready/)).toBeInTheDocument();
+    // A capability that is not ready offers no first-use link.
+    expect(within(capabilities).queryByRole("link", { name: "Open Accounting" })).not.toBeInTheDocument();
+    expect(within(capabilities).getByRole("link", { name: "Open the workstation" })).toBeInTheDocument();
+  });
+
+  it("defers a step through personal progress, keeping existing deferrals", async () => {
+    const api = fakeApi(plan());
+    const user = userEvent.setup();
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    await user.click(await screen.findByRole("button", { name: "Defer for now" }));
+
+    expect(api.update).toHaveBeenCalledWith({
+      profileId: null,
+      additionalCapabilityIds: null,
+      deferredPrerequisiteIds: ["persistence-security-master", "persistence-ledger"]
+    });
+  });
+
+  it("changes the goal and rechecks through the host", async () => {
+    const api = fakeApi(plan());
+    const user = userEvent.setup();
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    await user.selectOptions(await screen.findByLabelText("What do you want to do with Meridian?"), "minimal-offline");
+    expect(api.update).toHaveBeenCalledWith({ profileId: "minimal-offline", additionalCapabilityIds: null, deferredPrerequisiteIds: null });
+
+    await user.click(screen.getByRole("button", { name: "Recheck readiness" }));
+    await waitFor(() => expect(api.recheck).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows governed live trading as separately governed, never ready", async () => {
+    renderWithRouter(<SetupAssistantPanel api={fakeApi(plan())} />);
+
+    const addable = await screen.findByRole("list", { name: "Capabilities you can add" });
+    expect(within(addable).getByText("Live trading")).toBeInTheDocument();
+    expect(within(addable).getByText("Governed separately")).toBeInTheDocument();
+  });
+
+  it("shows nothing as ready when the host cannot be read", async () => {
+    const api: SetupAssistantApi = {
+      load: vi.fn().mockRejectedValue(new Error("Request failed (503)")),
+      update: vi.fn(),
+      recheck: vi.fn()
+    };
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing is shown as ready");
+    expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+  });
+
+  it("keeps the previous plan when a progress update fails", async () => {
+    const api = fakeApi(plan());
+    api.update.mockRejectedValueOnce(new Error("Unknown setup profile"));
+    const user = userEvent.setup();
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    await user.selectOptions(await screen.findByLabelText("What do you want to do with Meridian?"), "minimal-offline");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unknown setup profile");
+    expect(screen.getByRole("list", { name: "Setup steps" })).toBeInTheDocument();
+  });
+});
+
+describe("describeSaveFailure", () => {
+  it("explains that saving needs a signed-in session", () => {
+    expect(describeSaveFailure(new Error("Request failed (401)"))).toContain("requires signing in");
+  });
+});
+
+describe("setup assistant view model", () => {
+  it("summarises readiness, remaining steps, and regressions", () => {
+    const vm = buildSetupAssistantViewModel(plan());
+    expect(vm.summary).toBe("1 of 2 selected capabilities are verified ready. 1 setup step remains. 1 previously verified capability is no longer ready.");
+  });
+
+  it("toggles a deferral off again", () => {
+    const deferred = plan();
+    expect(toggleDeferralRequest(deferred, "persistence-security-master").deferredPrerequisiteIds).toEqual([]);
+  });
+});

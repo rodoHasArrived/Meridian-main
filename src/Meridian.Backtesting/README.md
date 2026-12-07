@@ -433,10 +433,19 @@ trade.
     a version; earlier ones are kept.
   - **Evidence** (`POST …/research/evidence`): the service loads the saved definition, refuses
     (409) unless it is the revision the request names, runs a backtest, walk-forward study, cost
-    study or sweep on it, and keeps the result with the window, capital and costs used and a
-    snapshot of the definition. A request that carries its own definition is refused, so nothing
-    a caller computed can be filed as evidence. A study that produced no result over any
-    trading day is refused. Records are written once under names that are never reused; nothing edits or deletes
+    study, sweep or source comparison on it (`kind`: `Backtest`, `WalkForward`,
+    `CostSensitivity`, `Sweep`, `SourceAgreement`), and keeps the result with the window, capital
+    and costs used and a snapshot of the definition. A request that carries its own definition is
+    refused, so nothing a caller computed can be filed as evidence. A study that produced no
+    result over any trading day is refused. A `SourceAgreement` record is the data-sources study
+    above run on the saved revision, with the request's optional `priceToleranceBasisPoints` and
+    `sources`. It keeps each source's status, net result, total return, trade counts and rule
+    contribution, and for each pair the agreement, the trade counts, the differences, the two
+    sign flags and the shared, disputed and one-sided days summed over the instruments
+    (`StrategyBuilderSourceEvidence`); the per-trade and per-instrument lists are not kept, and
+    the study's warnings stay on the record. A comparison the study refuses (an unknown source,
+    a tolerance out of range) is not kept. One that ran on a single stored source is kept,
+    because that is what the data showed. Records are written once under names that are never reused; nothing edits or deletes
     them, and overwriting or deleting the saved definition leaves them in place. A record whose
     snapshot no longer hashes to its revision is counted as unreadable and not read.
   - A **re-run** (`POST …/research/evidence/{evidenceId}/reproduce`) runs a retained backtest
@@ -448,8 +457,18 @@ trade.
     saved. Mandatory lines: a runnable definition, a thesis, a backtest, a walk-forward study
     and a cost study. Advisory lines: what the trade rules added over the baseline, the variants
     tried, data findings the run reported, assumptions that flatter the result (zero costs,
-    uncapped volume, income supplied with the request), and whether the backtest has been
-    re-run. A definition without trade rules is read on its net result. Evidence
+    uncapped volume, income supplied with the request), whether the result depends on the data
+    source (`source-agreement`), and whether the backtest has been re-run. The source line is
+    satisfied when at least two sources ran, every stored source was compared, none failed, and
+    every pair made the same trades, on a day both hold and at least one trade, with no change
+    of sign in the net result or in what the rules added. It needs review when fewer than two
+    sources ran (one source is a comparison that could not be made, not agreement), when a
+    stored source was not compared or not run, when a pair made different trades, shares no day
+    or made no trade, or when a sign differs or is unknown. A comparison that needs review
+    still needs it once it is older than the age limit. Its detail gives the trades only one source made, the disputed days of the
+    shared days and the difference in net result, and says that only closes are compared and
+    that agreement does not show either source is correct. A definition without trade rules is
+    read on its net result. Evidence
     older than `maxEvidenceAgeDays` (default 90) or a backtest whose re-run diverged is stale.
     Evidence counts only when it was run on a definition that trades the same: the economic
     fingerprint is the revision hash with the name, description and version label left out, so
@@ -462,7 +481,7 @@ trade.
   The review is a reading of retained research. It is not an approval, is not an input to
   promotion, and grants no authority to trade.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,periods,combination,scan/*,saved-scans,dividends}`
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`
 and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
 running backtests or studies, and recording a thesis, evidence or a re-run need

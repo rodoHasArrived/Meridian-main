@@ -127,7 +127,8 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     private static async Task<WebApplication> CreateMcpAuthenticationHostAsync(Guid bookId, Guid periodId,
-        int[] loginCalls, bool requireApiKey = false, bool localWorkstation = false)
+        int[] loginCalls, bool requireApiKey = false, bool localWorkstation = false,
+        Action<IServiceCollection>? configureServices = null, Action<WebApplication>? mapEndpoints = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -166,6 +167,7 @@ public sealed partial class WorkstationEndpointsTests
         journals.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(period);
         journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(records);
         builder.Services.AddSingleton(journals);
+        configureServices?.Invoke(builder.Services);
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
@@ -183,6 +185,7 @@ public sealed partial class WorkstationEndpointsTests
         app.MapAuthEndpoints();
         app.MapWorkstationEndpoints(ServerJsonOptions);
         app.MapLedgerEndpoints(ServerJsonOptions);
+        mapEndpoints?.Invoke(app);
         await app.StartAsync();
         var repository = app.Services.GetRequiredService<IStrategyRepository>();
         foreach (var company in new[] { "company-a", "company-b" })

@@ -1,0 +1,216 @@
+using System.Globalization;
+using System.Net;
+
+namespace Meridian.Mcp.Tools;
+
+/// <summary>
+/// Read-only operations investigation: what needs attention, which reconciliation breaks are open
+/// and why, whether an account can close, what the Security Master holds, and what the retained
+/// audit trail recorded. Every tool is a GET through the operator's own workstation session, so
+/// the API's permissions and tenant scope decide what is visible. No tool assigns, resolves,
+/// approves, posts, submits or changes configuration.
+/// </summary>
+[McpServerToolType]
+public sealed class OperationsTools(LedgerApiClient api)
+{
+    /// <summary>Names of <c>ReconciliationBreakQueueStatus</c>; the server ignores an unknown status, so it is refused here.</summary>
+    internal static readonly string[] BreakStatuses = ["Open", "InReview", "Resolved", "Dismissed", "SignedOff"];
+
+    /// <summary>Names of <c>AuditTrailObjectKindDto</c>; an unknown kind would silently match nothing.</summary>
+    internal static readonly string[] AuditObjectKinds =
+        ["Audit", "Order", "ExecutionControl", "OperatorAction", "Promotion", "Run", "Reconciliation", "Report", "Evidence"];
+
+    [McpServerTool(Name = "get_operator_inbox")]
+    [Description("Start-of-session triage: the workstation's shared operator inbox, the same list Today shows. Returns each work item with its kind, tone, label, detail, created time, fund account and workstation route, plus critical/warning/review counts and the as-of time. Optionally narrowed to one fund account. Items are what the server could evaluate at as-of; an empty inbox is not proof that no issue exists in sources the server could not read.")]
+    public Task<string> GetOperatorInboxAsync(
+        [Description("Optional fund account identifier (GUID) to narrow the inbox to one account")] string? fundAccountId = null,
+        CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string?>();
+        if (!string.IsNullOrWhiteSpace(fundAccountId))
+            query["fundAccountId"] = RequireGuid(fundAccountId, nameof(fundAccountId)).ToString("D");
+        return ReadAsync("Operator inbox", "api/workstation/operator/inbox", null, query, ct);
+    }
+
+    [McpServerTool(Name = "list_reconciliation_breaks")]
+    [Description("List reconciliation breaks in the operator's tenant and company, filtered by status (Open, InReview, Resolved, Dismissed, SignedOff), fund account, ledger book, team, assignee or counterparty. Each break carries its server-reported variance and measures, severity, tolerance, SLA state, age, assignee, lifecycle and explanation. Variances belong to their own account and basis; do not add them across accounts or currencies. A break absent from this list is not evidence that the sources agree.")]
+    public Task<string> ListReconciliationBreaksAsync(
+        [Description("Optional status: Open, InReview, Resolved, Dismissed or SignedOff")] string? status = null,
+        [Description("Optional fund account identifier")] string? fundAccountId = null,
+        [Description("Optional ledger book identifier (GUID)")] string? ledgerBookId = null,
+        [Description("Optional team")] string? team = null,
+        [Description("Optional assignee")] string? assignee = null,
+        [Description("Optional counterparty")] string? counterparty = null,
+        CancellationToken ct = default)
+    {
+        var query = new Dictionary<string, string?>
+        {
+            ["status"] = status is null ? null : RequireOneOf(status, BreakStatuses, nameof(status)),
+            ["fundAccountId"] = OptionalBoundedFilter(fundAccountId, nameof(fundAccountId)),
+            ["ledgerBookId"] = string.IsNullOrWhiteSpace(ledgerBookId) ? null : RequireGuid(ledgerBookId, nameof(ledgerBookId)).ToString("D"),
+            ["team"] = OptionalBoundedFilter(team, nameof(team)),
+            ["assignee"] = OptionalBoundedFilter(assignee, nameof(assignee)),
+            ["counterparty"] = OptionalBoundedFilter(counterparty, nameof(counterparty)),
+        };
+        return ReadAsync("Reconciliation breaks", "api/workstation/reconciliation/break-queue", null, query, ct);
+    }
+
+    [McpServerTool(Name = "get_reconciliation_break")]
+    [Description("Read one reconciliation break with its lineage, measures, explanation, disposition, sign-off history, state transitions, comments and evidence links. Use the break identifier returned by list_reconciliation_breaks or the operator inbox.")]
+    public Task<string> GetReconciliationBreakAsync(
+        [Description("Break identifier")] string breakId,
+        CancellationToken ct = default) =>
+        ReadAsync("Reconciliation break", "api/workstation/reconciliation/break-queue/{breakId}",
+            new Dictionary<string, string> { ["breakId"] = breakId }, null, ct);
+
+    [McpServerTool(Name = "get_reconciliation_break_history")]
+    [Description("Read the retained audit history of one reconciliation break: who assigned, reviewed, resolved, signed off or reopened it, when, and with what rationale.")]
+    public Task<string> GetReconciliationBreakHistoryAsync(
+        [Description("Break identifier")] string breakId,
+        CancellationToken ct = default) =>
+        ReadAsync("Reconciliation break history", "api/workstation/reconciliation/break-queue/{breakId}/audit",
+            new Dictionary<string, string> { ["breakId"] = breakId }, null, ct);
+
+    [McpServerTool(Name = "get_close_readiness")]
+    [Description("Explain whether a fund account can close: the server's evaluation with status, IsReadyToClose, the latest provider sync, ledger as-of date and reconciliation run, each component's reason and evidence link, the blockers and the next actions. The score is a weighted summary; explain readiness from the blockers, not the score. Requires maintenance or lending management permission. Readiness reflects retained evidence at evaluation time; reading it does not close anything.")]
+    public Task<string> GetCloseReadinessAsync(
+        [Description("Fund account identifier (GUID)")] string accountId,
+        CancellationToken ct = default) =>
+        ReadAsync("Close readiness", "api/fund-accounts/{accountId}/close-readiness",
+            new Dictionary<string, string> { ["accountId"] = RequireGuid(accountId, nameof(accountId)).ToString("D") }, null, ct);
+
+    [McpServerTool(Name = "search_security_master")]
+    [Description("Search the Security Master by ticker, name or identifier. Returns matching securities with display name, status, classification (asset class, primary and matched identifier) and economic definition (currency, version, effective window). Active securities only unless activeOnly is false.")]
+    public Task<string> SearchSecurityMasterAsync(
+        [Description("Search text: ticker, name or identifier")] string query,
+        [Description("Maximum results, 1 to 100 (default 25)")] int take = 25,
+        [Description("Return only active securities (default true)")] bool activeOnly = true,
+        CancellationToken ct = default)
+    {
+        if (take is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(take), "take must be between 1 and 100.");
+        return ReadAsync("Security Master search", "api/workstation/security-master/securities", null, new Dictionary<string, string?>
+        {
+            ["query"] = OptionalBoundedFilter(query, nameof(query)) ?? throw new ArgumentException("A search query is required.", nameof(query)),
+            ["take"] = take.ToString(CultureInfo.InvariantCulture),
+            ["activeOnly"] = activeOnly ? "true" : "false",
+        }, ct);
+    }
+
+    [McpServerTool(Name = "get_security_master_record")]
+    [Description("Read one Security Master record by its security identifier: display name, status, classification and the economic definition in force (currency, version and effective window).")]
+    public Task<string> GetSecurityMasterRecordAsync(
+        [Description("Security identifier (GUID)")] string securityId,
+        CancellationToken ct = default) =>
+        ReadAsync("Security Master record", "api/workstation/security-master/securities/{securityId}",
+            new Dictionary<string, string> { ["securityId"] = RequireGuid(securityId, nameof(securityId)).ToString("D") }, null, ct);
+
+    [McpServerTool(Name = "get_security_master_history")]
+    [Description("Read the retained change history of one Security Master record, each event with its type, stream version, timestamp, actor, correlation and payload. Use it to see whether a term changed after a result was calculated.")]
+    public Task<string> GetSecurityMasterHistoryAsync(
+        [Description("Security identifier (GUID)")] string securityId,
+        [Description("Maximum events, 1 to 500 (default 50)")] int take = 50,
+        CancellationToken ct = default)
+    {
+        if (take is < 1 or > 500)
+            throw new ArgumentOutOfRangeException(nameof(take), "take must be between 1 and 500.");
+        return ReadAsync("Security Master history", "api/workstation/security-master/securities/{securityId}/history",
+            new Dictionary<string, string> { ["securityId"] = RequireGuid(securityId, nameof(securityId)).ToString("D") },
+            new Dictionary<string, string?> { ["take"] = take.ToString(CultureInfo.InvariantCulture) }, ct);
+    }
+
+    [McpServerTool(Name = "search_audit_trail")]
+    [Description("Search the retained cross-object audit timeline (execution audit, operations-continuity workflows and, for one order, its session execution reports) by text, order, object kind, object, actor, run or time window. Returns entries newest first with their source, hash-chain status and evidence route, plus which sources were available and a coverage note. Retained evidence only: a missing event is not proof that a step did not happen.")]
+    public Task<string> SearchAuditTrailAsync(
+        [Description("Optional free text matched against identifiers, actions, messages and metadata")] string? searchText = null,
+        [Description("Optional canonical client order identifier; resolves one order's journey")] string? orderId = null,
+        [Description("Optional object kind: Audit, Order, ExecutionControl, OperatorAction, Promotion, Run, Reconciliation, Report or Evidence")] string? objectKind = null,
+        [Description("Optional object identifier")] string? objectId = null,
+        [Description("Optional actor")] string? actor = null,
+        [Description("Optional strategy run identifier")] string? runId = null,
+        [Description("Optional inclusive start with UTC offset, for example 2026-12-01T00:00:00Z")] DateTimeOffset? fromUtc = null,
+        [Description("Optional inclusive end with UTC offset")] DateTimeOffset? toUtc = null,
+        [Description("Maximum entries, 1 to 1000 (default 100)")] int limit = 100,
+        CancellationToken ct = default)
+    {
+        if (limit is < 1 or > 1000)
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 1000.");
+        if (fromUtc > toUtc)
+            throw new ArgumentException("fromUtc must not be after toUtc.", nameof(fromUtc));
+        return ReadAsync("Audit trail", "api/execution/audit/search", null, new Dictionary<string, string?>
+        {
+            ["searchText"] = OptionalBoundedFilter(searchText, nameof(searchText)),
+            ["orderId"] = OptionalBoundedFilter(orderId, nameof(orderId)),
+            ["objectKind"] = objectKind is null ? null : RequireOneOf(objectKind, AuditObjectKinds, nameof(objectKind)),
+            ["objectId"] = OptionalBoundedFilter(objectId, nameof(objectId)),
+            ["actor"] = OptionalBoundedFilter(actor, nameof(actor)),
+            ["runId"] = OptionalBoundedFilter(runId, nameof(runId)),
+            ["fromUtc"] = fromUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ["toUtc"] = toUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
+        }, ct);
+    }
+
+    /// <summary>
+    /// Every refusal and failure becomes a plain statement without the response body, so server
+    /// detail is never relayed and an assistant cannot mistake "not visible" for "does not exist".
+    /// </summary>
+    private async Task<string> ReadAsync(string subject, string route, IReadOnlyDictionary<string, string>? routeValues,
+        IReadOnlyDictionary<string, string?>? query, CancellationToken ct)
+    {
+        try
+        {
+            return await api.ReadOperationsAsync(route, routeValues, query, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return $"{subject} access refused by the workstation API. The configured operator session lacks the permission or scope; no other identity was tried.";
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            return $"{subject} not found or not visible to this operator. This is not evidence that the record does not exist.";
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.BadRequest)
+        {
+            return $"{subject} request was rejected by the workstation API as invalid (HTTP 400). Check the identifiers and filters.";
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotImplemented or HttpStatusCode.ServiceUnavailable)
+        {
+            return $"{subject} unavailable: the workstation has not configured the service that answers it (HTTP {(int)error.StatusCode!.Value}). Nothing can be inferred from its absence.";
+        }
+        catch (HttpRequestException error) when (error.StatusCode.HasValue)
+        {
+            return $"{subject} unavailable: workstation API returned HTTP {(int)error.StatusCode.Value}.";
+        }
+        catch (HttpRequestException)
+        {
+            return $"{subject} unavailable: cannot reach the configured workstation API.";
+        }
+        catch (InvalidDataException)
+        {
+            return $"{subject} exceeds the MCP response size limit; narrow the filters or use the workstation.";
+        }
+    }
+
+    private static Guid RequireGuid(string value, string parameter)
+    {
+        if (!Guid.TryParse(value?.Trim(), out var parsed) || parsed == Guid.Empty)
+            throw new ArgumentException("A non-empty GUID identifier is required.", parameter);
+        return parsed;
+    }
+
+    private static string RequireOneOf(string value, IReadOnlyList<string> allowed, string parameter)
+    {
+        var match = allowed.FirstOrDefault(candidate => string.Equals(candidate, value.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw new ArgumentException($"Unsupported value. Accepted values: {string.Join(", ", allowed)}.", parameter);
+    }
+
+    private static string? OptionalBoundedFilter(string? value, string parameter)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        if (value.Length > 256 || value.Any(char.IsControl))
+            throw new ArgumentException("Filter values must be at most 256 characters without control characters.", parameter);
+        return value.Trim();
+    }
+}

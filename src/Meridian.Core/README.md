@@ -129,7 +129,14 @@ and sample document the default. Host startup verifies retained-data readiness b
 Use this module when a cross-project primitive or runtime helper is required by multiple higher layers.
 Runtime feature-capability options live in `Config/FeatureCapabilityOptions.cs` so desktop and host
 configuration loading can bind the same `FeatureCapabilities` section without introducing UI
-references into Core.
+references into Core. `Config/FeatureCapabilityCatalog.cs` declares every capability key with its
+workspace, and `Config/FeatureCapabilityResolver.cs` is the one rule for turning declarations and
+overrides into enablement: permanent capabilities stay on, otherwise an override wins, otherwise the
+declared default applies. The workstation API (`FeatureCapabilitySettingsService`) and the WPF
+`FeatureCapabilityGateService` both resolve through it, and the API reports each capability's
+state source, a permanent capability configured off (`isOverrideIgnored`), and configured overrides
+that match no declared key (`unrecognizedOverrides`). A client that gates on a capability key must
+use a key declared in the catalog; otherwise the toggle never reaches operators.
 `Config/AppConfigJsonOptions.cs`, `Config/ConfigJsonSchemaGenerator.cs`,
 `Config/ConfigValidationHelper.cs`, `Config/IConfigValidator.cs`,
 `Config/CredentialPlaceholderDetector.cs`, `Config/DefaultConfigPathResolver.cs`,

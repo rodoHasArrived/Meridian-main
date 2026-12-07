@@ -163,6 +163,16 @@ strategy pause or stop command yet, so the first row applies when one is added.
 | Intervention preview: `GET /api/strategies/{strategyId}/intervention-preview?action=pause\|stop` (`StrategyInterventionPreviewDto`, `StrategyInterventionPreviewService`). What the command acts on and leaves in place: lifecycle state, the current run's open orders and positions, the live authorization. Read-only. | Trading screen pause and stop confirmation (`trading-screen.intervention-preview.view.tsx`) | Not ported. When desktop pause or stop is added, show the server's effects and unavailable states as given; do not restate them in client copy. |
 | Research comparison: `GET /api/workstation/runs/{runId}/research-comparison[?researchRunId=…]` (`StrategyRunResearchComparisonDto`, `StrategyRunResearchComparisonService`). A paper or live run beside its parent backtest, per weekday. Read-only. | `strategy-screen.research-comparison.tsx` beside the parity panel | Not ported. Place it on `Views/StrategyRunsPage.xaml` for a selected paper or live run; render the server's readings and details. |
 
+## Strategy revision assessment and held-order preview delta — 2026-12-07
+
+Two browser additions with no WPF consumer. Both read shared contracts, so the desktop work is
+presentation only.
+
+| Shared seam | Browser | WPF |
+| --- | --- | --- |
+| Revision assessment: `GET /api/workstation/runs/{runId}/revision-assessment[?againstRunId=…]` (`StrategyRevisionAssessmentDto`, `StrategyRevisionAssessmentService`). Which retained evidence and approvals carry the run's strategy version and which the compared version does not have. Read-only. | `strategy-screen.revision-assessment.tsx`, under the version comparison | Not ported. Show it with the version comparison; render the server's standings, counts (null is unknown) and notes as given. |
+| Held orders in the intervention preview: `StrategyInterventionPreviewDto.ApprovalQueue` (`StrategyInterventionApprovalQueueDto`). The current run's orders waiting for risk approval or approved and not yet sent. | Trading pause and stop confirmation, "Orders waiting for risk approval" | Not ported, with the preview itself. |
+
 ## Strategy builder research evidence delta — 2026-12-06
 
 The browser Strategy Builder gained a **Retained research** panel with no WPF consumer. The

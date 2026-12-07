@@ -1,0 +1,46 @@
+import type { BondCalculationContext, BondDecimal } from "./bond-analytics.types";
+
+/** Account asset-liability analysis contracts (alm-analysis-v1). Economic measures only; nothing here is an accounting or regulatory amount. */
+export type AlmLiabilityBasis = "Contractual" | "Projected";
+export type AlmBucketFrequency = "Monthly" | "Quarterly" | "Annual";
+export type AlmCheckStatus = "Met" | "NotMet" | "Unavailable";
+
+export interface AlmLiabilityCashFlow { flowId: string; paymentDate: string; currency: string; amount: BondDecimal | null; basis: AlmLiabilityBasis; category: string; note?: string | null }
+export interface AlmLiabilityProfile { profileId: string; name: string; version: string; source: string; assumptions: string[]; flows: AlmLiabilityCashFlow[] }
+export interface AlmOpeningLiquidity { currency: string; amount: BondDecimal; source: string; minimumReserve?: BondDecimal }
+export interface AlmLiabilityDiscount { curveId?: string | null; curveVersionId?: string | null; flatAnnualEffectiveRate?: BondDecimal | null; currency?: string | null; assumptionLabel?: string | null }
+
+export interface AssetLiabilityAnalysisRequest {
+  context: BondCalculationContext; liabilities: AlmLiabilityProfile; openingLiquidity: AlmOpeningLiquidity[]; liabilityDiscount: AlmLiabilityDiscount | null;
+  horizonEnd: string; buckets: AlmBucketFrequency; parallelShiftBps: BondDecimal; steepeningPillars?: Array<{ date: string; shiftBps: BondDecimal }>;
+  dv01MatchTolerancePercent: BondDecimal; runId?: string;
+}
+
+export interface AlmLadderBucket { start: string; end: string; assetContractualReceipts: BondDecimal; assetForecastReceipts: BondDecimal; knownLiabilityPayments: BondDecimal; unavailableLiabilityFlows: number; netFlow: BondDecimal | null; closingLiquidity: BondDecimal | null; belowMinimum: boolean }
+export interface AlmCurrencyLadder { currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[] }
+export interface AlmScenario { scenario: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; surplusChange: BondDecimal | null }
+export interface AlmEconomicPosition {
+  currency: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; fundingRatio: BondDecimal | null;
+  assetDv01: BondDecimal | null; liabilityDv01: BondDecimal | null; netDv01: BondDecimal | null; assetDuration: BondDecimal | null; liabilityDuration: BondDecimal | null;
+  durationGap: BondDecimal | null; firstOrderSurplusChange: BondDecimal | null; scenarios: AlmScenario[]; isComplete: boolean; issues: string[];
+}
+export interface AlmImmunizationCheck { currency: string; condition: string; status: AlmCheckStatus; detail: string }
+export interface AlmDiscountBasis { kind: string; currency: string; description: string; curveId: string | null; curveVersionId: string | null; curveContentSha256: string | null; curveAsOf: string | null; flatAnnualEffectiveRate: BondDecimal | null }
+export interface AlmLiabilityValuationFlow { flowId: string; paymentDate: string; currency: string; amount: BondDecimal | null; basis: AlmLiabilityBasis; discountFactor: BondDecimal | null; presentValue: BondDecimal | null; issue: string | null }
+
+export interface AssetLiabilityAnalysisResult {
+  runId: string; methodologyVersion: string; scope: { tenantId: string; companyId: string; accountId: string; bookId: string; baseCurrency: string };
+  context: BondCalculationContext; analysisStart: string; horizonEnd: string; holdingsBatchId: string | null; holdingsContentHash: string | null;
+  liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; liabilityDiscount: AlmDiscountBasis | null;
+  assets: Array<{ securityId: string; currency: string; presentValue: BondDecimal | null; dv01: BondDecimal | null; hasEmbeddedOptionality: boolean; isCurveDiscounted: boolean; issues: string[] }>;
+  liabilities: AlmLiabilityValuationFlow[]; ladders: AlmCurrencyLadder[]; economicPositions: AlmEconomicPosition[]; immunization: AlmImmunizationCheck[];
+  limitations: string[]; issues: string[]; isComplete: boolean; generatedAt: string;
+}
+
+export interface AlmCurrencyHeadline { currency: string; surplus: BondDecimal | null; fundingRatio: BondDecimal | null; netDv01: BondDecimal | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null }
+export interface AssetLiabilityRunSummary { runId: string; generatedAt: string; analysisStart: string; liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; isComplete: boolean; currencies: AlmCurrencyHeadline[] }
+export interface AssetLiabilityRunComparison {
+  baseRunId: string; compareRunId: string; holdingsChanged: boolean; liabilityProfileChanged: boolean; discountBasisChanged: boolean; economicDateChanged: boolean;
+  currencies: Array<{ currency: string; surplusBase: BondDecimal | null; surplusCompare: BondDecimal | null; surplusChange: BondDecimal | null; fundingRatioBase: BondDecimal | null; fundingRatioCompare: BondDecimal | null; netDv01Base: BondDecimal | null; netDv01Compare: BondDecimal | null; largestShortfallBase: BondDecimal | null; largestShortfallCompare: BondDecimal | null }>;
+  notes: string[];
+}

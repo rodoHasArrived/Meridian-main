@@ -1,0 +1,438 @@
+using System.Globalization;
+using System.Text;
+using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.FixedIncome;
+using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
+using Meridian.Contracts.SecurityMaster.Schedules;
+
+namespace Meridian.Instruments.FixedIncome;
+
+/// <summary>
+/// Closed-form ALM measures kept separate so they can be checked against independent arithmetic.
+/// Every measure is economic and modeled; none is accounting equity, statutory surplus or capital.
+/// </summary>
+public static class AlmEconomics
+{
+    /// <summary>
+    /// First-order (DV01) approximation of the economic surplus change for a parallel shift of
+    /// <paramref name="shiftBps"/>. DV01 is the value lost per +1bp, so a liability DV01 larger than
+    /// the asset DV01 makes surplus rise when rates rise. Not a full revaluation.
+    /// </summary>
+    public static decimal FirstOrderSurplusChange(decimal assetDv01, decimal liabilityDv01, decimal shiftBps)
+        => -(assetDv01 - liabilityDv01) * shiftBps;
+
+    /// <summary>Assets over liabilities; null when the liability value is not positive.</summary>
+    public static decimal? FundingRatio(decimal assetValue, decimal liabilityValue)
+        => liabilityValue > 0m ? assetValue / liabilityValue : null;
+
+    /// <summary>Effective duration implied by a DV01 and a value; null for a zero value.</summary>
+    public static decimal? Duration(decimal dv01, decimal value)
+        => value == 0m ? null : dv01 / (0.0001m * value);
+
+    /// <summary>Leverage-adjusted duration gap D_A − (L/A)·D_L; null when assets are zero.</summary>
+    public static decimal? DurationGap(decimal assetDuration, decimal liabilityDuration, decimal assetValue, decimal liabilityValue)
+        => assetValue == 0m ? null : assetDuration - liabilityValue / assetValue * liabilityDuration;
+
+    /// <summary>
+    /// The scenario discount multiplier shared with the bond model: a continuously compounded
+    /// zero-rate shift over ACT/365 years from the valuation date.
+    /// </summary>
+    public static decimal ShiftMultiplier(decimal shift, DateOnly valuationDate, DateOnly paymentDate)
+    {
+        var years = Math.Max(0, paymentDate.DayNumber - valuationDate.DayNumber) / 365m;
+        var value = Math.Exp(-(double)(shift * years));
+        if (!double.IsFinite(value) || value <= 0d || value > (double)decimal.MaxValue)
+            throw new ArgumentException("Scenario discount factor exceeds supported bounds.");
+        return (decimal)value;
+    }
+
+    /// <summary>Pillar-interpolated shift in basis points; flat before the first and after the last pillar.</summary>
+    public static decimal PillarShiftBps(IReadOnlyList<BondWorkflowRatePillar> pillars, DateOnly date)
+    {
+        if (pillars.Count == 0)
+            return 0m;
+        var ordered = pillars.OrderBy(p => p.Date).ToArray();
+        if (date <= ordered[0].Date)
+            return ordered[0].ShiftBps;
+        for (var i = 1; i < ordered.Length; i++)
+            if (date <= ordered[i].Date)
+            {
+                var span = ordered[i].Date.DayNumber - ordered[i - 1].Date.DayNumber;
+                if (span == 0)
+                    return ordered[i].ShiftBps;
+                var weight = (decimal)(date.DayNumber - ordered[i - 1].Date.DayNumber) / span;
+                return ordered[i - 1].ShiftBps + (ordered[i].ShiftBps - ordered[i - 1].ShiftBps) * weight;
+            }
+        return ordered[^1].ShiftBps;
+    }
+}
+
+/// <summary>The resolved liability discount basis: identity plus the base discount factor to the valuation date.</summary>
+public sealed record AlmResolvedDiscount(AlmDiscountBasisDto Basis, Func<DateOnly, decimal?> Factor);
+
+public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto Scope, BondCalculationContext Context,
+    DateOnly AnalysisStart, DateOnly HorizonEnd, Guid? HoldingsBatchId, string? HoldingsContentHash,
+    AlmLiabilityProfileDto Profile, AlmResolvedDiscount? Discount, IReadOnlyList<AlmAssetPositionDto> Assets,
+    IReadOnlyList<AlmOpeningLiquidityDto> OpeningLiquidity, AlmBucketFrequency Frequency, decimal ParallelShiftBps,
+    IReadOnlyList<BondWorkflowRatePillar> SteepeningPillars, decimal Dv01MatchTolerancePercent,
+    IReadOnlyList<string> Issues, DateTimeOffset GeneratedAt);
+
+/// <summary>
+/// Pure asset-liability analysis: a native-currency funding ladder, economic liability valuation on
+/// an explicit discount basis, surplus and DV01 comparison, full-revaluation rate scenarios and an
+/// immunization checklist. Currencies are never netted; unavailable inputs stay unavailable.
+/// </summary>
+public static class AssetLiabilityEngine
+{
+    public const string MethodologyVersion = "alm-analysis-v1";
+    public const int MaxLiabilityFlows = 5000;
+
+    private static readonly string[] ParallelScenarios = ["parallel-up", "parallel-down"];
+
+    public static string ProfileContentSha256(AlmLiabilityProfileDto profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var text = new StringBuilder();
+        text.Append(profile.ProfileId).Append('\n').Append(profile.Name).Append('\n').Append(profile.Version).Append('\n')
+            .Append(profile.Source).Append('\n');
+        foreach (var assumption in profile.Assumptions)
+            text.Append("A:").Append(assumption).Append('\n');
+        foreach (var flow in profile.Flows.OrderBy(f => f.FlowId, StringComparer.Ordinal))
+            text.Append("F:").Append(flow.FlowId).Append('|').Append(flow.PaymentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                .Append('|').Append(flow.Currency).Append('|')
+                .Append(flow.Amount?.ToString(CultureInfo.InvariantCulture) ?? "unavailable").Append('|').Append(flow.Basis)
+                .Append('|').Append(flow.Category).Append('|').Append(flow.Note).Append('\n');
+        return Sha256Digest.ComputeUtf8(text.ToString());
+    }
+
+    /// <summary>Validates the liability profile and returns refusals; an empty list means it is usable.</summary>
+    public static IReadOnlyList<string> ValidateProfile(AlmLiabilityProfileDto? profile)
+    {
+        var errors = new List<string>();
+        if (profile is null)
+            return ["A liability profile is required."];
+        if (string.IsNullOrWhiteSpace(profile.ProfileId) || string.IsNullOrWhiteSpace(profile.Version)
+            || string.IsNullOrWhiteSpace(profile.Source) || string.IsNullOrWhiteSpace(profile.Name))
+            errors.Add("A liability profile needs an id, name, version and source.");
+        if (profile.Assumptions is null || profile.Flows is null)
+            return [.. errors, "Liability assumptions and flows must be supplied as lists."];
+        if (profile.Flows.Count is 0 or > MaxLiabilityFlows)
+            errors.Add($"A liability profile needs between 1 and {MaxLiabilityFlows} flows.");
+        if (profile.Flows.Any(f => f is null))
+            return [.. errors, "Liability flows cannot be null."];
+        foreach (var duplicate in profile.Flows.GroupBy(f => f.FlowId, StringComparer.Ordinal).Where(g => g.Count() > 1))
+            errors.Add($"Liability flow id {duplicate.Key} is used more than once.");
+        foreach (var flow in profile.Flows)
+        {
+            if (string.IsNullOrWhiteSpace(flow.FlowId) || string.IsNullOrWhiteSpace(flow.Category) || flow.PaymentDate == default)
+                errors.Add("Every liability flow needs an id, category and payment date.");
+            if (flow.Currency is not { Length: 3 } || !flow.Currency.All(char.IsAsciiLetterUpper))
+                errors.Add($"Liability flow {flow.FlowId} needs an ISO currency code.");
+            if (flow.Amount is < 0m)
+                errors.Add($"Liability flow {flow.FlowId} is negative; record payments as positive amounts and receipts on the asset side.");
+            if (!Enum.IsDefined(flow.Basis))
+                errors.Add($"Liability flow {flow.FlowId} has an unsupported basis.");
+        }
+        if (profile.Flows.Any(f => f.Basis == AlmLiabilityBasis.Projected) && profile.Assumptions.Count == 0)
+            errors.Add("Projected liability flows require the stated projection assumptions.");
+        return errors;
+    }
+
+    public static AssetLiabilityAnalysisResult Build(AlmEngineInputs inputs)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        var start = inputs.AnalysisStart;
+        var issues = new List<string>(inputs.Issues);
+        var profileHash = ProfileContentSha256(inputs.Profile);
+
+        var liabilities = ValueLiabilities(inputs, 0m, null);
+        var down1 = ValueLiabilities(inputs, -1m, null);
+        var up1 = ValueLiabilities(inputs, 1m, null);
+        var scenarioLiabilities = new Dictionary<string, IReadOnlyList<AlmLiabilityValuationFlowDto>>
+        {
+            ["parallel-up"] = ValueLiabilities(inputs, inputs.ParallelShiftBps, null),
+            ["parallel-down"] = ValueLiabilities(inputs, -inputs.ParallelShiftBps, null),
+            ["steepening"] = ValueLiabilities(inputs, 0m, inputs.SteepeningPillars)
+        };
+
+        var currencies = inputs.Assets.Select(a => a.Currency)
+            .Concat(inputs.Profile.Flows.Select(f => f.Currency))
+            .Concat(inputs.OpeningLiquidity.Select(o => o.Currency))
+            .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
+
+        var ladders = currencies.Select(c => Ladder(inputs, c)).ToArray();
+        var positions = currencies.Select(c => Economic(inputs, c, liabilities, down1, up1, scenarioLiabilities)).ToArray();
+        var checks = currencies.SelectMany(c => Immunization(inputs, c,
+            ladders.Single(l => l.Currency == c), positions.Single(p => p.Currency == c))).ToArray();
+
+        var limitations = new List<string>
+        {
+            "Economic values are modeled present values; they are not book values, recognized accounting liabilities, statutory surplus or regulatory capital.",
+            "Liability valuation uses only the selected discount basis; asset yields are never substituted. Scenario repricing applies the bond model's continuously compounded zero-rate shift (ACT/365) to both sides.",
+            "First-order surplus change is a DV01 approximation; scenario rows are full revaluations of both sides.",
+            "Asset receipts are scheduled contractual flows of accepted holdings; calls, puts and prepayments are not assumed, and no reinvestment of receipts is modeled.",
+            "Currencies are never netted or converted; each currency is funded only by its own settled cash and receipts.",
+            "Meeting every immunization check does not eliminate credit, reinvestment, liquidity, basis or liability-assumption risk.",
+            "This analysis is hypothetical: it creates no order, transfer, journal or mandate change."
+        };
+        if (inputs.Profile.Flows.Any(f => f.Basis == AlmLiabilityBasis.Projected))
+            limitations.Add($"Projected liability flows depend on the supplied assumptions of '{inputs.Profile.Source}' version {inputs.Profile.Version}; they are not confirmed obligations.");
+
+        var complete = issues.Count == 0 && ladders.All(l => l.IsComplete) && positions.All(p => p.IsComplete);
+        return new(inputs.RunId, MethodologyVersion, inputs.Scope, inputs.Context, start, inputs.HorizonEnd,
+            inputs.HoldingsBatchId, inputs.HoldingsContentHash, inputs.Profile.ProfileId, inputs.Profile.Version, profileHash,
+            inputs.Discount?.Basis, inputs.Assets, liabilities, ladders, positions, checks, limitations, issues, complete, inputs.GeneratedAt);
+    }
+
+    private static IReadOnlyList<AlmLiabilityValuationFlowDto> ValueLiabilities(AlmEngineInputs inputs, decimal parallelBps,
+        IReadOnlyList<BondWorkflowRatePillar>? pillars)
+    {
+        var start = inputs.AnalysisStart;
+        return inputs.Profile.Flows.OrderBy(f => f.PaymentDate).ThenBy(f => f.FlowId, StringComparer.Ordinal).Select(flow =>
+        {
+            string? issue = null;
+            decimal? factor = null;
+            if (inputs.Discount is null)
+                issue = "No liability discount basis was selected; economic value is unavailable.";
+            else if (!string.Equals(inputs.Discount.Basis.Currency, flow.Currency, StringComparison.Ordinal))
+                issue = $"The selected discount basis is in {inputs.Discount.Basis.Currency}; no {flow.Currency} discount basis was selected.";
+            else if (flow.PaymentDate <= start)
+                factor = 1m;
+            else if (inputs.Discount.Factor(flow.PaymentDate) is not { } baseFactor || baseFactor <= 0m)
+                issue = "The payment date lies beyond the selected discount basis coverage.";
+            else
+            {
+                var shiftBps = parallelBps + (pillars is null ? 0m : AlmEconomics.PillarShiftBps(pillars, flow.PaymentDate));
+                factor = baseFactor * AlmEconomics.ShiftMultiplier(shiftBps / 10_000m, start, flow.PaymentDate);
+            }
+            if (flow.Amount is null)
+                issue = issue is null ? "Payment amount is unavailable." : "Payment amount is unavailable. " + issue;
+            return new AlmLiabilityValuationFlowDto(flow.FlowId, flow.PaymentDate, flow.Currency, flow.Amount, flow.Basis, factor,
+                flow.Amount is { } amount && factor is { } df ? amount * df : null, issue);
+        }).ToArray();
+    }
+
+    private static decimal? Sum(IEnumerable<AlmLiabilityValuationFlowDto> flows, string currency)
+    {
+        var rows = flows.Where(f => f.Currency == currency).ToArray();
+        return rows.Length == 0 ? 0m : rows.Any(f => f.PresentValue is null) ? null : rows.Sum(f => f.PresentValue!.Value);
+    }
+
+    private static AlmEconomicPositionDto Economic(AlmEngineInputs inputs, string currency,
+        IReadOnlyList<AlmLiabilityValuationFlowDto> liabilities, IReadOnlyList<AlmLiabilityValuationFlowDto> down1,
+        IReadOnlyList<AlmLiabilityValuationFlowDto> up1, IReadOnlyDictionary<string, IReadOnlyList<AlmLiabilityValuationFlowDto>> scenarios)
+    {
+        var issues = new List<string>();
+        var assets = inputs.Assets.Where(a => a.Currency == currency).ToArray();
+        decimal? assetValue = assets.Any(a => a.PresentValue is null) ? null : assets.Sum(a => a.PresentValue!.Value);
+        decimal? assetDv01 = assets.Any(a => a.Dv01 is null) ? null : assets.Sum(a => a.Dv01!.Value);
+        foreach (var asset in assets.Where(a => a.PresentValue is null || a.Dv01 is null))
+            issues.Add($"Security {asset.SecurityId} has no complete model value or DV01; {currency} asset totals are unavailable.");
+        var liabilityValue = Sum(liabilities, currency);
+        var liabilityDv01 = Sum(down1, currency) is { } d && Sum(up1, currency) is { } u ? (d - u) / 2m : (decimal?)null;
+        var currencyLiabilities = liabilities.Where(f => f.Currency == currency).ToArray();
+        if (liabilityValue is null)
+            issues.Add($"{currencyLiabilities.Count(f => f.PresentValue is null)} {currency} liability flow(s) have no economic value; liability totals are unavailable.");
+
+        decimal? surplus = assetValue is { } a1 && liabilityValue is { } l1 ? a1 - l1 : null;
+        decimal? ratio = assetValue is { } a2 && liabilityValue is { } l2 ? AlmEconomics.FundingRatio(a2, l2) : null;
+        decimal? assetDuration = assetValue is { } a3 && assetDv01 is { } ad ? AlmEconomics.Duration(ad, a3) : null;
+        decimal? liabilityDuration = liabilityValue is { } l3 && liabilityDv01 is { } ld ? AlmEconomics.Duration(ld, l3) : null;
+        decimal? gap = assetDuration is { } da && liabilityDuration is { } dl && assetValue is { } a4 && liabilityValue is { } l4
+            ? AlmEconomics.DurationGap(da, dl, a4, l4) : null;
+        decimal? netDv01 = assetDv01 is { } x && liabilityDv01 is { } y ? x - y : null;
+        decimal? firstOrder = assetDv01 is { } x2 && liabilityDv01 is { } y2
+            ? AlmEconomics.FirstOrderSurplusChange(x2, y2, inputs.ParallelShiftBps) : null;
+
+        var rows = new List<AlmScenarioDto>();
+        foreach (var (name, flows) in scenarios)
+        {
+            decimal? scenarioAssets = assets.Length == 0 ? 0m : assets.Select(a => a.Scenarios.FirstOrDefault(s => s.Scenario == name)?.PresentValue)
+                .Aggregate((decimal?)0m, (total, value) => total is null || value is null ? null : total + value);
+            var scenarioLiabilities = Sum(flows, currency);
+            decimal? scenarioSurplus = scenarioAssets is { } sa && scenarioLiabilities is { } sl ? sa - sl : null;
+            rows.Add(new(name, Money(scenarioAssets, currency), Money(scenarioLiabilities, currency), Money(scenarioSurplus, currency),
+                Money(scenarioSurplus - surplus, currency)));
+            if (scenarioAssets is null && assets.Length > 0)
+                issues.Add($"{name}: at least one {currency} asset has no full-revaluation scenario value.");
+        }
+        if (assets.Any(a => !a.IsCurveDiscounted))
+            issues.Add($"At least one {currency} asset is risk-measured on its own yield rather than a discount curve; asset and liability DV01 are not fully comparable.");
+
+        return new(currency, Money(assetValue, currency), Money(liabilityValue, currency), Money(surplus, currency), Round(ratio),
+            Round(assetDv01), Round(liabilityDv01), Round(netDv01), Round(assetDuration), Round(liabilityDuration), Round(gap),
+            Money(firstOrder, currency), rows, issues.Count == 0 && surplus is not null && netDv01 is not null, issues);
+    }
+
+    private static AlmCurrencyLadderDto Ladder(AlmEngineInputs inputs, string currency)
+    {
+        var issues = new List<string>();
+        var start = inputs.AnalysisStart;
+        var openings = inputs.OpeningLiquidity.Where(o => o.Currency == currency).ToArray();
+        decimal? opening = openings.Length == 1 ? openings[0].Amount : null;
+        var minimum = openings.Length == 1 ? openings[0].MinimumReserve : 0m;
+        if (openings.Length == 0)
+            issues.Add($"No settled {currency} opening liquidity was supplied; cumulative {currency} liquidity is unavailable. Supply 0 when none is held.");
+        else if (openings.Length > 1)
+            issues.Add($"More than one {currency} opening liquidity row was supplied.");
+        var assetFlows = inputs.Assets.Where(a => a.Currency == currency).SelectMany(a => a.CashFlows)
+            .Where(f => f.Currency == currency && f.PaymentDate > start && f.PaymentDate <= inputs.HorizonEnd).ToArray();
+        var liabilityFlows = inputs.Profile.Flows.Where(f => f.Currency == currency).ToArray();
+        var overdue = liabilityFlows.Count(f => f.PaymentDate < start);
+        if (overdue > 0)
+            issues.Add($"{overdue} {currency} liability flow(s) dated before the analysis start are treated as payable in the first bucket; confirm whether they were settled.");
+        var beyond = liabilityFlows.Count(f => f.PaymentDate > inputs.HorizonEnd);
+
+        var buckets = new List<AlmLadderBucketDto>();
+        var closing = opening;
+        var bucketStart = start;
+        DateOnly? firstShortfall = null;
+        decimal? largest = null;
+        // Anchored grid from the analysis start, rolled by the shared schedule kernel so month-end
+        // clamping never accumulates; each bucket ends the day before the next grid date.
+        var tenor = ScheduleTenor.Months(inputs.Frequency switch { AlmBucketFrequency.Quarterly => 3, AlmBucketFrequency.Annual => 12, _ => 1 });
+        using var grid = ScheduleGenerator.RollDates(start, tenor, ScheduleAnchorMode.Anchored).Skip(1).GetEnumerator();
+        while (bucketStart <= inputs.HorizonEnd)
+        {
+            var end = grid.MoveNext() ? grid.Current.AddDays(-1) : inputs.HorizonEnd;
+            if (end > inputs.HorizonEnd)
+                end = inputs.HorizonEnd;
+            var first = buckets.Count == 0;
+            var inBucket = assetFlows.Where(f => f.PaymentDate >= bucketStart && f.PaymentDate <= end).ToArray();
+            var payable = liabilityFlows.Where(f => (first ? f.PaymentDate <= end : f.PaymentDate >= bucketStart && f.PaymentDate <= end)).ToArray();
+            var contractual = inBucket.Where(f => !f.IsForecast).Sum(f => f.Total);
+            var forecast = inBucket.Where(f => f.IsForecast).Sum(f => f.Total);
+            var known = payable.Where(f => f.Amount is not null).Sum(f => f.Amount!.Value);
+            var unavailable = payable.Count(f => f.Amount is null);
+            decimal? net = unavailable == 0 ? contractual + forecast - known : null;
+            closing = closing is { } c && net is { } n ? c + n : null;
+            var below = closing is { } value && value < minimum;
+            if (below)
+            {
+                firstShortfall ??= end;
+                largest = Math.Max(largest ?? 0m, minimum - closing!.Value);
+            }
+            buckets.Add(new(bucketStart, end, Money(contractual, currency)!.Value, Money(forecast, currency)!.Value, Money(known, currency)!.Value, unavailable,
+                Money(net, currency), Money(closing, currency), below));
+            bucketStart = end.AddDays(1);
+        }
+        var unavailableFlows = buckets.Sum(b => b.UnavailableLiabilityFlows);
+        if (unavailableFlows > 0)
+            issues.Add($"{unavailableFlows} {currency} liability payment(s) within the horizon have no amount; liquidity after the first is unavailable and shortfalls cover only earlier buckets.");
+        if (beyond > 0)
+            issues.Add($"{beyond} {currency} liability flow(s) fall after the horizon and are valued but not laddered.");
+        return new(currency, opening, buckets, firstShortfall, Money(largest, currency), buckets.LastOrDefault()?.ClosingLiquidity, beyond,
+            opening is not null && unavailableFlows == 0 && openings.Length == 1, issues);
+    }
+
+    private static IEnumerable<AlmImmunizationCheckDto> Immunization(AlmEngineInputs inputs, string currency,
+        AlmCurrencyLadderDto ladder, AlmEconomicPositionDto position)
+    {
+        var assets = inputs.Assets.Where(a => a.Currency == currency).ToArray();
+        var flows = inputs.Profile.Flows.Where(f => f.Currency == currency).ToArray();
+        if (flows.Length == 0)
+            yield break;
+
+        yield return position.AssetValue is null || position.LiabilityValue is null
+            ? new(currency, "Present-value coverage", AlmCheckStatus.Unavailable, "Asset or liability economic value is unavailable.")
+            : new(currency, "Present-value coverage", position.AssetValue >= position.LiabilityValue ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
+                $"Assets {position.AssetValue} vs liabilities {position.LiabilityValue}.");
+
+        if (position.AssetDv01 is null || position.LiabilityDv01 is null || assets.Any(a => !a.IsCurveDiscounted))
+            yield return new(currency, "Dollar-duration match", AlmCheckStatus.Unavailable,
+                "Comparable curve-based asset and liability DV01 are not both available.");
+        else
+        {
+            var tolerance = Math.Abs(position.LiabilityDv01.Value) * inputs.Dv01MatchTolerancePercent / 100m;
+            yield return new(currency, "Dollar-duration match",
+                Math.Abs(position.NetDv01!.Value) <= tolerance ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
+                $"Net DV01 {position.NetDv01} against a tolerance of {Round(tolerance)} ({inputs.Dv01MatchTolerancePercent}% of liability DV01).");
+        }
+
+        foreach (var name in ParallelScenarios.Append("steepening"))
+        {
+            var row = position.Scenarios.FirstOrDefault(s => s.Scenario == name);
+            var label = name == "steepening" ? "Surplus under non-parallel (steepening) shift" : $"Surplus under {name} {inputs.ParallelShiftBps}bp";
+            yield return row?.Surplus is null
+                ? new(currency, label, AlmCheckStatus.Unavailable, "Full revaluation of both sides is unavailable.")
+                : new(currency, label, row.Surplus >= 0m ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
+                    $"Revalued surplus {row.Surplus} (change {row.SurplusChange}).");
+        }
+
+        yield return !ladder.IsComplete
+            ? new(currency, "Every interim payment funded", AlmCheckStatus.Unavailable, "The funding ladder is incomplete.")
+            : ladder.FirstShortfallBucketEnd is { } shortfall
+                ? new(currency, "Every interim payment funded", AlmCheckStatus.NotMet,
+                    $"Liquidity first falls below the reserve in the bucket ending {shortfall:yyyy-MM-dd}; largest shortfall {ladder.LargestShortfall}.")
+                : new(currency, "Every interim payment funded", AlmCheckStatus.Met, "No bucket falls below the minimum reserve within the horizon.");
+
+        var optional = assets.Where(a => a.HasEmbeddedOptionality).Select(a => a.SecurityId.ToString("D")).ToArray();
+        yield return optional.Length == 0
+            ? new(currency, "No embedded asset optionality", AlmCheckStatus.Met, "Asset cash flows carry no call, put or exercise schedule.")
+            : new(currency, "No embedded asset optionality", AlmCheckStatus.NotMet,
+                $"Securities {string.Join(", ", optional)} carry exercise rights; their scheduled flows and DV01 are not option-adjusted.");
+
+        var projected = flows.Count(f => f.Basis == AlmLiabilityBasis.Projected);
+        yield return projected == 0
+            ? new(currency, "Liability amounts are contractual", AlmCheckStatus.Met, "Every liability flow is contractual.")
+            : new(currency, "Liability amounts are contractual", AlmCheckStatus.NotMet,
+                $"{projected} flow(s) are projections; any result holds only under the stated assumptions.");
+    }
+
+    private static decimal? Money(decimal? value, string currency)
+        => value is { } v ? LedgerCurrencyRounding.RoundCurrency(v, currency) : null;
+
+    private static decimal? Round(decimal? value)
+        => value is { } v ? decimal.Round(v, 6, MidpointRounding.AwayFromZero) : null;
+}
+
+/// <summary>History views over retained ALM runs. Retained runs are read, never recomputed or rewritten.</summary>
+public static class AssetLiabilityRunHistory
+{
+    public static AssetLiabilityRunSummaryDto Summarize(AssetLiabilityAnalysisResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return new(result.RunId, result.GeneratedAt, result.AnalysisStart, result.LiabilityProfileId, result.LiabilityProfileVersion,
+            result.LiabilityProfileContentSha256, result.IsComplete, Headlines(result));
+    }
+
+    public static AssetLiabilityRunComparisonDto Compare(AssetLiabilityAnalysisResult baseline, AssetLiabilityAnalysisResult compare)
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(compare);
+        if (baseline.Scope != compare.Scope)
+            throw new ArgumentException("Only runs of the same account scope can be compared.");
+        var left = Headlines(baseline).ToDictionary(h => h.Currency, StringComparer.Ordinal);
+        var right = Headlines(compare).ToDictionary(h => h.Currency, StringComparer.Ordinal);
+        var deltas = left.Keys.Union(right.Keys, StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).Select(currency =>
+        {
+            left.TryGetValue(currency, out var l);
+            right.TryGetValue(currency, out var r);
+            return new AlmCurrencyDeltaDto(currency, l?.Surplus, r?.Surplus, r?.Surplus - l?.Surplus, l?.FundingRatio, r?.FundingRatio,
+                l?.NetDv01, r?.NetDv01, l?.LargestShortfall, r?.LargestShortfall);
+        }).ToArray();
+        var holdingsChanged = baseline.HoldingsBatchId != compare.HoldingsBatchId || baseline.HoldingsContentHash != compare.HoldingsContentHash;
+        var profileChanged = baseline.LiabilityProfileContentSha256 != compare.LiabilityProfileContentSha256;
+        var discountChanged = baseline.LiabilityDiscount != compare.LiabilityDiscount;
+        var dateChanged = baseline.AnalysisStart != compare.AnalysisStart || baseline.Context.AsOf != compare.Context.AsOf;
+        var notes = new List<string>();
+        if (baseline.MethodologyVersion != compare.MethodologyVersion)
+            notes.Add($"Methodology differs ({baseline.MethodologyVersion} vs {compare.MethodologyVersion}); measures may not be comparable.");
+        if (profileChanged && baseline.LiabilityProfileId == compare.LiabilityProfileId)
+            notes.Add($"Liability profile {baseline.LiabilityProfileId} was revised ({baseline.LiabilityProfileVersion} → {compare.LiabilityProfileVersion}); the earlier run keeps its original projection.");
+        if (!holdingsChanged && !profileChanged && !discountChanged && !dateChanged)
+            notes.Add("Holdings, liability profile, discount basis and economic date are identical; differences come from model, curve or scenario inputs.");
+        notes.Add("Changes are reported per currency and are not attributed quantitatively to individual inputs.");
+        if (!baseline.IsComplete || !compare.IsComplete)
+            notes.Add("At least one run is incomplete; unavailable measures are not compared.");
+        return new(baseline.RunId, compare.RunId, holdingsChanged, profileChanged, discountChanged, dateChanged, deltas, notes);
+    }
+
+    private static IReadOnlyList<AlmCurrencyHeadlineDto> Headlines(AssetLiabilityAnalysisResult result)
+        => result.EconomicPositions.Select(p =>
+        {
+            var ladder = result.Ladders.FirstOrDefault(l => l.Currency == p.Currency);
+            return new AlmCurrencyHeadlineDto(p.Currency, p.Surplus, p.FundingRatio, p.NetDv01, ladder?.FirstShortfallBucketEnd, ladder?.LargestShortfall);
+        }).ToArray();
+}

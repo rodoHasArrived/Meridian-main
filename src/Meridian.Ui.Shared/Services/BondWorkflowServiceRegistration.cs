@@ -45,6 +45,7 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IAccountBondIncomePlanningService, AccountBondIncomePlanningService>();
         services.TryAddSingleton<IBondComparisonService, BondComparisonService>();
         services.TryAddSingleton<IBondPortfolioRiskService, BondPortfolioRiskService>();
+        services.TryAddSingleton<IAssetLiabilityAnalysisService, AssetLiabilityAnalysisService>();
         services.TryAddSingleton<IBondScreeningService, BondScreeningService>();
         services.TryAddSingleton<IBondPerformanceTransactionPopulationStore>(sp =>
             new FileBondPerformanceTransactionStore(sp.GetRequiredService<StorageOptions>().RootPath));

@@ -5777,7 +5777,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "f583dc5d79305030c85c822c5cd7e16510db1b65f260b43dcfb66b86407674e4",
+  "fingerprint": "f385e5f85fb9cc092665bc85ba9f3dea73a59b618221e5049314802cb15cea84",
   "foreign_tables": [],
   "functions": [
     {
@@ -6025,6 +6025,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "mark_new_journal_entry_open()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "664678c9dd55a922764eb31b3b4e5bb6793fd8a1f72b04c59b078e61b28e6d2f",
+      "fingerprint": "9b27086135e78c150fd0e7a87b0bb286064af679e5ad10adbca3c4075d30f2aa",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "protect_accounting_configuration_revisions",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "protect_accounting_configuration_revisions()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -9072,6 +9103,291 @@
       "security_labels": [],
       "sequence": null,
       "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "900f8e8670dd269b5c0a80be9c4799201d07a69d1f9e3c30c7e907a13da2d1c3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0bf2f1d488ca7175ac93f0a42c0997a570e243b8f44d14c03370a1bd256cb79e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fund_profile_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0c26c746f4d01860de151c5f380c3ca52dc3b0df1e70de46e07d16b109eaa9b1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "configuration_scope_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "47b26329b3f9bead8192942c250dc349e16561dac728764bd801aacc2d7aedea",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "configuration_version",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "de504d98a5aa9a7fe3ab958ca5e246a277de8528b952ff744f735889addcd3e2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "content_digest",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "b3ae013a43f6b74e6044b40600a8f46ae1e6a00a8d412b963b5a93e2db9a3142",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "activated_at_utc",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "60331612b73062423db5982b2c158e311c63e8e347adb64600322f1b6fcd58b4",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "retained_at_utc",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "08453acd37cf66568a555a2e352302be39fddf0a831b3d3d10983a664a9bccdd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "revision_payload",
+          "nullable": false,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "configuration_scope_id",
+            "configuration_version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (tenant_id, company_id, fund_profile_id, configuration_scope_id, configuration_version)",
+          "delete_action": null,
+          "fingerprint": "6ed4c5db9926bc4b39224aeeb08c5351ba1f3702b9ccabfb60e8df1e0bb5b191",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "accounting_configuration_revisions_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "96a12475fded2cc46525a72fadc5c1ba524b4e73fba2dfb1c6de478f890ec197",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX accounting_configuration_revisions_pkey ON ledger.accounting_configuration_revisions USING btree (tenant_id, company_id, fund_profile_id, configuration_scope_id, configuration_version)",
+          "expression": null,
+          "fingerprint": "be7c20265f97d904e6589feb8eb43ae31acdf9a46703653ec8844e3d778fa9fe",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "configuration_scope_id",
+            "configuration_version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "accounting_configuration_revisions_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "accounting_configuration_revisions",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER accounting_configuration_revisions_immutable BEFORE DELETE OR UPDATE ON ledger.accounting_configuration_revisions FOR EACH ROW EXECUTE FUNCTION ledger.protect_accounting_configuration_revisions()",
+          "definition_hash": "2d6d09f7e7ef82653c8a7560a8d51e3fbcd775b6a7ea750c95611b1ee622eb2d",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "fce0ca7003636f6f2833acf1da925ed6fed901f2ea56416e386d9ec9f7942a0c",
+          "function_schema": "ledger",
+          "function_signature": "protect_accounting_configuration_revisions()",
+          "level": "row",
+          "name": "accounting_configuration_revisions_immutable",
+          "relation": "accounting_configuration_revisions",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -38997,6 +39313,14 @@
     },
     {
       "enabled": false,
+      "fingerprint": "fb1677a8d585e7137b036f6a352d1cd81721910cd07ef5f4d61ed08ce272c406",
+      "forced": false,
+      "policies": [],
+      "relation": "accounting_configuration_revisions",
+      "schema": "ledger"
+    },
+    {
+      "enabled": false,
       "fingerprint": "eefcada1f0fcb212b074527d85a14b080abd496e17a96bf3e9a7c3ad72b916e8",
       "forced": false,
       "policies": [],
@@ -41697,6 +42021,291 @@
       "security_labels": [],
       "sequence": null,
       "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "900f8e8670dd269b5c0a80be9c4799201d07a69d1f9e3c30c7e907a13da2d1c3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0bf2f1d488ca7175ac93f0a42c0997a570e243b8f44d14c03370a1bd256cb79e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fund_profile_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0c26c746f4d01860de151c5f380c3ca52dc3b0df1e70de46e07d16b109eaa9b1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "configuration_scope_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "47b26329b3f9bead8192942c250dc349e16561dac728764bd801aacc2d7aedea",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "configuration_version",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "de504d98a5aa9a7fe3ab958ca5e246a277de8528b952ff744f735889addcd3e2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "content_digest",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "b3ae013a43f6b74e6044b40600a8f46ae1e6a00a8d412b963b5a93e2db9a3142",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "activated_at_utc",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "60331612b73062423db5982b2c158e311c63e8e347adb64600322f1b6fcd58b4",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "retained_at_utc",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "08453acd37cf66568a555a2e352302be39fddf0a831b3d3d10983a664a9bccdd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "revision_payload",
+          "nullable": false,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "configuration_scope_id",
+            "configuration_version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (tenant_id, company_id, fund_profile_id, configuration_scope_id, configuration_version)",
+          "delete_action": null,
+          "fingerprint": "6ed4c5db9926bc4b39224aeeb08c5351ba1f3702b9ccabfb60e8df1e0bb5b191",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "accounting_configuration_revisions_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "96a12475fded2cc46525a72fadc5c1ba524b4e73fba2dfb1c6de478f890ec197",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX accounting_configuration_revisions_pkey ON ledger.accounting_configuration_revisions USING btree (tenant_id, company_id, fund_profile_id, configuration_scope_id, configuration_version)",
+          "expression": null,
+          "fingerprint": "be7c20265f97d904e6589feb8eb43ae31acdf9a46703653ec8844e3d778fa9fe",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "configuration_scope_id",
+            "configuration_version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "accounting_configuration_revisions_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "accounting_configuration_revisions",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER accounting_configuration_revisions_immutable BEFORE DELETE OR UPDATE ON ledger.accounting_configuration_revisions FOR EACH ROW EXECUTE FUNCTION ledger.protect_accounting_configuration_revisions()",
+          "definition_hash": "2d6d09f7e7ef82653c8a7560a8d51e3fbcd775b6a7ea750c95611b1ee622eb2d",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "fce0ca7003636f6f2833acf1da925ed6fed901f2ea56416e386d9ec9f7942a0c",
+          "function_schema": "ledger",
+          "function_signature": "protect_accounting_configuration_revisions()",
+          "level": "row",
+          "name": "accounting_configuration_revisions_immutable",
+          "relation": "accounting_configuration_revisions",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -71223,6 +71832,24 @@
     }
   ],
   "triggers": [
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER accounting_configuration_revisions_immutable BEFORE DELETE OR UPDATE ON ledger.accounting_configuration_revisions FOR EACH ROW EXECUTE FUNCTION ledger.protect_accounting_configuration_revisions()",
+      "definition_hash": "2d6d09f7e7ef82653c8a7560a8d51e3fbcd775b6a7ea750c95611b1ee622eb2d",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "fce0ca7003636f6f2833acf1da925ed6fed901f2ea56416e386d9ec9f7942a0c",
+      "function_schema": "ledger",
+      "function_signature": "protect_accounting_configuration_revisions()",
+      "level": "row",
+      "name": "accounting_configuration_revisions_immutable",
+      "relation": "accounting_configuration_revisions",
+      "schema": "ledger",
+      "timing": "before"
+    },
     {
       "comment": null,
       "definition": "CREATE TRIGGER trg_atomic_tax_lot_batches_immutable BEFORE DELETE OR UPDATE ON ledger.atomic_tax_lot_posting_batches FOR EACH ROW EXECUTE FUNCTION ledger.reject_atomic_tax_lot_audit_mutation()",

@@ -1,0 +1,225 @@
+using FluentAssertions;
+using Meridian.Application.FundStructure;
+using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Services;
+using Meridian.Contracts.Tenancy;
+using Meridian.Entities.FundStructure;
+using Meridian.Ledger;
+using Meridian.Storage.FundStructure;
+using Meridian.Storage.Ledger;
+using NSubstitute;
+
+namespace Meridian.Tests.Storage;
+
+/// <summary>
+/// Two books of one synthetic entity — a Primary book and a GAAP book — consuming the same
+/// economic events through the real PostgreSQL journal store. Amounts and policies are synthetic
+/// test treatments, not statements of any framework's requirements.
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class MultiBookLedgerPostgresTests
+{
+    // Fixture C — a replay in one book has no second effect, and does not suppress the other book.
+    [LedgerDatabaseFact]
+    public async Task SameSourceEvent_ReplayIsIdempotentPerBookAndDoesNotSuppressTheOtherBook()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var purchase = Guid.NewGuid();
+        var primaryWrite = fixture.Write(fixture.Primary, fixture.PrimaryPeriod, purchase, 100m);
+        await fixture.Store.AppendAsync(primaryWrite);
+        await fixture.Store.AppendAsync(primaryWrite);
+
+        var gaapWrite = fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 100m);
+        await fixture.Store.AppendAsync(gaapWrite);
+
+        (await fixture.Store.GetByPeriodAsync(fixture.PrimaryPeriod.PeriodId)).Should().ContainSingle();
+        (await fixture.Store.GetByPeriodAsync(fixture.GaapPeriod.PeriodId)).Should().ContainSingle()
+            .Which.SourceEventId.Should().Be(purchase);
+
+        var differentEconomics = fixture.Write(fixture.Primary, fixture.PrimaryPeriod, purchase, 120m);
+        var collide = () => fixture.Store.AppendAsync(differentEconomics);
+        await collide.Should().ThrowAsync<LedgerValidationException>("a second, different effect for the same event in one book is refused");
+    }
+
+    // Fixture D — closing Book A's period rejects new activity there without touching Book B.
+    [LedgerDatabaseFact]
+    public async Task ClosingOneBooksPeriod_DoesNotLockOrMutateTheOtherBook()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var gaapBefore = await fixture.Store.GetPeriodAsync(fixture.GaapPeriod.PeriodId);
+        var now = DateTimeOffset.UtcNow;
+        await fixture.Store.SavePeriodAsync(fixture.PrimaryPeriod with { Status = "SoftClosed", ClosedAt = now },
+            fixture.PrimaryPeriod.Version,
+            new(Guid.NewGuid(), fixture.PrimaryPeriod.PeriodId, "Open", "SoftClosed", "synthetic-controller", "Synthetic close evidence", now));
+
+        var economicEvent = Guid.NewGuid();
+        var blocked = () => fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, economicEvent, 50m));
+        await blocked.Should().ThrowAsync<LedgerValidationException>();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, economicEvent, 50m));
+
+        var gaapAfter = await fixture.Store.GetPeriodAsync(fixture.GaapPeriod.PeriodId);
+        gaapAfter!.Status.Should().Be("Open");
+        gaapAfter.ClosedAt.Should().BeNull();
+        gaapAfter.Version.Should().Be(gaapBefore!.Version, "appending a journal does not version the period, and the other book's close never touches it");
+        (await fixture.Store.GetPeriodAsync(fixture.PrimaryPeriod.PeriodId))!.Status.Should().Be("SoftClosed");
+        (await fixture.Store.GetByPeriodAsync(fixture.PrimaryPeriod.PeriodId)).Should().BeEmpty();
+    }
+
+    // Fixtures B, E and F end to end, read back after a store restart.
+    [LedgerDatabaseFact]
+    public async Task Reconciliation_AfterRestartAndPolicyRevision_ExplainsTheTenAndKeepsVersionOneAttribution()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var purchase = Guid.NewGuid();
+        var remeasurement = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, purchase, 100m));
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 100m));
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, remeasurement, 10m, Fixture.UnrealizedGain));
+
+        // An authorized synthetic policy revision applies to later postings only.
+        var revised = await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
+        var stale = () => fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 1m));
+        await stale.Should().ThrowAsync<LedgerValidationException>().WithMessage("*policy*");
+
+        var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
+        var service = new LedgerBasisReconciliationService(restarted, fixture.Tenancy);
+        var asOf = new DateTimeOffset(2026, 6, 30, 23, 59, 59, TimeSpan.Zero);
+        var first = await service.GetAsync("tenant-a", "company-a", fixture.Primary.LedgerBookId, revised.LedgerBookId, asOf);
+        var second = await service.GetAsync("tenant-a", "company-a", fixture.Primary.LedgerBookId, revised.LedgerBookId, asOf);
+
+        first.Status.Should().Be(LedgerBasisReconciliationStatusDto.Explained);
+        var investments = first.Lines.Single(line => line.AccountName == Fixture.Investments.Name);
+        investments.PrimaryBalance.Should().Be(100m);
+        investments.ComparisonBalance.Should().Be(110m);
+        investments.Difference.Should().Be(10m);
+        investments.Attributions.Should().ContainSingle().Which.EventKey.Should().Be(remeasurement.ToString("D"));
+        first.Comparison.AccountingPolicyVersion.Should().Be("synthetic-v2");
+        first.Comparison.PostedPolicies.Should().ContainSingle().Which.AccountingPolicyVersion.Should().Be("synthetic-v1");
+        first.EconomicEvents.Single(e => e.EventKey == purchase.ToString("D")).Postings.Should().HaveCount(2);
+        second.ContentHash.Should().Be(first.ContentHash, "the same retained population reproduces the same result");
+    }
+
+    [LedgerDatabaseFact]
+    public async Task Reconciliation_ForAnotherTenant_IsRefused()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var service = new LedgerBasisReconciliationService(fixture.Store, fixture.Tenancy);
+
+        var act = () => service.GetAsync("tenant-b", "company-b", fixture.Primary.LedgerBookId, fixture.Gaap.LedgerBookId, DateTimeOffset.UtcNow);
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+    }
+
+    [LedgerDatabaseFact]
+    public async Task Reconciliation_WithAnUnknownBook_IsNotFound()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var service = new LedgerBasisReconciliationService(fixture.Store, fixture.Tenancy);
+
+        var act = () => service.GetAsync("tenant-a", "company-a", fixture.Primary.LedgerBookId, Guid.NewGuid(), DateTimeOffset.UtcNow);
+
+        await act.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private static readonly DateTimeOffset Effective = new(2026, 6, 15, 0, 0, 0, TimeSpan.Zero);
+        private static readonly DateTimeOffset Formed = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        public static readonly LedgerAccount Investments = new("Assets:Investments", LedgerAccountType.Asset);
+        public static readonly LedgerAccount Cash = new("Assets:Cash", LedgerAccountType.Asset);
+        public static readonly LedgerAccount UnrealizedGain = new("Revenue:UnrealizedGain", LedgerAccountType.Revenue);
+
+        public required LedgerPostgresTestDatabase Database { get; init; }
+        public required PostgresLedgerJournalStore Store { get; init; }
+        public required IFundProfileTenancyRegistry Tenancy { get; init; }
+        public required LedgerBookRecord Primary { get; init; }
+        public required LedgerBookRecord Gaap { get; init; }
+        public required LedgerAccountingPeriod PrimaryPeriod { get; init; }
+        public required LedgerAccountingPeriod GaapPeriod { get; init; }
+        public required Guid EntityId { get; init; }
+
+        public static async Task<Fixture> CreateAsync()
+        {
+            var database = await LedgerPostgresTestDatabase.CreateAsync();
+            try
+            {
+                var entityId = Guid.NewGuid();
+                var history = new InMemoryEntityLifecycleStore();
+                var initial = EntityLifecyclePolicy.Seal(new EntityLifecycleRevisionDto("tenant-a", entityId, 1,
+                    DateTimeOffset.UtcNow, "synthetic-owner", "Evidenced fixture formation", "fixture:formation", "", "",
+                    [new(Guid.NewGuid(), Formed, null, LegalEntityLifecycleStatusDto.Active, LegalEntityLifecycleEventKindDto.Formation)]));
+                await history.AppendAsync(initial, 0);
+                var entity = new LegalEntitySummaryDto(entityId, LegalEntityTypeDto.Vehicle, "MULTIBOOK", "Synthetic multi-book entity",
+                    "US", "USD", true, Formed, null);
+                var graph = new OrganizationStructureGraphDto([], [], [], [], [], [], [entity], [], [], [], [], []);
+                var structure = Substitute.For<IFundStructureService>();
+                structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(graph);
+                var lifecycle = new LifecycleLedgerPostingAuthority(structure, history, () => null);
+                var store = new PostgresLedgerJournalStore(database.Options, new FixtureTenant(),
+                    postingAuthorities: () => [lifecycle, new OrdinaryFixtureIntercompanyAuthority()]);
+                var owners = new PostgresFundProfileTenancyRegistry(database.Options);
+                await owners.BindAsync("multibook-fixture", "tenant-a", "company-a");
+                var primary = await store.SaveLedgerBookAsync(new(Guid.NewGuid(), "multibook-fixture", entityId,
+                    FundStructureNodeKindDto.Entity, "Synthetic primary book", "USD", Formed, Formed,
+                    AccountingBasis: AccountingBasisKindDto.Primary, AccountingPolicyId: "synthetic-cost", AccountingPolicyVersion: "synthetic-v1"));
+                var gaap = await store.SaveLedgerBookAsync(new(Guid.NewGuid(), "multibook-fixture", entityId,
+                    FundStructureNodeKindDto.Entity, "Synthetic GAAP book", "USD", Formed, Formed,
+                    AccountingBasis: AccountingBasisKindDto.Gaap, AccountingPolicyId: "synthetic-fair-value", AccountingPolicyVersion: "synthetic-v1"));
+                var primaryPeriod = await store.SavePeriodAsync(new(Guid.NewGuid(), primary.LedgerBookId, 2026, 6, "June",
+                    new(2026, 6, 1), new(2026, 6, 30), "Open", Formed, null, 0), 0);
+                var gaapPeriod = await store.SavePeriodAsync(new(Guid.NewGuid(), gaap.LedgerBookId, 2026, 6, "June",
+                    new(2026, 6, 1), new(2026, 6, 30), "Open", Formed, null, 0), 0);
+                return new()
+                {
+                    Database = database,
+                    Store = store,
+                    Tenancy = owners,
+                    Primary = primary,
+                    Gaap = gaap,
+                    PrimaryPeriod = primaryPeriod,
+                    GaapPeriod = gaapPeriod,
+                    EntityId = entityId
+                };
+            }
+            catch { await database.DisposeAsync(); throw; }
+        }
+
+        /// <summary>A book-specific posting: the book is its own aggregate, so idempotency is book-scoped.</summary>
+        public LedgerJournalEntryWrite Write(LedgerBookRecord book, LedgerAccountingPeriod period, Guid sourceEvent,
+            decimal amount, LedgerAccount? credit = null)
+        {
+            var id = Guid.NewGuid();
+            var dimensions = new LedgerLineDimensionSet(EntityId: EntityId.ToString("D"), BookId: book.LedgerBookId.ToString("D"));
+            const string description = "Synthetic multi-book posting";
+            var journal = new JournalEntry(id, Effective, description,
+                [new(Guid.NewGuid(), id, Effective, Investments, amount, 0m, description, dimensions),
+                 new(Guid.NewGuid(), id, Effective, credit ?? Cash, 0m, amount, description, dimensions)],
+                new JournalEntryMetadata
+                {
+                    EffectiveDate = new(2026, 6, 15),
+                    IdempotencyKey = $"multibook:{book.LedgerBookId:D}:{sourceEvent:D}"
+                });
+            return new(journal, book.LedgerBookId, period.PeriodId, AccountingBasis: book.AccountingBasis,
+                AccountingPolicyId: book.AccountingPolicyId, AccountingPolicyVersion: "synthetic-v1",
+                SourceEventId: sourceEvent, LedgerBookId: book.LedgerBookId);
+        }
+
+        public ValueTask DisposeAsync() => Database.DisposeAsync();
+    }
+
+    private sealed class FixtureTenant : IFundScopeTenantAccessor { public string ResolveCallerTenant() => "tenant-a"; }
+
+    private sealed class OrdinaryFixtureIntercompanyAuthority : ILedgerPostingAuthority
+    {
+        public string ControlName => "intercompany";
+
+        public Task<IAsyncDisposable> AcquireAsync(IReadOnlyList<LedgerPostingAuthorityContext> contexts, CancellationToken ct = default)
+        {
+            foreach (var context in contexts)
+                context.Decisions.Add(new(ControlName, "ordinary-synthetic-fixture", true,
+                    "This multi-book fixture contains no intercompany accounts."));
+            return Task.FromResult<IAsyncDisposable>(EmptyLedgerAuthorityLease.Instance);
+        }
+    }
+}

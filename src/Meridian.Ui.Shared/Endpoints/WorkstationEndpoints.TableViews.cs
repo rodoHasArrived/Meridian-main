@@ -211,7 +211,7 @@ public static partial class WorkstationEndpoints
             "accounting-payment-intents");
         Add([UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending,
                 UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance],
-            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "accounting-statement-schedules",
+            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "margin-stress-results", "margin-stress-positions", "accounting-statement-schedules",
             "cash-transfer-positions", "cash-transfer-items", "cash-transfer-account-coverage",
             "accounting-external-gl-providers", "accounting-external-gl-mappings", "accounting-external-gl-reconciliation",
             "accounting-approval-workflows", "accounting-break-audit-differences", "close-checklist-history",

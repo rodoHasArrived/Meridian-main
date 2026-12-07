@@ -13,7 +13,7 @@ namespace Meridian.Storage.Ledger;
 /// <summary>
 /// Persists scoped accounting configuration workspaces in PostgreSQL.
 /// </summary>
-public sealed class PostgresAccountingConfigurationStore : IAccountingConfigurationStore, IAccountingActionAuditStore, IAccountingAuditChainVerifier
+public sealed partial class PostgresAccountingConfigurationStore : IAccountingConfigurationStore, IAccountingActionAuditStore, IAccountingAuditChainVerifier, IAccountingConfigurationRevisionStore
 {
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     private readonly LedgerJournalStoreOptions _options;

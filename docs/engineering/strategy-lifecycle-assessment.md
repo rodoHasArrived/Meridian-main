@@ -1,6 +1,6 @@
 # Investment strategy lifecycle assessment
 
-Reviewed source baseline `51ad64246082f902b5ee4f5bfa3e0a730eba6280`. This assessment distinguishes code inspection, existing test specifications, and the selected change's executed validation. The pull request records execution results. No production account evidence was used.
+Reviewed source baseline `51ad64246082f902b5ee4f5bfa3e0a730eba6280`; later sections name their own baseline. This assessment distinguishes code inspection, existing test specifications, and the selected change's executed validation. The pull request records execution results. No production account evidence was used.
 
 ## Lifecycle and authority
 
@@ -10,7 +10,7 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 |---|---|---|
 | 1. Assess the opportunity | Economic thesis, universe, horizon and benchmark → intended research question | A general retained thesis-to-variant relationship was unverified. Capture the rationale before testing. |
 | 2. Define rules | Code, Designer or script inputs → source-revision-bound artifact | Strategy authoring and artifact registry implemented. Domain-specific route equivalence requires fixtures. |
-| 3. Prepare research | Dataset references, source mix, symbols and realism → run inputs and evidence | Covered Call Studio has a bounded governed evidence loop. Universal point-in-time eligibility across providers remains unverified. |
+| 3. Prepare research | Dataset references, source mix, symbols and realism → run inputs and evidence | Covered Call Studio has a bounded governed evidence loop. For a Strategy Builder definition, a comparison across stored data sources can be retained per revision and is read by the readiness review (see [Strategy builder research evidence](strategy-builder-research-evidence.md)). Universal point-in-time eligibility across providers remains unverified. |
 | 4. Simulate history | Eligible data, artifact, capital and effective parameters → backtest run and retained metrics | Backtesting engine, Strategy run library and API implemented. Summary-only engines can lack fill or ledger detail. |
 | 5. Assess robustness | Windows, parameters, retained runs → walk-forward evidence and comparison rows | Walk-forward service and promotion tests exist. Mixed engines and source hashes require disclosure. A different return does not identify its cause. |
 | 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. A shared multi-strategy budget preview with reservations was unverified. |
@@ -23,8 +23,8 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 | 13. Execute and reconcile | Account-bound order, external acknowledgments and fills → OMS status, durable fill posting and reconciliation exceptions | BrokerageExecutionReconciliationService and LedgerPostingConsumer implement distinct steps. An unknown broker outcome remains unresolved. |
 | 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. |
 | 15. Evaluate performance | Run metrics, symbol attribution, position, ledger coverage and two chosen runs → financial comparison | StrategyRunReadService and StrategyRunComparisonService feed workstation APIs. Baseline diff substitutes zero for missing return and P&L. Run attribution uses retained metrics. Reconciled performance needs ledger evidence. A paper or live run can be read beside its parent backtest per weekday (see [Comparing a deployed run with its research](#comparing-a-deployed-run-with-its-research)); that comparison uses retained figures and is not reconciled performance. |
-| 16. Adapt | Changed rules, parameters or universe → new artifact ID and candidate evaluation | Artifact diff and authorization tests exist. Reassessment ownership, economic-thesis revision, controlled handover and schedule-sensitive replacement need further validation. |
-| 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. Before sending pause or stop, the operator can read what the command leaves in place (see [Previewing a pause or stop](#previewing-a-pause-or-stop)). Cancelling the remaining orders, closing positions and revoking authorization remain separate commands. |
+| 16. Adapt | Changed rules, parameters or universe → new artifact ID and candidate evaluation | Artifact diff and authorization tests exist. A reviewer can list which retained evidence and approvals name the earlier version and which the revision does not have (see [What a revised version must earn again](#what-a-revised-version-must-earn-again)). Reassessment ownership, economic-thesis revision, controlled handover and schedule-sensitive replacement need further validation. |
+| 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. Before sending pause or stop, the operator can read what the command leaves in place (see [Previewing a pause or stop](#previewing-a-pause-or-stop)). The reading includes the run's orders held for risk approval, which never reach the order book. Cancelling the remaining orders, closing positions and revoking authorization remain separate commands. |
 
 Primary evidence by repository path:
 
@@ -143,10 +143,11 @@ Reviewed source baseline `b50e6d0f`. `GET /api/strategies/{strategyId}/intervent
 |---|---|---|
 | Lifecycle state and whether the command is accepted | `StrategyLifecycleManager` registration and the same transition rule the command applies; the run is read from the run repository, as a command reads it | 404 when the strategy is not registered |
 | Open orders of the current run | `IOrderManager.GetOpenOrders()`, matched on the run identifier. Orders naming the strategy under another run are counted separately. Orders held for risk approval have not reached the order book and are not counted or listed | `unavailable`, counts null |
+| Orders of the current run held for risk approval | `RiskEscalationQueueService.GetUnresolved()`: entries waiting for a decision, or approved and not yet sent, that carry the run identifier. They are reported apart from the order book, with how many are in each state. An order escalated more than once is counted once, and one whose approved release is in progress is counted as being sent, which a stop can no longer withdraw. An entry recorded under the strategy identifier because its order named no run is counted as another run's, not this one's | `unavailable`, counts null, when the host has no approval queue or it cannot be read. Unknown is not empty |
 | Open positions of the current run | The paper session a governed paper run opened for itself. Otherwise the book the engine registered for the run, which is the account book and can hold positions from other activity; the response says so. Quantities are exact, so a fractional holding is a position | `unavailable`, count null. Unknown is not flat |
 | Live authorization | `StrategyLiveAuthorizationService` for a live run | `unavailable`; `not-applicable` for a run that is not live |
 
-The response lists what the command will and will not do. What an engine session guarantees is stated only while one is bound to the strategy. With a session, pausing stops the engine passing market events to the strategy, and fills for orders already sent are still applied; stopping closes the run to new orders and attempts to withdraw the run's orders waiting for risk approval. Without a session the manager calls the strategy's own pause or stop, and the preview says it cannot vouch for more. Pausing never withdraws orders waiting for risk approval. Neither command cancels an open order, closes a position, creates a liquidation order or withdraws a live authorization.
+The response lists what the command will and will not do. What an engine session guarantees is stated only while one is bound to the strategy. With a session, pausing stops the engine passing market events to the strategy, and fills for orders already sent are still applied; stopping closes the run to new orders and attempts to withdraw the run's orders waiting for risk approval. Without a session the manager calls the strategy's own pause or stop, and the preview says it cannot vouch for more. Pausing never withdraws orders waiting for risk approval, so an approval given during a pause may still send one. A stop withdraws the held orders the engine session itself recorded; one held before the host last restarted, or submitted outside the session, is not in that set and stays in the queue, and the stop effect says so. Held-order rows follow the rule of the approval queue's own listing, `GET /api/risk/escalations`: `ManageOrders`, and `ManageOrders` on the order's fund account unless the caller is an administrator. A caller without it sees counts. The row carries no approval identifier, because that identifier releases the order. Neither command cancels an open order, closes a position, creates a liquidation order or withdraws a live authorization.
 
 A stop is reported as accepted whenever an engine session is bound, because the manager accepts it before consulting the transition rule; that is how an activating run can be stopped. A pause, and a stop with no session, follow the transition rule.
 
@@ -183,7 +184,47 @@ Limits a reader should keep in mind:
 - Starting capital is taken from each result. A paper run on a shared account has no run allocation, so turnover as a fraction of capital describes the account.
 - The fills-per-day measure counts fills, not orders; a partially filled order counts once per fill on both sides.
 
-## Remaining priorities after these two changes
+## What a revised version must earn again
+
+Reviewed source baseline `7d7b11ab`. `GET /api/workstation/runs/{runId}/revision-assessment[?againstRunId=]` takes the same two versions as the strategy version comparison: the version a run retained, and either the current saved design or another run's version. It needs `ViewStrategies` or `ManageStrategies` in the run's tenant and company. The browser shows it under the version comparison on the Strategy screen. It writes nothing.
+
+The version comparison says which governed inputs changed and that an approval of one version does not cover the other. It did not say what the earlier version had accumulated. This reading lists it, per kind:
+
+| Kind | A record belongs to a version when | Source |
+|---|---|---|
+| Backtest | a backtest run with a retained result carries the version's artifact identifier | run store |
+| Out-of-sample evidence | a run carrying the identifier has walk-forward evidence recorded on it | run store |
+| Paper approval, live approval | an approved promotion record carries the identifier; a record from before approvals carried one follows its source run | promotion history |
+| Paper run | a paper run carries the identifier | run store |
+| Live authorization | an approved promotion record with a grant carries the identifier; its present state is read from `StrategyLiveAuthorizationService` | promotion history and authorization service |
+
+Each kind has one standing: `same-version` (both sides are one version), `same-inputs-resaved` (the governed inputs match but the design was saved again after the run, so the promotion review asks for a new backtest), `to-produce-again` (retained for the run's version and not for the other), `held-by-both`, `held-by-target-only`, `not-held`, or `unavailable` when an approval kind cannot be established. Counts are complete; at most ten records per side are listed, newest first.
+
+What the reading does and does not establish:
+
+- Identity is the artifact identifier and nothing else. A strategy name or version label is not used. Runs of the strategy that retained no version are counted for neither side and reported as a number, as are runs of a third version.
+- Only runs visible to the caller's scope are read. An approval is read only through a source run that retained the caller's own tenant and company, as the promotion history is. An approval decided on a run that names no tenant, on a run that is no longer retained, or with no version on either is counted as unassigned and not listed; while any is unassigned, an approval kind with nothing assigned reads `unavailable`, not `not-held`. An approval whose source run belongs to another tenant or company is not counted at all.
+- Holding a record is not passing a check. A version with a backtest on record can still fail the promotion thresholds. The promotion review decides.
+- A rejection is not listed. It is a decision about a run, not something the version holds.
+- When the governed inputs match but the saved design was saved again after the run, the standing is `same-inputs-resaved`, not `same-version`: promotion pins the saved revision, so the records name the earlier one.
+- The current saved design is read under the run's own cost and fill assumptions. A backtest of it under other assumptions is a different version and is not counted for it; the reading says so.
+- A live authorization's state is read at the time of the request. Without the authorization service the grant is listed with its state unread. When its revocation or version record cannot be read, the grant is listed with its state unverified; an unreadable record is never taken as no revocation.
+- Nothing is invalidated, revoked or carried over by this reading. The existing checks do that: promotion refuses a changed design, and a live authorization blocks when the run's version differs from the one approved.
+
+## Remaining priorities
+
+1. **Next: act on the preview's lists.** A run-scoped cancel with per-order outcomes, and a run-scoped withdrawal of held orders for a pause or for entries from before a restart. Both change orders, so they need an authority for a run-scoped cancel (the order manager ignores the authority on a single cancel today) and a retained outcome per order.
+2. **Next: decision price on order intents**, so implementation shortfall can include the delay between a strategy's decision and dispatch. The order request is hashed into the journal event identifier and the approval fingerprint, so the field has to be added without changing those hashes.
+3. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research. Today the builder's readiness review and the governed lane's promotion evidence are separate.
+4. **Later: bounds from research.** Derive the paper comparison's ranges from the backtest's own period-to-period variation. Research runs retain totals only, so this needs a retained per-period series first.
+5. **Later: trial ledger.** Count every study run on a builder definition. The study routes take a posted definition with no identifier and are declared non-mutating, so this changes their contract.
+6. **Later: WPF.** The preview, the research comparison, the revision assessment and the builder evidence panel have no desktop consumer.
+
+## Remaining priorities after the pause/stop preview and research comparison (superseded)
+
+The list below is kept as written for that change. Item 1 is addressed by [What a revised version must earn again](#what-a-revised-version-must-earn-again); the read half of item 2 by the held-order reading above.
+
+
 
 1. **Next: revision assessment.** `StrategyVersionDiffService` lists what changed between two versions and whether an approval can be reused. It does not yet list which retained evidence and approvals belong to the earlier version (walk-forward evidence, paper review, live authorization) and therefore have to be produced again.
 2. **Next: intervention follow-through.** The preview names the orders a stop leaves open, and cannot list the run's orders waiting for risk approval because the order manager exposes them only through the escalation queue. A run-scoped read of that queue would close the gap. A run-scoped cancel, with per-order outcomes, would let the operator act on that list from the same place; today cancellation is per order or the whole book.

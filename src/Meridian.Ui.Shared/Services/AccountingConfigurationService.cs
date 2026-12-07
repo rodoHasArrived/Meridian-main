@@ -25,6 +25,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
     private readonly IAccountingActionAuditStore _auditStore;
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly IAccountingAuditPendingMarkerStore? _pendingAuditMarkers;
+    private readonly IAccountingConfigurationRevisionStore? _revisionStore;
 
     /// <summary>
     /// Serializes a whole audited mutation: recover, declare the marker, save, append, clear.
@@ -51,16 +52,22 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
     /// absent, the historical save-then-audit ordering applies and an append that fails after the
     /// mutation commits leaves the chain silently short of that mutation.
     /// </param>
+    /// <param name="revisionStore">
+    /// Retains each activated configuration as an immutable revision. When absent, activation keeps
+    /// its historical behavior and no revision history or impact baseline exists.
+    /// </param>
     public AccountingConfigurationService(
         IAccountingConfigurationStore store,
         IAccountingActionAuditStore auditStore,
         ILedgerBookService? ledgerBookService = null,
-        IAccountingAuditPendingMarkerStore? pendingAuditMarkers = null)
+        IAccountingAuditPendingMarkerStore? pendingAuditMarkers = null,
+        IAccountingConfigurationRevisionStore? revisionStore = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _auditStore = auditStore ?? throw new ArgumentNullException(nameof(auditStore));
         _ledgerBookService = ledgerBookService;
         _pendingAuditMarkers = pendingAuditMarkers;
+        _revisionStore = revisionStore;
     }
 
     /// <summary>
@@ -623,6 +630,17 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
         var workspace = await LoadWorkspaceAsync(NormalizeFundProfileId(request.FundProfileId), request.LedgerBookId, ct, request.TenantId, request.CompanyId).ConfigureAwait(false);
+        return DryRunAgainst(workspace, request);
+    }
+
+    /// <summary>
+    /// Evaluates a source event against the supplied configuration content. Pure: reads nothing,
+    /// writes nothing, so a retained revision and the current workspace evaluate identically.
+    /// </summary>
+    private static RuleDryRunResultDto DryRunAgainst(
+        AccountingConfigurationWorkspaceDto workspace,
+        RuleDryRunRequestDto request)
+    {
         var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
         var templateById = workspace.JournalTemplates
             .Where(static item => !item.IsArchived)
@@ -921,6 +939,11 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             // attributed to the mutation that actually caused it rather than to this one.
             await RecoverPendingAuditCoreAsync(ct).ConfigureAwait(false);
 
+            // Retain the active configuration this mutation is about to supersede, if its
+            // activation did not already retain it. Read before the marker and the save, so it is
+            // the active content and a failure here leaves the audited pair untouched.
+            await RetainSupersededActiveRevisionAsync(finalWorkspace, ct).ConfigureAwait(false);
+
             var auditEvent = new AccountingActionAuditEventDto(
                 Guid.NewGuid(),
                 DateTimeOffset.UtcNow,
@@ -998,6 +1021,11 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             if (_pendingAuditMarkers is not null)
             {
                 await _pendingAuditMarkers.ClearAsync(auditEvent.AuditEventId, ct).ConfigureAwait(false);
+            }
+
+            if (finalWorkspace.Status == AccountingConfigurationStatusDto.Active)
+            {
+                await RetainActivatedRevisionAsync(finalWorkspace, ct).ConfigureAwait(false);
             }
         }
         finally

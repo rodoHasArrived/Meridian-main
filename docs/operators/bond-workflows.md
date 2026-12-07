@@ -34,6 +34,7 @@ posting a journal or executing a payment.
 | Read/retain collection evidence | `GET /bond-monitoring`, `POST /bond-monitoring` |
 | Calculate/read retained risk | `POST /bond-risk`, `GET /bond-risk/{runId}` |
 | Save/read a comparison | `POST /bond-comparisons`, `GET /bond-comparisons/{runId}` |
+| Analyze/list/read/compare asset-liability runs | `POST /asset-liability`, `GET /asset-liability`, `GET /asset-liability/{runId}`, `GET /asset-liability/{runId}/compare/{otherRunId}` |
 | Explain period performance | `POST /bond-performance` |
 | Import reviewed performance transactions | `POST /bond-performance/transactions/import` |
 | Preview/revalidate lot income | `POST /bond-accounting/preview`, `POST /bond-accounting/prepare` |
@@ -330,6 +331,45 @@ and `documentId` through the transactions-import command. Caller amounts/complet
 command cannot replace source bytes. Corrections advance the source revision without moving its
 window. Current review/hash, accepted batches, canonical bond identity and active payment IDs are
 rechecked. Conflicting sources, revoked evidence and changed batches require correction/review.
+
+## Compare assets with liabilities
+
+**Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
+accepted bond holdings with a liability profile you supply. Methodology `alm-analysis-v1`:
+
+- **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
+  `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
+  unavailable, `basis` `Contractual` or `Projected`, `category`). Projected flows require stated
+  assumptions; Meridian does not generate mortality, lapse, benefit or withdrawal assumptions and treats
+  external actuarial projections as analysis inputs, never confirmed obligations. Do not re-enter
+  financing liabilities that another Meridian service already owns unless you intend to analyze them
+  here; the analysis does not deduplicate against direct-lending or financing records.
+- **Funding ladder.** Per currency, settled opening cash (one sourced row per currency with an
+  optional `minimumReserve`) plus scheduled asset receipts minus liability payments, in monthly,
+  quarterly or annual buckets. The first and largest shortfall are reported even when later receipts
+  restore liquidity. Floating coupons projected from curves are shown as forecast receipts. Calls,
+  puts and prepayments are not assumed and receipts are not reinvested. Currencies are never netted or
+  converted. An unavailable payment makes every later closing balance unavailable.
+- **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
+  Discount curve version (rejected when recorded after the knowledge cutoff or dated after the
+  analysis start) or a stated flat annual-effective rate with currency and label. Asset yields are never
+  substituted. Asset value, DV01 and scenarios come from the shared bond risk model.
+- **Surplus and sensitivity.** Surplus, funding ratio, DV01, effective duration, leverage-adjusted
+  duration gap and a first-order surplus change (labelled an approximation) per currency. Parallel
+  up/down and steepening rows are full revaluations of both sides with the bond model's continuously
+  compounded zero-rate shift. These are economic measures, not book values, recognized liabilities,
+  statutory surplus or regulatory capital.
+- **Immunization checks.** Present-value coverage, dollar-duration match within a tolerance, surplus
+  under each scenario, every interim payment funded, no embedded asset optionality and contractual
+  liability amounts. Meeting every check does not eliminate credit, reinvestment, liquidity, basis or
+  assumption risk.
+
+Each run is retained under its run ID with its request; retrying the same inputs returns the retained
+result and different inputs under the same ID are refused. Revise a liability projection as a new run:
+earlier runs keep their original projection. The comparison route reports which inputs changed
+(holdings, profile, discount basis, economic date) and per-currency measure differences without
+quantitative attribution. Nothing in this workflow trades, transfers cash, posts journals or changes
+mandates or limits.
 
 ## Adopt US GAAP income and coupon policies
 

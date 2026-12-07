@@ -79,3 +79,116 @@ export interface LoanPortfolioCurrencyTotals {
   totalAvailableToDraw: number | null;
   totalCollateralValue: number | null;
 }
+
+/**
+ * Mirrors `LoanObligationFulfillmentDto` in
+ * `src/Meridian.Contracts/DirectLending/LoanObligationFulfillmentDtos.cs`: a read-only view of a
+ * loan's projected obligations beside the retained receipts attributed to them. An expected
+ * amount is never received cash, and none of these figures is a posted accounting balance.
+ */
+export type LoanObligationViewStatus = "Current" | "Partial" | "Unavailable" | (string & {});
+export type LoanObligationFulfillmentStatus = "Unfulfilled" | "Partial" | "Fulfilled" | "NothingDue" | (string & {});
+export type LoanObligationTimingStatus = "Upcoming" | "DueToday" | "PastDue" | (string & {});
+
+export interface LoanObligationProjectionBasis {
+  projectionRunId: string;
+  loanTermsVersion: number;
+  termsHash: string;
+  engineVersion: string;
+  projectionAsOf: string;
+  generatedAt: string;
+}
+
+export interface LoanObligationReceiptSlice {
+  cashTransactionId: string;
+  paymentAllocationId?: string | null;
+  settlementDate: string;
+  amount: number;
+  source: "Receipt" | "HeldCashApplication" | (string & {});
+  externalRef?: string | null;
+}
+
+export interface LoanObligation {
+  projectedCashFlowId: string;
+  flowSequenceNumber: number;
+  flowType: string;
+  component: string;
+  dueDate: string;
+  accrualStartDate?: string | null;
+  accrualEndDate?: string | null;
+  currency: string;
+  expectedAmount: number;
+  attributedAmount: number;
+  outstandingAmount: number;
+  fulfillmentStatus: LoanObligationFulfillmentStatus;
+  timingStatus: LoanObligationTimingStatus;
+  daysPastDue: number;
+  daysLate?: number | null;
+  annualRate?: number | null;
+  principalBasis?: number | null;
+  priorExpectedAmount?: number | null;
+  receipts: LoanObligationReceiptSlice[];
+}
+
+export interface LoanObligationRetired {
+  projectedCashFlowId: string;
+  projectionRunId: string;
+  flowType: string;
+  dueDate: string;
+  currency: string;
+  expectedAmount: number;
+}
+
+export interface LoanObligationUnattributedReceipt {
+  cashTransactionId: string;
+  paymentAllocationId?: string | null;
+  component?: string | null;
+  settlementDate: string;
+  currency: string;
+  amount: number;
+  reason: string;
+  detail: string;
+  externalRef?: string | null;
+}
+
+export interface LoanObligationComponentTotal {
+  component: string;
+  currency: string;
+  obligationCount: number;
+  expectedAmount: number;
+  attributedAmount: number;
+  outstandingAmount: number;
+  pastDueOutstandingAmount: number;
+  excessAmount: number;
+}
+
+export interface LoanObligationReconciliationContext {
+  reconciliationRunId: string;
+  projectionRunId?: string | null;
+  asOfDate?: string | null;
+  status: string;
+  requestedAt: string;
+  matchedCount: number;
+  unmatchedCount: number;
+  openExceptionCount: number;
+  usesCurrentProjection: boolean;
+}
+
+export interface LoanObligationFulfillment {
+  loanId: string;
+  facilityName?: string | null;
+  asOf: string;
+  horizonDays: number;
+  status: LoanObligationViewStatus;
+  statusDetail: string;
+  attributionMethod: string;
+  basis?: LoanObligationProjectionBasis | null;
+  priorBasis?: LoanObligationProjectionBasis | null;
+  obligations: LoanObligation[];
+  retiredObligations: LoanObligationRetired[];
+  unattributedReceipts: LoanObligationUnattributedReceipt[];
+  totals: LoanObligationComponentTotal[];
+  reconciliation?: LoanObligationReconciliationContext | null;
+  warnings: string[];
+  generatedAt: string;
+}

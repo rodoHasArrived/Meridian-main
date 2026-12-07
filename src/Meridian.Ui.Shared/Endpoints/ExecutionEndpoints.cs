@@ -473,6 +473,19 @@ public static partial class ExecutionEndpoints
         .Produces<OrderGatewayCapabilities>(200)
         .Produces(503);
 
+        group.MapGet("/order-terms", (HttpContext context) =>
+        {
+            var gateway = context.RequestServices.GetService<IOrderGateway>();
+            if (gateway is null)
+                return Results.Problem("No execution gateway is configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            return Results.Json(
+                ExecutionOrderTermsDto.From(gateway, context.RequestServices.GetService<IExecutionGateway>()), jsonOptions);
+        })
+        .WithName("GetExecutionOrderTerms").RequirePermission(UserPermission.ViewTrades)
+        .Produces<ExecutionOrderTermsDto>(200)
+        .Produces(503);
+
         MapExecutionAuditEndpoints(group, jsonOptions);
         MapExecutionCancelIncidentEndpoints(group, jsonOptions);
 

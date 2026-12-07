@@ -10,7 +10,8 @@ import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import hostPortfolio from "@/test/fixtures/loan-portfolio.host.json";
 
 vi.mock("@/lib/api/direct-lending.api", () => ({
-  getLoanPortfolioSummary: vi.fn()
+  getLoanPortfolioSummary: vi.fn(),
+  getLoanObligations: vi.fn()
 }));
 
 const api = vi.mocked(directLendingApi);

@@ -30,6 +30,29 @@ public static class BondWorkflowPricing
         }
     }
 
+    /// <summary>Issue code reported when a solved yield has no decimal representation.</summary>
+    public const string YieldUnrepresentableIssue = "YieldUnrepresentable";
+
+    /// <summary>
+    /// Converts a solved continuously-compounded rate into the annual effective yield
+    /// <c>exp(r) - 1</c>. Returns <see langword="false"/> when the result is not finite or lies
+    /// outside the decimal range (a deep discount days from maturity solves to r ≈ 126, whose
+    /// effective yield is ≈ 5e54): that one yield is unavailable, and a caller must report it as
+    /// such rather than let the cast throw and refuse every other figure of the calculation.
+    /// </summary>
+    public static bool TryEffectiveAnnualYield(decimal continuousRate, out decimal effectiveYield)
+    {
+        var effective = Math.Exp((double)continuousRate) - 1d;
+        if (double.IsFinite(effective) && effective < (double)decimal.MaxValue && effective > (double)decimal.MinValue)
+        {
+            effectiveYield = (decimal)effective;
+            return true;
+        }
+
+        effectiveYield = 0m;
+        return false;
+    }
+
     public static BondWorkflowRisk Risk(IReadOnlyList<BondWorkflowDiscountedFlow> flows, decimal continuousSpread = 0m)
     {
         var value = PresentValue(flows, continuousSpread);

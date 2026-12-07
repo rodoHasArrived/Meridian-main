@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Select } from "@/components/ui/select";
 import { apiGetJson } from "@/lib/api";
 import { workstationRunStrategyVersionDiffEndpoint } from "@/lib/workstation-endpoints";
+import { StrategyRevisionAssessmentPanel } from "./strategy-screen.revision-assessment";
 
 export type StrategyVersionChangeCategory =
   | "Parameters" | "Universe" | "DecisionRules" | "CostAssumptions" | "RiskLimits" | "DataDependency";
@@ -128,6 +129,7 @@ export function StrategyVersionDiffPanel({ runId, otherRuns = [] }: { runId: str
               ))}
             </ul>
           ) : null}
+          {diff.status === "compared" ? <StrategyRevisionAssessmentPanel runId={runId} againstRunId={againstRunId || null} /> : null}
         </>}
     </section>
   );

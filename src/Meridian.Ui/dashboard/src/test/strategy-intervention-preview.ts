@@ -37,6 +37,17 @@ export function buildStrategyInterventionPreview(overrides: Partial<StrategyInte
       { code: "paper-completion-needs-no-working-orders", applies: "blocks", text: "A paper run is not recorded as completed while it has working orders. Cancel them first." }
     ],
     warnings: [],
+    approvalQueue: {
+      state: "observed-empty",
+      count: 0,
+      awaitingDecisionCount: 0,
+      approvedNotSentCount: 0,
+      beingSentCount: 0,
+      withheldCount: 0,
+      otherRunCount: 0,
+      orders: [],
+      detail: "The approval queue holds no order for this run."
+    },
     ...overrides
   };
 }

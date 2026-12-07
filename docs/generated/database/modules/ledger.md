@@ -2,9 +2,9 @@
 
 # `ledger` schema
 
-- Relations: 75
-- Functions/procedures: 41
-- Triggers: 86
+- Relations: 76
+- Functions/procedures: 42
+- Triggers: 87
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -81,6 +81,17 @@ erDiagram
         text configuration_scope_id PK,FK
         text tenant_id PK,FK
         text company_id PK,FK
+    }
+    ledger_accounting_configuration_revisions {
+        text tenant_id PK
+        text company_id PK
+        text fund_profile_id PK
+        text configuration_scope_id PK
+        text configuration_version PK
+        text content_digest
+        timestamp_with_time_zone activated_at_utc
+        timestamp_with_time_zone retained_at_utc
+        jsonb revision_payload
     }
     ledger_accounting_configuration_rule_test_cases {
         text fund_profile_id PK,FK
@@ -1026,6 +1037,7 @@ erDiagram
 | `accounting_configuration_chart_nodes` | table | 14 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id`, `node_id` | 1 | 3 | - |
 | `accounting_configuration_journal_templates` | table | 10 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id`, `template_id` | 1 | 1 | - |
 | `accounting_configuration_posting_rules` | table | 12 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id`, `rule_id` | 1 | 3 | - |
+| `accounting_configuration_revisions` | table | 9 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id`, `configuration_version` | 0 | 1 | - |
 | `accounting_configuration_rule_test_cases` | table | 7 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id`, `test_case_id` | 1 | 2 | - |
 | `accounting_configuration_workspaces` | table | 9 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id` | 0 | 1 | - |
 | `accounting_periods` | table | 14 | `period_id` | 1 | 8 | - |

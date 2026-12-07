@@ -184,7 +184,10 @@ public sealed class MarginControlCenterReadService(
             .Select(group => BuildPositionContribution(
                 group.Key,
                 group.Sum(static record => record.Quantity),
-                group.Sum(static record => record.CashAmount),
+                // A row without a reported value is valued at quantity x price, as the shadow
+                // requirement does; a row with neither stays zero and the stress model treats it as unvalued.
+                group.Sum(static record => record.CashAmount != 0m ? record.CashAmount : record.Quantity * record.Price),
+                ResolvePositionCurrency(group),
                 snapshot.MarginRegime,
                 borrowPositions.FirstOrDefault(position => string.Equals(position.Symbol, group.Key, StringComparison.OrdinalIgnoreCase)),
                 taxLots.Count(lot => string.Equals(lot.Symbol, group.Key, StringComparison.OrdinalIgnoreCase)),
@@ -272,6 +275,7 @@ public sealed class MarginControlCenterReadService(
         string symbol,
         decimal quantity,
         decimal marketValue,
+        string? currency,
         BrokerageMarginRegime regime,
         BrokerageBorrowPositionSnapshotDto? borrow,
         int taxLotCount,
@@ -296,7 +300,24 @@ public sealed class MarginControlCenterReadService(
             TaxLotCount: taxLotCount,
             OptionLifecycleEventCount: optionCount,
             SecurityId: null,
-            SecurityMasterSource: "ProviderStatementSymbolUnresolved");
+            SecurityMasterSource: "ProviderStatementSymbolUnresolved",
+            Currency: currency);
+    }
+
+    private static string? ResolvePositionCurrency(IEnumerable<StatementCanonicalRecord> records)
+    {
+        var currencies = records
+            .Select(static record => record.Currency?.Trim().ToUpperInvariant())
+            .Where(static currency => !string.IsNullOrEmpty(currency))
+            .Distinct(StringComparer.Ordinal)
+            .Take(2)
+            .ToArray();
+        return currencies.Length switch
+        {
+            0 => null,
+            1 => currencies[0],
+            _ => MarginPositionCurrencies.Mixed
+        };
     }
 
     private static string ResolveRiskLevel(

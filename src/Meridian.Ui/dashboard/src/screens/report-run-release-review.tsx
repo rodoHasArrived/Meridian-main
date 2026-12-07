@@ -10,6 +10,7 @@ import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { redactReportingCredentialText } from "@/lib/reporting-link-safety";
 import type { ReportRunReview } from "@/lib/report-run-review-api";
 import type { GovernedReportingRun } from "@/types/reporting-governance";
+import { describeApprovedMateriality } from "@/lib/report-run-review-api";
 
 export type ReportRunReleaseResult =
   | { kind: "recorded"; message: string }
@@ -63,11 +64,19 @@ export function buildReleaseConsequenceFields(
     { label: "Approved by", value: run.approval?.authority.actorId ?? "Not approved", kind: "text" },
     {
       label: "Approval note",
-      value: run.approval?.decisionNote ? redactReportingCredentialText(run.approval.decisionNote) : "None retained",
+      value: run.approval ? redactReportingCredentialText(run.approval.operatorNote ?? run.approval.decisionNote) || "None retained" : "None retained",
       kind: "text"
     },
     {
-      label: "Material line changes",
+      label: "Approved review evidence",
+      value: !run.approval ? "Not approved"
+        : !run.approval.reviewEvidence ? "No review evidence bound to the approval"
+        : `Version ${run.approval.reviewEvidence.reviewedVersion} · ${describeApprovedMateriality(run.approval.reviewEvidence.materialityOutcome)}`,
+      kind: "text"
+    },
+    ...(run.approval?.reviewEvidence ? [{ label: "Approved review ID", value: run.approval.reviewEvidence.reviewId, kind: "id" } satisfies DetailField] : []),
+    {
+      label: "Material line changes now",
       value: !review ? "Review evidence not loaded"
         : review.materialChangeCount === null ? "Not assessed" : String(review.materialChangeCount),
       kind: review && review.materialChangeCount !== null ? "number" : "text"

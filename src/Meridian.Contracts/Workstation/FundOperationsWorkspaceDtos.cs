@@ -183,7 +183,8 @@ public sealed record PortfolioReportingCutDto(
     decimal UnrealizedPnl,
     decimal TotalPnl,
     decimal ShadowNav,
-    decimal ShadowNavVariance,
+    /// <summary>Shadow NAV less the compared NAV; <see langword="null"/> when no comparison NAV was retained.</summary>
+    decimal? ShadowNavVariance,
     int SourceCount,
     IReadOnlyList<string> Tags,
     DateTimeOffset AsOf,
@@ -348,7 +349,8 @@ public sealed record CrossFundReportingConsolidationDto(
     decimal PendingSettlement,
     decimal TotalPnl,
     decimal ShadowNav,
-    decimal ShadowNavVariance,
+    /// <summary>Shadow NAV less the compared NAV; <see langword="null"/> when no comparison NAV was retained.</summary>
+    decimal? ShadowNavVariance,
     int SourceCount,
     DateTimeOffset AsOf,
     string Route,

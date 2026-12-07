@@ -436,8 +436,12 @@ public sealed partial class ReportPackRunReadService
             }
 
             var shadowNav = SumSources(sources, PortfolioLineMetric.ShadowNav);
-            var reportedNav = SumSources(sources, PortfolioLineMetric.ReportedNav);
-            var shadowNavVariance = reportedNav == 0m ? 0m : shadowNav - reportedNav;
+            // A variance needs both sides. With no retained reported-NAV line the variance is
+            // unavailable, not zero: reporting 0 would read as "shadow NAV reconciles" for a cut
+            // nobody reconciled. A reported NAV that is genuinely zero is still compared.
+            decimal? shadowNavVariance = sources.Any(static source => source.Metric == PortfolioLineMetric.ReportedNav)
+                ? shadowNav - SumSources(sources, PortfolioLineMetric.ReportedNav)
+                : null;
             var asOf = records.Max(static record => record.UpdatedAt);
             var evidenceRoute = sources
                 .Select(static source => source.Line.FinancialRecordHref)
@@ -548,7 +552,11 @@ public sealed partial class ReportPackRunReadService
                 PendingSettlement: portfolioCuts.Sum(static cut => cut.PendingSettlement),
                 TotalPnl: portfolioCuts.Sum(static cut => cut.TotalPnl),
                 ShadowNav: portfolioCuts.Sum(static cut => cut.ShadowNav),
-                ShadowNavVariance: portfolioCuts.Sum(static cut => cut.ShadowNavVariance),
+                // One cut without a reported NAV leaves the consolidated variance unknown; summing
+                // the others would present a partial variance as the whole.
+                ShadowNavVariance: portfolioCuts.All(static cut => cut.ShadowNavVariance.HasValue)
+                    ? portfolioCuts.Sum(static cut => cut.ShadowNavVariance!.Value)
+                    : null,
                 SourceCount: portfolioCuts.Sum(static cut => cut.SourceCount),
                 AsOf: asOf,
                 Route: "/api/workstation/reporting",
@@ -1331,6 +1339,10 @@ public sealed partial class ReportPackRunReadService
 
     private static string FormatStructuredDecimal(decimal value) =>
         value.ToString("0.####", CultureInfo.InvariantCulture);
+
+    /// <summary>An unavailable value exports as an empty cell, never as 0.</summary>
+    private static string FormatStructuredDecimal(decimal? value) =>
+        value is { } known ? FormatStructuredDecimal(known) : "";
 
     private static string? FormatStructuredDateTime(DateTimeOffset? value) =>
         value?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);

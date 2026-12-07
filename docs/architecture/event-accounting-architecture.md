@@ -2,7 +2,7 @@
 
 **Owner:** Accounting and Ledger
 **Scope:** Event-backed accounting postings, durable journal writes, and audit evidence
-**Last updated:** 2026-07-28
+**Last updated:** 2026-12-07
 
 ## Purpose
 
@@ -85,6 +85,41 @@ and is not an alias for a posted journal.
 - Ledger projections are rebuildable views over durable journal facts. They may consume report-pack
   outputs, approval metadata, and evidence references, but they do not redefine posting policy or
   survive as authority when they disagree with the immutable journal.
+
+## Multi-Book Accounting and Cross-Basis Reconciliation
+
+One reporting entity may keep several ledger books over the same economic activity — for example a
+`Primary` book and a `Gaap`, `Cash`, `Tax` or `Statutory` book on the same fund-structure node. The
+basis is not a report filter: each book has its own accounting basis, functional currency, current
+accounting-policy id and version, periods, close status and postings.
+
+- **Book scope.** A journal belongs to a book only through a period that book owns. Storage rejects
+  a journal whose basis, policy id/version or functional currency differs from its retained book.
+- **Book identity after posting (open gap).** `PostgresLedgerJournalStore.SaveLedgerBookAsync` is an
+  upsert and still accepts a change of basis, functional currency or fund scope on a book that already
+  holds journals; existing corporate-action test fixtures rely on that to reuse one book across bases.
+  Retained journals keep their own basis column, so the cross-basis reconciliation fails closed on a
+  relabelled book rather than mixing bases. Fixing the book identity is a tracked follow-up.
+- **Policy revisions are forward-only.** Revising a book's policy version applies to later postings;
+  each retained journal keeps the policy id and version it was posted under, and nothing is restated.
+- **Shared economic event, separate postings.** One economic event may be posted once per book. The
+  book is the posting aggregate, so source-event and idempotency collisions are book-scoped: a replay
+  in one book has no second effect and does not suppress the other book's posting. Trade-fill
+  accounting stamps a book-scoped source event, so the execution fill is the identity both books share.
+- **Period isolation.** Periods are per book. Closing or reopening one book's period does not lock,
+  version or otherwise change another book's period.
+- **Cross-basis reconciliation.** `LedgerBasisReconciliation` and `LedgerBasisReconciliationService` (both in
+  `Meridian.Storage.Ledger`, served at `GET /api/ledger/books/{ledgerBookId}/basis-reconciliation?comparisonBookId=&asOf=`)
+  compare two books of one entity at a cutoff. They are read-only and require the same fund profile,
+  fund-structure node and functional currency; books of different entities are a consolidation
+  question and different currencies would need a translation policy, so both return `Incompatible`
+  instead of a number. Per account, the difference is attributed to economic events — resolved from the
+  posting's fill, then source event, then fund event — as `Measurement` (both books posted the event to
+  the account at different amounts), `Classification` (both posted the event, to different accounts) or
+  `RecognitionOrTiming` (only one book has posted it by the cutoff; the ledger cannot tell timing from
+  permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
+  an explicit unexplained residual. The books are never forced to agree. Each result records the
+  policy versions the included postings were made under and a deterministic content hash.
 
 ## Instrument-to-Journal Boundary
 

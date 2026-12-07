@@ -1413,38 +1413,48 @@ const fixtureFeatureCapabilities: FeatureCapabilitySettingsResponse = {
   capabilities: [
     {
       capabilityKey: "desktop.settings.provider-connection-center-inline-management",
-      displayName: "Provider connection center",
-      description: "Inline provider setup and routing controls for the Settings workspace.",
+      displayName: "Inline provider management",
+      description: "Provider setup and routing controls inline in the Settings provider connection center. The browser workstation hides them when this is off.",
       isEnabled: true,
       defaultEnabled: true,
       isPermanent: false,
       isOverridden: false,
       canToggle: true,
-      disabledReason: null
+      disabledReason: null,
+      workspace: "settings",
+      stateSource: "Default",
+      isOverrideIgnored: false
     },
     {
       capabilityKey: "desktop.data.security-master",
-      displayName: "Security master governance",
-      description: "Reference-data governance and asset profile controls for operator review.",
+      displayName: "Security master",
+      description: "Reference-data review, security lifecycle readiness, and vendor-symbol mapping workbench.",
       isEnabled: true,
       defaultEnabled: true,
       isPermanent: false,
       isOverridden: false,
       canToggle: true,
-      disabledReason: null
+      disabledReason: null,
+      workspace: "data",
+      stateSource: "Default",
+      isOverrideIgnored: false
     },
     {
-      capabilityKey: "browser.no-host-fixtures",
-      displayName: "No-host fixture preview",
-      description: "Keeps browser workstation demos visibly labeled when the Meridian API host is unavailable.",
+      capabilityKey: "desktop.settings.workspace",
+      displayName: "Settings workspace",
+      description: "Preferences, credentials, diagnostics, service management, notifications, and support surfaces.",
       isEnabled: true,
       defaultEnabled: true,
       isPermanent: true,
       isOverridden: false,
       canToggle: false,
-      disabledReason: "Fixture preview capability is required when no API host is reachable."
+      disabledReason: "Required for workstation navigation.",
+      workspace: "settings",
+      stateSource: "Permanent",
+      isOverrideIgnored: false
     }
-  ]
+  ],
+  unrecognizedOverrides: []
 };
 
 const fixtureProviderRoutingConnections: ProviderRoutingConnection[] = [

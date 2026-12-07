@@ -2,11 +2,64 @@
 
 # `security-master-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 642. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 655. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies["SecurityRecurringAccrualPolicies"] {
+        +IReadOnlyList~SecurityRecurringAccrualPolicy~ All
+        +SecurityRecurringAccrualPolicy ExistingFixedIncome
+        +SecurityRecurringAccrualPolicy FixedBulletActual365
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy["SecurityRecurringAccrualPolicy"] {
+        +string Id
+        +SecurityRecurringAccrualProfile Profile
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile["SecurityRecurringAccrualProfile"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityResolutionStatus["SecurityResolutionStatus"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityScheduleDecimal["SecurityScheduleDecimal"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic["SecurityScheduleDiagnostic"] {
+        +string Code
+        +string Message
+        +string Path
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult["SecurityScheduleParseResult"] {
+        +IReadOnlyList~SecurityScheduleDiagnostic~ Diagnostics
+        +IReadOnlyList~T~ Entries
+        +SecuritySchedulePresence Presence
+        +IReadOnlyList~T~ SourceEntries
+        +string? SourcePath
+    }
+    class Meridian_Contracts_SecurityMaster_SecuritySchedulePresence["SecuritySchedulePresence"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException["SecurityScheduleValidationException"] {
+        +IReadOnlyList~SecurityScheduleDiagnostic~ Diagnostics
+    }
+    class Meridian_Contracts_SecurityMaster_SecuritySearchRequest["SecuritySearchRequest"] {
+        +bool ActiveOnly
+        +string? CustomProfileId
+        +bool PrefixOnly
+        +string? ProfileFieldKey
+        +string? ProfileFieldValue
+        +int? ProfileVersion
+        +string Query
+        +int Skip
+        +int Take
+    }
+    class Meridian_Contracts_SecurityMaster_SecuritySettlementMethod["SecuritySettlementMethod"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecuritySnapshotRecord["SecuritySnapshotRecord"] {
+        +JsonElement Payload
+        +Guid SecurityId
+        +DateTimeOffset SnapshotTimestamp
+        +long Version
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityStatusDto["SecurityStatusDto"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecuritySummaryDto["SecuritySummaryDto"] {
         +string AssetClass
         +string Currency
@@ -372,149 +425,12 @@ classDiagram
         +DateOnly AsOfDate
         +decimal Factor
     }
-    class Meridian_Contracts_SecurityMaster_StructuredPrincipalScheduleEntry["StructuredPrincipalScheduleEntry"] {
-        +decimal Amount
-        +DateOnly PaymentDate
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredStepCouponEntry["StructuredStepCouponEntry"] {
-        +DateOnly EffectiveDate
-        +decimal Rate
-    }
-    class Meridian_Contracts_SecurityMaster_SubscriptionCorporateActionTerms["SubscriptionCorporateActionTerms"] {
-        +string EventType
-        +decimal? PricePerUnit
-        +decimal? RightsPerHeldUnit
-        +Guid? RightsSecurityId
-        +Guid? SuccessorSecurityId
-        +decimal? UnitsPerRight
-    }
-    class Meridian_Contracts_SecurityMaster_TradingParametersDto["TradingParametersDto"] {
-        +DateTimeOffset AsOf
-        +decimal? CircuitBreakerThresholdPct
-        +decimal? ContractMultiplier
-        +bool? IsEasyToBorrow
-        +bool? IsFractionable
-        +bool? IsMarginable
-        +bool? IsShortable
-        +decimal? LotSize
-        +decimal? MarginRequirementPct
-        +decimal? MinimumOrderSize
-        +decimal? MinimumTradeIncrement
-        +decimal? PriceIncrement
-    }
-    class Meridian_Contracts_SecurityMaster_TransitionCorporateActionCaseRequestDto["TransitionCorporateActionCaseRequestDto"] {
-        +string Actor
-        +string? AssignedTo
-        +CorporateActionCaseTransitionAuthorityDto? Authority
-        +string? BlockedReason
-        +Guid CaseId
-        +string CompanyId
-        +string? CorrelationId
-        +long ExpectedVersion
-        +string IdempotencyKey
-        +bool PolicyOverride
-        +string Reason
-        +CorporateActionCaseScopeDto? ScopeAssertion
-    }
-    class Meridian_Contracts_SecurityMaster_TransitionOtcMarginCallRequest["TransitionOtcMarginCallRequest"] {
-        +OtcMarginCallAction Action
-        +decimal? Amount
-        +Guid CallId
-        +string? Notes
-        +string? Reason
-        +DateOnly? SettledOn
-        +string? UpdatedBy
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertCashFlowSourceRequest["UpsertCashFlowSourceRequest"] {
-        +string Actor
-        +string? ClientConfirmedBy
-        +bool Force
-        +bool IsClientOverride
-        +Guid SecurityId
-        +StructuredCashFlowSourceKind SourceKind
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertCorporateActionProcessingOptionRequestDto["UpsertCorporateActionProcessingOptionRequestDto"] {
-        +string Actor
-        +IReadOnlyList~string~? Blockers
-        +Guid CaseId
-        +string CompanyId
-        +string? CorrelationId
-        +string Description
-        +long ExpectedVersion
-        +string IdempotencyKey
-        +string Label
-        +string OptionCode
-        +Guid? OptionId
-        +JsonElement? Parameters
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertDataVendorEntitlementRequest["UpsertDataVendorEntitlementRequest"] {
-        +string? AccountId
-        +string Actor
-        +decimal? AumThresholdUsd
-        +string? ClientId
-        +string? ContactEmail
-        +string? ContractReference
-        +DataVendorDataType DataType
-        +int? DefaultMaxDaysStale
-        +DateTimeOffset EffectiveFrom
-        +DateTimeOffset? EffectiveTo
-        +Guid? EntitlementId
-        +string? ExpectedRefreshCadence
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcCollateralAgreementRequest["UpsertOtcCollateralAgreementRequest"] {
-        +Guid? CollateralAgreementId
-        +string Currency
-        +DateOnly EffectiveDate
-        +IReadOnlyList~OtcEligibleCollateralDto~ EligibleCollateral
-        +decimal? IndependentAmount
-        +Guid MasterAgreementId
-        +decimal MinimumTransferAmount
-        +string? Notes
-        +decimal? RoundingAmount
-        +DateOnly? TerminationDate
-        +decimal ThresholdOurs
-        +decimal ThresholdTheirs
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcCollateralBalanceRequest["UpsertOtcCollateralBalanceRequest"] {
-        +Guid? BalanceId
-        +Guid CollateralAgreementId
-        +string Currency
-        +OtcCollateralDirection Direction
-        +string EligibleCollateralDescription
-        +OtcCollateralKind Kind
-        +string? Notes
-        +decimal Quantity
-        +string? Reference
-        +Guid? SecurityId
-        +decimal UnitValue
-        +string? UpdatedBy
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcContractRequest["UpsertOtcContractRequest"] {
-        +string? ConfirmationReference
-        +Guid? ContractId
-        +OtcContractDirection Direction
-        +DateOnly EffectiveDate
-        +string? ExternalTradeId
-        +Guid NettingSetId
-        +string? Notes
-        +decimal Notional
-        +string NotionalCurrency
-        +Guid SecurityId
-        +OtcContractStatus Status
-        +DateOnly? TerminationDate
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcMasterAgreementRequest["UpsertOtcMasterAgreementRequest"] {
-        +DateOnly AgreementDate
-        +Guid? AgreementId
-        +OtcMasterAgreementType AgreementType
-        +string Counterparty
-        +string? CounterpartyLei
-        +string? GoverningLaw
-        +string? Notes
-        +string OurEntity
-        +Guid? OurEntityId
-        +string? UpdatedBy
-    }
+    Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy
+    Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile
+    Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
+    Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecuritySchedulePresence
+    Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
+    Meridian_Contracts_SecurityMaster_SecuritySummaryDto --> Meridian_Contracts_SecurityMaster_SecurityStatusDto
     Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityTermRead
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
@@ -552,10 +468,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence --> Meridian_Contracts_SecurityMaster_StructuredCashFlowCoverageGap
     Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredCashFlowLeg
     Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredFactorScheduleEntry
-    Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredPrincipalScheduleEntry
-    Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredStepCouponEntry
     Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationCandidateDto --> Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationBlockerDto
     Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationCandidateDto --> Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationDisposition
     Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationReportDto --> Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationCandidateDto
-    Meridian_Contracts_SecurityMaster_UpsertCashFlowSourceRequest --> Meridian_Contracts_SecurityMaster_StructuredCashFlowSourceKind
 ```

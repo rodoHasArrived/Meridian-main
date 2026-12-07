@@ -30,6 +30,7 @@ public static partial class LedgerEndpoints
         MapAutomatedPostingGrantEndpoints(app, jsonOptions);
         MapDisposalTaxEndpoints(app, jsonOptions);
         MapGeneralLedgerExportEndpoint(app);
+        MapJournalFileImportEndpoints(app, jsonOptions);
         MapConsolidationEndpoints(app, jsonOptions);
         MapConsolidationFxEndpoints(app, jsonOptions);
         MapConsolidationTransitionEndpoints(app, jsonOptions);
@@ -40,9 +41,11 @@ public static partial class LedgerEndpoints
         MapEntityControlEndpoints(app, jsonOptions);
         MapAccountOversightEndpoints(app, jsonOptions);
         app.MapLedgerBondWorkflowEndpoints();
+        app.MapLedgerAssetLiabilityEndpoints();
         MapPrivateCapitalEndpoints(app, jsonOptions);
         MapPostedPeriodComparisonEndpoints(app, jsonOptions);
         MapExecutionJournalLineageEndpoint(app, jsonOptions);
+        MapBasisReconciliationEndpoint(app, jsonOptions);
         MapCloseSnapshotEndpoints(app);
         MapFiscalYearCloseEndpoints(app, jsonOptions);
         MapBookFxSettlementEndpoints(app, jsonOptions);

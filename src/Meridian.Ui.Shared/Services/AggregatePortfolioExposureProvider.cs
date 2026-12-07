@@ -582,13 +582,23 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             // contribution an order changes, since offsetting books across accounts make
             // the aggregate net useless for deciding whether an order adds or reduces risk.
             var accountNet = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            // The live mark is a market quote; cost basis is money per unit of quantity. A
+            // face-value bond is quoted as a percentage of par, so 100,000 face marked at 98.60
+            // is $98,600 — multiplying the raw quote by face would book $9,860,000 and trip the
+            // gross and concentration rails on a single bond fill. Any face-value contribution
+            // makes the symbol a percent-of-par symbol: the quote feed is per symbol, not per run.
+            var quotation = position.Contributions.Any(static c => c.MarkQuotation == PositionPriceQuotation.PercentOfPar)
+                ? PositionPriceQuotation.PercentOfPar
+                : PositionPriceQuotation.PerUnit;
             foreach (var contribution in position.Contributions)
             {
                 // The contract multiplier is part of the price of one unit of quantity: an
                 // option position of 100 contracts at a $5 premium is $50k of exposure, not
                 // $500. Ignoring it would let every check after the first option fill run
                 // against exposure understated by the multiplier.
-                var unitPrice = liveMark is { } mark && mark > 0m ? mark : Math.Abs(contribution.CostBasis);
+                var unitPrice = liveMark is { } mark && mark > 0m
+                    ? PositionPriceQuotations.ToUnitPrice(mark, quotation)
+                    : Math.Abs(contribution.CostBasis);
                 var price = unitPrice * (contribution.ContractMultiplier > 0m ? contribution.ContractMultiplier : 1m);
                 symbolGross += Math.Abs(contribution.Quantity) * price;
                 symbolUnitGross += Math.Abs(contribution.Quantity) * unitPrice;
@@ -606,10 +616,15 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
                 GrossExposure: symbolGross,
                 NetQuantity: position.TotalQuantity,
                 // Per contract, never per contract-times-multiplier: every consumer
-                // applies the multiplier itself.
+                // applies the multiplier itself. Always in the symbol's market quotation,
+                // because OrderNotionalResolver scales a percent-of-par order price itself: a
+                // cost fallback held per unit of face must go back to percent of par, or a bond
+                // order would be measured at a hundredth of its notional.
                 ReferencePrice: liveMark is { } markPrice && markPrice > 0m
                     ? markPrice
-                    : absoluteQuantity > 0m ? symbolUnitGross / absoluteQuantity : 0m,
+                    : absoluteQuantity > 0m
+                        ? PositionPriceQuotations.ToQuote(symbolUnitGross / absoluteQuantity, quotation)
+                        : 0m,
                 NetNotional: symbolNet,
                 AccountNetNotional: accountNet);
         }

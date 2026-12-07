@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { StrategyBuilderBacktestRequest, StrategyBuilderEvidenceRecord, StrategyDefinition } from "@/types";
+import type {
+  StrategyBuilderBacktestRequest,
+  StrategyBuilderEvidenceRecord,
+  StrategyBuilderSourcePairEvidence,
+  StrategyBuilderSourceRunEvidence,
+  StrategyDefinition
+} from "@/types";
 import {
   buildRecordEvidenceRequest,
   createThesisForm,
@@ -16,6 +22,7 @@ import {
   planThesis,
   recordBlocker,
   shortRevision,
+  TOLERANCE_RECORD_REASON,
   type StudyInputs
 } from "./strategy-builder-evidence.view-model";
 import { NOT_AVAILABLE } from "./strategy-builder-screen.view-model";
@@ -30,8 +37,20 @@ const inputs: StudyInputs = {
   priorTrials: 7,
   walkForwardSettings: { trainingDays: 120, testDays: 60, stepDays: 0, anchoredTraining: true },
   walkForwardObjective: "RuleContribution",
-  slippageLevels: [0, 10, 20]
+  slippageLevels: [0, 10, 20],
+  priceToleranceBasisPoints: 2.5
 };
+
+const ran = (source: string): StrategyBuilderSourceRunEvidence =>
+  ({ source, status: "Ran", netPnl: 100, totalReturn: 0.001, entries: 6, closedTrades: 6, ruleContribution: 40 });
+
+function pair(patch: Partial<StrategyBuilderSourcePairEvidence> = {}): StrategyBuilderSourcePairEvidence {
+  return {
+    first: "ALPHA", second: "BETA", agreement: "Identical", sharedEntries: 6, onlyInFirst: 0, onlyInSecond: 0, exitDifferences: 0,
+    netPnlDifference: 0, totalReturnDifference: 0, netPnlSignDiffers: false, ruleContributionSignDiffers: false,
+    sharedDays: 250, disputedDays: 0, daysOnlyInFirst: 0, daysOnlyInSecond: 0, largestDifferenceBasisPoints: 0, ...patch
+  };
+}
 
 function record(patch: Partial<StrategyBuilderEvidenceRecord>): StrategyBuilderEvidenceRecord {
   return {
@@ -63,8 +82,20 @@ describe("recording evidence", () => {
     expect(buildRecordEvidenceRequest("CostSensitivity", "rev-1", backtest, inputs, "")).toMatchObject({ slippageBasisPoints: [0, 10, 20] });
   });
 
+  it("sends a source comparison with the tolerance entered for that study, and nothing while it is unusable", () => {
+    const request = buildRecordEvidenceRequest("SourceAgreement", "rev-1", backtest, inputs, "");
+    expect(request).toEqual({
+      kind: "SourceAgreement", expectedRevision: "rev-1", priceToleranceBasisPoints: 2.5,
+      backtest: { from: "2024-01-01", to: "2024-12-31", initialCash: 100000, slippageBasisPoints: 5 }
+    });
+    expect(buildRecordEvidenceRequest("SourceAgreement", "rev-1", backtest, { ...inputs, priceToleranceBasisPoints: 0 }, ""))
+      .toMatchObject({ priceToleranceBasisPoints: 0 });
+    expect(buildRecordEvidenceRequest("SourceAgreement", "rev-1", backtest, { ...inputs, priceToleranceBasisPoints: null }, "")).toBeNull();
+    expect(buildRecordEvidenceRequest("Backtest", "rev-1", backtest, inputs, "")).not.toHaveProperty("priceToleranceBasisPoints");
+  });
+
   it("blocks on unsaved edits first, then on what the study's own Run button would say", () => {
-    const clear = { dirty: false, sharedBlocker: null, sweepBlocker: null, walkForwardBlocker: null, slippageError: null, noteError: null };
+    const clear = { dirty: false, sharedBlocker: null, sweepBlocker: null, walkForwardBlocker: null, slippageError: null, toleranceError: null, noteError: null };
     expect(recordBlocker("Backtest", clear)).toBeNull();
     expect(recordBlocker("Backtest", { ...clear, dirty: true, sharedBlocker: "A study is running." })).toBe(DIRTY_RECORD_REASON);
     expect(recordBlocker("Backtest", { ...clear, sharedBlocker: "The definition is not runnable. Fix its errors first." }))
@@ -74,6 +105,11 @@ describe("recording evidence", () => {
     expect(recordBlocker("Sweep", studies)).toBe("Choose at least one parameter to vary.");
     expect(recordBlocker("WalkForward", studies)).toBe("Fix the walk-forward periods.");
     expect(recordBlocker("CostSensitivity", studies)).toBe("Enter at least one slippage level.");
+    expect(recordBlocker("SourceAgreement", studies)).toBeNull();
+    const tolerance = { ...clear, toleranceError: "Enter the tolerance as a number of basis points." };
+    expect(recordBlocker("SourceAgreement", tolerance)).toBe(TOLERANCE_RECORD_REASON);
+    expect(recordBlocker("Backtest", tolerance)).toBeNull();
+    expect(recordBlocker("SourceAgreement", { ...tolerance, dirty: true })).toBe(DIRTY_RECORD_REASON);
     expect(noteError("x".repeat(2000))).toBeNull();
     expect(noteError("x".repeat(2001))).toMatch(/at most 2000/);
   });
@@ -135,6 +171,27 @@ describe("reading retained evidence", () => {
       kind: "Sweep", sweep: { runs: 1, priorTrials: 0, selection: { status: "SingleTrial", trials: 1, priorTrials: 0 } } as never
     }) })).toBe(`1 variant tried; deflated Sharpe ${NOT_AVAILABLE}`);
     expect(evidenceHeadline({ record: record({ kind: "Sweep" }) })).toBe(NOT_AVAILABLE);
+  });
+
+  it("summarises a source comparison, and reads one source as a comparison that could not be made", () => {
+    const headline = (sources: StrategyBuilderSourceRunEvidence[], comparisons: StrategyBuilderSourcePairEvidence[]) =>
+      evidenceHeadline({ record: record({ kind: "SourceAgreement", sourceAgreement: { priceToleranceBasisPoints: 10, sources, comparisons } }) });
+
+    expect(headline([ran("ALPHA"), ran("BETA")], [pair({ agreement: "SameTradesDifferentResult", disputedDays: 3, netPnlDifference: 12.5 })]))
+      .toBe("2 sources · same trades · 3 of 250 days disputed");
+    expect(headline([ran("ALPHA"), ran("BETA")], [pair()])).toBe("2 sources · same trades · 0 of 250 days disputed");
+    expect(headline([ran("ALPHA")], [])).toBe("1 source · cannot be compared");
+    expect(headline([ran("ALPHA"), { source: "BETA", status: "IncompleteCoverage" }], []))
+      .toBe("1 source · cannot be compared · 1 not run");
+    expect(headline([ran("ALPHA"), ran("BETA")], [pair({ agreement: "DifferentTrades", onlyInFirst: 1, disputedDays: 2, sharedDays: 1, netPnlSignDiffers: true })]))
+      .toBe("2 sources · different trades · 2 of 1 day disputed · result changes sign");
+    expect(headline([ran("ALPHA"), ran("BETA")], [pair({ agreement: "SameTradesDifferentResult", ruleContributionSignDiffers: true })]))
+      .toBe("2 sources · same trades · 0 of 250 days disputed · rules' contribution changes sign");
+    expect(headline(
+      [ran("ALPHA"), ran("BETA"), ran("GAMMA")],
+      [pair({ disputedDays: 1 }), pair({ second: "GAMMA", disputedDays: 4 }), pair({ first: "BETA", second: "GAMMA", agreement: "DifferentTrades" })]
+    )).toBe("3 sources · different trades · up to 4 days disputed in a pair");
+    expect(evidenceHeadline({ record: record({ kind: "SourceAgreement" }) })).toBe(NOT_AVAILABLE);
   });
 
   it("labels whether a record describes the saved revision", () => {

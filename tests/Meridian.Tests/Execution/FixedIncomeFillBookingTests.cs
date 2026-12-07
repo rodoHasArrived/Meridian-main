@@ -67,6 +67,26 @@ public sealed class FixedIncomeFillBookingTests
     }
 
     [Fact]
+    public void ApplyFill_FaceValueBuy_ExposesAPercentOfParMarkQuotation()
+    {
+        // The book holds cost per unit of face; readers that value the position at a live quote
+        // must know that quote is a percentage of par.
+        var portfolio = new PaperTradingPortfolio(200_000m);
+        portfolio.ApplyFill(
+            FillReport("912797AB1", OrderSide.Buy, quantity: 100_000m, price: 101.25m),
+            ownerAccountId: null,
+            usesFaceValuePercentageOfPar: true);
+        portfolio.ApplyFill(
+            FillReport("AAPL", OrderSide.Buy, quantity: 10m, price: 150m),
+            ownerAccountId: null);
+
+        var bond = portfolio.Positions["912797AB1"];
+        bond.MarkQuotation.Should().Be(PositionPriceQuotation.PercentOfPar);
+        PositionPriceQuotations.ToUnitPrice(101.75m, bond.MarkQuotation).Should().Be(1.0175m);
+        portfolio.Positions["AAPL"].MarkQuotation.Should().Be(PositionPriceQuotation.PerUnit);
+    }
+
+    [Fact]
     public void ApplyFill_FaceValueRoundTrip_RealisesParScaledPnl()
     {
         var portfolio = new PaperTradingPortfolio(200_000m);

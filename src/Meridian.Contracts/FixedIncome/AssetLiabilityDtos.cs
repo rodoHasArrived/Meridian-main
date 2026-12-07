@@ -1,0 +1,147 @@
+using System.Text.Json.Serialization;
+using Meridian.Contracts.AssetOperations;
+
+namespace Meridian.Contracts.FixedIncome;
+
+/// <summary>
+/// Whether a liability amount is fixed by a contract or estimated under stated assumptions.
+/// Projected amounts are analysis inputs and never become confirmed obligations.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AlmLiabilityBasis>))]
+public enum AlmLiabilityBasis { Contractual, Projected }
+
+/// <summary>Ladder bucket width. Buckets start on the analysis start date and end inclusively.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AlmBucketFrequency>))]
+public enum AlmBucketFrequency { Monthly, Quarterly, Annual }
+
+/// <summary>
+/// One liability payment in its own currency. A null <paramref name="Amount"/> is an unavailable
+/// obligation: it keeps every total that depends on it unavailable rather than being read as zero.
+/// </summary>
+public sealed record AlmLiabilityCashFlowDto(string FlowId, DateOnly PaymentDate, string Currency, decimal? Amount,
+    AlmLiabilityBasis Basis, string Category, string? Note = null);
+
+/// <summary>
+/// An analytical liability population supplied by the user or an external actuarial projection.
+/// <paramref name="Source"/> and <paramref name="Version"/> name the provenance; <paramref name="Assumptions"/>
+/// are the stated projection assumptions, retained verbatim. Meridian does not generate mortality,
+/// lapse, benefit or other actuarial assumptions.
+/// </summary>
+public sealed record AlmLiabilityProfileDto(string ProfileId, string Name, string Version, string Source,
+    IReadOnlyList<string> Assumptions, IReadOnlyList<AlmLiabilityCashFlowDto> Flows);
+
+/// <summary>
+/// Settled cash available on the analysis start date in one currency, with its source, and the
+/// minimum reserve below which cumulative liquidity in that currency counts as a shortfall.
+/// Expected receipts, credit lines and asset sales are not settled cash.
+/// </summary>
+public sealed record AlmOpeningLiquidityDto(string Currency, decimal Amount, string Source, decimal MinimumReserve = 0m);
+
+/// <summary>
+/// The explicitly selected liability discount basis: either a retained Discount curve version
+/// (<paramref name="CurveId"/> and <paramref name="CurveVersionId"/>) or a stated flat annual-effective
+/// rate assumption in one <paramref name="Currency"/>. Asset yields are never substituted.
+/// </summary>
+public sealed record AlmLiabilityDiscountDto(Guid? CurveId = null, Guid? CurveVersionId = null,
+    decimal? FlatAnnualEffectiveRate = null, string? Currency = null, string? AssumptionLabel = null);
+
+/// <summary>
+/// An account-scoped asset-liability analysis request. The asset population is the account's
+/// accepted bond holdings at <see cref="BondCalculationContext.AsOf"/>; nothing is executed or posted.
+/// </summary>
+public sealed record AssetLiabilityAnalysisRequest(BondCalculationContext Context, AlmLiabilityProfileDto Liabilities,
+    IReadOnlyList<AlmOpeningLiquidityDto> OpeningLiquidity, AlmLiabilityDiscountDto? LiabilityDiscount, DateOnly HorizonEnd,
+    AlmBucketFrequency Buckets = AlmBucketFrequency.Monthly, decimal ParallelShiftBps = 100m,
+    IReadOnlyList<BondWorkflowRatePillar>? SteepeningPillars = null, decimal Dv01MatchTolerancePercent = 10m)
+{
+    public string? RunId { get; init; }
+}
+
+/// <summary>One asset receipt (negative for a short holding) scaled to the held face.</summary>
+public sealed record AlmAssetCashFlowDto(Guid SecurityId, DateOnly PaymentDate, string Currency, decimal Interest,
+    decimal Principal, bool IsForecast)
+{
+    public decimal Total => Interest + Principal;
+}
+
+/// <summary>
+/// The asset-side inputs the engine needs for one held security, taken from the shared bond model:
+/// signed present value, DV01 and full-revaluation scenario values, and scheduled cash flows.
+/// </summary>
+public sealed record AlmAssetPositionDto(Guid SecurityId, string Currency, decimal SignedOriginalFace,
+    decimal? PresentValue, decimal? Dv01, IReadOnlyList<BondPortfolioScenarioValue> Scenarios,
+    IReadOnlyList<AlmAssetCashFlowDto> CashFlows, bool HasEmbeddedOptionality, bool IsCurveDiscounted,
+    IReadOnlyList<string> Issues);
+
+public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal AssetContractualReceipts,
+    decimal AssetForecastReceipts, decimal KnownLiabilityPayments, int UnavailableLiabilityFlows,
+    decimal? NetFlow, decimal? ClosingLiquidity, bool BelowMinimum);
+
+/// <summary>
+/// Cumulative liquidity in one currency. A shortfall is measured against the minimum liquidity and
+/// is reported for the first bucket in which it occurs even when later receipts restore liquidity.
+/// </summary>
+public sealed record AlmCurrencyLadderDto(string Currency, decimal? OpeningLiquidity, IReadOnlyList<AlmLadderBucketDto> Buckets,
+    DateOnly? FirstShortfallBucketEnd, decimal? LargestShortfall, decimal? ClosingLiquidity, int LiabilityFlowsBeyondHorizon,
+    bool IsComplete, IReadOnlyList<string> Issues);
+
+public sealed record AlmLiabilityValuationFlowDto(string FlowId, DateOnly PaymentDate, string Currency, decimal? Amount,
+    AlmLiabilityBasis Basis, decimal? DiscountFactor, decimal? PresentValue, string? Issue);
+
+/// <summary>Assets and liabilities repriced under one scenario with the same rate-shift convention.</summary>
+public sealed record AlmScenarioDto(string Scenario, decimal? AssetValue, decimal? LiabilityValue, decimal? Surplus,
+    decimal? SurplusChange);
+
+/// <summary>
+/// Economic (discounted) position in one currency. Surplus and funding ratio are modeled economic
+/// measures, not accounting equity, statutory surplus or regulatory capital.
+/// </summary>
+public sealed record AlmEconomicPositionDto(string Currency, decimal? AssetValue, decimal? LiabilityValue, decimal? Surplus,
+    decimal? FundingRatio, decimal? AssetDv01, decimal? LiabilityDv01, decimal? NetDv01, decimal? AssetDuration,
+    decimal? LiabilityDuration, decimal? DurationGap, decimal? FirstOrderSurplusChange, IReadOnlyList<AlmScenarioDto> Scenarios,
+    bool IsComplete, IReadOnlyList<string> Issues);
+
+[JsonConverter(typeof(JsonStringEnumConverter<AlmCheckStatus>))]
+public enum AlmCheckStatus { Met, NotMet, Unavailable }
+
+/// <summary>One condition of the immunization assessment and why it holds or not.</summary>
+public sealed record AlmImmunizationCheckDto(string Currency, string Condition, AlmCheckStatus Status, string Detail);
+
+public sealed record AlmDiscountBasisDto(string Kind, string Currency, string Description, Guid? CurveId, Guid? CurveVersionId,
+    string? CurveContentSha256, DateOnly? CurveAsOf, decimal? FlatAnnualEffectiveRate);
+
+public sealed record AssetLiabilityAnalysisResult(string RunId, string MethodologyVersion, AccountCashForecastScopeDto Scope,
+    BondCalculationContext Context, DateOnly AnalysisStart, DateOnly HorizonEnd, Guid? HoldingsBatchId, string? HoldingsContentHash,
+    string LiabilityProfileId, string LiabilityProfileVersion, string LiabilityProfileContentSha256, AlmDiscountBasisDto? LiabilityDiscount,
+    IReadOnlyList<AlmAssetPositionDto> Assets, IReadOnlyList<AlmLiabilityValuationFlowDto> Liabilities,
+    IReadOnlyList<AlmCurrencyLadderDto> Ladders, IReadOnlyList<AlmEconomicPositionDto> EconomicPositions,
+    IReadOnlyList<AlmImmunizationCheckDto> Immunization, IReadOnlyList<string> Limitations, IReadOnlyList<string> Issues,
+    bool IsComplete, DateTimeOffset GeneratedAt);
+
+public sealed record AssetLiabilityAnalysisSnapshotDto(AssetLiabilityAnalysisRequest Request, AssetLiabilityAnalysisResult Result);
+
+/// <summary>A retained run summarized for history browsing.</summary>
+public sealed record AssetLiabilityRunSummaryDto(string RunId, DateTimeOffset GeneratedAt, DateOnly AnalysisStart,
+    string LiabilityProfileId, string LiabilityProfileVersion, string LiabilityProfileContentSha256, bool IsComplete,
+    IReadOnlyList<AlmCurrencyHeadlineDto> Currencies);
+
+public sealed record AlmCurrencyHeadlineDto(string Currency, decimal? Surplus, decimal? FundingRatio, decimal? NetDv01,
+    DateOnly? FirstShortfallBucketEnd, decimal? LargestShortfall);
+
+/// <summary>
+/// Measure differences between two retained runs and which inputs changed. It explains which
+/// inputs differ; it does not attribute measure changes quantitatively to each input.
+/// </summary>
+public sealed record AssetLiabilityRunComparisonDto(string BaseRunId, string CompareRunId, bool HoldingsChanged,
+    bool LiabilityProfileChanged, bool DiscountBasisChanged, bool EconomicDateChanged,
+    IReadOnlyList<AlmCurrencyDeltaDto> Currencies, IReadOnlyList<string> Notes);
+
+public sealed record AlmCurrencyDeltaDto(string Currency, decimal? SurplusBase, decimal? SurplusCompare, decimal? SurplusChange,
+    decimal? FundingRatioBase, decimal? FundingRatioCompare, decimal? NetDv01Base, decimal? NetDv01Compare,
+    decimal? LargestShortfallBase, decimal? LargestShortfallCompare);
+
+public interface IAssetLiabilityAnalysisService
+{
+    Task<AssetLiabilityAnalysisResult> AnalyzeAsync(AccountCashForecastScopeDto scope, AssetLiabilityAnalysisRequest request,
+        CancellationToken ct = default);
+}

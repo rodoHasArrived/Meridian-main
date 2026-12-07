@@ -1,0 +1,269 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Backtesting.StrategyBuilder;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
+using Meridian.Storage;
+using Meridian.Storage.Backfill;
+using Meridian.Storage.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Meridian.Backtesting.Tests;
+
+/// <summary>
+/// A source comparison kept as research evidence. Every bar has the same open, high, low and
+/// close, costs are zero and capital is 100,000. The rule puts half the portfolio into X the day
+/// after a close below 95 and sells three days later. The order is sized on the close that triggered
+/// it, always 80.00 here: 50,000 / 80 = 625 shares, filled at 100.00 the next day, so a trade gains or
+/// loses 625 times the move from 100.00 to its exit price.
+/// </summary>
+public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 6, 1, 9, 0, 0, TimeSpan.Zero);
+    private const string AgreementCaveat = "Only daily closes are compared, and agreement between sources does not show that either is correct.";
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-builder-source-evidence-{Guid.NewGuid():N}");
+    private readonly List<DateOnly> _sessions = Weekdays(new DateOnly(2021, 3, 1), 30);
+
+    public StrategyBuilderSourceEvidenceTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, recursive: true);
+    }
+
+    [Fact]
+    public async Task Record_WhenTwoSourcesDisputeADipEachWay_KeepsTheCountsAndSigns_AndTheReviewAsksForJudgement()
+    {
+        // ALPHA closes at 80 on session 10 where BETA closes at 100, so only ALPHA's run buys:
+        // 625 shares at 100 on session 11, sold at 99 for a loss of 625. BETA closes at 80 on
+        // session 20 where ALPHA closes at 100, so only BETA's run buys: 625 shares at 100 on
+        // session 21, sold at 104 for a gain of 2,500. Neither run holds anything with the rules off.
+        await StoreAsync("DIP", "ALPHA", DisputedDips(dipFor: "ALPHA"));
+        await StoreAsync("DIP", "BETA", DisputedDips(dipFor: "ALPHA"));
+        var (service, saved) = await SaveAsync(BuyTheDip());
+
+        var result = await service.RecordAsync("tenant", "company", "researcher", saved.DefinitionId,
+            new(StrategyBuilderEvidenceKind.SourceAgreement, saved.Revision, Window(), Note: "Before trusting either vendor."));
+
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded, result.Error);
+        var record = result.Evidence!;
+        record.Kind.Should().Be(StrategyBuilderEvidenceKind.SourceAgreement);
+        record.DefinitionRevision.Should().Be(saved.Revision);
+        record.Note.Should().Be("Before trusting either vendor.");
+        record.SourceAgreement.Should().BeEquivalentTo(
+            new StrategyBuilderSourceEvidence(
+                10m,
+                [
+                    new("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m),
+                    new("BETA", StrategyBuilderProviderRunStatus.Ran, 2_500m, 0.025m, 1, 1, 2_500m)
+                ],
+                [
+                    // |80 - 100| over their average of 90 is 20 / 90 = 2222.22 basis points, on both disputed days.
+                    new("ALPHA", "BETA", StrategyBuilderProviderAgreement.DifferentTrades, 0, 1, 1, 0, 3_125m, 0.03125m, true, true, 30, 2, 0, 0, 2222.22m)
+                ],
+                ["ALPHA", "BETA"]),
+            options => options.WithStrictOrdering());
+        record.Warnings.Should().Contain(warning => warning.Contains("makes money on one source and loses it on another"));
+        record.Backtest.Should().BeNull();
+
+        var stored = await File.ReadAllTextAsync(
+            Directory.EnumerateFiles(_root, $"evidence-{record.EvidenceId}.json", SearchOption.AllDirectories).Single());
+        stored.Should().NotContain("entryDifferences").And.NotContain("largestDifferenceDate", "the per-trade and per-instrument lists are not retained");
+
+        var file = (await service.GetFileAsync("tenant", "company", saved.DefinitionId))!;
+        file.UnreadableRecords.Should().Be(0);
+        file.Evidence.Should().ContainSingle().Which.Applicability.Should().Be(StrategyBuilderEvidenceApplicability.Current);
+        Line(file).Should().BeEquivalentTo(new
+        {
+            Mandatory = false,
+            Status = StrategyBuilderReadinessStatus.ReviewRequired,
+            Detail = "ALPHA and BETA made different trades: 1 trade only ALPHA made, 1 trade only BETA made and 0 both made; "
+                + "2 of 30 shared days are disputed at 10 bp. BETA's net result is 3125.00 above ALPHA's. "
+                + "One run made money and the other lost it. " + AgreementCaveat,
+            EvidenceIds = new[] { record.EvidenceId }
+        });
+    }
+
+    [Fact]
+    public async Task Record_WhenTheNamedSourcesAgreeButAStoredSourceWasLeftOut_NeedsReview_AndNamesIt()
+    {
+        // ALPHA and BETA hold the same closes: one dip on session 10, 625 shares bought at 100 and sold at 99.
+        // GAMMA disputes it, and is left out by naming the other two.
+        await StoreAsync("DIP", "ALPHA", AgreedDip());
+        await StoreAsync("DIP", "BETA", AgreedDip());
+        await StoreAsync("DIP", "GAMMA", DisputedDips(dipFor: "NOBODY"));
+        var (service, saved) = await SaveAsync(BuyTheDip());
+
+        var result = await service.RecordAsync("tenant", "company", "researcher", saved.DefinitionId,
+            new(StrategyBuilderEvidenceKind.SourceAgreement, saved.Revision, Window(), PriceToleranceBasisPoints: 25m, Sources: ["beta", "alpha"]));
+
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded, result.Error);
+        result.Evidence!.SourceAgreement.Should().BeEquivalentTo(
+            new StrategyBuilderSourceEvidence(
+                25m,
+                [
+                    new("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m),
+                    new("BETA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m)
+                ],
+                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)],
+                ["ALPHA", "BETA", "GAMMA"]),
+            options => options.WithStrictOrdering());
+
+        // Naming two of three stored sources cannot make the line quiet: the third is on record as not compared.
+        var line = Line((await service.GetFileAsync("tenant", "company", saved.DefinitionId))!);
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        line.Detail.Should().Be(
+            "ALPHA and BETA made the same 1 trade; 0 of 30 shared days are disputed at 25 bp. The net result is the same. "
+            + "GAMMA is stored and was not compared. " + AgreementCaveat);
+    }
+
+    [Fact]
+    public async Task Record_WithOneStoredSource_IsKept_AndTheReviewSaysTheComparisonCouldNotBeMade()
+    {
+        await StoreAsync("DIP", "ALPHA", AgreedDip());
+        var (service, saved) = await SaveAsync(BuyTheDip());
+
+        var result = await service.RecordAsync("tenant", "company", "researcher", saved.DefinitionId,
+            new(StrategyBuilderEvidenceKind.SourceAgreement, saved.Revision, Window()));
+
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded, result.Error);
+        var study = result.Evidence!.SourceAgreement!;
+        study.Sources.Should().ContainSingle().Which.Should().Be(
+            new StrategyBuilderSourceRunEvidence("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m));
+        study.Comparisons.Should().BeEmpty();
+        result.Evidence.Warnings.Should().Contain(warning => warning.Contains("came from ALPHA") && warning.Contains("nothing to compare"));
+
+        var line = Line((await service.GetFileAsync("tenant", "company", saved.DefinitionId))!);
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired, "one source is not agreement between sources");
+        line.Detail.Should().Be(
+            "The comparison ran on one source only (ALPHA), so the result's dependence on its data source cannot be assessed. "
+            + "This is not agreement between sources.");
+    }
+
+    [Theory]
+    [InlineData("unknown-source", "GAMMA")]
+    [InlineData("blank-source", "at least one source")]
+    [InlineData("tolerance", "tolerance")]
+    [InlineData("no-bars", "no trading days")]
+    public async Task Record_WhenTheStudyIsRefused_KeepsNothing(string fault, string wording)
+    {
+        await StoreAsync("DIP", "ALPHA", AgreedDip());
+        await StoreAsync("DIP", "BETA", AgreedDip());
+        var (service, saved) = await SaveAsync(BuyTheDip());
+        var request = new StrategyBuilderRecordEvidenceRequest(StrategyBuilderEvidenceKind.SourceAgreement, saved.Revision, Window());
+        request = fault switch
+        {
+            "unknown-source" => request with { Sources = ["ALPHA", "GAMMA"] },
+            "blank-source" => request with { Sources = [] },
+            "tolerance" => request with { PriceToleranceBasisPoints = -1m },
+            // The stored bars are from March 2021; nothing trades in 2001.
+            _ => request with { Backtest = Window() with { From = new DateOnly(2001, 1, 2), To = new DateOnly(2001, 3, 1) } }
+        };
+
+        var result = await service.RecordAsync("tenant", "company", "researcher", saved.DefinitionId, request);
+
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Refused);
+        result.Evidence.Should().BeNull();
+        result.Error.Should().NotBeNullOrWhiteSpace().And.Contain(wording);
+        Directory.Exists(Path.Combine(_root, "strategies", "builder-research")).Should().BeFalse("a refused request keeps nothing");
+    }
+
+    private static StrategyBuilderReadinessRequirement Line(StrategyBuilderResearchFile file) =>
+        file.Review.Requirements.Single(requirement => requirement.Id == "source-agreement");
+
+    /// <summary>
+    /// 100 throughout, except: session 10 closes at 80 for <paramref name="dipFor"/> only, sessions
+    /// 12 to 16 close at 99, session 20 closes at 80 for every other source, and sessions 22 onward
+    /// close at 104. Sessions 11 and 21, where a dip is bought, close at 100.
+    /// </summary>
+    private static Func<string, int, decimal> DisputedDips(string dipFor) => (source, session) => session switch
+    {
+        10 => source == dipFor ? 80m : 100m,
+        >= 12 and <= 16 => 99m,
+        20 => source == dipFor ? 100m : 80m,
+        >= 22 => 104m,
+        _ => 100m
+    };
+
+    /// <summary>The series ALPHA has in <see cref="DisputedDips"/>, for every source: one dip, on session 10.</summary>
+    private static Func<string, int, decimal> AgreedDip() => (_, session) => DisputedDips("ALPHA")("ALPHA", session);
+
+    private static StrategyDefinition BuyTheDip() => new()
+    {
+        Name = "Buy the dip",
+        Instruments = [new() { Alias = "X", Symbol = "DIP" }],
+        Rules =
+        [
+            new()
+            {
+                Name = "dip",
+                Entry = "X.close < 95",
+                Notional = "0.5 * portfolio_value",
+                Legs = [new() { Instrument = "X", Side = TradeLegSide.Buy }],
+                Exits = [new() { Reason = "time", When = "holding_days >= 3" }]
+            }
+        ]
+    };
+
+    private StrategyBuilderBacktestRequest Window() =>
+        new(null, _sessions[0], _sessions[^1], InitialCash: 100_000m, MaxParticipationRate: 0m, CommissionPerShare: 0m, CommissionMinimum: 0m,
+            SlippageBasisPoints: 0m, CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly);
+
+    private async Task<(StrategyBuilderEvidenceService Service, StrategyBuilderSavedDefinition Saved)> SaveAsync(StrategyDefinition definition)
+    {
+        var clock = new FixedClock(Now);
+        var definitions = new StrategyDefinitionStore(_root, clock);
+        var backtests = new StrategyBuilderBacktestService(
+            _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions())), _root);
+        var service = new StrategyBuilderEvidenceService(
+            definitions, new StrategyBuilderEvidenceStore(_root), backtests, new StrategyBuilderResearchService(backtests), clock);
+        var (status, saved) = await definitions.SaveAsync("tenant", "company", "researcher", definition, null, null);
+        status.Should().Be(StrategyDefinitionSaveStatus.Saved);
+        return (service, saved!);
+    }
+
+    /// <summary>Stores one source's daily bars beside whatever the symbol already has.</summary>
+    private async Task StoreAsync(string symbol, string source, Func<string, int, decimal> close)
+    {
+        var csv = new StringBuilder("Date,Open,High,Low,Close,Volume\n");
+        for (var i = 0; i < _sessions.Count; i++)
+        {
+            var price = close(source, i);
+            csv.Append(CultureInfo.InvariantCulture, $"{_sessions[i]:yyyy-MM-dd},{price},{price},{price},{price},1000000\n");
+        }
+
+        using var reader = new StringReader(csv.ToString());
+        var bars = CsvHistoricalBarImporter.Parse(reader, symbol, source, HistoricalPriceBasis.Raw);
+        var directory = Path.Combine(_root, symbol, "HistoricalBar");
+        Directory.CreateDirectory(directory);
+        var lines = bars.Select(bar => JsonSerializer.Serialize(
+            MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, source, bar.SequenceNumber),
+            MarketDataJsonContext.HighPerformanceOptions));
+        await File.WriteAllLinesAsync(Path.Combine(directory, $"bars_{source.ToLowerInvariant()}_{_sessions[0]:yyyy-MM-dd}.jsonl"), lines);
+    }
+
+    private static List<DateOnly> Weekdays(DateOnly start, int count)
+    {
+        var days = new List<DateOnly>(count);
+        for (var date = start; days.Count < count; date = date.AddDays(1))
+        {
+            if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+                days.Add(date);
+        }
+
+        return days;
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

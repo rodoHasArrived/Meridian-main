@@ -44,6 +44,11 @@ internal static class DirectLendingServiceSupport
             return new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Commitment amount must be positive.");
         }
 
+        if (DirectLendingAmountPrecision.ValidateError(terms.CommitmentAmount, terms.BaseCurrency, "Commitment amount") is { } commitmentScale)
+        {
+            return commitmentScale;
+        }
+
         if (terms.MaturityDate < terms.OriginationDate)
         {
             return new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Maturity date cannot be earlier than origination date.");

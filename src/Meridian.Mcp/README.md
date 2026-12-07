@@ -6,14 +6,14 @@ module_id: SRC-MCP
 path: src/Meridian.Mcp
 status: active
 owner_lane: Docs and Automation
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-07
 ---
 
 # src/Meridian.Mcp
 
 ## Purpose
 
-Meridian MCP is the minimal MCP host surface for tools, prompts, and resources.
+Meridian MCP is the minimal MCP host surface for tools, prompts, and resources: repository tooling, read-only ledger reads and read-only operations reads (inbox, reconciliation breaks, close readiness, Security Master, audit trail).
 
 ## Layer responsibility
 
@@ -134,6 +134,51 @@ is widened by the MCP client.
 Redirects are disabled. Credentials and session cookies are never returned by tools or persisted
 by the MCP client. A 403 or 404 is propagated without another sign-in or a fallback identity.
 Journal and symbol tools use `offset`/`limit` pagination (default 500, maximum 10,000).
+
+### Operations reads
+
+`OperationsTools` lets an assistant answer the questions an operator asks at the start of a session
+or while working an exception: what needs attention, which reconciliation breaks are open and why,
+whether an account can close, what the Security Master holds for an instrument and how it changed,
+and what the retained audit trail recorded. They use the same session client, credentials and
+`MDC_API_URL` as the ledger reads.
+
+#### Operations tool routing
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| What needs attention now (the list Today shows) | `get_operator_inbox` | none (`fundAccountId` optional) |
+| Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
+| One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
+| Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |
+| Why a fund account cannot close yet | `get_close_readiness` | `accountId` |
+| Which security a ticker, name or identifier refers to | `search_security_master` | `query` (`take`, `activeOnly` optional) |
+| A security's classification and economic definition in force | `get_security_master_record` | `securityId` |
+| Whether a security's terms changed, when and by whom | `get_security_master_history` | `securityId` (`take` optional) |
+| What the retained audit trail recorded for an order, object, actor or window | `search_audit_trail` | none (`searchText`, `orderId`, `objectKind`, `objectId`, `actor`, `runId`, `fromUtc`, `toUtc`, `limit` optional) |
+
+Behavior an assistant can rely on:
+
+- **Read-only by construction.** `LedgerApiClient.OperationsReadRoutes` is the allowlist of GET
+  routes these tools may read; a route outside it is refused before any request is sent. No tool
+  assigns, resolves, signs off, approves, posts, submits or changes configuration; those stay in the
+  workstation's governed flows.
+- **Server-owned scope.** Permissions and tenant/company scope come from the signed-in operator.
+  Another company's break reads exactly like an unknown one.
+- **Refusals are stated, never relayed.** 401/403, 404, 400, 501/503 and other failures return a
+  sentence naming the subject without the response body. "Not found or not visible" is not evidence
+  that a record does not exist, and an unconfigured service is not evidence of a clean state.
+- **Filters the server would ignore are refused.** An unknown break `status` would return every
+  break and an unknown audit `objectKind` would return nothing, so both are rejected with the
+  accepted values. Identifiers are validated as single path segments or GUIDs.
+- **Bounded responses.** Responses above 1 MiB are refused with guidance to narrow the filters.
+- **Financial meaning is relayed unchanged.** Break variances and measures are the server's figures
+  in their own account and basis; do not add them across accounts or currencies. The close-readiness
+  score is a weighted summary; explain readiness from its blockers.
+
+`OperationsToolsTests` covers routes, encoding, refusals and validation. The workstation endpoint
+tests run the tools through a real operator session against the real endpoints, including the
+company boundary, and check that every allowlisted route is a mapped GET endpoint.
 
 ### Preview-first repository edits
 

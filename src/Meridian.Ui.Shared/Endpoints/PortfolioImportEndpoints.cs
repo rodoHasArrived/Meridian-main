@@ -69,7 +69,7 @@ public static class PortfolioImportEndpoints
         }).WithName("GetBrokerPortfolioImportRun");
     }
 
-    private static async Task<AccountSummaryDto> VerifyAccountAsync(HttpContext context, Guid accountId, Guid bookId, string? providerAccount)
+    internal static async Task<AccountSummaryDto> VerifyAccountAsync(HttpContext context, Guid accountId, Guid bookId, string? providerAccount)
     {
         var ct = context.RequestAborted;
         var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);

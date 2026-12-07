@@ -21,6 +21,27 @@ REGISTRY = "docs/source/data/source-modules.yml"
 BROWSER = "src/Meridian.Ui/dashboard"
 SHARED = ("src/Meridian.Contracts", "src/Meridian.Ui.Shared", "src/Meridian.Ui.Services")
 IGNORED_PARTS = {"obj", "bin", "node_modules", ".git", "artifacts"}
+GATED_SUFFIXES = {".cs", ".fs", ".sql"}
+
+
+def _gated_tests_module():
+    """Load gated_tests.py beside this file; task_context.py imports this module by path."""
+    import sys
+    name = "meridian_validation_gated_tests"
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).resolve().with_name("gated_tests.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # dataclasses resolve annotations through sys.modules
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
 
 
 def normalize_path(root: Path, value: str) -> str:
@@ -287,10 +308,15 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
             if name.startswith("test_") and path.endswith(".py") and (root / path).is_file():
                 matches.append(path)
             folders = ("tests/scripts", "build/scripts/ai/tests", "build/scripts/docs/tests", "build/python/tests")
+            names = [test_name]
+            if path.startswith("build/python/cli/") and not name.startswith(("test_", "buildctl")):
+                # buildctl subcommand modules are tested as test_buildctl_<module>.py (dev_db, fixture_index).
+                names.append("test_buildctl_" + name)
             for folder in folders:
-                candidate = f"{folder}/{test_name}.py"
-                if (root / candidate).is_file():
-                    matches.append(candidate)
+                for candidate_name in names:
+                    candidate = f"{folder}/{candidate_name}.py"
+                    if (root / candidate).is_file():
+                        matches.append(candidate)
             if path.startswith(".githooks/") and (root / "tests/scripts/test_git_hooks.py").is_file():
                 matches.append("tests/scripts/test_git_hooks.py")
             reason = "Exact existing Python test filename"
@@ -371,10 +397,28 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
         python_check("build/scripts/docs/check-codex-memory.py", paths, "Codex memory routing changed")
     if not paths:
         warnings.add("No changed paths supplied or discovered; no focused checks selected.")
+    gated = None
+    if any(p.startswith(("src/", "tests/")) and PurePosixPath(p).suffix in GATED_SUFFIXES for p in paths):
+        try:
+            gated = _gated_tests_module().gated_coverage(root, paths)
+        except (OSError, ValueError, ImportError) as exc:
+            warnings.add(f"Environment-gated test coverage could not be computed: {exc}.")
+        else:
+            warnings.update(gated["warnings"])
+            for source in gated["sources"]:
+                track(source)
+            track("build/python/cli/gated_tests.py")
+            track("build/scripts/ci/integration_evidence.py")
     return {"schemaVersion": 1, "iterationMode": "fresh" if fresh else "warm-profile", "changedPaths": paths, "checks": sorted(checks.values(), key=lambda c: (c["id"], c["argv"])),
             "affectedConsumers": sorted(consumers), "coverageWarnings": sorted(warnings),
             "sources": [{"path": path, "sha256": sha} for path, sha in sorted(sources.items())],
             "requiredFinalChecks": final_checks(paths),
+            # Additive: database/Docker-gated tests that reference the change and how to run them.
+            "gatedTests": None if gated is None else {
+                "classes": [{key: item[key] for key in ("qualified", "attribute", "kind", "tests", "lane", "variables")}
+                            for item in gated["classes"]],
+                "rehearsals": [{key: item[key] for key in ("suite", "tests", "argv", "localArgv")} for item in gated["rehearsals"]],
+                "unlaned": gated["unlaned"]},
             "policy": "Recommendations only; no commands executed. Focused checks do not replace the hosted final checks."}
 
 
@@ -418,6 +462,10 @@ def run_cli(args) -> int:
             lines = [data["policy"], ""]
             lines += [shlex.join(check["argv"]) + "  # " + check["reason"] for check in data["checks"]]
             lines += ["Coverage warning: " + warning for warning in data["coverageWarnings"]]
+            for rehearsal in (data.get("gatedTests") or {}).get("rehearsals", []):
+                lines += [f"Gated tests ({rehearsal['tests']}+ in suite {rehearsal['suite']}) skip without a database; run: "
+                          + shlex.join(rehearsal["argv"]),
+                          "  or, with `buildctl dev-db env` exported: " + shlex.join(rehearsal["localArgv"])]
             parts = []
             for check in data["requiredFinalChecks"]:
                 label = shlex.join(check["argv"]) if check.get("argv") else check["name"]

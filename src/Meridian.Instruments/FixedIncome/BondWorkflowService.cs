@@ -425,9 +425,10 @@ public sealed class BondWorkflowService(ISecurityMasterQueryService securities,
                 var yieldFlows = Discounted(quoteEntitled, quoteDate, null, 0m);
                 if (BondWorkflowPricing.TrySolveSpread(yieldFlows, dirtyCash, out var continuous, out var issue))
                 {
-                    var effective = Math.Exp((double)continuous) - 1d;
-                    if (double.IsFinite(effective) && effective <= (double)decimal.MaxValue && effective >= (double)decimal.MinValue)
-                        yield = (decimal)effective;
+                    if (BondWorkflowPricing.TryEffectiveAnnualYield(continuous, out var effective))
+                        yield = effective;
+                    else
+                        issues.Add(new("Yield", BondWorkflowPricing.YieldUnrepresentableIssue, "The solved yield is outside the representable range; cash projections remain available."));
                 }
                 else
                     issues.Add(new("Yield", issue!, "A globally unique admissible yield was not established; cash projections remain available."));
@@ -506,7 +507,12 @@ public sealed class BondWorkflowService(ISecurityMasterQueryService securities,
                 yield = null;
                 if (dirty is { } targetCash && BondWorkflowPricing.TrySolveSpread(Discounted(entitled, settlement, null, 0m),
                         targetCash, out var targetContinuous, out _))
-                    yield = (decimal)(Math.Exp((double)targetContinuous) - 1d);
+                {
+                    if (BondWorkflowPricing.TryEffectiveAnnualYield(targetContinuous, out var settledYield))
+                        yield = settledYield;
+                    else
+                        issues.Add(new("Yield", BondWorkflowPricing.YieldUnrepresentableIssue, "The settlement-date yield is outside the representable range; cash projections remain available."));
+                }
             }
             var metrics = new[]
             {
@@ -533,7 +539,12 @@ public sealed class BondWorkflowService(ISecurityMasterQueryService securities,
                 var realFlows = entitled.Select(f => new BondWorkflowDiscountedFlow(f.Total / f.IndexRatio,
                     (f.PaymentDate.DayNumber - settlement.DayNumber) / 365m, 1m)).ToArray();
                 if (BondWorkflowPricing.TrySolveSpread(realFlows, indexedDirty / settlementIndex.Value, out var realContinuous, out var realIssue))
-                    realYield = (decimal)(Math.Exp((double)realContinuous) - 1d);
+                {
+                    if (BondWorkflowPricing.TryEffectiveAnnualYield(realContinuous, out var solvedReal))
+                        realYield = solvedReal;
+                    else
+                        issues.Add(new("RealYield", BondWorkflowPricing.YieldUnrepresentableIssue, "The real yield is outside the representable range."));
+                }
                 else
                     issues.Add(new("RealYield", realIssue!, "A unique real cash-flow yield was not established."));
             }
@@ -577,7 +588,12 @@ public sealed class BondWorkflowService(ISecurityMasterQueryService securities,
                         exerciseFlows.Add(new(exerciseCash,
                             (exercise.ExerciseDate.DayNumber - settlement.DayNumber) / 365m, 1m));
                         if (BondWorkflowPricing.TrySolveSpread(exerciseFlows, dirty.Value, out var continuous, out unavailable))
-                            exerciseYield = (decimal)(Math.Exp((double)continuous) - 1d);
+                        {
+                            if (BondWorkflowPricing.TryEffectiveAnnualYield(continuous, out var solvedExercise))
+                                exerciseYield = solvedExercise;
+                            else
+                                unavailable = BondWorkflowPricing.YieldUnrepresentableIssue;
+                        }
                     }
                     exerciseResults.Add(new(exercise.Kind, exercise.ExerciseDate, exercise.RedemptionPrice,
                         exerciseYield, unavailable, exercise.LatestNoticeDate));

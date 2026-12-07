@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 642. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 655. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -125,6 +125,20 @@ classDiagram
         +string EvaluationStatus
         +bool RestatementRequired
     }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkEntry["SecurityMasterCrosswalkEntry"] {
+        +bool CarriedInSecurities
+        +bool IsCurrent
+        +bool IsPrimary
+        +string Namespace
+        +string? Provider
+        +Guid SecurityId
+        +SecurityMasterCrosswalkSource Source
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
+        +string Value
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkSource["SecurityMasterCrosswalkSource"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterEnumReads["SecurityMasterEnumReads"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterEventEnvelope["SecurityMasterEventEnvelope"] {
@@ -147,6 +161,69 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterEventPayloads["SecurityMasterEventPayloads"] {
         +IReadOnlyDictionary~string__int~ SupportedVersions
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotal["SecurityMasterExchangeControlTotal"] {
+        +string AssetClass
+        +int Count
+        +string Currency
+        +string Status
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotalComparison["SecurityMasterExchangeControlTotalComparison"] {
+        +string AssetClass
+        +string Currency
+        +int DestinationCount
+        +int SourceCount
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmission["SecurityMasterExchangeOmission"] {
+        +bool CarriedInCrosswalk
+        +string Code
+        +string Detail
+        +string Field
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmissionCodes["SecurityMasterExchangeOmissionCodes"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome["SecurityMasterExchangeOutcome"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage["SecurityMasterExchangePackage"] {
+        +string ContentSha256
+        +IReadOnlyList~SecurityMasterExchangeControlTotal~ ControlTotals
+        +IReadOnlyList~SecurityMasterCrosswalkEntry~ Crosswalk
+        +DateTimeOffset ExportedAtUtc
+        +IReadOnlyList~string~ Notes
+        +IReadOnlyList~SecurityMasterExchangeOmission~ Omissions
+        +string Schema
+        +int SchemaVersion
+        +SecurityMasterExchangeScope Scope
+        +IReadOnlyList~CreateSecurityRequest~ Securities
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconcileRequest["SecurityMasterExchangeReconcileRequest"] {
+        +string PackageContent
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation["SecurityMasterExchangeReconciliation"] {
+        +IReadOnlyList~SecurityMasterExchangeControlTotalComparison~ ControlTotals
+        +int OmissionsCarried
+        +IReadOnlyDictionary~SecurityMasterExchangeOutcome__int~ OutcomeCounts
+        +string PackageContentSha256
+        +DateTimeOffset ReconciledAtUtc
+        +IReadOnlyList~SecurityMasterExchangeReconciliationRow~ Rows
+        +int SecuritiesCompared
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow["SecurityMasterExchangeReconciliationRow"] {
+        +IReadOnlyList~Guid~ CandidateSecurityIds
+        +Guid? DestinationSecurityId
+        +IReadOnlyList~string~ DifferingFields
+        +IReadOnlyList~string~ MissingIdentifiers
+        +SecurityMasterExchangeOutcome Outcome
+        +string? PrimaryIdentifier
+        +Guid SourceSecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeSchema["SecurityMasterExchangeSchema"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeScope["SecurityMasterExchangeScope"] {
+        +DateTimeOffset AsOfUtc
+        +bool IncludeInactive
+        +int SecuritiesInScope
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterImportRequest["SecurityMasterImportRequest"] {
         +string FileContent
@@ -358,59 +435,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityRecordRateUnit["SecurityRecordRateUnit"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies["SecurityRecurringAccrualPolicies"] {
-        +IReadOnlyList~SecurityRecurringAccrualPolicy~ All
-        +SecurityRecurringAccrualPolicy ExistingFixedIncome
-        +SecurityRecurringAccrualPolicy FixedBulletActual365
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy["SecurityRecurringAccrualPolicy"] {
-        +string Id
-        +SecurityRecurringAccrualProfile Profile
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile["SecurityRecurringAccrualProfile"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityResolutionStatus["SecurityResolutionStatus"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityScheduleDecimal["SecurityScheduleDecimal"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic["SecurityScheduleDiagnostic"] {
-        +string Code
-        +string Message
-        +string Path
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult["SecurityScheduleParseResult"] {
-        +IReadOnlyList~SecurityScheduleDiagnostic~ Diagnostics
-        +IReadOnlyList~T~ Entries
-        +SecuritySchedulePresence Presence
-        +IReadOnlyList~T~ SourceEntries
-        +string? SourcePath
-    }
-    class Meridian_Contracts_SecurityMaster_SecuritySchedulePresence["SecuritySchedulePresence"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException["SecurityScheduleValidationException"] {
-        +IReadOnlyList~SecurityScheduleDiagnostic~ Diagnostics
-    }
-    class Meridian_Contracts_SecurityMaster_SecuritySearchRequest["SecuritySearchRequest"] {
-        +bool ActiveOnly
-        +string? CustomProfileId
-        +bool PrefixOnly
-        +string? ProfileFieldKey
-        +string? ProfileFieldValue
-        +int? ProfileVersion
-        +string Query
-        +int Skip
-        +int Take
-    }
-    class Meridian_Contracts_SecurityMaster_SecuritySettlementMethod["SecuritySettlementMethod"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecuritySnapshotRecord["SecuritySnapshotRecord"] {
-        +JsonElement Payload
-        +Guid SecurityId
-        +DateTimeOffset SnapshotTimestamp
-        +long Version
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityStatusDto["SecurityStatusDto"] {
-    }
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSchemaDto
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSourceDto
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsStatus
@@ -418,6 +442,15 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityLotUnitDescriptor --> Meridian_Contracts_SecurityMaster_SecurityLotUnitKind
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAuditDto
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionRestatementDto
+    Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkEntry --> Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkSource
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkEntry
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotal
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmission
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeScope
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotalComparison
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionBlockerDto
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionDisposition
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionReportDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto
@@ -430,7 +463,6 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence --> Meridian_Contracts_SecurityMaster_SecurityPriceBasis
     Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence --> Meridian_Contracts_SecurityMaster_SecurityQuotationConvention
     Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence --> Meridian_Contracts_SecurityMaster_SecurityQuoteStatus
-    Meridian_Contracts_SecurityMaster_SecurityProjectionRecord --> Meridian_Contracts_SecurityMaster_SecurityStatusDto
     Meridian_Contracts_SecurityMaster_SecurityRateFieldUnits --> Meridian_Contracts_SecurityMaster_SecurityRateFieldDeclaration
     Meridian_Contracts_SecurityMaster_SecurityRateIngestionPointDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationDto
     Meridian_Contracts_SecurityMaster_SecurityRateObservationDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationKind
@@ -439,9 +471,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityRatePointEvidenceDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationDto
     Meridian_Contracts_SecurityMaster_SecurityRawPriceDto --> Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence
     Meridian_Contracts_SecurityMaster_SecurityRawPriceDto --> Meridian_Contracts_SecurityMaster_SecurityPriceUnit
-    Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy
-    Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile
-    Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
-    Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecuritySchedulePresence
-    Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
 ```

@@ -47,6 +47,7 @@ public static class LedgerStoreExtensions
         services.AddSingleton<IPrivateCapitalStore, PostgresPrivateCapitalStore>();
         services.AddSingleton<IAccountingConfigurationStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
         services.AddSingleton<IAccountingActionAuditStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
+        services.AddSingleton<IAccountingConfigurationRevisionStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
         services.AddSingleton<LedgerMigrationRunner>();
         // Maintenance surface for the currency detail historical journal legs are missing.
         // Registered so the gap can be surveyed and repaired from the running host rather

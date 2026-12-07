@@ -36,6 +36,7 @@ Start with:
 - [Security](security.md)
 - [Contractual Schedule](contractual-schedule.md)
 - [Contractual Cash-Flow Projection](contractual-cash-flow-projection.md)
+- [Financial Arrangement Builder](financial-arrangement-builder.md)
 - [Business-Day Calendar](business-day-calendar.md)
 - [Market Curve](market-curve.md)
 - [Credit Support](credit-support.md)

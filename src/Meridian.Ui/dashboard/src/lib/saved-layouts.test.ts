@@ -187,4 +187,16 @@ describe("team presets and restore", () => {
       panes: ["live-quotes", "watchlist"]
     });
   });
+
+  it("never keeps credential-like query parameters in a saved route", () => {
+    const state = captureLayoutState({
+      route: "/data/providers?provider=alpaca&apiKey=abc&session_token=xyz&view=health#latency",
+      operatingScope: {},
+      density: "default",
+      panes: []
+    });
+    expect(state.route).toBe("/data/providers?provider=alpaca&view=health#latency");
+    expect(captureLayoutState({ route: "/settings?password=p", operatingScope: {}, density: "default", panes: [] }).route)
+      .toBe("/settings");
+  });
 });

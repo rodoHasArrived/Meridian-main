@@ -799,6 +799,51 @@ public sealed class SecurityMasterAccountingEventServiceTests
             issue.Code == SecurityMasterAccountingEventService.CouponStructureUnsupported);
     }
 
+    // Independent expectations for a JPY 6% ACT/365 semiannual bond, 100,000,001 face, accruing
+    // 2026-01-01 -> 2026-02-01 (31 days):
+    //   accrual = 100,000,001 x 0.06 x 31 / 365 = 509,589.046... -> JPY 509,589 (was 509,589.05)
+    //   coupon  = 100,000,001 x 0.06 / 2        = 3,000,000.03  -> JPY 3,000,000 (was 3,000,000.03)
+    // The custodian pays whole yen, so a cent-rounded expectation is a spurious reconciliation break.
+    [Fact]
+    public void Generate_JpyFixedCouponBond_ExpectsAccrualAndCouponInWholeYen()
+    {
+        var service = new SecurityMasterAccountingEventService();
+        var security = new SecurityMasterAccountingSecurity(
+            BondSecurityId,
+            "BOND1",
+            "Bond",
+            "JPY",
+            new SecurityFixedIncomeTerms(
+                CouponRate: 0.06m,
+                CouponType: "Fixed",
+                DayCountConvention: "ACT/365",
+                PaymentFrequencyPerYear: 2,
+                IssueDate: new DateOnly(2025, 1, 1),
+                NextCouponDate: new DateOnly(2026, 1, 31),
+                MaturityDate: new DateOnly(2030, 1, 1),
+                AccrualStartDate: new DateOnly(2026, 1, 1),
+                CurrentFactor: 1m)
+            { CouponRateUnit = RateUnit.Fraction },
+            new SecurityAccountingRule("AvailableForSale", "GAAP"));
+        var position = new SecurityMasterAccountingPosition(
+            Symbol: "BOND1",
+            SecurityId: BondSecurityId,
+            AccountId: "acct-1",
+            ParAmount: 100_000_001m,
+            CarryingPrice: 0.94m,
+            PositionId: BondPositionId);
+
+        var result = service.Generate(CreateRequest(security: security, position: position));
+
+        var accrual = result.AccrualCalculations.Should().ContainSingle().Subject;
+        accrual.AccruedAmount.Should().Be(509_589m);
+        accrual.Currency.Should().Be("JPY");
+        result.ExpectedEvents.Should().Contain(item =>
+            item.EventKind == ExpectedAccountingEventKindDto.ReceiveCashInterest && item.IncomeAmount == 3_000_000m);
+        result.ExpectedEvents.Should().OnlyContain(item => decimal.Truncate(item.IncomeAmount) == item.IncomeAmount,
+            "every expected JPY income amount is in whole yen");
+    }
+
     private static SecurityMasterAccountingSecurity CreateFixedCouponSecurity(string assetClass)
         => new(
             BondSecurityId,

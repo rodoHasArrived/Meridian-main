@@ -3217,6 +3217,39 @@ describe("SettingsScreen", () => {
     expect(screen.getByRole("switch", { name: "Disable Settings workspace" })).toBeDisabled();
   });
 
+  it("lists unrecognized capability overrides so stale configuration is visible", () => {
+    renderWithRouter(
+      <SettingsScreen
+        session={session}
+        overview={overview}
+        featureCapabilities={{
+          capabilities: [
+            {
+              capabilityKey: "desktop.trading.hours",
+              displayName: "Trading hours",
+              description: "Market-session briefing.",
+              isEnabled: true,
+              defaultEnabled: true,
+              isPermanent: false,
+              isOverridden: false,
+              canToggle: true,
+              disabledReason: null,
+              workspace: "trading",
+              stateSource: "Default",
+              isOverrideIgnored: false
+            }
+          ],
+          unrecognizedOverrides: [{ capabilityKey: "desktop.data.retired-surface", configuredValue: true }]
+        }}
+      />
+    );
+
+    const region = screen.getByRole("region", { name: "Unrecognized capability overrides" });
+    expect(within(region).getByText("desktop.data.retired-surface")).toBeInTheDocument();
+    expect(within(region).getByText("Configured on")).toBeInTheDocument();
+    expect(screen.getByText("1 ineffective override")).toBeInTheDocument();
+  });
+
   it("renders diagnostic service failures as accessible service cards", () => {
     renderWithRouter(
       <SettingsScreen

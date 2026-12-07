@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 332,
-    "warning": 332
+    "total": 333,
+    "warning": 333
   },
   "failed": false,
   "findings": [
@@ -534,6 +534,16 @@
       },
       "message": "Business table ledger.accounting_configuration_posting_rules does not have a table comment.",
       "object": "ledger.accounting_configuration_posting_rules",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "ledger",
+        "table": "accounting_configuration_revisions"
+      },
+      "message": "Business table ledger.accounting_configuration_revisions does not have a table comment.",
+      "object": "ledger.accounting_configuration_revisions",
       "rule_id": "business-table-must-have-comment",
       "severity": "warning"
     },
@@ -3696,5 +3706,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "7fa00e179a9db8632a5dac7e54fcbb6d4aba850f502c25fd7ed5a9c554ed20d1"
+  "fingerprint": "58e4e2288a3dab2e47ba7425d30fce9d3ba5e8e6600113204e211741a29397b5"
 }

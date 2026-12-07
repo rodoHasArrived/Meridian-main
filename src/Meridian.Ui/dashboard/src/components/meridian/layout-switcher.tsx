@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, LayoutGrid, Plus, Trash2, Users } from "lucide-react";
+import { Check, CloudOff, LayoutGrid, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
 import {
@@ -28,7 +28,24 @@ import {
   type LayoutRestorePlan,
   type SavedLayout
 } from "@/lib/saved-layouts";
+import {
+  describeSyncStatus,
+  dismissConflictNotices,
+  rebindToHost,
+  syncSavedLayouts,
+  type ConflictNotice,
+  type WorkspaceSyncRemote,
+  type WorkspaceSyncStatus
+} from "@/lib/workspace-sync";
+import { getHostIdentity, getPersonalWorkspace, savePersonalWorkspaceItem } from "@/lib/api/operator-workstation.api";
 import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
+
+/** Saved layouts sync with the signed-in operator's host through the personal workspace API. */
+export const apiWorkspaceSyncRemote: WorkspaceSyncRemote = {
+  getHostIdentity: () => getHostIdentity(),
+  list: (since) => getPersonalWorkspace(since),
+  put: (itemId, change) => savePersonalWorkspaceItem(itemId, change)
+};
 
 export interface LayoutSwitcherProps {
   showLabel?: boolean;
@@ -41,6 +58,8 @@ export interface LayoutSwitcherProps {
   readDensity?: () => Density;
   readPanes?: () => string[];
   generateId?: () => string;
+  /** Host sync for saved layouts; null keeps layouts on this browser only. */
+  syncRemote?: WorkspaceSyncRemote | null;
 }
 
 /**
@@ -57,7 +76,8 @@ export function LayoutSwitcher({
   storage,
   readDensity = () => readEffectiveDensity(storage),
   readPanes = () => readOpenCompanionPaneIds(storage),
-  generateId = generateLayoutId
+  generateId = generateLayoutId,
+  syncRemote = apiWorkspaceSyncRemote
 }: LayoutSwitcherProps) {
   const toast = useToast();
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -71,6 +91,44 @@ export function LayoutSwitcher({
   const [description, setDescription] = useState("");
   const [userLayouts, setUserLayouts] = useState<SavedLayout[]>(() => readUserLayouts(storage));
   const teamLayouts = useMemo(() => listTeamLayouts(), []);
+  const [syncStatus, setSyncStatus] = useState<WorkspaceSyncStatus | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const syncInFlight = useRef(false);
+  const syncRequestedAgain = useRef(false);
+
+  // Local first: layouts are already saved on this browser; syncing only exchanges them with the
+  // host. A failed or refused sync never removes a local layout.
+  const runSync = async () => {
+    if (!syncRemote) {
+      return;
+    }
+    if (syncInFlight.current) {
+      // A save or delete during a pass: run once more afterwards so it is sent promptly.
+      syncRequestedAgain.current = true;
+      return;
+    }
+    syncInFlight.current = true;
+    setSyncing(true);
+    try {
+      do {
+        syncRequestedAgain.current = false;
+        const status = await syncSavedLayouts({ remote: syncRemote, storage: storage ?? undefined });
+        setSyncStatus(status);
+        setUserLayouts(readUserLayouts(storage));
+      } while (syncRequestedAgain.current);
+    } finally {
+      syncInFlight.current = false;
+      setSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open) {
+      void runSync();
+    }
+    // runSync reads the latest props each call; re-running on its identity would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -103,6 +161,7 @@ export function LayoutSwitcher({
   const handleDelete = (layout: SavedLayout) => {
     setUserLayouts(removeUserLayout(layout.id, storage));
     toast.info(`Removed ${layout.name}.`);
+    void runSync();
   };
 
   const handleSave = () => {
@@ -127,6 +186,7 @@ export function LayoutSwitcher({
     }
     setUserLayouts(upsertUserLayout(layout, storage));
     toast.success(`Saved layout ${layout.name}.`, describeLayoutState(layout));
+    void runSync();
     closeSaveDialog();
     setName("");
     setDescription("");
@@ -188,6 +248,21 @@ export function LayoutSwitcher({
           }}
         >
           <LayoutSection title="Your layouts" icon={<LayoutGrid aria-hidden="true" className="size-3.5" />}>
+            {syncRemote && (syncStatus || syncing) ? (
+              <LayoutSyncStatus
+                status={syncStatus}
+                syncing={syncing}
+                onRetry={() => void runSync()}
+                onUseThisHost={(host) => {
+                  rebindToHost(host, storage ?? undefined);
+                  void runSync();
+                }}
+                onDismissConflicts={() => {
+                  dismissConflictNotices(storage ?? undefined);
+                  setSyncStatus((current) => (current ? { ...current, conflicts: [] } : current));
+                }}
+              />
+            ) : null}
             {userLayouts.length === 0 ? (
               <p className="px-2 py-2 text-xs text-muted-foreground">
                 No saved layouts yet. Arrange your workspace, then save it below.
@@ -278,6 +353,92 @@ export function LayoutSwitcher({
       </Dialog>
     </>
   );
+}
+
+function LayoutSyncStatus({
+  status,
+  syncing,
+  onRetry,
+  onUseThisHost,
+  onDismissConflicts
+}: {
+  status: WorkspaceSyncStatus | null;
+  syncing: boolean;
+  onRetry: () => void;
+  onUseThisHost: (host: NonNullable<WorkspaceSyncStatus["currentHost"]>) => void;
+  onDismissConflicts: () => void;
+}) {
+  if (!status) {
+    return (
+      <p aria-live="polite" className="mx-2 mb-1 px-2 py-1.5 text-xs text-muted-foreground" data-testid="layout-sync-status">
+        Syncing layouts with the host…
+      </p>
+    );
+  }
+  const degraded = status.mode !== "synced" && status.mode !== "pending";
+  return (
+    <div className="mx-2 mb-1 space-y-1 rounded-[2px] border border-border px-2 py-1.5 text-xs" data-testid="layout-sync-status">
+      <p aria-live="polite" className={degraded ? "flex items-start gap-1.5 text-warning" : "flex items-start gap-1.5 text-muted-foreground"}>
+        {degraded ? <CloudOff aria-hidden="true" className="mt-0.5 size-3 shrink-0" /> : null}
+        <span>{syncing ? "Syncing layouts with the host…" : describeSyncStatus(status)}</span>
+      </p>
+      {(status.mode === "host-changed" || status.mode === "other-operator") && status.currentHost ? (
+        <button
+          className="text-left font-medium text-primary underline-offset-2 hover:underline"
+          onClick={() => onUseThisHost(status.currentHost!)}
+          type="button"
+        >
+          {status.mode === "other-operator"
+            ? "Sync these layouts as the signed-in operator (nothing is deleted)"
+            : "Use this host for my layouts (nothing is deleted on either host)"}
+        </button>
+      ) : null}
+      {status.mode === "offline" ? (
+        <button
+          className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
+          disabled={syncing}
+          onClick={onRetry}
+          type="button"
+        >
+          <RefreshCw aria-hidden="true" className="size-3" />
+          Try again
+        </button>
+      ) : null}
+      {status.conflicts.length > 0 ? (
+        <div className="space-y-0.5" role="status">
+          {status.conflicts.slice(0, 3).map((notice) => (
+            <p className="text-foreground" key={`${notice.itemId}-${notice.copyId ?? notice.kind}`}>
+              {describeConflict(notice)}
+            </p>
+          ))}
+          <button
+            className="font-medium text-primary underline-offset-2 hover:underline"
+            onClick={onDismissConflicts}
+            type="button"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function describeConflict(notice: ConflictNotice): string {
+  switch (notice.kind) {
+    case "edited-elsewhere":
+      return notice.copyId
+        ? `"${notice.name}" changed on another device. Both versions are kept; yours is the conflict copy.`
+        : `"${notice.name}" changed on another device. The host's version is shown.`;
+    case "deleted-elsewhere":
+      return notice.copyId
+        ? `"${notice.name}" was deleted on another device. Your edit is kept as a conflict copy.`
+        : `"${notice.name}" was deleted on another device.`;
+    case "edited-elsewhere-after-local-delete":
+      return `"${notice.name}" was edited on another device after you deleted it here, so it was kept.`;
+    case "rejected":
+      return `"${notice.name}" could not be synced: the host refused it. It stays on this browser.`;
+  }
 }
 
 function LayoutSection({

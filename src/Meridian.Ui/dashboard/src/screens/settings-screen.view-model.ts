@@ -72,6 +72,7 @@ export type {
   SettingsOperationsControlCenter,
   SettingsOperationsControlMetric
 } from "@/screens/settings-screen.operations-control";
+import { buildRuntimeCapabilitySection } from "@/screens/settings-screen.runtime-capabilities.view-model";
 
 type AlpacaEnvironment = AlpacaBrokerageConnectionRequest["environment"];
 
@@ -1096,6 +1097,14 @@ export interface SettingsRuntimeCapabilityToggle {
   canToggle: boolean;
   disabledReason: string | null;
   ariaLabel: string;
+  workspaceLabel: string | null;
+  /** Set when configuration turns a required capability off and the setting has no effect. */
+  ignoredOverrideNote: string | null;
+}
+
+export interface SettingsRuntimeCapabilityStaleOverride {
+  capabilityKey: string;
+  configuredLabel: string;
 }
 
 export interface SettingsRuntimeCapabilitySection {
@@ -1106,6 +1115,9 @@ export interface SettingsRuntimeCapabilitySection {
   summary: string;
   listLabel: string;
   toggles: SettingsRuntimeCapabilityToggle[];
+  /** Configured overrides that match no declared capability and so change nothing. */
+  staleOverrides: SettingsRuntimeCapabilityStaleOverride[];
+  staleOverrideSummary: string | null;
 }
 
 export interface SettingsScreenViewModel {
@@ -2988,50 +3000,6 @@ function buildSettingsHeaderChips(
     { label: "Diagnostics", value: diagnosticStatusLabel },
     { label: "Heartbeat", value: overview ? systemFreshness.label : VALUE_STATE_LABELS.unavailable }
   ];
-}
-
-function buildRuntimeCapabilitySection(
-  capabilities: FeatureCapabilitySettingsResponse | null
-): SettingsRuntimeCapabilitySection {
-  if (!capabilities) {
-    return {
-      title: "Runtime feature capabilities",
-      description: "Toggle module-declared workstation feature gates without editing configuration by hand.",
-      statusLabel: "Checking",
-      statusVariant: "warning",
-      summary: "Capability settings are still loading from Meridian.",
-      listLabel: "Runtime feature capability toggles",
-      toggles: []
-    };
-  }
-
-  const toggles = capabilities.capabilities.map((capability): SettingsRuntimeCapabilityToggle => ({
-    capabilityKey: capability.capabilityKey,
-    displayName: capability.displayName,
-    description: capability.description,
-    isEnabled: capability.isEnabled,
-    statusLabel: capability.isEnabled ? "Enabled" : "Disabled",
-    statusVariant: capability.isEnabled ? "success" : "warning",
-    defaultLabel: capability.defaultEnabled ? "Default on" : "Default off",
-    overrideLabel: capability.isOverridden ? "Configured override" : "Using default",
-    canToggle: capability.canToggle,
-    disabledReason: capability.disabledReason,
-    ariaLabel: `${capability.isEnabled ? "Disable" : "Enable"} ${capability.displayName}`
-  }));
-  const disabled = toggles.filter((toggle) => !toggle.isEnabled).length;
-  const permanent = toggles.filter((toggle) => !toggle.canToggle).length;
-
-  return {
-    title: "Runtime feature capabilities",
-    description: "Toggle module-declared workstation feature gates without editing configuration by hand.",
-    statusLabel: disabled > 0 ? `${disabled} disabled` : "All enabled",
-    statusVariant: disabled > 0 ? "warning" : "success",
-    summary: disabled > 0
-      ? `${disabled} optional capability ${disabled === 1 ? "is" : "are"} disabled; ${permanent} required ${permanent === 1 ? "capability stays" : "capabilities stay"} locked on.`
-      : `${toggles.length} declared capability ${toggles.length === 1 ? "is" : "are"} enabled; ${permanent} required ${permanent === 1 ? "capability is" : "capabilities are"} locked on.`,
-    listLabel: "Runtime feature capability toggles",
-    toggles
-  };
 }
 
 function buildBackendCapabilitySection(payload: SettingsScreenPayload): Pick<

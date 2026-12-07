@@ -211,6 +211,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
 
+        if (DirectLendingAmountPrecision.Validate(request.Amount, stored.Contract.CurrentTerms.BaseCurrency, "Drawdown amount") is { } scaleError)
+        {
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, scaleError);
+        }
+
         var activeError = DirectLendingServiceSupport.EnsureActive(stored.Contract);
         if (activeError is not null)
         {
@@ -324,6 +329,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
 
+        if (DirectLendingAmountPrecision.Validate(request.Amount, stored.Contract.CurrentTerms.BaseCurrency, "Principal payment amount") is { } scaleError)
+        {
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, scaleError);
+        }
+
         var principalBefore = stored.Servicing.Balances.PrincipalOutstanding;
         if (principalBefore <= 0m)
         {
@@ -371,6 +381,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         if (stored is null)
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
+        }
+
+        if (DirectLendingAmountPrecision.Validate(request.Amount, stored.Contract.CurrentTerms.BaseCurrency, "Payment amount") is { } scaleError)
+        {
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, scaleError);
         }
 
         var decision = DirectLendingAggregateInterop.ApplyMixedPayment(stored.Servicing, stored.Contract.CurrentTerms, request);
@@ -444,6 +459,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
 
+        if (DirectLendingAmountPrecision.Validate(request.Amount, stored.Contract.CurrentTerms.BaseCurrency, "Fee amount") is { } scaleError)
+        {
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, scaleError);
+        }
+
         var decision = DirectLendingAggregateInterop.AssessFee(stored.Servicing, request);
         var servicing = decision.Servicing;
 
@@ -500,6 +520,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         if (stored is null)
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
+        }
+
+        if (DirectLendingAmountPrecision.Validate(request.Amount, stored.Contract.CurrentTerms.BaseCurrency, "Write-off amount") is { } scaleError)
+        {
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, scaleError);
         }
 
         var decision = DirectLendingAggregateInterop.ApplyWriteOff(stored.Servicing, request);
@@ -856,7 +881,8 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return replay;
         }
 
-        var amountError = DirectLendingServiceSupport.ValidateUnappliedCashAmount(request.Amount, stored.Servicing.Balances.UnappliedCash, "apply");
+        var amountError = DirectLendingServiceSupport.ValidateUnappliedCashAmount(request.Amount, stored.Servicing.Balances.UnappliedCash, "apply")
+            ?? DirectLendingAmountPrecision.Validate(request.Amount, stored.Contract.CurrentTerms.BaseCurrency, "Amount to apply");
         if (amountError is not null)
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, amountError);
@@ -943,6 +969,7 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         }
 
         var amountError = DirectLendingServiceSupport.ValidateUnappliedCashAmount(request.Amount, stored.Servicing.Balances.UnappliedCash, "refund")
+            ?? DirectLendingAmountPrecision.Validate(request.Amount, stored.Contract.CurrentTerms.BaseCurrency, "Amount to refund")
             ?? (string.IsNullOrWhiteSpace(request.ExternalRef) ? "A refund needs an external reference for the outgoing payment." : null);
         if (amountError is not null)
         {
@@ -1309,6 +1336,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         if (stored is null)
         {
             return DirectLendingCommandResult<LoanContractDetailDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
+        }
+
+        if (DirectLendingAmountPrecision.Validate(request.HaircutAmount ?? 0m, stored.Contract.CurrentTerms.BaseCurrency, "Haircut amount") is { } scaleError)
+        {
+            return DirectLendingCommandResult<LoanContractDetailDto>.Failure(DirectLendingErrorCode.Validation, scaleError);
         }
 
         var replay = await TryReplayCommittedRestructuringAsync(loanId, request, metadata, ct).ConfigureAwait(false);

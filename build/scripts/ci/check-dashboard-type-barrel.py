@@ -67,6 +67,10 @@ STANDALONE_MODULES = {
     "reconciliation-readiness.types",
     "data-quality-watch.types",
     "direct-lending.types",
+    # Governed tolerance-profile catalog, imported by path from its settings screen and API client.
+    # Its `StatementToleranceProfile` is the versioned catalog entry, while account-oversight's
+    # barrelled `StatementToleranceProfile` is the flat profile sent with a cash reconciliation run.
+    "statement-tolerance-profiles",
 }
 
 # A trailing `// note` is allowed: without it the whole entry failed to match, so the module

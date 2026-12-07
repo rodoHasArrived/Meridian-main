@@ -6,6 +6,30 @@ namespace Meridian.Tests.FixedIncome;
 public sealed class BondWorkflowPricingTests
 {
     [Fact]
+    public void TryEffectiveAnnualYield_ConvertsAContinuousRate()
+    {
+        // exp(ln 1.05) - 1 = 0.05, computed independently of the solver.
+        BondWorkflowPricing.TryEffectiveAnnualYield((decimal)Math.Log(1.05d), out var effective).Should().BeTrue();
+        effective.Should().BeApproximately(0.05m, 0.000000000001m);
+        BondWorkflowPricing.TryEffectiveAnnualYield((decimal)Math.Log(0.98d), out var negative).Should().BeTrue();
+        negative.Should().BeApproximately(-0.02m, 0.000000000001m, "negative yields are supported, not floored");
+    }
+
+    [Fact]
+    public void DeepDiscountDaysFromMaturity_SolvesButHasNoRepresentableEffectiveYield()
+    {
+        // 100 paid in 2 days, bought at 50: r = (365/2) * ln 2 ~= 126.5, exp(r) - 1 ~= 1e55.
+        // The workflow used to cast that straight to decimal, throw, and refuse every other figure.
+        BondWorkflowDiscountedFlow[] flows = [new(100m, 2m / 365m, 1m)];
+        BondWorkflowPricing.TrySolveSpread(flows, 50m, out var continuous, out var issue).Should().BeTrue(issue);
+        continuous.Should().BeApproximately((decimal)(365d / 2d * Math.Log(2d)), 0.000001m);
+
+        BondWorkflowPricing.TryEffectiveAnnualYield(continuous, out var effective).Should().BeFalse();
+        effective.Should().Be(0m);
+        BondWorkflowPricing.TryEffectiveAnnualYield(1_000_000m, out _).Should().BeFalse("exp overflows to infinity");
+    }
+
+    [Fact]
     public void SignedCouponsAndNegativeRates_UsePositiveFactorsAboveOne()
     {
         BondWorkflowDiscountedFlow[] flows = [new(-2m, 0.5m, 1.01m), new(100m, 1m, 1.02m)];

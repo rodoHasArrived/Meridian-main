@@ -29,7 +29,7 @@ import {
 type BuilderSeam = Pick<StrategyBuilderState, "identity" | "dirty" | "busy" | "checkedBacktestRequest" | "runStudy">;
 type StudiesSeam = Pick<
   StrategyBuilderStudiesState,
-  "parameterPlan" | "sweepObjective" | "priorTrials" | "sweepPlan" | "walkForwardPlan" | "walkForwardObjective" | "slippagePlan" | "sharedBlocker"
+  "parameterPlan" | "sweepObjective" | "priorTrials" | "sweepPlan" | "walkForwardPlan" | "walkForwardObjective" | "slippagePlan" | "tolerancePlan" | "sharedBlocker"
 >;
 
 export interface EvidenceNotice {
@@ -115,9 +115,11 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
     sweepBlocker: studies.sweepPlan.blocker,
     walkForwardBlocker: studies.walkForwardPlan.blocker,
     slippageError: studies.slippagePlan.error,
+    toleranceError: studies.tolerancePlan.error,
     noteError: noteProblem
   })])) as Record<StrategyBuilderEvidenceKind, string | null>, [
-    dirty, noteProblem, studies.sharedBlocker, studies.slippagePlan.error, studies.sweepPlan.blocker, studies.walkForwardPlan.blocker
+    dirty, noteProblem, studies.sharedBlocker, studies.slippagePlan.error, studies.sweepPlan.blocker, studies.tolerancePlan.error,
+    studies.walkForwardPlan.blocker
   ]);
 
   /** Runs one write as the builder's request in flight, reports how it ended, and reads the file again. */
@@ -167,7 +169,8 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
       priorTrials: studies.priorTrials,
       walkForwardSettings: studies.walkForwardPlan.settings,
       walkForwardObjective: studies.walkForwardObjective,
-      slippageLevels: studies.slippagePlan.levels
+      slippageLevels: studies.slippagePlan.levels,
+      priceToleranceBasisPoints: studies.tolerancePlan.basisPoints
     }, note);
     if (!request) {
       setNotice({ tone: "danger", text: STUDY_SETTINGS_INVALID });
@@ -178,7 +181,8 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
       () => `${label} recorded for the saved revision.`, `The ${label.toLowerCase()} could not be recorded.`);
   }, [
     blockers, checkedBacktestRequest, definitionId, note, revision, studies.parameterPlan.ranges, studies.priorTrials,
-    studies.slippagePlan.levels, studies.sweepObjective, studies.walkForwardObjective, studies.walkForwardPlan.settings, write
+    studies.slippagePlan.levels, studies.sweepObjective, studies.tolerancePlan.basisPoints, studies.walkForwardObjective,
+    studies.walkForwardPlan.settings, write
   ]);
 
   const reproduce = useCallback((evidenceId: string) => {

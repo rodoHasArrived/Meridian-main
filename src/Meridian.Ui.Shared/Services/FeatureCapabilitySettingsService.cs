@@ -22,8 +22,23 @@ public sealed class FeatureCapabilitySettingsService
 
     public FeatureCapabilitySettingsResponse Get()
     {
-        var overrides = NormalizeOverrides(_configStore.Load().FeatureCapabilities?.Overrides);
+        var overrides = FeatureCapabilityResolver.NormalizeOverrides(_configStore.Load().FeatureCapabilities?.Overrides);
         return BuildResponse(overrides);
+    }
+
+    /// <summary>
+    /// Finds a declared capability by key, ignoring case and surrounding space.
+    /// </summary>
+    public FeatureCapabilityDescriptor? Find(string? capabilityKey)
+    {
+        if (string.IsNullOrWhiteSpace(capabilityKey))
+        {
+            return null;
+        }
+
+        var key = capabilityKey.Trim();
+        return _descriptors.FirstOrDefault(
+            item => string.Equals(item.CapabilityKey, key, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<FeatureCapabilitySettingsResponse?> SetAsync(
@@ -31,62 +46,46 @@ public sealed class FeatureCapabilitySettingsService
         bool isEnabled,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(capabilityKey))
-        {
-            return null;
-        }
-
-        var descriptor = _descriptors.FirstOrDefault(
-            item => string.Equals(item.CapabilityKey, capabilityKey, StringComparison.OrdinalIgnoreCase));
+        var descriptor = Find(capabilityKey);
         if (descriptor is null)
         {
             return null;
         }
 
-        var overrides = NormalizeOverrides(_configStore.Load().FeatureCapabilities?.Overrides);
+        var overrides = FeatureCapabilityResolver.NormalizeOverrides(_configStore.Load().FeatureCapabilities?.Overrides);
         overrides[descriptor.CapabilityKey] = descriptor.IsPermanent || isEnabled;
         await _configStore.SaveFeatureCapabilityOverridesAsync(overrides, ct).ConfigureAwait(false);
         return BuildResponse(overrides);
     }
 
     private FeatureCapabilitySettingsResponse BuildResponse(IReadOnlyDictionary<string, bool> overrides)
-        => new(_descriptors.Select(descriptor =>
-        {
-            var isOverridden = overrides.TryGetValue(descriptor.CapabilityKey, out var overrideValue);
-            var isEnabled = descriptor.IsPermanent || (isOverridden ? overrideValue : descriptor.DefaultEnabled);
-            return new FeatureCapabilityToggleDto(
-                CapabilityKey: descriptor.CapabilityKey,
-                DisplayName: descriptor.DisplayName,
-                Description: descriptor.Description,
-                IsEnabled: isEnabled,
-                DefaultEnabled: descriptor.DefaultEnabled,
-                IsPermanent: descriptor.IsPermanent,
-                IsOverridden: isOverridden,
-                CanToggle: !descriptor.IsPermanent,
-                DisabledReason: descriptor.IsPermanent ? "Required for workstation navigation." : null);
-        }).ToArray());
-
-    private static Dictionary<string, bool> NormalizeOverrides(IReadOnlyDictionary<string, bool>? overrides)
-    {
-        var normalized = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        if (overrides is null)
-        {
-            return normalized;
-        }
-
-        foreach (var (key, value) in overrides)
-        {
-            var normalizedKey = key.Trim();
-            if (normalizedKey.Length == 0 || normalized.ContainsKey(normalizedKey))
+        => new(
+            _descriptors.Select(descriptor =>
             {
-                continue;
-            }
+                var resolution = FeatureCapabilityResolver.Resolve(descriptor, overrides);
+                return new FeatureCapabilityToggleDto(
+                    CapabilityKey: descriptor.CapabilityKey,
+                    DisplayName: descriptor.DisplayName,
+                    Description: descriptor.Description,
+                    IsEnabled: resolution.IsEnabled,
+                    DefaultEnabled: descriptor.DefaultEnabled,
+                    IsPermanent: descriptor.IsPermanent,
+                    IsOverridden: resolution.IsOverridden,
+                    CanToggle: !descriptor.IsPermanent,
+                    DisabledReason: descriptor.IsPermanent ? PermanentCapabilityReason : null,
+                    Workspace: descriptor.Workspace,
+                    StateSource: resolution.Source.ToString(),
+                    IsOverrideIgnored: resolution.IsOverrideIgnored);
+            }).ToArray(),
+            FeatureCapabilityResolver
+                .FindUnrecognizedOverrides(_descriptors, overrides)
+                .Select(static entry => new FeatureCapabilityUnrecognizedOverrideDto(entry.CapabilityKey, entry.ConfiguredValue))
+                .ToArray());
 
-            normalized[normalizedKey] = value;
-        }
-
-        return normalized;
-    }
+    /// <summary>
+    /// Why a permanent capability cannot be switched off.
+    /// </summary>
+    public const string PermanentCapabilityReason = "Required for workstation navigation.";
 
     private static IReadOnlyList<FeatureCapabilityDescriptor> NormalizeDescriptors(IEnumerable<FeatureCapabilityDescriptor>? descriptors)
     {

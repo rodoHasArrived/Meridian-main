@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import * as governanceApi from "@/lib/reporting-governance-api";
 import { getReportAmountBindings } from "@/lib/report-amount-proof-api";
-import { getReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
+import { getReportRunReview, getRetainedReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
 import { getIncomeComparisonCandidates } from "@/lib/reporting-income-comparison-api";
 import { ReportRunGovernanceScreen } from "@/screens/report-run-governance-screen";
 import { renderWithRouter } from "@/test/render";
@@ -32,7 +32,11 @@ vi.mock("@/lib/reporting-governance-api", () => ({
   validateGovernedReportingRun: vi.fn()
 }));
 vi.mock("@/lib/report-amount-proof-api", () => ({ getReportAmountBindings: vi.fn() }));
-vi.mock("@/lib/report-run-review-api", () => ({ getReportRunReview: vi.fn() }));
+vi.mock("@/lib/report-run-review-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/report-run-review-api")>()),
+  getReportRunReview: vi.fn(),
+  getRetainedReportRunReview: vi.fn()
+}));
 vi.mock("@/lib/reporting-income-comparison-api", () => ({
   getIncomeComparisonCandidates: vi.fn(), getIncomeComparison: vi.fn(),
   createIncomeComparison: vi.fn(), getIncomeContributionSupport: vi.fn()
@@ -109,6 +113,83 @@ describe("ReportRunGovernanceScreen", () => {
     }
   });
 
+  it("reopens the exact retained review an approval was bound to, separate from today's comparison", async () => {
+    const reviewId = "c".repeat(64);
+    const run = buildRun({
+      governanceState: "Approved",
+      version: 8,
+      approval: {
+        authority: { ...draftRun.creationAuthority, actorId: "checker-1" },
+        approvedAtUtc: "2026-07-16T09:00:00Z",
+        decisionNote: `Coupon change reviewed.\nreview-evidence:${reviewId};run:run-1;version:7;materiality:WithinTolerance;policy:income-policy@v2`,
+        operatorNote: "Coupon change reviewed.",
+        reviewEvidence: { reviewId, reviewedVersion: 7, materialityOutcome: "WithinTolerance", materialityPolicy: "income-policy@v2" }
+      }
+    });
+    vi.mocked(governanceApi.getGovernedReportingRun).mockResolvedValue(run);
+    vi.mocked(getRetainedReportRunReview).mockResolvedValue({
+      reviewId, runId: run.runId, version: 7, snapshotHash: "b".repeat(64),
+      periodId: run.scope.periodId, currency: "USD", accountingBasis: "Gaap", baselineRunId: "prior-run", baselineVersion: 4,
+      parameters: [], sourceChanges: [],
+      lines: [{ gridId: "income", rowKey: "coupon", column: "amount", state: "Changed", previous: "10", current: "10.01",
+        delta: "0.01", percent: "0.1", evidenceIds: [], materialityOutcome: "WithinTolerance" }],
+      materialityOutcome: "WithinTolerance", materialChangeCount: 0, unavailableReasons: []
+    });
+    renderGovernance();
+
+    const binding = await screen.findByLabelText("Approval review binding");
+    expect(binding).toHaveTextContent("Approved against the review of version 7 · within tolerance · policy income-policy@v2");
+    expect(screen.getByText("Coupon change reviewed.")).toBeInTheDocument();
+    expect(screen.queryByText(/review-evidence:/)).not.toBeInTheDocument();
+    expect(getRetainedReportRunReview).not.toHaveBeenCalled();
+
+    fireEvent.click(within(binding).getByRole("button", { name: "Open approved review evidence" }));
+    const evidence = await screen.findByRole("region", { name: "Approved review evidence" });
+    expect(await within(evidence).findByText("Reviewed run version 7")).toBeVisible();
+    expect(within(evidence).getByText("0.01")).toBeInTheDocument();
+    expect(getRetainedReportRunReview).toHaveBeenCalledExactlyOnceWith(run.runId, reviewId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(within(binding).getByRole("button", { name: "Hide approved review evidence" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("says when approved review evidence cannot be read instead of substituting today's comparison", async () => {
+    const reviewId = "d".repeat(64);
+    const run = buildRun({
+      governanceState: "Approved",
+      version: 8,
+      approval: {
+        authority: { ...draftRun.creationAuthority, actorId: "checker-1" },
+        approvedAtUtc: "2026-07-16T09:00:00Z",
+        decisionNote: "Reviewed.",
+        operatorNote: "Reviewed.",
+        reviewEvidence: { reviewId, reviewedVersion: 7, materialityOutcome: "NotAssessed", materialityPolicy: "NotConfigured" }
+      }
+    });
+    vi.mocked(governanceApi.getGovernedReportingRun).mockResolvedValue(run);
+    vi.mocked(getRetainedReportRunReview).mockRejectedValue(new ApiError({ path: "/review", status: 404, detail: "The review evidence does not belong to this run." }));
+    renderGovernance();
+
+    const binding = await screen.findByLabelText("Approval review binding");
+    expect(binding).toHaveTextContent("materiality not assessed · no materiality policy configured");
+    fireEvent.click(within(binding).getByRole("button", { name: "Open approved review evidence" }));
+    const evidence = await screen.findByRole("region", { name: "Approved review evidence" });
+    expect(await within(evidence).findByRole("alert")).toHaveTextContent("Approved review evidence not found");
+    expect(within(evidence).queryByText("Reviewed run version 7")).not.toBeInTheDocument();
+    expect(within(evidence).getByRole("button", { name: "Retry approved review evidence" })).toBeEnabled();
+  });
+
+  it("states that an approval bound no review evidence rather than offering one", async () => {
+    const run = buildRun({
+      governanceState: "Approved",
+      approval: { authority: { ...draftRun.creationAuthority, actorId: "checker-1" }, approvedAtUtc: "2026-07-16T09:00:00Z", decisionNote: "Approved before review binding." }
+    });
+    vi.mocked(governanceApi.getGovernedReportingRun).mockResolvedValue(run);
+    renderGovernance();
+
+    expect(await screen.findByLabelText("Approval review binding")).toHaveTextContent("This approval did not bind retained review evidence.");
+    expect(screen.queryByRole("button", { name: "Open approved review evidence" })).not.toBeInTheDocument();
+    expect(screen.getByText("Approved before review binding.")).toBeInTheDocument();
+  });
+
   it("retains one loaded review through parent updates and gates approval on its exact version", async () => {
     const run = buildRun({
       governanceState: "InReview",
@@ -129,7 +210,7 @@ describe("ReportRunGovernanceScreen", () => {
       parameters: [], sourceChanges: [], lines: [], materialityOutcome: "NotAssessed", materialChangeCount: null,
       unavailableReasons: ["No prior approved comparable run is retained."]
     }));
-    expect(await screen.findByText("Current retained version 7")).toBeVisible();
+    expect(await screen.findByText("Reviewed run version 7")).toBeVisible();
     fireEvent.change(note, { target: { value: "Reviewed again before approval." } });
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Approve independently · materiality not assessed" })).toBeEnabled());

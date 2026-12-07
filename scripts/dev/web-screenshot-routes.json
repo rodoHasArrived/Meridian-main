@@ -1908,7 +1908,7 @@
         "/api/fund-structure/reporting/runs/report-run-investor-202605/review"
       ],
       "waitForTexts": [
-        "Current retained version 6",
+        "Reviewed run version 6",
         "No prior approved comparable run.",
         "Materiality not assessed"
       ],

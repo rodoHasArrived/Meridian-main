@@ -11,6 +11,21 @@ namespace Meridian.Wpf.Tests.Features.Reporting;
 public sealed class ReportingGovernanceWorkbenchViewModelTests
 {
     [Fact]
+    public void ApprovalReviewBindingText_NamesTheRetainedReviewTheCheckerApprovedAgainst()
+    {
+        var checker = new ReportingGovernanceAuthorityDto("checker@example.test", "tenant", "org", "company", [], "HumanOperator", "approve", []);
+        var reviewId = new string('c', 64);
+        var bound = new ReportingGovernanceApprovalDto(checker, DateTimeOffset.Parse("2026-07-01T12:00:00Z"), "note",
+            "note", new ReportingGovernanceReviewEvidenceDto(reviewId, 7, "WithinTolerance", "income-policy@2"));
+
+        var text = ReportingGovernanceWorkbenchViewModel.ApprovalReviewBindingText(bound);
+
+        text.Should().Contain("of version 7").And.Contain("WithinTolerance").And.Contain("income-policy@2").And.NotContain(reviewId);
+        ReportingGovernanceWorkbenchViewModel.ApprovalReviewBindingText(bound with { ReviewEvidence = null })
+            .Should().Be("no review evidence bound to this approval");
+    }
+
+    [Fact]
     public async Task AssessReadiness_RoundTripsEveryDesktopRunParameterThroughSharedContract()
     {
         var client = new FakeReportingGovernanceApiClient();
@@ -248,7 +263,8 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         viewModel.ApproveCommand.CanExecute(null).Should().BeTrue();
         await viewModel.ApproveCommand.ExecuteAsync(null);
         viewModel.CurrentRun!.GovernanceState.Should().Be("Approved");
-        viewModel.MakerCheckerStatusText.Should().Contain("maker@example.test").And.Contain("checker@example.test");
+        viewModel.MakerCheckerStatusText.Should().Contain("maker@example.test").And.Contain("checker@example.test")
+            .And.Contain("no review evidence bound to this approval");
 
         await viewModel.ReleaseCommand.ExecuteAsync(null);
         viewModel.CurrentRun!.GovernanceState.Should().Be("Released");
@@ -1073,7 +1089,8 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         model.CurrentRunId = "run-42";
         await model.LoadGovernedRunCommand.ExecuteAsync(null);
         model.RestatementReason = "Retained source adjustment.";
-        if (approve) await model.RequestRestatementCommand.ExecuteAsync(null);
+        if (approve)
+            await model.RequestRestatementCommand.ExecuteAsync(null);
         var pause = new TaskCompletionSource<bool>();
         client.PauseResponses = pause.Task;
         var response = approve ? model.ApproveRestatementCommand.ExecuteAsync(null) : model.RequestRestatementCommand.ExecuteAsync(null);
@@ -1098,7 +1115,8 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         await model.LoadGovernedRunCommand.ExecuteAsync(null);
         model.ApprovalDecisionNote = "Independent review.";
         client.PauseResponses = pause.Task;
-        if (fail) client.TransitionFailure = ApiResponse<GovernedReportingRunDto>.Fail("Old run approval failed", 409);
+        if (fail)
+            client.TransitionFailure = ApiResponse<GovernedReportingRunDto>.Fail("Old run approval failed", 409);
         var oldCommand = model.ApproveCommand.ExecuteAsync(null);
         model.CurrentRunId = "run-b";
         var newSelectionStatus = model.StatusText;
@@ -1131,7 +1149,8 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
 
         private async Task<ApiResponse<T>> ReturnResponseAsync<T>(ApiResponse<T> response) where T : class
         {
-            if (PauseResponses is { } pause) await pause;
+            if (PauseResponses is { } pause)
+                await pause;
             return response;
         }
         public ReportingRunRequestDto? LastReadinessRequest { get; private set; }

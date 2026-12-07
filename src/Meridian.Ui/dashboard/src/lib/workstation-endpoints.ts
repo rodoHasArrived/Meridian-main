@@ -2,6 +2,8 @@ import type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTria
 export type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTrialBalanceQueryOptions } from "./ledger-query-options";
 import { UI_API_ROUTES } from "./ui-api-routes.generated";
 import { queryString } from "./endpoint-query-string";
+import { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
+export { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
 
 export const WORKSTATION_API_ENDPOINTS = {
   systemStatus: UI_API_ROUTES.Status,
@@ -210,25 +212,6 @@ export const WORKSTATION_API_ENDPOINT_TEMPLATES = {
 export function evidenceVaultDocumentReviewEndpoint(vaultId: string, documentId: string): string {
   return `/api/workstation/evidence/vault/${encodeURIComponent(vaultId)}/documents/${encodeURIComponent(documentId)}/review`;
 }
-
-export const EXECUTION_API_ENDPOINTS = {
-  ordersSubmit: UI_API_ROUTES.ExecutionOrderSubmit,
-  ordersCancelAll: "/api/execution/orders/cancel-all",
-  positionsActionClose: UI_API_ROUTES.ExecutionPositionActionClose,
-  sessions: UI_API_ROUTES.ExecutionSessions,
-  sessionsCreate: UI_API_ROUTES.ExecutionSessionCreate,
-  audit: UI_API_ROUTES.ExecutionAudit,
-  cancelIncidents: "/api/execution/cancel-incidents",
-  controls: UI_API_ROUTES.ExecutionControls,
-  circuitBreaker: UI_API_ROUTES.ExecutionControlsCircuitBreaker,
-  defaultPositionLimit: UI_API_ROUTES.ExecutionControlsDefaultPositionLimit,
-  symbolPositionLimits: "/api/execution/controls/position-limits",
-  manualOverrides: UI_API_ROUTES.ExecutionControlsManualOverrides,
-  health: "/api/execution/health",
-  account: "/api/execution/account",
-  positionsBlotter: "/api/execution/positions/blotter",
-  positionsActionUpsize: "/api/execution/positions/actions/upsize"
-} as const;
 
 export const BANKING_API_ENDPOINTS = {
   pendingPayments: "/api/banking/payments/pending",
@@ -501,8 +484,17 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   fetchScheduleRun: UI_API_ROUTES.ReconciliationStatementFetchScheduleRun,
   marginControl: UI_API_ROUTES.ReconciliationMarginControl,
   marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications,
-  financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts
+  financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts,
+  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns
 } as const;
+
+export function marginStressRunEndpoint(runId: string): string {
+  return UI_API_ROUTES.ReconciliationMarginStressRunById.replace("{runId}", encodeURIComponent(runId));
+}
+
+export function marginStressRunVerifyEndpoint(runId: string): string {
+  return UI_API_ROUTES.ReconciliationMarginStressRunVerify.replace("{runId}", encodeURIComponent(runId));
+}
 
 export function financingCostsEndpoint(options: { from?: string; to?: string } = {}): string {
   return `${STATEMENT_CONNECTOR_API_ENDPOINTS.financingCosts}${queryString({ from: options.from, to: options.to })}`;
@@ -599,11 +591,22 @@ export const SYMBOL_API_ENDPOINTS = {
 
 /** Direct-lending read surface. Servicing writes stay desktop-owned for now. */
 export const DIRECT_LENDING_API_ENDPOINTS = {
-  portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary
+  portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary,
+  obligations: UI_API_ROUTES.DirectLendingObligations
 } as const;
 
 export function directLendingPortfolioSummaryEndpoint(): string {
   return DIRECT_LENDING_API_ENDPOINTS.portfolioSummary;
+}
+
+/** Read-only obligation view for one loan; `asOf` is a bare `YYYY-MM-DD` date. */
+export function directLendingObligationsEndpoint(loanId: string, query: { asOf?: string | null; horizonDays?: number | null } = {}): string {
+  const params = new URLSearchParams();
+  if (query.asOf) params.set("asOf", query.asOf);
+  if (query.horizonDays !== undefined && query.horizonDays !== null) params.set("horizonDays", String(query.horizonDays));
+  const route = DIRECT_LENDING_API_ENDPOINTS.obligations.replace("{loanId:guid}", encodeURIComponent(loanId));
+  const search = params.toString();
+  return search ? `${route}?${search}` : route;
 }
 
 export const QUALITY_API_ENDPOINTS = {

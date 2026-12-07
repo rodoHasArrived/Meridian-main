@@ -39,6 +39,10 @@ public sealed class BondComparisonService(IBondWorkflowService bonds) : IBondCom
 public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings, IBondWorkflowService bonds,
     IBondReferenceService reference) : IBondPortfolioRiskService
 {
+    /// <summary>The default curve-steepening scenario: −25bp at two years rising to +25bp at ten years from the economic date.</summary>
+    public static IReadOnlyList<BondWorkflowRatePillar> DefaultSteepeningPillars(DateOnly date)
+        => [new(date.AddYears(2), -25m), new(date.AddYears(10), 25m)];
+
     public async Task<BondPortfolioRiskResult> CalculateAsync(AccountCashForecastScopeDto scope,
         BondPortfolioRiskRequest request, CancellationToken ct = default)
     {
@@ -112,8 +116,7 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                     refs = null;
                 }
                 var scenarioValues = new List<BondPortfolioScenarioValue>();
-                var pillars = request.SteepeningPillars ??
-                    [new(date.AddYears(2), -25m), new(date.AddYears(10), 25m)];
+                var pillars = request.SteepeningPillars ?? DefaultSteepeningPillars(date);
                 var scenarios = new (string Name, BondWorkflowRequest Request)[]
                 {
                     ("parallel-up", calculation with { RateShiftBps = request.ParallelShiftBps }),

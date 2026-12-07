@@ -45,17 +45,8 @@ public sealed class FeatureCapabilityGateService : IFeatureCapabilityGate, IDisp
 
         lock (_sync)
         {
-            if (_descriptors.TryGetValue(key, out var descriptor) && descriptor.IsPermanent)
-            {
-                return true;
-            }
-
-            if (_overrides.TryGetValue(key, out var overrideValue))
-            {
-                return overrideValue;
-            }
-
-            return _descriptors.TryGetValue(key, out descriptor) && descriptor.DefaultEnabled;
+            _descriptors.TryGetValue(key.Trim(), out var descriptor);
+            return FeatureCapabilityResolver.IsEnabled(key, descriptor, _overrides);
         }
     }
 
@@ -109,6 +100,7 @@ public sealed class FeatureCapabilityGateService : IFeatureCapabilityGate, IDisp
             throw new ArgumentException("Capability key is required.", nameof(key));
         }
 
+        key = key.Trim();
         lock (_sync)
         {
             if (_descriptors.TryGetValue(key, out var descriptor) && descriptor.IsPermanent)
@@ -168,12 +160,10 @@ public sealed class FeatureCapabilityGateService : IFeatureCapabilityGate, IDisp
         }
     }
 
+    // Shared with the workstation API so both surfaces normalize configured keys the same way;
+    // keys that differ only by case collapse to the first one instead of failing to build the gate.
     private static Dictionary<string, bool> NormalizeOverrides(IReadOnlyDictionary<string, bool>? overrides)
-        => overrides is null
-            ? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
-            : overrides
-                .Where(static entry => !string.IsNullOrWhiteSpace(entry.Key))
-                .ToDictionary(static entry => entry.Key, static entry => entry.Value, StringComparer.OrdinalIgnoreCase);
+        => FeatureCapabilityResolver.NormalizeOverrides(overrides);
 
     private sealed class CapabilityChangeObservable : IObservable<CapabilityChangedEvent>
     {

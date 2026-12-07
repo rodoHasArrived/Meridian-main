@@ -4,7 +4,10 @@ using System.Net.Http.Json;
 
 namespace Meridian.Mcp.Services;
 
-/// <summary>Read-only bridge to the workstation's authenticated, tenant-scoped ledger API.</summary>
+/// <summary>
+/// Read-only bridge to the workstation's authenticated, tenant-scoped API: the ledger views and
+/// the allowlisted operations reads. It only ever issues GET requests after sign-in.
+/// </summary>
 public sealed class LedgerApiClient
 {
     private const string SessionCookieName = "mdc-session";
@@ -37,6 +40,54 @@ public sealed class LedgerApiClient
             path += "?" + string.Join('&', pairs);
         }
         return await SendReadAsync(path, ct, maxResponseCharacters).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// GET routes the operations tools may read. Every entry is a read the workstation already
+    /// authorizes for the signed-in operator; nothing here can assign, resolve, approve or post.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> OperationsReadRoutes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "api/workstation/operator/inbox",
+        "api/workstation/reconciliation/break-queue",
+        "api/workstation/reconciliation/break-queue/{breakId}",
+        "api/workstation/reconciliation/break-queue/{breakId}/audit",
+        "api/fund-accounts/{accountId}/close-readiness",
+        "api/workstation/security-master/securities",
+        "api/workstation/security-master/securities/{securityId}",
+        "api/workstation/security-master/securities/{securityId}/history",
+        "api/execution/audit/search",
+    };
+
+    /// <summary>
+    /// Reads one allowlisted operations route with the operator's session. Route values are
+    /// validated as single path segments and escaped; responses are bounded like the trial balance.
+    /// </summary>
+    public Task<string> ReadOperationsAsync(string routeTemplate, IReadOnlyDictionary<string, string>? routeValues,
+        IReadOnlyDictionary<string, string?>? query, CancellationToken ct)
+    {
+        if (!OperationsReadRoutes.Contains(routeTemplate))
+            throw new ArgumentException("Unsupported operations read route.", nameof(routeTemplate));
+        var path = routeTemplate;
+        foreach (var (name, value) in routeValues ?? new Dictionary<string, string>())
+        {
+            var token = "{" + name + "}";
+            if (!path.Contains(token, StringComparison.Ordinal))
+                throw new ArgumentException($"Route value '{name}' is not part of the route.", nameof(routeValues));
+            ValidateSegment(value, name);
+            if (value.Any(char.IsControl))
+                throw new ArgumentException("A route identifier must not contain control characters.", name);
+            path = path.Replace(token, Uri.EscapeDataString(value.Trim()), StringComparison.Ordinal);
+        }
+        if (path.Contains('{'))
+            throw new ArgumentException("Every route value is required.", nameof(routeValues));
+        var pairs = (query ?? new Dictionary<string, string?>())
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+            .Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value!.Trim())}")
+            .ToArray();
+        if (pairs.Length > 0)
+            path += "?" + string.Join('&', pairs);
+        return SendReadAsync(path, ct, MaximumResponseCharacters);
     }
 
     public Task<string> ReadPeriodAsync(Guid periodId, string view, string? account, CancellationToken ct)

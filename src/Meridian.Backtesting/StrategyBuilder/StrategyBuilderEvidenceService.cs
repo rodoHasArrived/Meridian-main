@@ -267,6 +267,31 @@ public sealed class StrategyBuilderEvidenceService(
                     break;
                 }
 
+            case StrategyBuilderEvidenceKind.SourceAgreement:
+                {
+                    var study = new StrategyBuilderProviderSensitivityRequest(backtest, Sources: request.Sources);
+                    if (request.PriceToleranceBasisPoints is { } tolerance)
+                        study = study with { PriceToleranceBasisPoints = tolerance };
+                    var response = await research.ProviderSensitivityAsync(study, ct).ConfigureAwait(false);
+                    error = response.Runs is null
+                        ? response.Error ?? "The source comparison produced no result."
+                        : response.AsStored is not { TradingDays: > 0 }
+                            ? "The window holds no trading days for the definition's instruments, so there is nothing to keep as evidence."
+                            : null;
+                    if (error is null)
+                    {
+                        // A store with one source is kept as it is: that is what the data showed, and the
+                        // review reads it as a comparison that could not be made, not as agreement.
+                        record = record with
+                        {
+                            Warnings = response.Warnings ?? [],
+                            SourceAgreement = SourceEvidence(response)
+                        };
+                    }
+
+                    break;
+                }
+
             default:
                 {
                     var response = await research.SweepAsync(
@@ -613,7 +638,10 @@ public sealed class StrategyBuilderEvidenceService(
             requirements.Add(new("data-quality", "A data-quality report without findings", false, StrategyBuilderReadinessStatus.Missing, Gap("backtest"), []));
         }
 
-        // 9. Whether the backtest has been run again since it was recorded.
+        // 9. Whether the result depends on which stored source the bars came from.
+        requirements.Add(SourceRequirement(Latest(StrategyBuilderEvidenceKind.SourceAgreement), TooOld, Age, maxEvidenceAgeDays));
+
+        // 10. Whether the backtest has been run again since it was recorded.
         if (backtest is not null)
         {
             var attempt = backtest.LatestCheck;
@@ -649,6 +677,140 @@ public sealed class StrategyBuilderEvidenceService(
             superseded.Length,
             latestSuperseded?.DefinitionRevision,
             latestSuperseded?.Definition is { } earlier ? StrategyDefinitionChanges.Between(earlier, saved.Definition) : null);
+    }
+
+    /// <summary>The counts and signs of a source comparison, without its per-trade and per-instrument lists.</summary>
+    private static StrategyBuilderSourceEvidence SourceEvidence(StrategyBuilderProviderSensitivityResponse response) => new(
+        response.PriceToleranceBasisPoints,
+        [
+            .. response.Runs!.Select(run => new StrategyBuilderSourceRunEvidence(
+                run.Source, run.Status, run.Summary?.NetPnl, run.Summary?.TotalReturn, run.Entries, run.ClosedTrades, run.RuleContribution))
+        ],
+        [
+            .. (response.Comparisons ?? []).Select(pair => new StrategyBuilderSourcePairEvidence(
+                pair.First, pair.Second, pair.Agreement, pair.SharedEntries, pair.OnlyInFirst, pair.OnlyInSecond, pair.ExitDifferences,
+                pair.NetPnlDifference, pair.TotalReturnDifference, pair.NetPnlSignDiffers, pair.RuleContributionSignDiffers,
+                pair.Prices.Sum(price => price.SharedDays),
+                pair.Prices.Sum(price => price.DisputedDays),
+                pair.Prices.Sum(price => price.OnlyInFirst),
+                pair.Prices.Sum(price => price.OnlyInSecond),
+                // Max over nullable values skips an instrument with no shared day and is null when none has one.
+                pair.Prices.Max(price => price.LargestDifferenceBasisPoints)))
+        ],
+        response.StoredSources);
+
+    /// <summary>Most pairs of sources a review line describes; the rest are counted.</summary>
+    private const int MaxDescribedSourcePairs = 4;
+
+    private const string SourceTitle = "A result that does not depend on the data source";
+
+    /// <summary>
+    /// Reads the latest source comparison. One source is a comparison that could not be made, never
+    /// agreement; sources that agree are reported with what was compared and what was not.
+    /// </summary>
+    private static StrategyBuilderReadinessRequirement SourceRequirement(
+        StrategyBuilderEvidenceEntry? entry,
+        Func<StrategyBuilderEvidenceEntry, bool> tooOld,
+        Func<StrategyBuilderEvidenceEntry, string> age,
+        int maxEvidenceAgeDays)
+    {
+        if (entry is null)
+        {
+            return new("source-agreement", SourceTitle, false, StrategyBuilderReadinessStatus.Missing,
+                "No source comparison is retained for the saved revision, so whether the result depends on which data source the bars came from is not on record.", []);
+        }
+
+        string[] ids = [entry.Record.EvidenceId];
+        var study = entry.Record.SourceAgreement!;
+        var old = tooOld(entry);
+
+        // A comparison that raised a question keeps raising it when it ages: an advisory line
+        // that went quiet with time would let the question lapse without anyone answering it.
+        StrategyBuilderReadinessRequirement Read(bool question, string detail) => new(
+            "source-agreement", SourceTitle, false,
+            question ? StrategyBuilderReadinessStatus.ReviewRequired
+                : old ? StrategyBuilderReadinessStatus.Stale : StrategyBuilderReadinessStatus.Satisfied,
+            !old ? detail
+                : question ? $"{detail} This comparison was also {age(entry)}, more than {maxEvidenceAgeDays} days ago."
+                : $"The latest source comparison was {age(entry)}, more than {maxEvidenceAgeDays} days ago.",
+            ids);
+
+        var uncompared = study.UncomparedSources();
+        var leftOut = uncompared.Count == 0
+            ? ""
+            : $" {string.Join(", ", uncompared)} {(uncompared.Count == 1 ? "is" : "are")} stored and {(uncompared.Count == 1 ? "was" : "were")} not compared.";
+        var ran = study.Sources.Where(source => source.Status == StrategyBuilderProviderRunStatus.Ran).ToArray();
+        var notRun = study.Sources.Where(source => source.Status != StrategyBuilderProviderRunStatus.Ran).ToArray();
+        var unrun = string.Concat(notRun.Select(source => source.Status == StrategyBuilderProviderRunStatus.IncompleteCoverage
+            ? $" {source.Source} was not run: it holds no bars for at least one instrument."
+            : $" The run on {source.Source} failed."));
+
+        if (ran.Length < 2 || study.Comparisons.Count == 0)
+        {
+            var only = ran.Length switch
+            {
+                1 when study.Sources.Count == 1 => $"The comparison ran on one source only ({ran[0].Source})",
+                1 => $"Only {ran[0].Source} could be run on its own bars",
+                0 => "No source could be run on its own bars",
+                _ => "No two sources were set against each other"
+            };
+            return Read(question: true,
+                $"{only}, so the result's dependence on its data source cannot be assessed. This is not agreement between sources.{unrun}{leftOut}");
+        }
+
+        // The rules' sign is unknown for a pair when the definition has rules and one run had no baseline.
+        var hasRules = ran.Any(source => source.RuleContribution is not null);
+        bool Flagged(StrategyBuilderSourcePairEvidence pair) =>
+            pair.Agreement == StrategyBuilderProviderAgreement.DifferentTrades || pair.NetPnlSignDiffers || pair.RuleContributionSignDiffers == true
+            || Vacuous(pair) is not null || (hasRules && pair.RuleContributionSignDiffers is null);
+
+        // Pairs that raise a question are described first, so a long list never hides one.
+        var ordered = study.Comparisons.OrderByDescending(Flagged).ToArray();
+        var flagged = ordered.Count(Flagged);
+        var rest = ordered.Length - MaxDescribedSourcePairs;
+        var more = rest <= 0
+            ? ""
+            : $" {Count(rest, "more pair")} {(rest == 1 ? "is" : "are")} kept with the record"
+                + (flagged > MaxDescribedSourcePairs
+                    ? $", {(flagged - MaxDescribedSourcePairs).ToString(CultureInfo.InvariantCulture)} of them with different trades or a result of opposite sign."
+                    : ".");
+        return Read(
+            question: flagged > 0 || notRun.Length > 0 || uncompared.Count > 0,
+            string.Join(" ", ordered.Take(MaxDescribedSourcePairs).Select(pair =>
+                DescribePair(pair, study.PriceToleranceBasisPoints)
+                + (Vacuous(pair) is { } nothing ? $" {nothing}" : "")
+                + (hasRules && pair.RuleContributionSignDiffers is null ? " Whether the rules added value on both is not known: one run had no baseline." : "")))
+            + more + unrun + leftOut
+            + " Only daily closes are compared, and agreement between sources does not show that either is correct.");
+    }
+
+    /// <summary>Why two runs that did not disagree still show nothing: no day in common, or no trade on either.</summary>
+    private static string? Vacuous(StrategyBuilderSourcePairEvidence pair) =>
+        pair.SharedDays == 0
+            ? "The two hold no day in common, so no close was compared."
+            : pair.SharedEntries == 0 && pair.OnlyInFirst == 0 && pair.OnlyInSecond == 0
+                ? "Neither run made a trade, so the sources were not tested against each other."
+                : null;
+
+    private static string DescribePair(StrategyBuilderSourcePairEvidence pair, decimal toleranceBasisPoints)
+    {
+        var trades = pair.Agreement == StrategyBuilderProviderAgreement.DifferentTrades
+            ? $"made different trades: {Count(pair.OnlyInFirst, "trade")} only {pair.First} made, {Count(pair.OnlyInSecond, "trade")} only {pair.Second} made and {pair.SharedEntries.ToString(CultureInfo.InvariantCulture)} both made"
+                + (pair.ExitDifferences > 0 ? $", {pair.ExitDifferences.ToString(CultureInfo.InvariantCulture)} of those exited differently" : "")
+            : $"made the same {Count(pair.SharedEntries, "trade")}";
+        var oneSided = pair.DaysOnlyInFirst + pair.DaysOnlyInSecond;
+        var days = FormattableString.Invariant($"{pair.DisputedDays} of {Count(pair.SharedDays, "shared day")} {(pair.DisputedDays == 1 ? "is" : "are")} disputed at {toleranceBasisPoints:0.##} bp")
+            + (oneSided > 0 ? $", and {Count(oneSided, "day")} {(oneSided == 1 ? "is" : "are")} held by one of them only" : "");
+        // Under a cent is the study's own threshold for two runs ending with the same result.
+        var result = Math.Abs(pair.NetPnlDifference) < 0.01m
+            ? "The net result is the same."
+            : FormattableString.Invariant($"{pair.Second}'s net result is {Math.Abs(pair.NetPnlDifference):0.00} {(pair.NetPnlDifference < 0m ? "below" : "above")} {pair.First}'s.");
+        var sign = pair.NetPnlSignDiffers
+            ? " One run made money and the other lost it."
+            : pair.RuleContributionSignDiffers == true
+                ? " The rules added value on one source and cost it on the other."
+                : "";
+        return $"{pair.First} and {pair.Second} {trades}; {days}. {result}{sign}";
     }
 
     private static StrategyBuilderEvidenceApplicability Applicability(

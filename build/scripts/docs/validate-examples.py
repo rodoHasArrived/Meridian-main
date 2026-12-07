@@ -137,11 +137,14 @@ def _should_skip_dir(dir_path: Path) -> bool:
     return False
 
 
-def discover_markdown_files(root: Path, docs_dir: str) -> list[Path]:
+def discover_markdown_files(root: Path, docs_dir: str, exclude: Path | None = None) -> list[Path]:
     """Recursively discover markdown files under *root/docs_dir*.
 
-    Respects EXCLUDE_DIRS and returns paths sorted for deterministic output.
+    Respects EXCLUDE_DIRS and returns paths sorted for deterministic output. *exclude* is the
+    report this run writes: counting a previous copy of it would make the report depend on
+    whether it already existed, so a fresh checkout would need an extra generation pass.
     """
+    excluded = exclude.resolve() if exclude is not None else None
     base = root / docs_dir
     if not base.is_dir():
         return []
@@ -150,7 +153,7 @@ def discover_markdown_files(root: Path, docs_dir: str) -> list[Path]:
     for path in sorted(base.rglob("*.md")):
         if _should_skip_dir(path.relative_to(root)):
             continue
-        if path.is_file():
+        if path.is_file() and path.resolve() != excluded:
             files.append(path)
     return files
 
@@ -650,7 +653,7 @@ def validate_block(block: CodeBlock) -> ValidationResult:
     return ValidationResult(block, ValidationStatus.INVALID, error)
 
 
-def run_validation(root: Path, docs_dir: str) -> ValidationReport:
+def run_validation(root: Path, docs_dir: str, exclude: Path | None = None) -> ValidationReport:
     """Discover markdown files, extract code blocks, and validate them all.
 
     Returns a ``ValidationReport`` with every result.
@@ -658,7 +661,7 @@ def run_validation(root: Path, docs_dir: str) -> ValidationReport:
     report = ValidationReport()
     report.scan_time = STABLE_SCAN_TIME
 
-    md_files = discover_markdown_files(root, docs_dir)
+    md_files = discover_markdown_files(root, docs_dir, exclude)
     report.scanned_files = len(md_files)
 
     for md_path in md_files:
@@ -865,7 +868,7 @@ def main() -> int:
         return 1
 
     # Run validation.
-    report = run_validation(root, args.docs_dir)
+    report = run_validation(root, args.docs_dir, args.output)
 
     # Counts for exit code and console output.
     total = len(report.results)

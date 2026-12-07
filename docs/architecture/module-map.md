@@ -251,6 +251,8 @@ posting a lot-factor paydown and does not activate its operator route.
 
 Storage primitives no longer reference Ledger or Reporting. `Meridian.Storage.Accounting` owns
 business PostgreSQL adapters and composes those owners with Storage. Risk references execution SDK
-authorities; concrete controls, approval queues and audit services are supplied by the host.
+authorities; concrete controls, approval queues and audit services are supplied by the host. Risk
+also references Storage for the write-once hypothetical stress-run store (`Risk/Scenarios`); its
+account baselines come from the host through `IMarginStressBaselineSource`.
 Strategies and FinancialOperations do not reference the provider Infrastructure assembly.
 See [review boundary extractions](review-boundary-extractions.md) for source and binary compatibility.

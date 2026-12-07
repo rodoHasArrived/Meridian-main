@@ -24,6 +24,9 @@ public sealed class PortfolioImportRunService(
     WatchlistService watchlists,
     IPortfolioOpeningBalanceQueue? openingBalances = null)
 {
+    /// <summary>Source name for imports whose population comes from a staged holdings file.</summary>
+    public const string FileBroker = "file";
+
     public async Task<PortfolioImportRun?> GetAsync(string tenantId, string companyId, Guid runId, CancellationToken ct = default)
     {
         var path = RunPath(tenantId, companyId, runId);
@@ -48,7 +51,18 @@ public sealed class PortfolioImportRunService(
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Options.BrokerAccountId);
         if (request.PrepareOpeningBalances && request.Scope.EntityId.GetValueOrDefault() == Guid.Empty)
             throw new ArgumentException("Opening balances require the retained financial account's entity identity.");
-        if (request.Broker is not ("alpaca" or "ib" or "interactivebrokers"))
+        if (request.FileSource is { } file)
+        {
+            if (request.Broker != FileBroker || file.Snapshot is null || file.Snapshot.Broker != FileBroker)
+                throw new ArgumentException("A holdings-file import must name the file source and carry its staged snapshot.");
+            if (file.Snapshot.AccountId != request.Options.BrokerAccountId)
+                throw new ArgumentException("The staged holdings file belongs to another external account.");
+            if (DateOnly.FromDateTime(file.Snapshot.RetrievedAt.UtcDateTime) != request.Scope.EffectiveDate)
+                throw new ArgumentException("A holdings-file import must be effective on the file's as-of date.");
+            if (string.IsNullOrWhiteSpace(file.StageHash) || string.IsNullOrWhiteSpace(file.SourceContentHash) || string.IsNullOrWhiteSpace(file.ProfileHash))
+                throw new ArgumentException("A holdings-file import requires its retained stage, profile and source hashes.");
+        }
+        else if (request.Broker is not ("alpaca" or "ib" or "interactivebrokers"))
             throw new ArgumentException("A durable account import requires a supported broker source.");
         var path = RunPath(request.Scope.TenantId, request.Scope.CompanyId, request.RunId);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -65,7 +79,8 @@ public sealed class PortfolioImportRunService(
         {
             if (run.Snapshot is null)
             {
-                var snapshot = await importer.GetPortfolioSummaryAsync(request.Broker, request.Options.BrokerAccountId, ct)
+                var snapshot = request.FileSource?.Snapshot
+                    ?? await importer.GetPortfolioSummaryAsync(request.Broker, request.Options.BrokerAccountId, ct)
                     ?? throw new InvalidOperationException("The selected broker account is unavailable.");
                 var existing = (configuration.Load().Symbols ?? []).Select(s => s.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var plan = PortfolioImportService.SelectPositions(snapshot, request.Options)

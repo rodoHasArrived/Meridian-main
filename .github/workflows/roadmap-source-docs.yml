@@ -17,19 +17,6 @@ on:
       - ".github/instructions/source-documentation.instructions.md"
       - "AGENTS.md"
       - "CLAUDE.md"
-  push:
-    branches: [main]
-    paths:
-      - "docs/roadmap/**"
-      - "docs/source/**"
-      - "docs/status/**"
-      - "docs/architecture/**"
-      - "src/**/README.md"
-      - "build/scripts/docs/**"
-      - ".github/workflows/roadmap-source-docs.yml"
-      - ".github/instructions/source-documentation.instructions.md"
-      - "AGENTS.md"
-      - "CLAUDE.md"
 
 permissions:
   contents: read

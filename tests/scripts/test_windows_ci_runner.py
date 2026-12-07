@@ -148,7 +148,7 @@ class WindowsCiRunnerTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/windows-desktop-build.yml").read_text()
         for path in ("scripts/dev/desktop-workflows.json", "scripts/dev/validate-position-blotter-route.ps1",
                      "scripts/dev/validate-operator-inbox-route.ps1", "tests/Meridian.Setup.Tests/**"):
-            self.assertEqual(workflow.count(f'"{path}"'), 2)
+            self.assertEqual(workflow.count(f'"{path}"'), 1)  # pull_request paths; main runs nightly
         # Manual WPF dev-loop and route dispatch lives in Targeted Test; the automatic lane above
         # still runs every slice, including dev-loop and both routes.
         for name in ("wpf-dev-validation.yml", "wpf-route-validation.yml"):

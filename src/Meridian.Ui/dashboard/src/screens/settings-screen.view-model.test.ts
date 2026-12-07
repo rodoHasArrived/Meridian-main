@@ -1854,6 +1854,102 @@ describe("buildSettingsScreenViewModel", () => {
     ]);
   });
 
+  it("flags ignored and unrecognized capability overrides and labels each capability's workspace", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.data.workspace",
+            displayName: "Data workspace",
+            description: "Provider setup and storage.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: true,
+            isOverridden: true,
+            canToggle: false,
+            disabledReason: "Required for workstation navigation.",
+            workspace: "data",
+            stateSource: "Permanent",
+            isOverrideIgnored: true
+          },
+          {
+            capabilityKey: "desktop.trading.hours",
+            displayName: "Trading hours",
+            description: "Market-session briefing.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: false,
+            canToggle: true,
+            disabledReason: null,
+            workspace: "trading",
+            stateSource: "Default",
+            isOverrideIgnored: false
+          }
+        ],
+        unrecognizedOverrides: [
+          { capabilityKey: "desktop.data.retired-surface", configuredValue: false }
+        ]
+      }
+    });
+
+    const section = vm.runtimeCapabilitySection;
+    expect(section.statusLabel).toBe("2 ineffective overrides");
+    expect(section.statusVariant).toBe("warning");
+    expect(section.summary).toContain("2 configured overrides have no effect.");
+    expect(section.staleOverrides).toEqual([
+      { capabilityKey: "desktop.data.retired-surface", configuredLabel: "Configured off" }
+    ]);
+    expect(section.staleOverrideSummary).toContain("1 configured override names no declared capability");
+    expect(section.toggles).toEqual([
+      expect.objectContaining({
+        capabilityKey: "desktop.data.workspace",
+        overrideLabel: "Override ignored",
+        workspaceLabel: "Data",
+        ignoredOverrideNote: expect.stringContaining("has no effect")
+      }),
+      expect.objectContaining({
+        capabilityKey: "desktop.trading.hours",
+        overrideLabel: "Using default",
+        workspaceLabel: "Trading",
+        ignoredOverrideNote: null
+      })
+    ]);
+  });
+
+  it("labels a permanent capability as required when the API reports its state source", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.settings.workspace",
+            displayName: "Settings workspace",
+            description: "Preferences and diagnostics.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: true,
+            isOverridden: false,
+            canToggle: false,
+            disabledReason: "Required for workstation navigation.",
+            workspace: "settings",
+            stateSource: "Permanent",
+            isOverrideIgnored: false
+          }
+        ],
+        unrecognizedOverrides: []
+      }
+    });
+
+    expect(vm.runtimeCapabilitySection.statusLabel).toBe("All enabled");
+    expect(vm.runtimeCapabilitySection.staleOverrides).toEqual([]);
+    expect(vm.runtimeCapabilitySection.staleOverrideSummary).toBeNull();
+    expect(vm.runtimeCapabilitySection.toggles[0]).toEqual(expect.objectContaining({ overrideLabel: "Required" }));
+  });
+
   it("surfaces structured Alpaca connection errors", async () => {
     const connectConnection = vi.fn().mockRejectedValue(
       new ApiError({

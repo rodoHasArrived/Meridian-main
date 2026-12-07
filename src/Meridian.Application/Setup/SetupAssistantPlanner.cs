@@ -1,0 +1,598 @@
+using Meridian.Contracts.Lifecycle;
+using Meridian.Contracts.Workstation;
+
+namespace Meridian.Application.Setup;
+
+/// <summary>Result of one host lifecycle readiness check, as reported by <c>/ready</c>.</summary>
+public sealed record SetupLifecycleCheckEvidence(LifecycleCheckStatus Status, string Message);
+
+/// <summary>Which PostgreSQL schemas the host attested as migrated during this process.</summary>
+public sealed record SetupSchemaEvidence(bool LedgerReady, bool FundAccountsReady, bool FundStructureReady);
+
+/// <summary>Brokerage gateway posture bound from the host's <c>Execution:Brokerage</c> section.</summary>
+public sealed record SetupBrokerageEvidence(string Gateway, bool LiveExecutionEnabled);
+
+/// <summary>
+/// Facts gathered from the host's authoritative services. The planner never reads configuration
+/// or environment itself, so every readiness result is traceable to one of these facts.
+/// A <see langword="null"/> member means the evidence could not be gathered and must never be
+/// read as success.
+/// </summary>
+public sealed record SetupAssistantEvidence(
+    SetupEnvironmentDto Environment,
+    IReadOnlyDictionary<string, SetupLifecycleCheckEvidence>? LifecycleChecks,
+    string? LifecycleUnavailableReason,
+    IReadOnlyCollection<string> PersistenceConfiguredDomains,
+    SetupSchemaEvidence? Schemas,
+    string? MarketDataSource,
+    SetupBrokerageEvidence? Brokerage);
+
+/// <summary>Personal, secret-free setup progress for one operator.</summary>
+public sealed record SetupAssistantProgress(
+    string? ProfileId,
+    IReadOnlyList<string> AdditionalCapabilityIds,
+    IReadOnlyList<string> DeferredPrerequisiteIds,
+    IReadOnlyDictionary<string, DateTimeOffset> LastVerifiedAtUtc)
+{
+    public static SetupAssistantProgress Empty { get; } = new(
+        null,
+        Array.Empty<string>(),
+        Array.Empty<string>(),
+        new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase));
+}
+
+/// <summary>
+/// Turns host evidence into capability readiness and an ordered setup plan. Pure and
+/// deterministic: the same evidence and progress always produce the same plan.
+/// </summary>
+public static class SetupAssistantPlanner
+{
+    public const string DatabaseDocumentation = "docs/reference/environment-variables.md";
+    public const string LiveExecutionDocumentation = "docs/operations/live-execution-controls.md";
+    public const string ProviderDocumentation = "docs/operators/provider-credentials.md";
+
+    private sealed record PrerequisiteDefinition(
+        string Id,
+        string Label,
+        SetupConfigurationAuthority Authority);
+
+    private sealed record CapabilityDefinition(
+        string Id,
+        string Label,
+        string Outcome,
+        string[] Required,
+        string[] Optional,
+        string? FirstUseLabel,
+        string? FirstUseRoute);
+
+    // Catalog order is the configuration order: earlier prerequisites must be in place before
+    // later ones can be verified (configuration and storage before databases, database
+    // connections before schemas, data sources before execution).
+    private static readonly PrerequisiteDefinition[] PrerequisiteCatalog =
+    [
+        new("configuration-file", "Host configuration file", SetupConfigurationAuthority.HostConfiguration),
+        new("data-root", "Local data directory", SetupConfigurationAuthority.HostConfiguration),
+        new("workstation-assets", "Browser workstation bundle", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-security-master", "Security Master database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-ledger", "Ledger database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-fund-accounts", "Fund accounts database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-fund-structure", "Fund structure database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-ledger", "Ledger schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-fund-accounts", "Fund accounts schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-fund-structure", "Fund structure schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("reporting-durability", "Durable reporting components", SetupConfigurationAuthority.HostEnvironment),
+        new("market-data-source", "Market data source", SetupConfigurationAuthority.HostConfiguration),
+        new("brokerage-gateway", "Brokerage gateway", SetupConfigurationAuthority.HostConfiguration),
+        new("live-execution-authority", "Live trading authority", SetupConfigurationAuthority.Governed)
+    ];
+
+    // A prerequisite that cannot be acted on until another one is configured. When the
+    // dependency is still unmet, the dependent step is folded into it instead of being listed
+    // as separate work (a schema cannot be migrated before its database is configured).
+    private static readonly IReadOnlyDictionary<string, string> BlockedUntil = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["schema-ledger"] = "persistence-ledger",
+        ["schema-fund-accounts"] = "persistence-fund-accounts",
+        ["schema-fund-structure"] = "persistence-fund-structure",
+        ["reporting-durability"] = "persistence-ledger"
+    };
+
+    private static readonly CapabilityDefinition[] CapabilityCatalog =
+    [
+        new("local-workspace", "Local workstation", "Open Meridian and keep local workspace data.",
+            ["configuration-file", "data-root", "workstation-assets"], [], "Open the workstation", "/"),
+        new("historical-research", "Historical research and backtesting", "Backtest a strategy against stored price history.",
+            ["data-root", "market-data-source"], ["persistence-security-master"], "Open Strategy", "/strategy"),
+        new("market-data-collection", "Market data collection", "Collect, store, and compare market data.",
+            ["data-root", "market-data-source"], ["persistence-security-master"], "Open Data", "/data"),
+        new("security-master", "Security Master", "Keep durable instrument identities and terms.",
+            ["persistence-security-master"], [], "Open Security Master", "/data/security-master"),
+        new("portfolio-records", "Portfolio records", "Track accounts, positions, and holdings durably.",
+            ["persistence-fund-accounts", "schema-fund-accounts"], [], "Open Portfolio", "/portfolio"),
+        new("investment-accounting", "Investment accounting", "Post to books, reconcile, and close periods with retained evidence.",
+            ["persistence-ledger", "schema-ledger", "persistence-fund-structure", "schema-fund-structure"], ["persistence-security-master"], "Open Accounting", "/accounting"),
+        new("governed-reporting", "Governed reporting", "Run reports whose evidence survives a restart.",
+            ["persistence-ledger", "schema-ledger", "reporting-durability"], [], "Run a report", "/reporting/run"),
+        new("paper-execution", "Paper trading", "Simulate orders against a paper gateway; no real orders are sent.",
+            ["brokerage-gateway", "market-data-source"], [], "Open Trading", "/trading"),
+        new("live-execution", "Live trading", "Route real orders to a broker after promotion and approval.",
+            ["brokerage-gateway", "live-execution-authority"], [], null, null)
+    ];
+
+    private static readonly SetupProfileDto[] ProfileCatalog =
+    [
+        new("minimal-offline", "Minimal or offline",
+            "Local workspace and backtesting on bundled synthetic data. No database, provider, or internet connection required.",
+            ["local-workspace", "historical-research"]),
+        new("market-data", "Market data workstation",
+            "Collect, store, and compare market data from configured providers.",
+            ["local-workspace", "market-data-collection", "security-master"]),
+        new("strategy-research", "Quantitative research",
+            "Research and backtest strategies, then validate them with paper trading.",
+            ["local-workspace", "historical-research", "market-data-collection", "paper-execution"]),
+        new("personal-portfolio", "Portfolio management",
+            "Track accounts, holdings, and portfolio changes.",
+            ["local-workspace", "portfolio-records", "market-data-collection"]),
+        new("accounting-reconciliation", "Investment accounting",
+            "Books, reconciliation, close, and governed reporting with durable evidence.",
+            ["local-workspace", "security-master", "portfolio-records", "investment-accounting", "governed-reporting"]),
+        new("fund-operations", "Fund operations",
+            "Daily fund controls, accounting, and governed reporting.",
+            ["local-workspace", "security-master", "portfolio-records", "investment-accounting", "governed-reporting"]),
+        new("trading-execution", "Trading and execution",
+            "Research, paper trading, and preparation for governed live execution. Setup never grants trading authority.",
+            ["local-workspace", "historical-research", "market-data-collection", "paper-execution", "live-execution"]),
+        new("custom", "Custom",
+            "Start from the local workstation and add only the capabilities you choose.",
+            ["local-workspace"])
+    ];
+
+    public static IReadOnlyList<SetupProfileDto> Profiles => ProfileCatalog;
+
+    public static bool IsKnownProfile(string id) =>
+        ProfileCatalog.Any(profile => profile.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsKnownCapability(string id) =>
+        CapabilityCatalog.Any(capability => capability.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsKnownPrerequisite(string id) =>
+        PrerequisiteCatalog.Any(prerequisite => prerequisite.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    public static string CanonicalProfileId(string id) =>
+        ProfileCatalog.First(profile => profile.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).Id;
+
+    public static string CanonicalCapabilityId(string id) =>
+        CapabilityCatalog.First(capability => capability.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).Id;
+
+    public static string CanonicalPrerequisiteId(string id) =>
+        PrerequisiteCatalog.First(prerequisite => prerequisite.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).Id;
+
+    public static SetupAssistantPlanDto Build(
+        SetupAssistantEvidence evidence,
+        SetupAssistantProgress progress,
+        DateTimeOffset evaluatedAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        ArgumentNullException.ThrowIfNull(progress);
+
+        var deferred = new HashSet<string>(progress.DeferredPrerequisiteIds, StringComparer.OrdinalIgnoreCase);
+        var prerequisites = PrerequisiteCatalog
+            .Select(definition => EvaluatePrerequisite(definition, evidence, deferred.Contains(definition.Id)))
+            .ToArray();
+        var byId = prerequisites.ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
+
+        var selected = SelectedCapabilityIds(progress);
+        var capabilities = CapabilityCatalog
+            .Select(definition => EvaluateCapability(definition, byId, evidence, progress, selected.Contains(definition.Id)))
+            .ToArray();
+
+        var plan = BuildPlan(prerequisites, capabilities.Where(capability => capability.IsSelected).ToArray());
+
+        return new SetupAssistantPlanDto(
+            evaluatedAtUtc,
+            "host",
+            progress.ProfileId,
+            progress.AdditionalCapabilityIds,
+            evidence.Environment,
+            ProfileCatalog,
+            capabilities,
+            prerequisites,
+            plan,
+            BuildNotices(evidence));
+    }
+
+    private static HashSet<string> SelectedCapabilityIds(SetupAssistantProgress progress)
+    {
+        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "local-workspace" };
+        var profile = progress.ProfileId is null
+            ? null
+            : ProfileCatalog.FirstOrDefault(item => item.Id.Equals(progress.ProfileId, StringComparison.OrdinalIgnoreCase));
+        if (profile is not null)
+        {
+            selected.UnionWith(profile.CapabilityIds);
+        }
+
+        selected.UnionWith(progress.AdditionalCapabilityIds.Where(IsKnownCapability));
+        return selected;
+    }
+
+    private static IReadOnlyList<string> BuildNotices(SetupAssistantEvidence evidence)
+    {
+        var notices = new List<string>
+        {
+            "Readiness is evaluated by the Meridian host each time this page loads. Saving a setting does not mark it ready; only host evidence does.",
+            "Setup never creates, migrates, or resets databases, and never grants trading authority."
+        };
+        if (evidence.LifecycleChecks is null)
+        {
+            notices.Add($"Host readiness checks could not be read ({evidence.LifecycleUnavailableReason ?? "unavailable"}). Affected prerequisites are shown as unverified.");
+        }
+
+        return notices;
+    }
+
+    private static SetupPrerequisiteDto EvaluatePrerequisite(
+        PrerequisiteDefinition definition,
+        SetupAssistantEvidence evidence,
+        bool isDeferred)
+    {
+        var (status, detail, remediation) = definition.Id switch
+        {
+            "configuration-file" => EvaluateConfigurationFile(evidence),
+            "data-root" => EvaluateDataRoot(evidence),
+            "workstation-assets" => FromLifecycle(evidence, "workstation-assets",
+                Remediate("Build the browser workstation bundle (npm --prefix src/Meridian.Ui/dashboard run build) or install a release that includes it, then restart the host.",
+                    null, null, [], requiresRestart: true, null)),
+            "persistence-security-master" => EvaluatePersistence(evidence, "security-master", "MERIDIAN_SECURITY_MASTER_CONNECTION_STRING"),
+            "persistence-ledger" => EvaluatePersistence(evidence, "ledger", "MERIDIAN_LEDGER_CONNECTION_STRING"),
+            "persistence-fund-accounts" => EvaluatePersistence(evidence, "fund-accounts", "MERIDIAN_FUND_ACCOUNTS_CONNECTION_STRING"),
+            "persistence-fund-structure" => EvaluatePersistence(evidence, "fund-structure", "MERIDIAN_FUND_STRUCTURE_CONNECTION_STRING"),
+            "schema-ledger" => EvaluateSchema(evidence, "ledger", schemas => schemas.LedgerReady),
+            "schema-fund-accounts" => EvaluateSchema(evidence, "fund-accounts", schemas => schemas.FundAccountsReady),
+            "schema-fund-structure" => EvaluateSchema(evidence, "fund-structure", schemas => schemas.FundStructureReady),
+            "reporting-durability" => FromLifecycle(evidence, "reporting-durability",
+                Remediate("Durable reporting uses the ledger database. Configure the ledger connection (or MERIDIAN_REPORTING_CONNECTION_STRING) and restart; the host applies the bundled reporting migrations at startup.",
+                    null, null, ["MERIDIAN_DATABASE_URL", "MERIDIAN_REPORTING_CONNECTION_STRING"], requiresRestart: true, DatabaseDocumentation)),
+            "market-data-source" => EvaluateMarketDataSource(evidence),
+            "brokerage-gateway" => EvaluateBrokerageGateway(evidence),
+            "live-execution-authority" => EvaluateLiveAuthority(evidence),
+            _ => (SetupPrerequisiteStatus.Unverified, "No evaluation is defined for this prerequisite.", null)
+        };
+
+        return new SetupPrerequisiteDto(definition.Id, definition.Label, status, detail, definition.Authority, remediation, isDeferred);
+    }
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateConfigurationFile(SetupAssistantEvidence evidence)
+    {
+        if (evidence.LifecycleChecks?.TryGetValue("configuration", out var check) == true && check.Status != LifecycleCheckStatus.Passing)
+        {
+            return (MapLifecycle(check.Status), check.Message, ConfigurationFileRemediation(evidence));
+        }
+
+        return evidence.Environment.ConfigurationFileExists
+            ? (SetupPrerequisiteStatus.Satisfied, $"Configuration loaded from {evidence.Environment.ConfigurationPath}.", null)
+            : (SetupPrerequisiteStatus.NotConfigured,
+                $"No configuration file exists at {evidence.Environment.ConfigurationPath}; the host is running on built-in defaults.",
+                ConfigurationFileRemediation(evidence));
+    }
+
+    private static SetupRemediationDto ConfigurationFileRemediation(SetupAssistantEvidence evidence) =>
+        Remediate(
+            "Save settings once from Settings, or copy config/appsettings.sample.json to the configuration path. Existing files are never overwritten by setup.",
+            "Open Settings", "/settings", [evidence.Environment.ConfigurationPath], requiresRestart: false, null);
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateDataRoot(SetupAssistantEvidence evidence)
+    {
+        var remediation = Remediate(
+            "Point DataRoot at an existing, writable directory with free space. Changing DataRoot does not move data already stored under the previous directory.",
+            "Open Diagnostics", "/settings/diagnostics", ["DataRoot"], requiresRestart: true, null);
+
+        if (evidence.LifecycleChecks?.TryGetValue("data-root", out var check) == true)
+        {
+            return (MapLifecycle(check.Status), check.Message, check.Status == LifecycleCheckStatus.Passing ? null : remediation);
+        }
+
+        if (!evidence.Environment.DataRootExists)
+        {
+            return (SetupPrerequisiteStatus.Unavailable, $"Data directory {evidence.Environment.DataRoot} does not exist.", remediation);
+        }
+
+        // Directory exists, but without the host's own data-root check (free space and
+        // writability) we cannot claim it is ready.
+        return (SetupPrerequisiteStatus.Unverified,
+            $"Data directory {evidence.Environment.DataRoot} exists; the host data-root check was not available.",
+            remediation);
+    }
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) FromLifecycle(
+        SetupAssistantEvidence evidence,
+        string checkId,
+        SetupRemediationDto remediation)
+    {
+        if (evidence.LifecycleChecks is null)
+        {
+            return (SetupPrerequisiteStatus.Unverified, "Host readiness checks could not be read.", remediation);
+        }
+
+        if (!evidence.LifecycleChecks.TryGetValue(checkId, out var check))
+        {
+            return (SetupPrerequisiteStatus.Unverified, "This host does not report this readiness check.", remediation);
+        }
+
+        var status = MapLifecycle(check.Status);
+        return (status, check.Message, status == SetupPrerequisiteStatus.Satisfied ? null : remediation);
+    }
+
+    private static SetupPrerequisiteStatus MapLifecycle(LifecycleCheckStatus status) => status switch
+    {
+        LifecycleCheckStatus.Passing => SetupPrerequisiteStatus.Satisfied,
+        LifecycleCheckStatus.Degraded => SetupPrerequisiteStatus.Degraded,
+        LifecycleCheckStatus.Failing => SetupPrerequisiteStatus.Unavailable,
+        LifecycleCheckStatus.Pending => SetupPrerequisiteStatus.Pending,
+        _ => SetupPrerequisiteStatus.Unverified
+    };
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluatePersistence(
+        SetupAssistantEvidence evidence,
+        string domain,
+        string variable)
+    {
+        if (evidence.PersistenceConfiguredDomains.Contains(domain, StringComparer.OrdinalIgnoreCase))
+        {
+            // A configured connection string is configuration, not connectivity. Connectivity and
+            // schema compatibility are attested separately by the schema prerequisites.
+            return (SetupPrerequisiteStatus.Satisfied, $"A {domain} database connection is configured in the host environment.", null);
+        }
+
+        return (SetupPrerequisiteStatus.NotConfigured,
+            $"No {domain} database connection is configured; this store runs in memory and loses data on restart.",
+            Remediate(
+                $"Set MERIDIAN_DATABASE_URL (or {variable}) in the host environment and restart Meridian. The host applies its bundled migrations at startup; setup never creates or migrates a database.",
+                null, null, ["MERIDIAN_DATABASE_URL", variable], requiresRestart: true, DatabaseDocumentation));
+    }
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateSchema(
+        SetupAssistantEvidence evidence,
+        string domain,
+        Func<SetupSchemaEvidence, bool> isReady)
+    {
+        if (!evidence.PersistenceConfiguredDomains.Contains(domain, StringComparer.OrdinalIgnoreCase))
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                $"Requires the {domain} database connection first.",
+                null);
+        }
+
+        if (evidence.LifecycleChecks?.TryGetValue("postgresql", out var database) == true
+            && database.Status == LifecycleCheckStatus.Pending)
+        {
+            return (SetupPrerequisiteStatus.Pending, "Database startup is still running; schema readiness is not yet known.", null);
+        }
+
+        if (evidence.Schemas is null)
+        {
+            return (SetupPrerequisiteStatus.Unverified, "This host does not report schema migration evidence.", null);
+        }
+
+        if (isReady(evidence.Schemas))
+        {
+            return (SetupPrerequisiteStatus.Satisfied, $"The host connected and confirmed the {domain} schema is migrated.", null);
+        }
+
+        // The connection is configured and startup finished, but the host never attested the
+        // schema: the database was unreachable, rejected the credentials, or a migration failed.
+        return (SetupPrerequisiteStatus.Invalid,
+            $"The {domain} connection is configured, but the host did not confirm a migrated schema. The database may be unreachable, reject the credentials, or have a migration that did not complete.",
+            Remediate(
+                "Review the host startup log for the migration error, correct the connection or database permissions, and restart. Migrations run only through the host's governed startup path; setup does not run them.",
+                "Open Diagnostics", "/settings/diagnostics", ["MERIDIAN_DATABASE_URL"], requiresRestart: true, DatabaseDocumentation));
+    }
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateMarketDataSource(SetupAssistantEvidence evidence)
+    {
+        var source = evidence.MarketDataSource;
+        if (source is null)
+        {
+            return (SetupPrerequisiteStatus.Unverified,
+                "The host configuration could not be read, so the configured market data source is unknown.",
+                Remediate("Open Settings to review the configuration file; setup does not rewrite it.",
+                    "Open Settings", "/settings", ["DataSource"], requiresRestart: false, null));
+        }
+
+        if (source.Equals("synthetic", StringComparison.OrdinalIgnoreCase))
+        {
+            return (SetupPrerequisiteStatus.Satisfied,
+                "Synthetic market data is configured. It is deterministic demonstration data, labelled as synthetic, and never a substitute for real prices.",
+                Remediate("Connect a market-data provider when you need real prices. Paper and read-only options are listed first.",
+                    "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: false, ProviderDocumentation));
+        }
+
+        return (SetupPrerequisiteStatus.ConfiguredUnverified,
+            $"Market data source '{source}' is configured. Run a connection test to verify it; a successful login does not establish entitlement to every feed the provider offers.",
+            Remediate("Test the connection from Provider Connections and review which feeds it is entitled to.",
+                "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: false, ProviderDocumentation));
+    }
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateBrokerageGateway(SetupAssistantEvidence evidence)
+    {
+        if (evidence.Brokerage is null)
+        {
+            return (SetupPrerequisiteStatus.Unverified, "This host does not report its brokerage gateway configuration.", null);
+        }
+
+        return evidence.Brokerage.Gateway.Equals("paper", StringComparison.OrdinalIgnoreCase)
+            ? (SetupPrerequisiteStatus.Satisfied, "The paper gateway is selected; orders are simulated and never sent to a broker.", null)
+            : (SetupPrerequisiteStatus.ConfiguredUnverified,
+                $"Brokerage gateway '{evidence.Brokerage.Gateway}' is configured. Verify the connection from Provider Connections; connectivity does not grant trading authority.",
+                Remediate("Verify the brokerage connection and its account scope.", "Open Provider Connections", "/settings/providers",
+                    ["Execution:Brokerage:Gateway"], requiresRestart: true, ProviderDocumentation));
+    }
+
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateLiveAuthority(SetupAssistantEvidence evidence)
+    {
+        var remediation = Remediate(
+            "Live trading is governed outside setup: the host must enable Execution:Brokerage:LiveExecutionEnabled, and each strategy still needs promotion and approval.",
+            "Open strategy promotions", "/strategy/promotions", ["Execution:Brokerage:LiveExecutionEnabled"], requiresRestart: true, LiveExecutionDocumentation);
+
+        if (evidence.Brokerage is null)
+        {
+            return (SetupPrerequisiteStatus.Restricted, "Live trading authority is governed separately and cannot be established by setup.", remediation);
+        }
+
+        return (SetupPrerequisiteStatus.Restricted,
+            evidence.Brokerage.LiveExecutionEnabled
+                ? "Live routing is enabled in host configuration. Setup does not verify or grant trading authority; every strategy still requires promotion and approval."
+                : "Live routing is disabled in host configuration. Enabling it is a governed host change outside setup.",
+            remediation);
+    }
+
+    private static SetupCapabilityDto EvaluateCapability(
+        CapabilityDefinition definition,
+        IReadOnlyDictionary<string, SetupPrerequisiteDto> prerequisites,
+        SetupAssistantEvidence evidence,
+        SetupAssistantProgress progress,
+        bool isSelected)
+    {
+        var required = definition.Required.Select(id => prerequisites[id]).ToArray();
+        var optional = definition.Optional.Select(id => prerequisites[id]).ToArray();
+        var status = Aggregate(required);
+        var blocking = required.Where(item => item.Status != SetupPrerequisiteStatus.Satisfied).ToArray();
+
+        var statusDetail = status switch
+        {
+            SetupCapabilityStatus.Ready => "Every required prerequisite is verified by the host.",
+            SetupCapabilityStatus.RestrictedByAuthorization => "Requires governed authorization that setup cannot grant.",
+            _ => "Needs: " + string.Join("; ", blocking.Select(item => $"{item.Label} ({Describe(item.Status)})"))
+        };
+
+        var limitations = optional
+            .Where(item => item.Status != SetupPrerequisiteStatus.Satisfied)
+            .Select(item => $"Optional: {item.Label} is {Describe(item.Status)}. {item.Detail}")
+            .ToList();
+
+        var usesSynthetic = definition.Required.Contains("market-data-source")
+            && string.Equals(evidence.MarketDataSource, "synthetic", StringComparison.OrdinalIgnoreCase);
+        if (usesSynthetic)
+        {
+            limitations.Add("Results use synthetic demonstration data until a market-data provider is connected.");
+        }
+
+        progress.LastVerifiedAtUtc.TryGetValue(definition.Id, out var lastVerified);
+        var wasVerified = lastVerified != default;
+
+        return new SetupCapabilityDto(
+            definition.Id,
+            definition.Label,
+            definition.Outcome,
+            status,
+            statusDetail,
+            definition.Required,
+            definition.Optional,
+            limitations,
+            status is SetupCapabilityStatus.Ready or SetupCapabilityStatus.AvailableUnverified or SetupCapabilityStatus.Degraded
+                ? definition.FirstUseLabel
+                : null,
+            status is SetupCapabilityStatus.Ready or SetupCapabilityStatus.AvailableUnverified or SetupCapabilityStatus.Degraded
+                ? definition.FirstUseRoute
+                : null,
+            usesSynthetic,
+            isSelected,
+            wasVerified,
+            wasVerified ? lastVerified : null,
+            HasRegressed: wasVerified && status != SetupCapabilityStatus.Ready);
+    }
+
+    internal static SetupCapabilityStatus Aggregate(IReadOnlyCollection<SetupPrerequisiteDto> required)
+    {
+        bool Any(SetupPrerequisiteStatus status) => required.Any(item => item.Status == status);
+
+        if (Any(SetupPrerequisiteStatus.Restricted))
+            return SetupCapabilityStatus.RestrictedByAuthorization;
+        if (Any(SetupPrerequisiteStatus.Invalid))
+            return SetupCapabilityStatus.ConfigurationInvalid;
+        if (Any(SetupPrerequisiteStatus.Unavailable))
+            return SetupCapabilityStatus.DependencyUnavailable;
+        if (Any(SetupPrerequisiteStatus.NotConfigured))
+        {
+            // Only prerequisites the operator actually configured count; a degraded check that
+            // is itself a symptom of the missing configuration does not make setup "partial".
+            var anyConfigured = required.Any(item => item.Status is SetupPrerequisiteStatus.Satisfied
+                or SetupPrerequisiteStatus.ConfiguredUnverified);
+            return anyConfigured ? SetupCapabilityStatus.ConfigurationIncomplete : SetupCapabilityStatus.NotConfigured;
+        }
+
+        if (Any(SetupPrerequisiteStatus.Pending) || Any(SetupPrerequisiteStatus.Unverified))
+            return SetupCapabilityStatus.Unverified;
+        if (Any(SetupPrerequisiteStatus.Degraded))
+            return SetupCapabilityStatus.Degraded;
+        if (Any(SetupPrerequisiteStatus.ConfiguredUnverified))
+            return SetupCapabilityStatus.AvailableUnverified;
+        return SetupCapabilityStatus.Ready;
+    }
+
+    private static IReadOnlyList<SetupPlanStepDto> BuildPlan(
+        IReadOnlyList<SetupPrerequisiteDto> prerequisites,
+        IReadOnlyList<SetupCapabilityDto> selectedCapabilities)
+    {
+        var steps = new List<SetupPlanStepDto>();
+        foreach (var prerequisite in prerequisites)
+        {
+            // Restricted prerequisites are governed elsewhere and never become setup steps.
+            if (prerequisite.Status is SetupPrerequisiteStatus.Satisfied or SetupPrerequisiteStatus.Restricted)
+                continue;
+
+            if (BlockedUntil.TryGetValue(prerequisite.Id, out var dependency)
+                && prerequisites.Any(item => item.Id.Equals(dependency, StringComparison.OrdinalIgnoreCase)
+                    && item.Status == SetupPrerequisiteStatus.NotConfigured))
+                continue;
+
+            var unblocks = selectedCapabilities
+                .Where(capability => capability.RequiredPrerequisiteIds.Any(id =>
+                    id.Equals(prerequisite.Id, StringComparison.OrdinalIgnoreCase)
+                    || (BlockedUntil.TryGetValue(id, out var blocker) && blocker.Equals(prerequisite.Id, StringComparison.OrdinalIgnoreCase))))
+                .Select(capability => capability.Id)
+                .ToArray();
+            if (unblocks.Length == 0)
+                continue;
+
+            steps.Add(new SetupPlanStepDto(
+                0,
+                prerequisite.Id,
+                prerequisite.Label,
+                prerequisite.Status,
+                prerequisite.Detail,
+                prerequisite.Remediation,
+                unblocks,
+                prerequisite.IsDeferred));
+        }
+
+        // Deferred steps keep their place in the dependency order but move after active work.
+        return steps
+            .OrderBy(step => step.IsDeferred)
+            .Select((step, index) => step with { Order = index + 1 })
+            .ToArray();
+    }
+
+    private static string Describe(SetupPrerequisiteStatus status) => status switch
+    {
+        SetupPrerequisiteStatus.Satisfied => "verified",
+        SetupPrerequisiteStatus.ConfiguredUnverified => "configured but not verified",
+        SetupPrerequisiteStatus.Degraded => "degraded",
+        SetupPrerequisiteStatus.NotConfigured => "not configured",
+        SetupPrerequisiteStatus.Invalid => "invalid",
+        SetupPrerequisiteStatus.Unavailable => "unavailable",
+        SetupPrerequisiteStatus.Pending => "still being checked",
+        SetupPrerequisiteStatus.Unverified => "unverified",
+        SetupPrerequisiteStatus.Restricted => "governed separately",
+        _ => status.ToString()
+    };
+
+    private static SetupRemediationDto Remediate(
+        string summary,
+        string? actionLabel,
+        string? route,
+        IReadOnlyList<string> keys,
+        bool requiresRestart,
+        string? documentation) =>
+        new(summary, actionLabel, route, keys, requiresRestart, documentation);
+}

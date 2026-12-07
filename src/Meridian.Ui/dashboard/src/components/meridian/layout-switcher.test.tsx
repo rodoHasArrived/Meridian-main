@@ -30,6 +30,7 @@ function renderSwitcher(overrides: Partial<React.ComponentProps<typeof LayoutSwi
         operatingScope={{ fundAccountId: "fund-a" }}
         onRestore={onRestore}
         storage={storage}
+        syncRemote={null}
         readDensity={() => "compact"}
         readPanes={() => ["live-quotes"]}
         generateId={() => "layout-test-id"}
@@ -182,4 +183,64 @@ describe("LayoutSwitcher", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+
+  it("tells the operator when the host is a different installation and syncs only after they choose it", async () => {
+    const user = userEvent.setup();
+    const puts: string[] = [];
+    let installationId = "inst-desk";
+    const remote = {
+      getHostIdentity: vi.fn(async () => ({
+        installationId,
+        environmentClassification: installationId === "inst-desk" ? "production" : "research",
+        environmentDeclared: true,
+        installationCreatedAt: "2026-12-01T00:00:00Z",
+        applicationVersion: "test",
+        workspaceSyncProtocolVersion: 1,
+        observedAt: "2026-12-07T09:00:00Z"
+      })),
+      list: vi.fn(async (since: number) => ({ installationId, since, watermark: 0, items: [] })),
+      put: vi.fn(async (itemId: string, change: { changeId: string; expectedInstallationId: string; kind: string; name: string | null; content: string | null }) => {
+        puts.push(`${change.expectedInstallationId}:${itemId}`);
+        const item = {
+          itemId,
+          kind: change.kind,
+          revision: puts.length,
+          deleted: false,
+          name: change.name,
+          content: change.content,
+          contentSha256: "x",
+          updatedAt: "2026-12-07T09:00:00Z"
+        };
+        return { outcome: "applied" as const, changeId: change.changeId, item, watermark: puts.length };
+      })
+    };
+    const { storage } = renderSwitcher({ syncRemote: remote });
+    openMenu();
+    await waitFor(() => expect(screen.getByTestId("layout-sync-status")).toHaveTextContent("Synced with your production host."));
+
+    installationId = "inst-research-copy";
+    await user.click(screen.getByRole("menuitem", { name: /Save current layout/ }));
+    await user.type(screen.getByLabelText("Layout name"), "Close");
+    await user.click(screen.getByRole("button", { name: "Save layout" }));
+
+    await waitFor(() => expect(screen.getByTestId("layout-sync-status")).toHaveTextContent("different installation (research)"));
+    expect(puts).toEqual([]);
+    expect(storage.getItem("meridian.workstation.layouts.v1")).toContain("Close");
+
+    await user.click(screen.getByRole("button", { name: /Use this host for my layouts/ }));
+    await waitFor(() => expect(puts).toEqual(["inst-research-copy:layout-test-id"]));
+  });
+
+  it("keeps saved layouts on this browser and says so when the host is unreachable", async () => {
+    const remote = {
+      getHostIdentity: vi.fn(async () => { throw new TypeError("Failed to fetch"); }),
+      list: vi.fn(),
+      put: vi.fn()
+    };
+    renderSwitcher({ syncRemote: remote });
+    openMenu();
+    await waitFor(() => expect(screen.getByTestId("layout-sync-status")).toHaveTextContent("Host unreachable"));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(remote.put).not.toHaveBeenCalled();
+  });
 });

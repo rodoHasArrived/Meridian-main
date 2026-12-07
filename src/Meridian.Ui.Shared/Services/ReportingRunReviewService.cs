@@ -55,7 +55,8 @@ public sealed class ReportingRunReviewService(IReportingRunStore runs, IReportin
             throw new IOException("The retained review evidence failed verification.");
         var policy = retained.Review.MaterialityPolicy;
         var policyReceipt = policy is null ? "NotConfigured" : $"{policy.PolicyId}@{policy.Version}";
-        return $"review-evidence:{reviewId};run:{runId};version:{expectedVersion};materiality:{retained.Review.MaterialityOutcome};policy:{policyReceipt}";
+        return ReportingReviewEvidenceReceipt.Format(reviewId, runId, expectedVersion,
+            retained.Review.MaterialityOutcome, policyReceipt);
     }
 
     public async Task<ReportingRunReview> ReadAsync(

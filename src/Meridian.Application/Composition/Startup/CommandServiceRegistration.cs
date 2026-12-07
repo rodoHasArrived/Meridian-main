@@ -96,10 +96,11 @@ internal static class CommandServiceRegistration
         // identity-only default. A missing or empty table keeps cross-currency lines failing closed.
         services.Replace(ServiceDescriptor.Singleton<IReconciliationFxRateProvider>(_ =>
             FileReconciliationFxRateProvider.Load(dataRoot)));
-        // Resolve the run's selected tolerance profile from the operator-maintained profile table under
-        // the data root, matching the workstation graph; an unknown id fails closed at the workflow.
-        services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(_ =>
-            FileStatementToleranceProfileProvider.Load(dataRoot)));
+        // Resolve the run's selected tolerance profile from the governed, versioned profile store under the
+        // data root, matching the workstation graph; an unknown id fails closed at the workflow.
+        services.TryAddSingleton(_ => new StatementToleranceProfileStore(dataRoot));
+        services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(sp =>
+            sp.GetRequiredService<StatementToleranceProfileStore>()));
 
         services.AddSingleton<ICliCommand, HelpCommand>();
         services.AddSingleton<ICliCommand>(sp => new ConfigCommands(

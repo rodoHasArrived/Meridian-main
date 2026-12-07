@@ -33,13 +33,19 @@ public sealed record AggregatedPosition(
 /// 100 for standard equity option contracts. Exposure that ignores it under-measures an
 /// option position by the multiplier.
 /// </param>
+/// <param name="MarkQuotation">
+/// How live quotes for the symbol relate to <paramref name="CostBasis"/>, which is money per unit
+/// of quantity. A face-value bond is quoted as a percentage of par, so a valuation that multiplies
+/// a live quote by quantity without converting it overstates the position a hundredfold.
+/// </param>
 public sealed record RunPositionContribution(
     string RunId,
     string AccountId,
     decimal Quantity,
     decimal CostBasis,
     decimal UnrealisedPnl,
-    decimal ContractMultiplier = 1m);
+    decimal ContractMultiplier = 1m,
+    Meridian.Execution.Sdk.PositionPriceQuotation MarkQuotation = Meridian.Execution.Sdk.PositionPriceQuotation.PerUnit);
 
 /// <summary>Cross-strategy gross/net exposure summary.</summary>
 /// <param name="GrossExposure">Sum of all absolute market values.</param>

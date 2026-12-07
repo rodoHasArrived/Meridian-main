@@ -1,11 +1,16 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
-import { ReportReviewPanel } from "@/screens/report-review-panel";
+import { getReportRunReview, getRetainedReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
+import { ApprovedReviewEvidencePanel, ReportReviewPanel } from "@/screens/report-review-panel";
+import { ApiError } from "@/lib/api-errors";
 import { renderWithRouter } from "@/test/render";
 
-vi.mock("@/lib/report-run-review-api", () => ({ getReportRunReview: vi.fn() }));
+vi.mock("@/lib/report-run-review-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/report-run-review-api")>()),
+  getReportRunReview: vi.fn(),
+  getRetainedReportRunReview: vi.fn()
+}));
 const review: ReportRunReview = {
   reviewId: "a".repeat(64), runId: "current", version: 3, snapshotHash: "b".repeat(64),
   periodId: "may", currency: "USD", accountingBasis: "Gaap", baselineRunId: "approved", baselineVersion: 8,
@@ -27,7 +32,7 @@ describe("ReportReviewPanel", () => {
     expect(screen.getByText("0.1%")).toBeInTheDocument();
     expect(screen.getByText("Materiality not assessed")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open prior approved run" })).toHaveAttribute("href", "/reporting/runs/detail?runId=approved");
-    expect(screen.getByText("Current retained version 3")).toBeVisible();
+    expect(screen.getByText("Reviewed run version 3")).toBeVisible();
     const identities = screen.getByText("Comparison identifiers", { exact: true }).closest("details")!;
     expect(identities).not.toHaveAttribute("open");
     expect(identities).toHaveTextContent(review.reviewId);
@@ -70,5 +75,14 @@ describe("ReportReviewPanel", () => {
     expect(onReview).not.toHaveBeenCalledWith(expect.objectContaining({ reviewId: review.reviewId }));
     fireEvent.click(screen.getByRole("button", { name: "Retry review evidence" }));
     await waitFor(() => expect(onReview).toHaveBeenLastCalledWith(review));
+  });
+  it("explains a refused read of approved review evidence and shows no comparison in its place", async () => {
+    vi.mocked(getRetainedReportRunReview).mockRejectedValue(new ApiError({ path: "/review", status: 403 }));
+    renderWithRouter(<ApprovedReviewEvidencePanel runId="current"
+      evidence={{ reviewId: review.reviewId, reviewedVersion: 3, materialityOutcome: "NotAssessed", materialityPolicy: "NotConfigured" }} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not authorized to read this review evidence");
+    expect(screen.queryByText("Reviewed run version 3")).not.toBeInTheDocument();
+    expect(getRetainedReportRunReview).toHaveBeenCalledWith("current", review.reviewId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(getReportRunReview).not.toHaveBeenCalled();
   });
 });

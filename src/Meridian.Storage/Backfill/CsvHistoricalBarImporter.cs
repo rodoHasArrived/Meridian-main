@@ -23,6 +23,21 @@ public sealed record CsvHistoricalBarImportResult(
     int ZeroVolumeDays,
     string Path);
 
+/// <summary>A parsed CSV bar file together with what a preview must disclose about it.</summary>
+/// <param name="Bars">Bars sorted by session date.</param>
+/// <param name="PriceBasis">The effective basis: the caller's declaration, or the file's when the caller declared none.</param>
+/// <param name="BasisDeclaredByFile">True when the file carried a price-basis column.</param>
+/// <param name="OhlcDefaultedFromCloseSessions">Sessions whose open, high or low were absent and taken from the close.</param>
+/// <param name="FileSymbol">The single symbol the file names, when it has a symbol column.</param>
+/// <param name="IgnoredColumns">Header columns that were not read.</param>
+public sealed record CsvHistoricalBarParseResult(
+    IReadOnlyList<HistoricalBar> Bars,
+    HistoricalPriceBasis PriceBasis,
+    bool BasisDeclaredByFile,
+    int OhlcDefaultedFromCloseSessions,
+    string? FileSymbol,
+    IReadOnlyList<string> IgnoredColumns);
+
 /// <summary>
 /// Imports user-supplied daily OHLCV history from a CSV file into the local JSONL store as
 /// replayable market events, so backtests can run on it.
@@ -31,7 +46,16 @@ public sealed record CsvHistoricalBarImportResult(
 /// <para>
 /// The file needs a header row. Columns are matched by name, case-insensitively, in any order:
 /// <c>date</c> and <c>close</c> are required; <c>open</c>, <c>high</c>, <c>low</c> default to the
-/// close when absent or blank; <c>volume</c> defaults to zero. Other columns are ignored.
+/// close when absent or blank; <c>volume</c> defaults to zero. Sessions whose open, high or low were
+/// taken from the close are counted in <see cref="CsvHistoricalBarParseResult.OhlcDefaultedFromCloseSessions"/>
+/// so previews can disclose them. Other columns are ignored, with two checks:
+/// </para>
+/// <para>
+/// A <c>PriceBasis</c> column (as written by Meridian's analysis export) is a declaration by the
+/// file. Every value must name the same supported basis; it is adopted when the caller declared
+/// none, and a caller declaration that disagrees with it rejects the file rather than relabelling
+/// adjusted prices as raw (or the reverse). A <c>symbol</c> or <c>ticker</c> column holding more
+/// than one value rejects the file, because one symbol's store cannot hold another's sessions.
 /// </para>
 /// <para>
 /// The import is all-or-nothing: any malformed row, duplicate date, or bar that fails OHLC
@@ -50,6 +74,21 @@ public static class CsvHistoricalBarImporter
     /// <summary>Parses CSV text into bars sorted by session date.</summary>
     /// <exception cref="FormatException">The file is empty, lacks a required column, or contains an invalid row.</exception>
     public static IReadOnlyList<HistoricalBar> Parse(
+        TextReader reader,
+        string symbol,
+        string source = "csv-import",
+        HistoricalPriceBasis priceBasis = HistoricalPriceBasis.Unknown) =>
+        ParseDetailed(reader, symbol, source, priceBasis).Bars;
+
+    /// <summary>
+    /// Parses CSV text into bars sorted by session date, with the disclosures a preview needs:
+    /// the effective price basis, sessions whose missing prices were taken from the close, the
+    /// symbol the file names (when it has a symbol column) and the columns that were not read.
+    /// </summary>
+    /// <exception cref="FormatException">The file is empty, lacks a required column, contains an
+    /// invalid row, names more than one symbol, or declares a price basis that disagrees with
+    /// <paramref name="priceBasis"/>.</exception>
+    public static CsvHistoricalBarParseResult ParseDetailed(
         TextReader reader,
         string symbol,
         string source = "csv-import",
@@ -75,9 +114,21 @@ public static class CsvHistoricalBarImporter
         var highColumn = FindColumn(columns, "high");
         var lowColumn = FindColumn(columns, "low");
         var volumeColumn = FindColumn(columns, "volume", "vol");
+        var basisColumn = FindColumn(columns, "pricebasis");
+        var symbolColumn = FindColumn(columns, "symbol", "ticker");
+        int?[] readColumns = [dateColumn, closeColumn, openColumn, highColumn, lowColumn, volumeColumn, basisColumn, symbolColumn];
+        var headerNames = SplitLine(header, delimiter);
+        var ignoredColumns = headerNames
+            .Select((name, index) => (name, index))
+            .Where(column => !readColumns.Contains(column.index) && column.name.Length > 0)
+            .Select(column => column.name)
+            .ToArray();
 
         var rows = new List<(DateOnly Date, decimal Open, decimal High, decimal Low, decimal Close, long Volume, int Line)>();
         var seen = new Dictionary<DateOnly, int>();
+        HistoricalPriceBasis? fileBasis = null;
+        string? fileSymbol = null;
+        var defaultedSessions = 0;
         var lineNumber = 1;
         while (reader.ReadLine() is { } line)
         {
@@ -89,10 +140,17 @@ public static class CsvHistoricalBarImporter
             var date = ParseDate(Field(fields, dateColumn), lineNumber);
             var close = ParsePrice(Field(fields, closeColumn), "close", lineNumber)
                 ?? throw new FormatException($"Line {lineNumber}: close is missing.");
-            var open = ParsePrice(Field(fields, openColumn), "open", lineNumber) ?? close;
-            var high = ParsePrice(Field(fields, highColumn), "high", lineNumber) ?? Math.Max(open, close);
-            var low = ParsePrice(Field(fields, lowColumn), "low", lineNumber) ?? Math.Min(open, close);
+            var parsedOpen = ParsePrice(Field(fields, openColumn), "open", lineNumber);
+            var parsedHigh = ParsePrice(Field(fields, highColumn), "high", lineNumber);
+            var parsedLow = ParsePrice(Field(fields, lowColumn), "low", lineNumber);
+            var open = parsedOpen ?? close;
+            var high = parsedHigh ?? Math.Max(open, close);
+            var low = parsedLow ?? Math.Min(open, close);
+            if (parsedOpen is null || parsedHigh is null || parsedLow is null)
+                defaultedSessions++;
             var volume = ParseVolume(Field(fields, volumeColumn), lineNumber);
+            fileBasis = ReadRowBasis(Field(fields, basisColumn), fileBasis, lineNumber);
+            fileSymbol = ReadRowSymbol(Field(fields, symbolColumn), fileSymbol, lineNumber);
 
             if (seen.TryGetValue(date, out var firstLine))
                 throw new FormatException($"Line {lineNumber}: duplicate date {date:yyyy-MM-dd} (first seen on line {firstLine}).");
@@ -102,6 +160,18 @@ public static class CsvHistoricalBarImporter
 
         if (rows.Count == 0)
             throw new FormatException("The CSV file has a header but no data rows.");
+
+        if (fileBasis is { } declaredByFile && declaredByFile != priceBasis)
+        {
+            if (priceBasis != HistoricalPriceBasis.Unknown)
+            {
+                throw new FormatException(
+                    $"The file declares price basis {declaredByFile} but the import declared {priceBasis}. " +
+                    "Prices cannot be relabelled; declare the file's basis or correct the file.");
+            }
+
+            priceBasis = declaredByFile;
+        }
 
         rows.Sort((left, right) => left.Date.CompareTo(right.Date));
         var bars = new List<HistoricalBar>(rows.Count);
@@ -120,7 +190,7 @@ public static class CsvHistoricalBarImporter
             }
         }
 
-        return bars;
+        return new CsvHistoricalBarParseResult(bars, priceBasis, fileBasis is not null, defaultedSessions, fileSymbol, ignoredColumns);
     }
 
     /// <summary>
@@ -166,7 +236,8 @@ public static class CsvHistoricalBarImporter
         {
             throw new InvalidOperationException(
                 $"Historical bars for {bars[0].Symbol} already exist under '{barDirectory}'. " +
-                "Remove them before importing; a second set of bars would replay every session twice.");
+                "A second full set would replay every session twice: use --import-bars-preview and " +
+                "--import-bars-append to add only the sessions the store does not hold yet.");
         }
 
         ct.ThrowIfCancellationRequested();
@@ -180,6 +251,30 @@ public static class CsvHistoricalBarImporter
             bars[^1].SessionDate,
             bars.Count(bar => bar.Volume == 0),
             path);
+    }
+
+    private static HistoricalPriceBasis? ReadRowBasis(string? text, HistoricalPriceBasis? current, int lineNumber)
+    {
+        if (text is null)
+            return current;
+
+        var normalized = text.Replace("-", string.Empty, StringComparison.Ordinal).Replace("_", string.Empty, StringComparison.Ordinal);
+        if (!HistoricalPriceBasisValues.TryParse(normalized, out var basis))
+            throw new FormatException($"Line {lineNumber}: price basis '{text}' is not a supported basis.");
+        if (current is { } established && established != basis)
+            throw new FormatException($"Line {lineNumber}: price basis {basis} differs from {established} on earlier rows; one file holds one series.");
+        return basis;
+    }
+
+    private static string? ReadRowSymbol(string? text, string? current, int lineNumber)
+    {
+        if (text is null)
+            return current;
+
+        var normalized = text.Trim().ToUpperInvariant();
+        if (current is not null && !string.Equals(current, normalized, StringComparison.Ordinal))
+            throw new FormatException($"Line {lineNumber}: symbol '{text}' differs from '{current}' on earlier rows; import one symbol per file.");
+        return normalized;
     }
 
     private static string NormalizeHeader(string name) =>

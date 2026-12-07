@@ -149,6 +149,7 @@ public sealed record StrategyBuilderProviderComparison(
 /// <param name="Comparisons">Every pair of sources that ran, set against each other.</param>
 /// <param name="Warnings">Things that limit how far the comparison can be trusted.</param>
 /// <param name="Error">Why the study could not run, when it could not.</param>
+/// <param name="StoredSources">Every source the stored bars of the definition's instruments came from, whether or not it was compared.</param>
 public sealed record StrategyBuilderProviderSensitivityResponse(
     StrategyBuilderValidation Validation,
     decimal PriceToleranceBasisPoints = 10m,
@@ -156,4 +157,5 @@ public sealed record StrategyBuilderProviderSensitivityResponse(
     IReadOnlyList<StrategyBuilderProviderRun>? Runs = null,
     IReadOnlyList<StrategyBuilderProviderComparison>? Comparisons = null,
     IReadOnlyList<string>? Warnings = null,
-    string? Error = null);
+    string? Error = null,
+    IReadOnlyList<string>? StoredSources = null);

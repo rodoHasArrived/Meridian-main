@@ -220,6 +220,10 @@ public sealed class StrategyBuilderEvidenceStore
             StrategyBuilderEvidenceKind.WalkForward => record.WalkForward is not null,
             StrategyBuilderEvidenceKind.CostSensitivity => record.CostSensitivity is { Levels: not null },
             StrategyBuilderEvidenceKind.Sweep => record.Sweep is not null,
+            StrategyBuilderEvidenceKind.SourceAgreement => record.SourceAgreement is { Sources: not null, Comparisons: not null } study
+                && study.Sources.All(static source => source is { Source: not null })
+                && study.Comparisons.All(static pair => pair is { First: not null, Second: not null })
+                && (study.StoredSources is null || study.StoredSources.All(static source => source is not null)),
             _ => false
         }
         && string.Equals(record.DefinitionId, definitionId, StringComparison.Ordinal)

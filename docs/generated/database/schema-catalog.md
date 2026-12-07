@@ -12,7 +12,7 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 13 | 0 | 0 | 0 | `97b4a80b7d43` |
 | [`fund_structure`](modules/fund_structure.md) | `fund-structure` | 24 | 6 | 20 | 0 | `42bff6fe8eb3` |
 | [`identity_access`](modules/identity_access.md) | `identity-access` | 2 | 0 | 0 | 0 | `bef1840f1d59` |
-| [`ledger`](modules/ledger.md) | `ledger` | 75 | 41 | 86 | 0 | `f583dc5d7930` |
+| [`ledger`](modules/ledger.md) | `ledger` | 76 | 42 | 87 | 0 | `f385e5f85fb9` |
 | [`money_market`](modules/money_market.md) | `money-market` | 4 | 0 | 0 | 0 | `4c336b5362a4` |
 | [`operator_triage`](modules/operator_triage.md) | `operator-triage` | 2 | 0 | 0 | 0 | `48b74e6e5f43` |
 | [`public`](modules/public.md) | - | 0 | 0 | 0 | 0 | `d50d95b1e1f1` |

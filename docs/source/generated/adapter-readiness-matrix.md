@@ -32,6 +32,7 @@ The six capability columns mean implementations of the shared streaming, histori
 | [Alpaca](#alpaca) | `alpaca` | partial | Yes | Yes | Yes | Yes | Yes | Yes |
 | [AlphaVantage](#alphavantage) | `alphavantage` | partial | No | Yes | Yes | No | Yes | No |
 | [Core](#core) | n/a | complete | No | No | No | No | No | No |
+| [Ecb](#ecb) | n/a | partial | No | No | No | No | No | No |
 | [Edgar](#edgar) | `edgar` | partial | No | No | Yes | No | No | No |
 | [Failover](#failover) | n/a | complete | No | No | No | No | No | No |
 | [Finnhub](#finnhub) | `finnhub` | partial | No | Yes | Yes | No | Yes | No |
@@ -39,6 +40,7 @@ The six capability columns mean implementations of the shared streaming, histori
 | [InteractiveBrokers](#interactivebrokers) | `ibkr` | partial | Yes | Yes | No | No | No | Yes |
 | [NYSE](#nyse) | `nyse` | partial | Yes | No | No | No | No | No |
 | [NasdaqDataLink](#nasdaqdatalink) | `nasdaq` | partial | No | Yes | Yes | No | Yes | No |
+| [NewYorkFed](#newyorkfed) | n/a | partial | No | No | No | No | No | No |
 | [OpenFigi](#openfigi) | `openfigi` | partial | No | No | No | No | No | No |
 | [Plaid](#plaid) | `plaid` | partial | No | No | No | No | No | No |
 | [Polygon](#polygon) | `polygon` | partial | Yes | Yes | Yes | Yes | No | No |
@@ -178,6 +180,38 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [CompositeProviderStaleDataTests](../../../tests/Meridian.Tests/Infrastructure/Providers/CompositeProviderStaleDataTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/CompositeProviderStaleDataTests.cs`)
 - Test: [ProviderRateLimitTrackerTests](../../../tests/Meridian.Tests/Infrastructure/Providers/ProviderRateLimitTrackerTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/ProviderRateLimitTrackerTests.cs`)
 - Test: [ProviderCapabilityDescriptorCatalogTests](../../../tests/Meridian.Tests/Providers/ProviderCapabilityDescriptorCatalogTests.cs) (`tests/Meridian.Tests/Providers/ProviderCapabilityDescriptorCatalogTests.cs`)
+
+## Ecb
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Retain raw publisher responses as evidence and decide which approved rate set treasury conversion uses.
+
+**Aliases:** None.
+
+**Credentials:** None; the publisher's public reference-rate service needs no account or key.
+
+**Optional SDK:** None; implemented using the repository HTTP client and shared .NET contracts.
+
+**Risks and external dependencies:**
+
+- Reference fixings are set once per TARGET business day and are not tradable or accounting rates until an operator approves them.
+- Exercised against synthetic responses only; the publisher's format can change without notice.
+
+**Degradation / fail-closed behavior:** A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [ReferenceRateServiceRegistration](../../../src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs) (`src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs`)
+
+**Targeted evidence:**
+
+- Test: [PublicReferenceRateSourceTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs`)
+- Source: [EcbReferenceFxSource](../../../src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs) (`src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs`)
 
 ## Edgar
 
@@ -434,6 +468,38 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [NasdaqDataLinkHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs`)
 - Test: [NasdaqDataLinkSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs`)
 - Test: [NasdaqDataLinkCorporateActionProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs`)
+
+## NewYorkFed
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Retain raw publisher responses as evidence and surface resets whose fixing is still unrecorded.
+
+**Aliases:** None.
+
+**Credentials:** None; the publisher's public reference-rate service needs no account or key.
+
+**Optional SDK:** None; implemented using the repository HTTP client and shared .NET contracts.
+
+**Risks and external dependencies:**
+
+- Rates are published the business day after the day they apply to; implements the typed rate observation contract only, not market-data capability contracts.
+- Exercised against synthetic responses only; the publisher's format can change without notice.
+
+**Degradation / fail-closed behavior:** A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [ReferenceRateServiceRegistration](../../../src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs) (`src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs`)
+
+**Targeted evidence:**
+
+- Test: [PublicReferenceRateSourceTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs`)
+- Source: [NewYorkFedReferenceRateProvider](../../../src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs) (`src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs`)
 
 ## OpenFigi
 

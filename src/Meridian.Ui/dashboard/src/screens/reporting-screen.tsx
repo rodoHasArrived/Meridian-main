@@ -998,7 +998,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                       <ReportingCutMetric label="Cash" value={formatReportingMoney(cut.totalCash, cut.currency)} />
                       <ReportingCutMetric label="P&L" value={formatReportingMoney(cut.totalPnl, cut.currency)} />
                       <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(cut.shadowNav, cut.currency)} />
-                      <ReportingCutMetric label="Variance" value={formatReportingMoney(cut.shadowNavVariance, cut.currency)} />
+                      <ReportingCutMetric label="Variance" value={formatReportingVariance(cut.shadowNavVariance, cut.currency)} />
                     </dl>
                     <ReportingCutCashBasis cut={cut} />
                     <p className="mt-2 text-xs text-muted-foreground">
@@ -1285,7 +1285,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                       <ReportingCutMetric label="Cash" value={formatReportingMoney(row.totalCash, row.currency)} />
                       <ReportingCutMetric label="P&L" value={formatReportingMoney(row.totalPnl, row.currency)} />
                       <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(row.shadowNav, row.currency)} />
-                      <ReportingCutMetric label="Variance" value={formatReportingMoney(row.shadowNavVariance, row.currency)} />
+                      <ReportingCutMetric label="Variance" value={formatReportingVariance(row.shadowNavVariance, row.currency)} />
                     </dl>
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">{row.readinessSummary}</p>
                     <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
@@ -2909,6 +2909,10 @@ function defaultReportingAsOfDate(): string {
 
 function formatReportingMoney(value: number, currency: string): string {
   return formatCurrencyAmount(value, { currency, maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 });
+}
+
+function formatReportingVariance(value: number | null, currency: string): string {
+  return value === null ? "Not available" : formatReportingMoney(value, currency);
 }
 
 function formatReportingDateRange(startDate: string, endDate: string): string {

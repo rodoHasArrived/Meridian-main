@@ -16,7 +16,7 @@ import {
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
 import type { StrategyBuilderEvidenceEntry, StrategyBuilderResearchFile, StrategyDefinition } from "@/types";
-import { DIRTY_RECORD_REASON, SAVE_FIRST_EMPTY_STATE } from "./strategy-builder-evidence.view-model";
+import { DIRTY_RECORD_REASON, SAVE_FIRST_EMPTY_STATE, TOLERANCE_RECORD_REASON } from "./strategy-builder-evidence.view-model";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
 vi.mock("@/lib/api", async () => {
@@ -202,6 +202,64 @@ describe("Strategy Builder retained research", () => {
     expect(await panel().findByText("Net P&L +1,250.50; rules added +300.00")).toBeInTheDocument();
     expect(getStrategyBuilderResearch).toHaveBeenCalledTimes(2);
     expect(panel().getByLabelText("Note kept with the record (optional)")).toHaveValue("");
+  });
+
+  it("records a source comparison at the tolerance entered on the Data sources tab, and shows what it found", async () => {
+    const user = userEvent.setup();
+    const sourceEntry: StrategyBuilderEvidenceEntry = {
+      applicability: "Current",
+      record: {
+        ...backtestEntry.record, evidenceId: "20260302150000000-0000bbbb", kind: "SourceAgreement", note: null, backtest: null,
+        sourceAgreement: {
+          priceToleranceBasisPoints: 25,
+          sources: [
+            { source: "ALPHA", status: "Ran", netPnl: -625, totalReturn: -0.00625, entries: 1, closedTrades: 1, ruleContribution: -625 },
+            { source: "BETA", status: "Ran", netPnl: -620, totalReturn: -0.0062, entries: 1, closedTrades: 1, ruleContribution: -620 }
+          ],
+          comparisons: [{
+            first: "ALPHA", second: "BETA", agreement: "SameTradesDifferentResult", sharedEntries: 1, onlyInFirst: 0, onlyInSecond: 0,
+            exitDifferences: 0, netPnlDifference: 5, totalReturnDifference: 0.00005, netPnlSignDiffers: false, ruleContributionSignDiffers: false,
+            sharedDays: 30, disputedDays: 1, daysOnlyInFirst: 0, daysOnlyInSecond: 0, largestDifferenceBasisPoints: 31.2
+          }]
+        }
+      }
+    };
+    vi.mocked(recordStrategyBuilderEvidence).mockResolvedValue({ status: "Recorded", evidence: sourceEntry.record });
+    await openSaved(user);
+    vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile({ evidence: [sourceEntry] }));
+    const record = panel().getByRole("button", { name: "Record source comparison" });
+    await waitFor(() => expect(record).toBeEnabled());
+
+    // A tolerance that is not a number blocks this kind only, and says where to fix it.
+    await user.click(screen.getByRole("tab", { name: "Data sources" }));
+    const tolerance = screen.getByLabelText("Price tolerance (bps)");
+    await user.clear(tolerance);
+    await user.type(tolerance, "wide");
+    await waitFor(() => expect(record).toBeDisabled());
+    expect(record).toHaveAccessibleDescription(TOLERANCE_RECORD_REASON);
+    expect(panel().getByRole("button", { name: "Record backtest" })).toBeEnabled();
+    await user.click(record);
+    expect(recordStrategyBuilderEvidence).not.toHaveBeenCalled();
+
+    await user.clear(tolerance);
+    await user.type(tolerance, "25");
+    await waitFor(() => expect(record).toBeEnabled());
+    await user.click(record);
+
+    await waitFor(() => expect(recordStrategyBuilderEvidence).toHaveBeenCalledTimes(1));
+    const [definitionId, request] = vi.mocked(recordStrategyBuilderEvidence).mock.calls[0]!;
+    expect(definitionId).toBe("pair-rotation");
+    expect(request).toMatchObject({
+      kind: "SourceAgreement", expectedRevision: "rev-1-abcdef", priceToleranceBasisPoints: 25,
+      backtest: { from: "2024-01-01", to: "2024-12-31" }
+    });
+    expect(request.backtest).not.toHaveProperty("definition");
+    expect(request).not.toHaveProperty("sources");
+    expect(await panel().findByText("Source comparison recorded for the saved revision.")).toBeInTheDocument();
+    const table = within(panel().getByRole("table", { name: "Retained evidence" }));
+    expect(await table.findByText("2 sources · same trades · 1 of 30 days disputed")).toBeInTheDocument();
+    expect(table.getByText("Source comparison")).toBeInTheDocument();
+    expect(table.queryByRole("button", { name: /Run again/ })).not.toBeInTheDocument();
   });
 
   it("shows the server's message when the saved definition has moved on, and reads the file again", async () => {

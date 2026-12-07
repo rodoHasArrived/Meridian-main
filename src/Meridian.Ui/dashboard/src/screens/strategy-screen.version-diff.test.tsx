@@ -44,8 +44,11 @@ it("compares against another run when the reviewer picks one", async () => {
 
   await userEvent.selectOptions(screen.getByLabelText("Compare with"), "Paper run 2");
 
-  await waitFor(() => expect(apiGetJson).toHaveBeenLastCalledWith(
+  await waitFor(() => expect(apiGetJson).toHaveBeenCalledWith(
     "/api/workstation/runs/run-1/strategy-version-diff?againstRunId=run+2", expect.anything()));
+  // The evidence list follows the same choice, so both readings describe one pair of versions.
+  await waitFor(() => expect(apiGetJson).toHaveBeenCalledWith(
+    "/api/workstation/runs/run-1/revision-assessment?againstRunId=run+2", expect.anything()));
 });
 
 it("states plainly when a run cannot be compared or the request fails", async () => {

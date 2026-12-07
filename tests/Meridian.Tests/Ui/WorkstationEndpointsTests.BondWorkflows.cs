@@ -319,6 +319,8 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton<IAccountBondIncomePlanningService>(new AccountBondIncomePlanningService(_holdings, _model, Monitor));
             services.AddSingleton(Workspace);
             services.AddSingleton<IBondComparisonService>(new BondComparisonService(_model));
+            services.AddSingleton<IAssetLiabilityAnalysisService>(new AssetLiabilityAnalysisService(
+                new BondPortfolioRiskService(_holdings, _model, Substitute.For<IBondReferenceService>()), _model));
             services.AddSingleton<IReconciliationBreakQueueRepository>(_queue);
             services.AddSingleton(new BondCollectionCaseworkProjection(_queue, Monitor));
         }

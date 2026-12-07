@@ -174,10 +174,11 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
     {
         var owners = position.OwnerQuantities;
         var multiplier = position.ContractMultiplier;
+        var quotation = position.MarkQuotation;
         if (owners.Count == 0)
         {
             yield return new RunPositionContribution(
-                runId, accountId, position.ExactQuantity, position.AverageCostBasis, position.UnrealizedPnl, multiplier);
+                runId, accountId, position.ExactQuantity, position.AverageCostBasis, position.UnrealizedPnl, multiplier, quotation);
             yield break;
         }
 
@@ -198,7 +199,8 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
                 // Unrealised P&L splits pro rata on attributed quantity; it is a display
                 // figure here, while quantity is what every risk projection reads.
                 position.ExactQuantity == 0m ? 0m : position.UnrealizedPnl * (quantity / position.ExactQuantity),
-                multiplier);
+                multiplier,
+                quotation);
         }
 
         // Against the unrounded aggregate: a rounded one turns a fractional holding into a
@@ -212,7 +214,8 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
                 residual,
                 position.AverageCostBasis,
                 position.ExactQuantity == 0m ? 0m : position.UnrealizedPnl * (residual / position.ExactQuantity),
-                multiplier);
+                multiplier,
+                quotation);
         }
     }
 }

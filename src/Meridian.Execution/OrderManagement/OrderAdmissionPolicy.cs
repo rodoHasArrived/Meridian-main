@@ -152,6 +152,9 @@ internal sealed partial class OrderAdmissionPolicy
 
         var usesFaceValue = resolved.Sizing is OrderSizing.FaceValuePercentageOfPar;
         var riskRequest = resolved.ToRiskRequest();
+        var brokerTerms = await AssessBrokerOrderTermsAsync(prepared, resolved, ct).ConfigureAwait(false);
+        if (BrokerOrderTermsRefusal(brokerTerms) is { } termsRefusal)
+            return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, null, termsRefusal);
         var rootAuthority = OrderAuthorityResolver.Root(prepared.Authority);
         if (_executionMode == ExecutionMode.Paper && rootAuthority.Origin == OrderCommandOrigin.OperatorTicket &&
             (_instrumentCoverage is not null || _requireLiveStrategyAuthorization) &&

@@ -223,7 +223,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
                 // holding read as 0 against a share cap. Cost basis is weighted by each
                 // account's absolute exact quantity, and realised P&L is the symbol's own
                 // (never the account total, which would repeat once per held symbol).
-                var netted = new Dictionary<string, (long qty, decimal exactQty, decimal basisWeight, decimal weightedBasis, decimal firstBasis, decimal unrealised, decimal realised, decimal multiplier)>(
+                var netted = new Dictionary<string, (long qty, decimal exactQty, decimal basisWeight, decimal weightedBasis, decimal firstBasis, decimal unrealised, decimal realised, decimal multiplier, PositionPriceQuotation quotation)>(
                     StringComparer.OrdinalIgnoreCase);
 
                 foreach (var account in _accounts.Values)
@@ -241,7 +241,10 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
                                 existing.firstBasis,
                                 existing.unrealised + pos.UnrealisedPnl,
                                 existing.realised + pos.RealisedPnl,
-                                existing.multiplier);
+                                existing.multiplier,
+                                // Quotes are per symbol: a face-value fill in any account makes
+                                // the symbol's quotes percent of par.
+                                pos.UsesFaceValuePricing ? PositionPriceQuotation.PercentOfPar : existing.quotation);
                         }
                         else
                         {
@@ -253,7 +256,8 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
                                 pos.ReportedCostBasis,
                                 pos.UnrealisedPnl,
                                 pos.RealisedPnl,
-                                pos.EconomicMultiplier);
+                                pos.EconomicMultiplier,
+                                pos.UsesFaceValuePricing ? PositionPriceQuotation.PercentOfPar : PositionPriceQuotation.PerUnit);
                         }
                     }
                 }
@@ -271,7 +275,8 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
                         // The multiplier this view's UnrealizedPnl was computed with, so readers
                         // that recover a mark or value from quote × quantity × multiplier agree
                         // with the book (1 for shares and notional-model futures).
-                        ContractMultiplier = kv.Value.multiplier
+                        ContractMultiplier = kv.Value.multiplier,
+                        MarkQuotation = kv.Value.quotation
                     },
                     StringComparer.OrdinalIgnoreCase);
             }

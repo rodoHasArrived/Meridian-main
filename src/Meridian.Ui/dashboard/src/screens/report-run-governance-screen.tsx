@@ -35,9 +35,9 @@ import {
   validateGovernedReportingRun
 } from "@/lib/reporting-governance-api";
 import { secureReportingArtifactDownloadPath } from "@/lib/reporting-governance-routes";
-import { ReportReviewPanel } from "@/screens/report-review-panel";
+import { ApprovedReviewEvidencePanel, ReportReviewPanel } from "@/screens/report-review-panel";
 import { ReportRunReleaseReview, type ReportRunReleaseResult } from "@/screens/report-run-release-review";
-import type { ReportRunReview } from "@/lib/report-run-review-api";
+import { describeApprovedMateriality, type ReportRunReview } from "@/lib/report-run-review-api";
 import { ReportingIncomeComparisonPanel } from "@/screens/reporting-income-comparison";
 import { ReportingRetainedAmountsPanel } from "@/screens/reporting-retained-amounts";
 import { projectParameterEntries } from "@/screens/report-run-governance-parameters";
@@ -759,14 +759,40 @@ function LifecyclePanel({
           <Fact label="Checker" value={run.approval?.authority.actorId ?? "Not approved"} />
           <Fact
             label="Decision note"
-            value={run.approval?.decisionNote
-              ? redactReportingCredentialText(run.approval.decisionNote)
+            value={run.approval
+              ? redactReportingCredentialText(run.approval.operatorNote ?? run.approval.decisionNote)
               : "No independent approval has been retained."}
           />
         </dl>
+        {run.approval ? <ApprovalReviewBinding run={run} /> : null}
       </CardContent>
     </Card>
   );
+}
+
+/**
+ * Which retained comparison the checker approved against, and a way to reopen exactly that
+ * comparison. An approval that bound no review says so instead of pointing at today's comparison.
+ */
+function ApprovalReviewBinding({ run }: { run: GovernedReportingRun }) {
+  const [open, setOpen] = useState(false);
+  const evidence = run.approval?.reviewEvidence ?? null;
+  if (!evidence) {
+    return <p className="text-sm text-muted-foreground" aria-label="Approval review binding">
+      This approval did not bind retained review evidence. It was recorded without a reviewed comparison, so there is no approved comparison to reopen.
+    </p>;
+  }
+  const policy = evidence.materialityPolicy === "NotConfigured" ? "no materiality policy configured" : `policy ${evidence.materialityPolicy}`;
+  return <div className="space-y-3" aria-label="Approval review binding">
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span>Approved against the review of version {evidence.reviewedVersion} · {describeApprovedMateriality(evidence.materialityOutcome)} · {policy}</span>
+      <span className="break-all font-mono text-xs text-muted-foreground">{evidence.reviewId.slice(0, 12)}</span>
+      <Button type="button" size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {open ? "Hide approved review evidence" : "Open approved review evidence"}
+      </Button>
+    </div>
+    {open ? <ApprovedReviewEvidencePanel runId={run.runId} evidence={evidence} /> : null}
+  </div>;
 }
 
 function GovernedActionButton({

@@ -126,10 +126,20 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                 // or valid time. Restamp every row and nested identifier from one server timestamp;
                 // otherwise a forged file could backdate a golden record, expire an identifier, or
                 // claim another operator/provider's precedence and source-record lineage.
-                requests = (JsonSerializer.Deserialize(
-                    fileContent,
-                    SecurityMasterJsonContext.Default.ListCreateSecurityRequest)
-                    ?? new List<CreateSecurityRequest>())
+                // A meridian.security-master-exchange package is verified (schema, version, content
+                // hash) before any row is trusted; a package that does not verify imports nothing.
+                if (!SecurityMasterExchangePackageReader.TryReadImportRequests(fileContent, out var parsed, out var packageErrors))
+                {
+                    return RecordCompleted(
+                        importId: null,
+                        normalizedFileExtension,
+                        total: 0,
+                        processed: 0,
+                        startedAtUtc,
+                        new SecurityMasterImportResult(0, 0, 0, 0, packageErrors.ToList()));
+                }
+
+                requests = parsed
                     .Select(request => StampImportAuthority(request, actor, startedAtUtc))
                     .ToList();
                 errors = new List<string>();

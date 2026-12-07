@@ -33,6 +33,11 @@ public sealed partial class AccountingConfigurationService
         var issues = Validate(
             workspaceForValidation,
             requireLedgerBookSetup: scopedLedgerBookId.HasValue && _ledgerBookService is not null).ToList();
+        issues.AddRange(await ValidateRetainedRuleVersionsAsync(workspaceForValidation with
+        {
+            TenantId = NormalizeOptional(request.TenantId) ?? workspace.TenantId,
+            CompanyId = NormalizeOptional(request.CompanyId) ?? workspace.CompanyId
+        }, ct).ConfigureAwait(false));
         var activeRules = workspace.PostingRules.Where(static rule => !rule.IsArchived).ToArray();
         var savedTestCases = workspace.RuleTestCases;
 

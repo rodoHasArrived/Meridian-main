@@ -290,6 +290,88 @@ public sealed class AggregatePortfolioExposureProviderTests
         snapshot.GetSymbolExposure("912797AB1").NetNotional.Should().Be(101_250m);
     }
 
+    private static AggregatedPosition FaceValueBond(string symbol, decimal face, decimal costPerUnitOfFace)
+    {
+        // A paper bond holds cost in money per unit of face (98.50% of par = 0.985), while the
+        // market quotes the symbol as a percentage of par.
+        var contribution = new RunPositionContribution(
+            RunId: "run-bond",
+            AccountId: "acct-bond",
+            Quantity: face,
+            CostBasis: costPerUnitOfFace,
+            UnrealisedPnl: 0m,
+            ContractMultiplier: 1m,
+            MarkQuotation: Meridian.Execution.Sdk.PositionPriceQuotation.PercentOfPar);
+        return new AggregatedPosition(symbol, face, Math.Max(face, 0m), Math.Max(-face, 0m),
+            costPerUnitOfFace, 0m, [contribution]);
+    }
+
+    private static Meridian.Domain.Collectors.QuoteCollector QuoteAt(string symbol, decimal bid, decimal ask, DateTimeOffset at)
+    {
+        var quotes = new Meridian.Domain.Collectors.QuoteCollector(
+            new Meridian.Tests.TestHelpers.TestMarketEventPublisher());
+        quotes.Upsert(new Meridian.Contracts.Domain.Models.MarketQuoteUpdate(
+            Timestamp: at, Symbol: symbol, BidPrice: bid, BidSize: 100, AskPrice: ask, AskSize: 100, Source: "TEST"));
+        return quotes;
+    }
+
+    [Fact]
+    public void GetSnapshot_HeldFaceValueBondWithLiveQuote_ValuesTheQuoteAsPercentOfPar()
+    {
+        // 100,000 face bought at 98.50, now quoted 98.55 / 98.65 (mid 98.60).
+        // Independent expectation: 100,000 x 98.60 / 100 = 98,600. Before the quotation contract the
+        // raw quote was multiplied by face: 9,860,000, a hundredfold overstatement that a single
+        // bond fill could carry through the gross and concentration rails.
+        var now = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([FaceValueBond("912828XG0", 100_000m, 0.985m)]);
+
+        var provider = new AggregatePortfolioExposureProvider(
+            aggregate,
+            quotes: QuoteAt("912828XG0", 98.55m, 98.65m, now),
+            markMaxAge: TimeSpan.FromMinutes(5),
+            clock: () => now);
+
+        var snapshot = provider.GetSnapshot();
+        snapshot.GrossExposure.Should().Be(98_600m);
+        snapshot.NetExposure.Should().Be(98_600m);
+        var exposure = snapshot.GetSymbolExposure("912828XG0");
+        exposure.NetNotional.Should().Be(98_600m);
+        exposure.ReferencePrice.Should().Be(98.60m, "the reference price stays in the market quotation the order resolver scales");
+    }
+
+    [Fact]
+    public void GetSnapshot_HeldFaceValueBondWithoutQuote_ReportsCostAndAPercentOfParReferencePrice()
+    {
+        // No live quote: exposure is cost, 100,000 x 0.985 = 98,500, and the reference price goes
+        // back to the market quotation (98.50). A per-unit-of-face reference price (0.985) would
+        // be divided by 100 again by OrderNotionalResolver and value a 100,000-face market order
+        // at 985 instead of 98,500.
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([FaceValueBond("912828XG0", 100_000m, 0.985m)]);
+
+        var snapshot = new AggregatePortfolioExposureProvider(aggregate).GetSnapshot();
+
+        snapshot.GrossExposure.Should().Be(98_500m);
+        snapshot.GetSymbolExposure("912828XG0").ReferencePrice.Should().Be(98.5m);
+    }
+
+    [Fact]
+    public void GetSnapshot_EquityWithLiveQuote_IsUnchangedByTheQuotationContract()
+    {
+        var now = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([Position("AAPL", longQty: 100m, shortQty: 0m, weightedAverageCost: 180m)]);
+
+        var provider = new AggregatePortfolioExposureProvider(
+            aggregate,
+            quotes: QuoteAt("AAPL", 199.95m, 200.05m, now),
+            markMaxAge: TimeSpan.FromMinutes(5),
+            clock: () => now);
+
+        provider.GetSnapshot().GrossExposure.Should().Be(20_000m, "100 shares x $200 mid");
+    }
+
     [Fact]
     public void GetSnapshot_NotionalOrderPartialFill_RetiresReserveByFilledDollars()
     {

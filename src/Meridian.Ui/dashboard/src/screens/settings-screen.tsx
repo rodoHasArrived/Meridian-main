@@ -7,6 +7,7 @@ import { LifecycleControlPanel } from "@/components/meridian/lifecycle-control-p
 import { SettingsChangeImpactBanner } from "@/screens/settings-change-impact";
 import { SettingsEffectiveConfigurationSection } from "@/screens/settings-effective-configuration";
 import { SettingsCostAndFillPresetsSection } from "@/screens/settings-cost-and-fill-presets";
+import { SettingsStatementToleranceProfilesSection } from "@/screens/settings-statement-tolerance-profiles";
 import { listScopedAccessAssignments } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { selectSharedProviderHealth } from "@/lib/cross-screen-counts";
@@ -717,6 +718,8 @@ function SettingsScreenContent({
       {showOperationsSection ? (
       <SettingsOperationsSection vm={vm} submitLedgerMappingAssignment={submitLedgerMappingAssignment} ledgerMappingDraft={ledgerMappingDraft} ledgerMappingAssignment={ledgerMappingAssignment} setLedgerMappingAssignment={setLedgerMappingAssignment} submitRolePermissionProfile={submitRolePermissionProfile} roleProfileDraft={roleProfileDraft} rolePermissionProfile={rolePermissionProfile} setRolePermissionProfile={setRolePermissionProfile} rolePermissionCatalog={rolePermissionCatalog} toggleRoleProfilePermission={toggleRoleProfilePermission} submitApprovalPolicyRule={submitApprovalPolicyRule} approvalPolicyDraft={approvalPolicyDraft} approvalPolicyRule={approvalPolicyRule} selectApprovalPolicyRule={selectApprovalPolicyRule} setApprovalPolicyRule={setApprovalPolicyRule} submitCloseCalendarItem={submitCloseCalendarItem} closeCalendarDraft={closeCalendarDraft} closeCalendarItem={closeCalendarItem} selectCloseCalendarItem={selectCloseCalendarItem} setCloseCalendarItem={setCloseCalendarItem} />
       ) : null}
+
+      {showOperationsSection ? <SettingsStatementToleranceProfilesSection /> : null}
 
       {showAssetProfileSection ? (
       <SettingsAssetProfileSection vm={vm} submitAssetProfileDraft={submitAssetProfileDraft} selectedDraftStarterProfile={selectedDraftStarterProfile} assetProfileDraft={assetProfileDraft} selectAssetProfileStarter={selectAssetProfileStarter} approvedAssetProfiles={approvedAssetProfiles} setAssetProfileDraft={setAssetProfileDraft} approveAssetProfileDraft={approveAssetProfileDraft} loadAssetProfileLineage={loadAssetProfileLineage} setMutationConfirmation={setMutationConfirmation} rollbackAssetProfile={rollbackAssetProfile} submitProfileBackedSecurity={submitProfileBackedSecurity} selectedProfileBackedSecurityProfile={selectedProfileBackedSecurityProfile} profileBackedSecurity={profileBackedSecurity} selectProfileBackedSecurityProfile={selectProfileBackedSecurityProfile} setProfileBackedSecurity={setProfileBackedSecurity} additionalRequiredIdentifierPreferences={additionalRequiredIdentifierPreferences} updateProfileBackedSecurityField={updateProfileBackedSecurityField} />

@@ -64,7 +64,8 @@ public static class StrategyLifecycleEndpoints
 
         // Read-only. Requires the permission that sends the command, because the preview is the
         // operator's check before sending it. Counts are always reported; order rows follow the
-        // same rule as GET /api/execution/orders and position rows need ViewTrades.
+        // same rule as GET /api/execution/orders, position rows need ViewTrades, and held-order
+        // rows follow GET /api/risk/escalations.
         group.MapGet("/{strategyId}/intervention-preview", async (string strategyId, string? action, HttpContext context) =>
         {
             var manager = context.RequestServices.GetService<StrategyLifecycleManager>();
@@ -78,15 +79,42 @@ public static class StrategyLifecycleEndpoints
             var services = context.RequestServices;
             var orderManager = services.GetService<IOrderManager>();
             var canViewTrades = EndpointAuthorization.HasPermission(context, UserPermission.ViewTrades);
+            var approvalQueue = services.GetService<RiskEscalationQueueService>();
             IReadOnlySet<Guid> readableAccounts = new HashSet<Guid>();
             if (canViewTrades && orderManager is not null)
             {
-                var scopedAccounts = orderManager.GetOpenOrders()
-                    .Where(order => order.IntentId.HasValue && order.FundAccountId.HasValue &&
-                                    string.Equals(order.StrategyId, strategyId, StringComparison.Ordinal))
-                    .Select(static order => order.FundAccountId!.Value).Distinct().ToArray();
+                Guid[] scopedAccounts;
+                try
+                {
+                    scopedAccounts = orderManager.GetOpenOrders()
+                        .Where(order => order.IntentId.HasValue && order.FundAccountId.HasValue &&
+                                        string.Equals(order.StrategyId, strategyId, StringComparison.Ordinal))
+                        .Select(static order => order.FundAccountId!.Value).Distinct().ToArray();
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // The service reports the order book as unavailable; no row is readable.
+                    scopedAccounts = [];
+                }
+
                 readableAccounts = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ViewTrades,
                     AccessScopeKindDto.Account, scopedAccounts, context.RequestAborted).ConfigureAwait(false);
+            }
+
+            // Held-order rows answer to the rule of GET /api/risk/escalations: ManageOrders, and
+            // for an order bound to a fund account, ManageOrders on that account unless the caller
+            // is an administrator. The approval identifier is never returned here.
+            var canManageOrders = EndpointAuthorization.HasPermission(context, UserPermission.ManageOrders);
+            var isAdmin = EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance);
+            IReadOnlySet<Guid> manageableAccounts = new HashSet<Guid>();
+            if (canManageOrders && !isAdmin && approvalQueue is not null)
+            {
+                var heldAccounts = approvalQueue.GetUnresolved()
+                    .Where(entry => entry.Request.FundAccountId.HasValue &&
+                                    string.Equals(entry.Request.StrategyId, strategyId, StringComparison.Ordinal))
+                    .Select(static entry => entry.Request.FundAccountId!.Value).Distinct().ToArray();
+                manageableAccounts = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ManageOrders,
+                    AccessScopeKindDto.Account, heldAccounts, context.RequestAborted).ConfigureAwait(false);
             }
 
             // A run bound to a fund account exposes that account's orders and positions, so its
@@ -100,7 +128,11 @@ public static class StrategyLifecycleEndpoints
             var access = new StrategyInterventionReadAccess(
                 order => runAccountReadable && (!order.IntentId.HasValue ||
                     (order.FundAccountId is { } account && readableAccounts.Contains(account))),
-                runAccountReadable);
+                runAccountReadable)
+            {
+                CanReadHeldOrder = entry => canManageOrders &&
+                    (isAdmin || entry.Request.FundAccountId is not { } heldAccount || manageableAccounts.Contains(heldAccount))
+            };
             var preview = await new StrategyInterventionPreviewService(
                     manager,
                     orderManager,
@@ -109,7 +141,8 @@ public static class StrategyLifecycleEndpoints
                     services.GetService<TimeProvider>(),
                     services.GetService<PaperSessionPersistenceService>() is { } paperSessions
                         ? StrategyInterventionPreviewService.PaperRunBookFrom(paperSessions)
-                        : null)
+                        : null,
+                    approvalQueue is null ? null : approvalQueue.GetUnresolved)
                 .PreviewAsync(strategyId, requested, access, context.RequestAborted).ConfigureAwait(false);
             return preview is null
                 ? Results.NotFound(new { strategyId, error = "Strategy not registered." })

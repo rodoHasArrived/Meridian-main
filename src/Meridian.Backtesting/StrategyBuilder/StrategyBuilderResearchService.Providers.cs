@@ -162,7 +162,7 @@ public sealed partial class StrategyBuilderResearchService
         }
 
         AddRunWarnings(warnings, [], storedDividends);
-        return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary, runs, comparisons, warnings);
+        return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary, runs, comparisons, warnings, StoredSources: found);
     }
 
     private static IEnumerable<string> BacktestWarningsAboutSources(StrategyBuilderBacktestResponse asStored) =>

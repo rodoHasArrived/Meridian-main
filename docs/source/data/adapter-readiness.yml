@@ -231,6 +231,47 @@ adapters:
     kind: test
   owner: Data Confidence and Validation
   next_action: Keep descriptor factories, identity aliases and contract/folder tests aligned when adding adapters.
+- folder: Ecb
+  provider_id: null
+  aliases: []
+  state: partial
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: None; the publisher's public reference-rate service needs no account or key.
+    optional_sdk: None; implemented using the repository HTTP client and shared .NET contracts.
+  risks:
+  - Reference fixings are set once per TARGET business day and are not tradable or accounting rates until an operator approves them.
+  - Exercised against synthetic responses only; the publisher's format can change without notice.
+  degradation: A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the
+    publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+  registration:
+  - path: src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs
+    symbol: ReferenceRateServiceRegistration
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs
+    symbol: PublicReferenceRateSourceTests
+    kind: test
+  - path: src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs
+    symbol: EcbReferenceFxSource
+    kind: source
+  owner: Data Confidence and Validation
+  next_action: Retain raw publisher responses as evidence and decide which approved rate set treasury conversion uses.
 - folder: Edgar
   provider_id: edgar
   aliases:
@@ -561,6 +602,47 @@ adapters:
   owner: Data Confidence and Validation
   next_action: Select and verify a current entitled dataset and retain freshness/coverage evidence before operational
     acceptance.
+- folder: NewYorkFed
+  provider_id: null
+  aliases: []
+  state: partial
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: None; the publisher's public reference-rate service needs no account or key.
+    optional_sdk: None; implemented using the repository HTTP client and shared .NET contracts.
+  risks:
+  - Rates are published the business day after the day they apply to; implements the typed rate observation contract only, not market-data capability contracts.
+  - Exercised against synthetic responses only; the publisher's format can change without notice.
+  degradation: A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the
+    publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+  registration:
+  - path: src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs
+    symbol: ReferenceRateServiceRegistration
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs
+    symbol: PublicReferenceRateSourceTests
+    kind: test
+  - path: src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs
+    symbol: NewYorkFedReferenceRateProvider
+    kind: source
+  owner: Data Confidence and Validation
+  next_action: Retain raw publisher responses as evidence and surface resets whose fixing is still unrecorded.
 - folder: NYSE
   provider_id: nyse
   aliases:

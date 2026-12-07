@@ -606,6 +606,10 @@ CSV BAR IMPORT OPTIONS:
     --import-bars-price-basis <basis>   raw, split-adjusted, dividend-adjusted, fully-adjusted, unknown (default)
     --import-bars-source <name>         Source label recorded on each bar (default: csv-import)
     --import-bars-data-root <path>      Destination data root (default: configured DataRoot)
+    --import-bars-preview               Compare the file with stored bars (new/identical/revised); writes nothing
+    --import-bars-append                Add only sessions the store lacks (needs --import-bars-plan-hash)
+    --import-bars-plan-hash <hash>      Plan hash printed by --import-bars-preview for the same file and options
+    --import-bars-new-sessions-only     Allow appending when stored sessions were revised (revisions kept, not applied)
 
 PACKAGING OPTIONS:
     --package-name <name>           Package name (default: market-data-YYYYMMDD)
