@@ -167,6 +167,93 @@ public static class DiagnosticsEndpoints
         .Produces(200)
         .Produces(503);
 
+        // Diagnostic bundle: operator-requested generation with explicit contents, then retrieval.
+        // The GET above stays for existing probes; workstation clients use these routes so the
+        // generated archive can be downloaded instead of left on the host's disk.
+        group.MapPost(UiApiRoutes.DiagnosticsBundle, async (
+            DiagnosticBundleGenerateRequest? request,
+            [FromServices] DiagnosticBundleService? bundleService,
+            CancellationToken ct) =>
+        {
+            if (bundleService is null)
+                return Results.Json(new { error = "Diagnostic bundle service not available" }, jsonOptions, statusCode: 503);
+
+            var effective = request ?? new DiagnosticBundleGenerateRequest();
+            if (effective.LogDays is < DiagnosticBundleGenerateRequest.MinLogDays or > DiagnosticBundleGenerateRequest.MaxLogDays)
+            {
+                return Results.Problem(
+                    $"logDays must be between {DiagnosticBundleGenerateRequest.MinLogDays} and {DiagnosticBundleGenerateRequest.MaxLogDays}.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var result = await bundleService.GenerateAsync(effective.ToOptions(), ct).ConfigureAwait(false);
+            if (!result.Success || string.IsNullOrWhiteSpace(result.BundleId))
+            {
+                return Results.Json(new
+                {
+                    success = false,
+                    bundleId = result.BundleId,
+                    message = SanitizeDiagnosticText(result.Message)
+                }, jsonOptions, statusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            return Results.Json(new
+            {
+                success = true,
+                bundleId = result.BundleId,
+                fileName = $"{result.BundleId}.zip",
+                sizeBytes = result.SizeBytes,
+                generatedAtUtc = result.GeneratedAtUtc,
+                filesIncluded = result.FilesIncluded,
+                redactionApplied = true,
+                downloadUrl = BundleDownloadUrl(result.BundleId),
+                message = result.Message
+            }, jsonOptions, statusCode: StatusCodes.Status201Created);
+        })
+        .WithName("GenerateDiagnosticsBundle").RequirePermission(UserPermission.ViewDiagnostics)
+        .WithDescription("Generates a redacted diagnostic bundle with the requested contents and returns its download link.")
+        .Produces(201)
+        .Produces(400)
+        .Produces(500)
+        .Produces(503)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        group.MapGet(UiApiRoutes.DiagnosticsBundles, ([FromServices] DiagnosticBundleService? bundleService) =>
+        {
+            if (bundleService is null)
+                return Results.Json(new { error = "Diagnostic bundle service not available" }, jsonOptions, statusCode: 503);
+
+            var bundles = bundleService.ListBundles().Select(bundle => new
+            {
+                bundleId = bundle.BundleId,
+                fileName = bundle.FileName,
+                sizeBytes = bundle.SizeBytes,
+                generatedAtUtc = bundle.GeneratedAtUtc,
+                downloadUrl = BundleDownloadUrl(bundle.BundleId)
+            }).ToArray();
+            return Results.Json(new { bundles }, jsonOptions);
+        })
+        .WithName("ListDiagnosticsBundles").RequirePermission(UserPermission.ViewDiagnostics)
+        .WithDescription("Lists diagnostic bundles still retained on the host, newest first.")
+        .Produces(200)
+        .Produces(503);
+
+        group.MapGet(UiApiRoutes.DiagnosticsBundleDownload, (string bundleId, [FromServices] DiagnosticBundleService? bundleService) =>
+        {
+            if (bundleService is null)
+                return Results.Json(new { error = "Diagnostic bundle service not available" }, jsonOptions, statusCode: 503);
+
+            var bundle = bundleService.FindBundle(bundleId);
+            return bundle is null
+                ? Results.Problem("Diagnostic bundle was not found or is no longer retained.", statusCode: StatusCodes.Status404NotFound)
+                : Results.File(bundle.FullPath, "application/zip", bundle.FileName);
+        })
+        .WithName("DownloadDiagnosticsBundle").RequirePermission(UserPermission.ViewDiagnostics)
+        .WithDescription("Downloads a previously generated diagnostic bundle archive.")
+        .Produces(200, contentType: "application/zip")
+        .Produces(404)
+        .Produces(503);
+
         // Diagnostics metrics
         group.MapGet(UiApiRoutes.DiagnosticsMetrics, ([FromServices] IServiceProvider services) =>
         {
@@ -662,6 +749,32 @@ public static class DiagnosticsEndpoints
     private static IReadOnlyList<string> SanitizeDiagnosticTextList(IReadOnlyList<string> values)
         => values.Select(SanitizeDiagnosticText).ToArray();
 
+    private static string BundleDownloadUrl(string bundleId) =>
+        UiApiRoutes.DiagnosticsBundleDownload.Replace("{bundleId}", Uri.EscapeDataString(bundleId), StringComparison.Ordinal);
+
     private static string SanitizeDiagnosticText(string? value) =>
         RuntimeDiagnosticRedactor.SanitizeText(value);
+}
+
+/// <summary>
+/// Operator-selected diagnostic bundle contents. Redaction of secrets, tokens, account
+/// identifiers, and connection strings is always applied by the bundle service and cannot be
+/// switched off from a client.
+/// </summary>
+public sealed record DiagnosticBundleGenerateRequest(
+    bool IncludeLogs = true,
+    bool IncludeConfiguration = true,
+    bool IncludeMetrics = true,
+    bool IncludeEnvironmentVariables = true,
+    int LogDays = 3)
+{
+    public const int MinLogDays = 1;
+    public const int MaxLogDays = 30;
+
+    public DiagnosticBundleOptions ToOptions() => new(
+        IncludeConfiguration: IncludeConfiguration,
+        IncludeMetrics: IncludeMetrics,
+        IncludeLogs: IncludeLogs,
+        IncludeEnvironmentVariables: IncludeEnvironmentVariables,
+        LogDays: LogDays);
 }

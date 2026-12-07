@@ -382,6 +382,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
 LOCAL_CI_REQUIRED_PREFIXES = (".github/workflows/", "build/ci/", "build/python/")
 LOCAL_CI_REQUIRED_PATHS = ("scripts/ci.sh",)
 LOCAL_CI_OPTIONAL_REASON = "Optional full local aggregate; expected for Level 3 and build/CI-tooling changes"
+INTEGRATION_REHEARSAL_ARGV = ["python3", "build/python/cli/buildctl.py", "integration-env", "run"]
 LOCAL_CI_REQUIRED_REASON = "Required: changed paths include CI tooling or workflow definitions (Level 3)"
 
 
@@ -397,7 +398,10 @@ def final_checks(paths) -> list[dict]:
         {"id": "local-ci", "argv": ["bash", "scripts/ci.sh"], "required": required,
          "reason": LOCAL_CI_REQUIRED_REASON if required else LOCAL_CI_OPTIONAL_REASON},
         {"id": "quality-gate", "kind": "github", "required": True, "name": "Meridian CI / quality-gate"},
-        {"id": "integration-gate", "kind": "github", "required": True, "name": "Meridian CI / integration-gate"}]
+        {"id": "integration-gate", "kind": "github", "required": True, "name": "Meridian CI / integration-gate",
+         # Optional local rehearsal of the same suites against an isolated loopback PostgreSQL;
+         # it never replaces the hosted gate.
+         "localRehearsal": INTEGRATION_REHEARSAL_ARGV}]
 
 
 def run_cli(args) -> int:
@@ -417,7 +421,10 @@ def run_cli(args) -> int:
             parts = []
             for check in data["requiredFinalChecks"]:
                 label = shlex.join(check["argv"]) if check.get("argv") else check["name"]
-                parts.append(label + ("" if check.get("required", True) else " (optional)"))
+                suffix = "" if check.get("required", True) else " (optional)"
+                if check.get("localRehearsal"):
+                    suffix += " [rehearse locally: " + shlex.join(check["localRehearsal"]) + "]"
+                parts.append(label + suffix)
             lines += ["Final checks (by risk tier): " + "; ".join(parts)]
             content = "\n".join(lines) + "\n"
         if args.output:

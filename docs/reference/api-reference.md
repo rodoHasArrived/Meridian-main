@@ -672,6 +672,36 @@ other validation codes are `400`. A host without the preset store answers `503`.
 declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
 list them.
 
+### Portfolio analytical classifications (`/api/portfolio/classifications*`)
+
+User-defined sleeves, research themes or issuer groups that partition the caller's authorized
+cross-strategy exposure. Source:
+[`AnalyticalClassificationEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/AnalyticalClassificationEndpoints.cs)
+and [`AnalyticalClassificationStore`](../../src/Meridian.Strategies/Services/AnalyticalClassificationStore.cs).
+A classification never changes instrument identity, asset class, accounting treatment, valuation,
+risk limits, collateral eligibility or restrictions; grouped totals equal `/api/portfolio/exposure`
+for the same caller. Every route requires `ViewTrades`.
+
+| Method | Route | Description | Who may change |
+|--------|-------|-------------|----------------|
+| GET | `/api/portfolio/classifications` | Shared classifications plus the caller's personal ones, with revision history, limits and reserved names | — |
+| POST | `/api/portfolio/classifications` | Create at revision 1 (`name`, `description`, `scope` `personal`\|`shared`, `buckets`, `assignments`); `201` | Owner; `shared` needs `ModifyConfig` |
+| PUT | `/api/portfolio/classifications/{schemeId}` | Add a revision (`expectedRevision`, content) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/classifications/{schemeId}/restore` | Copy `fromRevision` forward as a new revision (`expectedRevision`, `fromRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/archive` | Hide from the catalog; revisions are retained (`expectedRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/preview` | Before/after grouping, held symbols that change bucket, and what the preview cannot establish. Saves nothing | — |
+| GET | `/api/portfolio/classifications/{schemeId}/exposure` | Authorized exposure grouped by the current revision, with the revision used, an `Unclassified` bucket and assigned symbols with no readable exposure | — |
+
+Failures return `{ code, error, problems }`: `unknown_classification` and `unknown_revision` are
+`404` (another user's personal classification is reported as unknown), `not_permitted` is `403`,
+`stale_revision`, `duplicate_name` and `unsupported_schema` are `409`, and `invalid_classification`
+(with every problem listed) and other validation codes are `400`. Names that read as an
+authoritative classification (for example `Asset class`, `Issuer`, `Collateral eligibility`) are
+refused. The store file carries `schemaVersion`; a file from a newer schema is refused and left
+untouched, and stored fields this host does not recognize are kept on save and reported in
+`compatibilityNotes`. The browser Portfolio overview renders this as **Exposure by your
+classifications**.
+
 ### Risk (`/api/risk/*`)
 
 | Method | Route | Description |
