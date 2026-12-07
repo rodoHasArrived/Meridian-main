@@ -2,6 +2,7 @@ import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { Link } from "react-router-dom";
 import { DesignSystemStatus } from "@/design-system/status";
 import type { SettingsScreenViewModel } from "./settings-screen.view-model";
+import { SetupAssistantPanel, type SetupAssistantApi } from "@/features/setup-assistant/setup-assistant-panel";
 
 const settingsTasks = [
   {
@@ -46,7 +47,7 @@ const settingsTasks = [
   }
 ];
 
-export function SettingsTaskChooser({ viewModel }: { viewModel: SettingsScreenViewModel }) {
+export function SettingsTaskChooser({ viewModel, setupAssistantApi }: { viewModel: SettingsScreenViewModel; setupAssistantApi?: SetupAssistantApi }) {
   const providers = viewModel.providerConnectionCenter.groups.flatMap((group) => group.rows);
   const connections = providers.filter((row) => row.capabilityGroup !== "accounting");
   const accounting = providers.filter((row) => row.capabilityGroup === "accounting");
@@ -76,6 +77,8 @@ export function SettingsTaskChooser({ viewModel }: { viewModel: SettingsScreenVi
   };
 
   return (
+    <div className="space-y-6">
+    <SetupAssistantPanel {...(setupAssistantApi ? { api: setupAssistantApi } : {})} />
     <section aria-label="Workstation setup checklist" className="space-y-3">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">Setup checklist</h2>
@@ -93,5 +96,6 @@ export function SettingsTaskChooser({ viewModel }: { viewModel: SettingsScreenVi
         })}
       </ol>
     </section>
+    </div>
   );
 }

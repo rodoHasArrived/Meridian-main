@@ -90,10 +90,29 @@ public sealed record ReportingGovernanceReadinessDto(
     bool IsReady,
     IReadOnlyList<ReportingGovernanceReadinessCheckDto> Checks);
 
+/// <param name="DecisionNote">The retained note verbatim, including any review-evidence receipt line.</param>
+/// <param name="OperatorNote">The approver's own words, without the server-appended receipt line.</param>
+/// <param name="ReviewEvidence">
+/// The retained comparison the approver reviewed, or null when the approval bound none
+/// (for example an approval recorded before review binding, or from a client that sent no review).
+/// </param>
 public sealed record ReportingGovernanceApprovalDto(
     ReportingGovernanceAuthorityDto Authority,
     DateTimeOffset ApprovedAtUtc,
-    string DecisionNote);
+    string DecisionNote,
+    string? OperatorNote = null,
+    ReportingGovernanceReviewEvidenceDto? ReviewEvidence = null);
+
+/// <summary>
+/// The review evidence an approval was bound to. <see cref="ReviewId"/> is the SHA-256 identity of the
+/// retained comparison, readable at <c>/runs/{runId}/review/{reviewId}</c>; the other fields restate
+/// the receipt the server wrote when it verified that evidence at approval time.
+/// </summary>
+public sealed record ReportingGovernanceReviewEvidenceDto(
+    string ReviewId,
+    long ReviewedVersion,
+    string MaterialityOutcome,
+    string MaterialityPolicy);
 
 public sealed record ReportingGovernanceArtifactDto(
     string ArtifactId,

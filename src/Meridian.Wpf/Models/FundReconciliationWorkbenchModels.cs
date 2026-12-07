@@ -62,7 +62,54 @@ public sealed record FundReconciliationWorkbenchSnapshot(
     int MissingRunCount,
     int UnavailableRunCount,
     bool BreakQueueReadAvailable,
-    bool CalibrationReadAvailable);
+    bool CalibrationReadAvailable)
+{
+    /// <summary>Governed root-cause and resolution-code taxonomy; null when the server did not supply it.</summary>
+    public ReconciliationTaxonomySnapshot? CaseTaxonomy { get; init; }
+}
+
+/// <summary>
+/// The governed decision an operator records when resolving a break: a root cause and a resolution code
+/// from the server taxonomy, plus an optional evidence reference such as <c>journal:JE-1042</c>.
+/// </summary>
+public sealed record FundReconciliationResolutionDecision(
+    string RootCauseCode,
+    string ResolutionCode,
+    string? EvidenceReference = null);
+
+/// <summary>Governed casework actions the desktop offers beyond review, resolve and dismiss (reconciliation-006).</summary>
+public enum FundReconciliationCaseworkAction : byte
+{
+    Assign = 0,
+    Waive = 1,
+    Supersede = 2,
+    SignOff = 3,
+    Reopen = 4
+}
+
+/// <summary>
+/// One governed casework request. The server stays authoritative: waive and supersede need a reason,
+/// evidence and an independent approver; sign-off needs a different operator from the resolver unless
+/// privileged with a reason; reopen is privileged and needs a reason.
+/// </summary>
+public sealed record FundReconciliationCaseworkRequest(
+    FundReconciliationCaseworkAction Action,
+    string OperatorName,
+    string? Reason = null,
+    string? Assignee = null,
+    string? EvidenceReference = null,
+    string? ApprovalActor = null,
+    string? ApprovalReference = null,
+    string? SupersedingBreakId = null,
+    bool Privileged = false);
+
+/// <summary>One retained audit event for the selected case, newest first.</summary>
+public sealed record FundReconciliationAuditRow(
+    string EventType,
+    string LifecycleText,
+    string ActorText,
+    string OccurredAtText,
+    string NoteText);
 
 public sealed record FundReconciliationCalibrationProfileRow(
     string ToleranceProfileId,
@@ -122,6 +169,12 @@ public sealed record FundReconciliationBreakQueueRow(
     string SignOffChecklist = "Resolution, evidence, and dual-control sign-off required")
 {
     public ReconciliationBreakLineageDto? Lineage { get; init; }
+
+    /// <summary>Case version the operator is looking at; sent with resolve and dismiss so a stale view conflicts.</summary>
+    public long Version { get; init; }
+
+    /// <summary>Governed lifecycle state; gates waive, supersede, sign-off and reopen.</summary>
+    public ReconciliationCaseLifecycleState LifecycleState { get; init; }
     public string SourceObservationLabel => Lineage is null ? "Identity not established"
         : Lineage.ObservationState == "Cleared" ? "Source cleared" : Lineage.ObservationState;
     public string ObservedOccurrenceAge => Lineage is null ? "Age not tracked"

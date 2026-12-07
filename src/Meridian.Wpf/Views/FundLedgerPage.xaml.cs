@@ -92,6 +92,24 @@ public partial class FundLedgerPage : Page
         await RunReconciliationOperationAsync(ct => _viewModel.DismissSelectedBreakAsync(ct));
     }
 
+    private async void OnAssignBreakClick(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => RunReconciliationOperationAsync(ct => _viewModel.AssignSelectedBreakAsync(ct)), nameof(OnAssignBreakClick)).ConfigureAwait(true);
+
+    private async void OnWaiveBreakClick(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => RunReconciliationOperationAsync(ct => _viewModel.WaiveSelectedBreakAsync(ct)), nameof(OnWaiveBreakClick)).ConfigureAwait(true);
+
+    private async void OnSupersedeBreakClick(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => RunReconciliationOperationAsync(ct => _viewModel.SupersedeSelectedBreakAsync(ct)), nameof(OnSupersedeBreakClick)).ConfigureAwait(true);
+
+    private async void OnSignOffBreakClick(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => RunReconciliationOperationAsync(ct => _viewModel.SignOffSelectedBreakAsync(ct)), nameof(OnSignOffBreakClick)).ConfigureAwait(true);
+
+    private async void OnReopenBreakClick(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => RunReconciliationOperationAsync(ct => _viewModel.ReopenSelectedBreakAsync(ct)), nameof(OnReopenBreakClick)).ConfigureAwait(true);
+
+    private async void OnLoadBreakAuditClick(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => RunReconciliationOperationAsync(ct => _viewModel.LoadSelectedBreakAuditAsync(ct)), nameof(OnLoadBreakAuditClick)).ConfigureAwait(true);
+
     private void OnPagePreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
