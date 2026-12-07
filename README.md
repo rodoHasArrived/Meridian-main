@@ -1,93 +1,181 @@
 # Meridian
 
 <p align="center">
-  <img src="Meridian%20Design%20System/assets/brand/meridian-lockup.svg" alt="Meridian lockup: the Datum and Field mark with the Meridian wordmark" width="560">
-  <br>
-  <strong>Develop strategies, govern orders and execution, and deliver financial results with evidence.</strong>
+  <img src="Meridian%20Design%20System/assets/brand/meridian-lockup.svg" alt="Meridian lockup: the Datum and Field mark with the Meridian wordmark" width="520">
 </p>
 
 <p align="center">
-  <a href="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/meridian-ci.yml"><img src="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/meridian-ci.yml/badge.svg?branch=main" alt="Meridian CI"></a>
-  <a href="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/codeql.yml"><img src="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL"></a>
-  <img src="https://img.shields.io/badge/.NET-10-29323A?logo=dotnet&amp;logoColor=white" alt=".NET 10">
-  <img src="https://img.shields.io/badge/F%23-domain%20libraries-29323A?logo=fsharp&amp;logoColor=white" alt="F#">
-  <img src="https://img.shields.io/badge/React-TypeScript-29323A?logo=typescript&amp;logoColor=white" alt="React and TypeScript">
-  <a href="Meridian%20Design%20System/README.md"><img src="https://img.shields.io/badge/design%20system-Programmed%20Institutionalism-C56343" alt="Design system"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-29323A?logo=windows&amp;logoColor=white" alt="Windows 11 x64">
-  <img src="https://img.shields.io/badge/status-active%20delivery%2C%20not%20production--certified-986717" alt="Status">
+  <strong>Decide with consequences, execute under control, prove the result.</strong><br>
+  A self-hosted .NET 10 platform that connects market data, research, governed trading, and
+  investment accounting on one evidence trail.
+</p>
+
+<p align="center">
+  <a href="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/meridian-ci.yml"><img src="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/meridian-ci.yml/badge.svg?branch=main" alt="Meridian CI status on main"></a>
+  <a href="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/codeql.yml"><img src="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL status on main"></a>
+  <img src="https://img.shields.io/badge/.NET-10-29323A" alt=".NET 10">
+  <img src="https://img.shields.io/badge/status-active%20development%2C%20not%20production--certified-986717" alt="Status: active development, not production-certified">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2E7655" alt="MIT license"></a>
 </p>
 
-Meridian is a .NET 10 operational-finance and trading platform in active delivery. Its objectives
-include financial operations, strategy formulation and validation, order management, and governed
-strategy execution. Shared records and evidence connect investment decisions, broker outcomes,
-portfolio activity, reconciliation, accounting, approvals, and reporting. Fund management is a
-first-class specialization within the common model.
-
-Start with the [seeded demo](#see-it-working-in-one-command), the [source setup guide](docs/start/README.md), or the [documentation index](docs/README.md).
-
-The core product promise is simple:
-
-> Develop strategies, govern orders and execution, and deliver financial results with evidence.
-
-For an end user, Meridian is intended to connect strategy research, trading, and financial
-operations while reducing disconnected spreadsheets, inbox handoffs, opaque reconciliations, and
-hard-to-audit report preparation. The product design connects source evidence, strategy versions,
-order intent, broker observations, workflow state, approvals, ledger impact, report provenance,
-and audit trails so an operator can answer:
-
-- What happened?
-- Which strategy or operator instruction produced the order, what authorized it, and what did the broker confirm?
-- Can it be trusted?
-- What still needs review, approval, reconciliation, evidence, or reporting?
-- Which report, ledger entry, close blocker, or operational decision depends on it?
-
 <p align="center">
-  <img src="docs/screenshots/web/web-daily-control-tower.png" alt="Meridian browser workstation: the Today queue in the seeded demo, ranking a blocked cash variance, promotion checklist, stale brokerage sync and open reconciliation breaks with their evidence drawer" width="900">
-  <br>
-  <sub><em>The browser workstation's <strong>Today</strong> queue on the seeded demo (<code>--seed-demo</code>): every item carries its source, freshness, reconciliation and approval context.</em></sub>
+  <a href="#try-it-in-one-command">Try the demo</a> ·
+  <a href="#what-works-today">What works today</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="#project-status-and-roadmap">Roadmap</a>
 </p>
 
-## Meridian at a Glance
+<p align="center">
+  <img src="docs/screenshots/web/web-daily-control-tower.png" alt="Meridian browser workstation Today queue on the seeded demo: nine ranked items including a blocked cash variance, an incomplete promotion checklist, a stale brokerage sync and open reconciliation breaks, with an evidence drawer showing source, freshness, reconciliation and approval state for the selected item" width="900">
+</p>
+<p align="center"><em>The browser workstation's <strong>Today</strong> queue on the seeded demo. Every item carries its source, freshness, reconciliation and approval state, and links to the workspace that resolves it. Synthetic data; captured 2026-11-21.</em></p>
 
-| | |
+## What is Meridian?
+
+Investment work is spread across systems that do not check each other. Prices come from data
+vendors, positions from brokers and custodians, cash from banks, terms from documents, and entries
+from a general ledger. Proving that a reported number is right usually means rebuilding its
+history by hand.
+
+Meridian keeps that history as linked records. Market data, strategy runs, orders, broker fills,
+ledger entries, reconciliations, approvals and report lines reference the evidence they came from.
+An operator can ask of any figure:
+
+- **What happened?** Which strategy or instruction produced the order, and what did the broker confirm?
+- **Can it be trusted?** Is the source fresh, reconciled, and approved?
+- **What still needs work?** Which breaks, approvals, or missing evidence block it?
+- **What depends on it?** Which ledger entry, close, or report uses it?
+
+Meridian runs locally on your own machine and data. It is built for small investment teams that
+run research, trading and the books together: fund managers and administrators, family offices,
+registered investment advisors, and their researchers, portfolio managers, traders and financial
+operators. Fund operations are a first-class specialization within a customer-neutral model of
+entities, portfolios, accounts, books and periods.
+
+**What Meridian is not.** It is not a retail investing app, a research-data vendor, an investment
+adviser, an algorithmic execution venue, or an autonomous accounting agent. AI features can draft,
+match and summarize, but they never bypass approvals, period locks or ledger controls. See
+[What Meridian Is — and Is Not](docs/product/meridian-design-document.md#13-what-meridian-is--and-is-not).
+An individual running their own capital is supported only as a labeled self-directed principal
+(`W14-ATTEST-001`, in progress).
+
+### Why Meridian?
+
+| Principle | What it means in practice |
 | --- | --- |
-| **What it is** | A trading and operational-finance platform: strategy research → governed orders and execution → ledger, reconciliation, close, and reporting, all on one evidence trail |
-| **Who it is for** | Financial operators, fund accountants, reconciliation analysts, portfolio managers, researchers, and traders |
-| **Stack** | .NET 10 (C# and F#), ASP.NET Core host, React/TypeScript browser workstation, WPF desktop workstation, PostgreSQL governance persistence, MCP server for AI tooling |
-| **Size** | 47 `src/` projects, 20+ test projects, 24 ADRs, and a structured [roadmap registry](docs/roadmap/README.md) |
-| **Supported today** | Single-operator, single-company, single-node local workstation on Windows 11 x64 ([ADR-019](docs/adr/019-production-support-matrix-and-deployment-posture.md)); not yet production-certified |
-| **Try it** | `dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo` ([details](#see-it-working-in-one-command)) |
-
-## Capabilities
+| **Every number has evidence** | Report lines, ledger entries and positions link to source files, broker observations, approvals and audit history; the [evidence vault](docs/product/meridian-design-document.md) retains the originals. |
+| **Honest about what it cannot prove** | Synthetic data is labeled on every screen; unsupported persistence fails closed; stale marks or missing evidence show as `review-required` or `blocked`, never as success. |
+| **One chain from research to the books** | A strategy run, the order it authorized, the broker fill and the posted journal share identifiers, so the front office and the ledger can be checked against each other. |
+| **Data from more than one provider** | 20+ provider adapters share common contracts; historical backfill can validate one provider's bars against another's before they are trusted. |
+| **Controls follow consequence** | Research and simulation need no credentials or approvals; execution, posting, close and release keep pre-trade risk rules, a kill switch, period locks and approval gates. |
+| **Self-hosted and reproducible** | Data stays on your machine in WAL-backed files and PostgreSQL; accounting audit is hash-chained, and sealed research working sets let a backtest be replayed against the same inputs. |
 
 <p align="center">
-  <img src="docs/diagrams/readme/meridian-capabilities.svg" alt="Capability map: data confidence, strategy, orders and execution, and financial operations on a shared evidence and governance foundation, served by browser, WPF, and MCP clients" width="100%">
+  <img src="docs/diagrams/readme/meridian-evidence-trail.svg" alt="Illustrative evidence trail: a realized P&amp;L figure in an approved report pack links to a ledger journal entry, which links to a reconciled broker fill, the governed order, the promoted paper strategy run, and the retained source market data" width="100%">
 </p>
+<p align="center"><em>Illustration with example values. The seeded demo shows the same linkage on real screens.</em></p>
 
-| | Highlights |
+## How the workflow connects
+
+Meridian's capabilities form one investment lifecycle. The colors show how far each stage has been
+proven today. A stage can be implemented without every connection to its neighbors being complete;
+[What works today](#what-works-today) gives the detail.
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#F8F7F3","primaryBorderColor":"#D2CDC3","primaryTextColor":"#20252B","lineColor":"#AAA49A","clusterBkg":"#F2F0EB","clusterBorder":"#D2CDC3"}}}%%
+flowchart TB
+    EXT["Providers · brokers · custodians · banks · files"]
+    subgraph D["1 · Data"]
+        direction LR
+        ACQ["Acquire & normalize<br/>streaming · backfill · imports"] --> SM["Security Master<br/>& instrument terms"]
+        ACQ --> DQ["Data confidence<br/>cross-provider checks"]
+    end
+    subgraph A["2 · Decide and act"]
+        direction LR
+        RES["Research<br/>QuantScript · backtests"] --> PROMO["Strategy promotion<br/>with evidence"] --> OMS["Governed orders<br/>risk · kill switch"] --> BRK["Paper & broker<br/>execution"]
+    end
+    subgraph P["3 · Record and prove"]
+        direction LR
+        PORT["Portfolio<br/>positions · NAV · returns"]
+        LED["Ledger<br/>double-entry · lots"] --> REC["Reconciliation<br/>statements · breaks"] --> CLOSE["Close & approvals"] --> RPT["Governed reports<br/>PDF · XLSX"]
+        FIN["Financing · treasury · payments"]
+    end
+    EXT --> ACQ
+    EXT --> REC
+    SM --> RES
+    DQ --> RES
+    BRK --> PORT
+    BRK --> LED
+    PORT --> RPT
+    LED -.-> FIN
+
+    classDef proven fill:#F8F7F3,stroke:#2E7655,stroke-width:2px,color:#20252B
+    classDef bounded fill:#F8F7F3,stroke:#986717,stroke-width:2px,color:#20252B
+    classDef foundation fill:#EBE8E1,stroke:#AAA49A,stroke-dasharray:4 3,color:#535C65
+    classDef external fill:#29323A,stroke:#29323A,color:#F1EFEA
+    class ACQ,SM,RES,LED,REC,CLOSE,RPT,PORT proven
+    class DQ,PROMO,OMS,BRK bounded
+    class FIN foundation
+    class EXT external
+```
+
+**Legend.** **Green outline:** implemented with accepted evidence for a bounded scope. **Amber outline:** implemented but limited (for example live brokers or expanded order management). **Dashed:** foundation only; productization is planned. Source: [design charter §5.5](docs/product/meridian-design-document.md#55-capability-posture-by-domain).
+
+## Application experience
+
+Meridian ships two co-equal operator clients over the same API: a **browser workstation** (React)
+and a **Windows desktop workstation** (WPF). Both use the same seven workspaces: Trading,
+Portfolio, Accounting, Reporting, Strategy, Data and Settings.
+
+All captures below use synthetic fixture data. They come from the maintained
+[screenshot catalog](docs/screenshots/README.md) (browser set captured 2026-11-21 from commit
+`50bef8a`; capture provenance in [capture-manifest.json](docs/screenshots/capture-manifest.json)).
+
+| Portfolio NAV and exposure | Instrument dossier |
 | --- | --- |
-| **Evidence-first** | Every record carries source provenance; the evidence vault and hash-chained accounting audit let any figure be traced and challenged |
-| **Fail-closed** | Simulated data, in-memory persistence, stale marks, and unsupported topologies are surfaced loudly or refused rather than silently trusted |
-| **Research to production path** | One strategy definition moves from backtest to paper to governed promotion with its evidence attached |
-| **Real accounting** | Double-entry ledger, open lots, unitized NAV, fee and waterfall economics, intercompany, close and year-end roll-forward |
-| **Execution safety** | Pre-trade fat-finger, notional, and collar rules, a kill switch with cancel-all, and route-level authorization |
-| **Two thin clients** | Browser and WPF workstations share contracts and read models, so business rules live once in .NET services |
-| **AI-ready repository** | An MCP server, agent skills, and generated navigation docs support assisted development |
+| [![Portfolio NAV page showing the ledger NAV series and the security exposure series for the last twelve month-ends](docs/screenshots/web/web-portfolio-nav.png)](docs/screenshots/web/web-portfolio-nav.png) | [![Instrument dossier for Apple Inc. showing identifiers, account positions sourced from an Alpaca snapshot, and mark condition](docs/screenshots/web/web-instrument-dossier.png)](docs/screenshots/web/web-instrument-dossier.png) |
+| Ledger-derived NAV and exposure by month-end, from posted books | Security Master record with identifiers, positions by account and mark evidence |
+| **Reconciliation casework** | **Strategy runs** |
+| [![Reconciliation workspace with a cash variance break open in the case inspector, showing expected versus actual amounts and tolerance](docs/screenshots/web/web-accounting-reconciliation.png)](docs/screenshots/web/web-accounting-reconciliation.png) | [![Strategy overview with a run leaderboard ranked by Sharpe ratio and a list of retained strategy runs](docs/screenshots/web/web-strategy-workspace.png)](docs/screenshots/web/web-strategy-workspace.png) |
+| A break with expected and actual values, tolerance, owner and resolution history | Retained paper and backtest runs, compared before promotion |
+| **Backfill and data operations** | **Storage assurance** |
+| [![Backfill queue with running and review-state jobs for US equities and options chains, with provider and progress](docs/screenshots/web/web-data-backfills.png)](docs/screenshots/web/web-data-backfills.png) | [![Storage assurance page with storage health, data-quality, and canonical-match percentages, assurance signals and quality alerts](docs/screenshots/web/web-data-storage-assurance.png)](docs/screenshots/web/web-data-storage-assurance.png) |
+| Provider backfill jobs with status, progress and review state | Storage health, data-quality and canonical-match scores with alerts |
+| **Governed report packs** | **Desktop workstation (WPF)** |
+| [![Report packs awaiting approval, with distribution attempts, publication review and restatement status](docs/screenshots/web/web-reporting-report-packs.png)](docs/screenshots/web/web-reporting-report-packs.png) | [![WPF desktop reporting dashboard in labeled demo data mode, with seeded-data banner, quality exceptions and upcoming maturities](docs/screenshots/desktop/wpf-dashboard.png)](docs/screenshots/desktop/wpf-dashboard.png) |
+| Report-pack approval, publication and restatement lifecycle | The Windows client in labeled demo mode; it is closing parity gaps with the browser |
 
-### One number, fully traceable
+## What works today
 
-<p align="center">
-  <img src="docs/diagrams/readme/meridian-evidence-trail.svg" alt="Illustrative evidence trail from a reported P&amp;L figure back through the ledger entry, broker fill, order, strategy run, and source market data" width="100%">
-</p>
+The table follows the design charter's
+[capability posture](docs/product/meridian-design-document.md#55-capability-posture-by-domain).
+"Implemented" means accepted evidence for a bounded baseline, not complete coverage of the domain.
 
-<sub><em>Illustrative values. The seeded demo shows the same linkage on real workstation screens.</em></sub>
+| Area | Status | What is there | Main code |
+| --- | --- | --- | --- |
+| **Market data** | Implemented | Streaming and historical adapters behind shared contracts, provider trust gates, quota-aware backfill, WAL-backed JSONL and Parquet storage | `Meridian.Infrastructure`, `Meridian.Storage` |
+| **Cross-provider validation** | Limited | Backfill can validate bars across providers through a composite provider; there is no standalone comparison workspace yet | `Adapters/Core/CrossProviderValidator.cs` |
+| **Security Master** | Implemented | Identifiers, provider mappings, asset profiles, bond terms, corporate actions; PostgreSQL-backed when configured | `Meridian.Instruments`, `Meridian.ReferenceData` |
+| **Research and backtesting** | Implemented | QuantScript scripting, a backtest engine with costs, sealed research working sets, strategy builder | `Meridian.QuantScript`, `Meridian.Backtesting` |
+| **Strategy promotion** | Limited | Research to paper promotion with evidence is proven for a bounded loop; expanded formulation is in progress (`W13-STRAT-001`) | `Meridian.Strategies` |
+| **Orders and execution** | Limited | Paper trading with limit and stop matching and costs; pre-trade fat-finger, notional and collar rules; kill switch with cancel-all; Alpaca fill streaming. IBKR and expanded OMS are not complete (`W13-OMS-001`) | `Meridian.Execution`, `Meridian.Risk` |
+| **Portfolio** | Implemented | Positions, brokerage sync, ledger-backed NAV, return measurement and attribution | `Meridian.PortfolioRecords` |
+| **Accounting** | Implemented | Double-entry ledger, open lots, unitized NAV, fee and waterfall economics, intercompany, period close | `Meridian.Ledger`, `Meridian.FSharp.Ledger` |
+| **Reconciliation** | Implemented | camt.053, BAI2 and CSV statement import, sided matching, break casework; QuickBooks Online posting is in progress | `Meridian.FinancialOperations` |
+| **Reporting** | Implemented | Governed report packs with line provenance and PDF/XLSX export | `Meridian.Reporting`, `Meridian.Documents` |
+| **Lending and margin** | Foundation | Direct-lending F# kernels and margin models with tests; operator workflows are partial | `Meridian.FSharp.DirectLending.Aggregates`, `Execution/Margin` |
+| **Treasury and payments** | Foundation | Cash-flow views and account seams; no live payment execution | — |
+| **Governance** | Implemented | Route-level authorization, fail-closed tenancy, hash-chained accounting audit, approvals | `Meridian.Identity`, `Meridian.Audit`, `Meridian.Workflow` |
+| **Automation and AI** | Implemented | CLI host, HTTP API, and an MCP server with read-only ledger, reconciliation and Security Master tools | `src/Meridian`, `Meridian.Mcp` |
 
-## Integrations
+<details>
+<summary><strong>Provider integrations</strong> (summary; the matrix is authoritative)</summary>
 
-Capability claims are owned by the [Provider Capability Matrix](docs/reference/provider-capability-matrix.md);
-validation and sign-off scope by the [Provider Validation Matrix](docs/reference/provider-validation-matrix.md).
-A ✓ means the adapter declares the shared contract, not that a use is certified.
+A ✓ means the adapter declares the shared contract, not that a use is validated. Validation and
+sign-off scope lives in the [Provider Validation Matrix](docs/reference/provider-validation-matrix.md);
+full declarations are in the [Provider Capability Matrix](docs/reference/provider-capability-matrix.md).
 
 | Provider | Streaming | Historical | Search | Options | Corp. actions | Brokerage |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -102,243 +190,179 @@ A ✓ means the adapter declares the shared contract, not that a use is certifie
 | SEC EDGAR | | | ✓ | | | |
 | Synthetic (deterministic simulation) | ✓ | ✓ | ✓ | ✓ | | |
 
-Statement and file connectors cover custodian and broker statements, camt.053, BAI2, and CSV;
-OpenFIGI resolves identifiers; QuickBooks Online is an in-progress governed external-GL target.
+Statement connectors cover custodian and broker statements, camt.053, BAI2 and CSV. OpenFIGI
+resolves identifiers and Plaid provides bank connectivity behind its own contracts.
 
-## How It Fits Together
-
-Meridian's model is one chain of linked records. Each step keeps a reference to the evidence
-behind it, so a reported figure can be traced back to the order, the broker confirmation, the
-source file, and the approval that produced it.
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","primaryColor":"#F8F7F3","primaryBorderColor":"#D2CDC3","primaryTextColor":"#20252B","lineColor":"#AAA49A","clusterBkg":"#F2F0EB","clusterBorder":"#D2CDC3"}}}%%
-flowchart LR
-    subgraph Inputs["Evidence in"]
-        P["Market data providers<br/>streaming + backfill"]
-        B["Brokers & custodians<br/>fills, statements"]
-        F["Files<br/>camt.053, BAI2, CSV"]
-    end
-
-    subgraph Decide["Strategy"]
-        S["Versioned strategies"] --> BT["Backtest &<br/>paper validation"]
-        BT --> PR["Promotion<br/>with evidence"]
-    end
-
-    subgraph Act["Orders & execution"]
-        O["Order intent"] --> R["Pre-trade risk<br/>kill switch, collars"]
-        R --> X["Broker routing"]
-    end
-
-    subgraph Record["Financial operations"]
-        L["Double-entry ledger<br/>lots, NAV, capital"]
-        RC["Reconciliation<br/>& break casework"]
-        C["Close & approvals"]
-    end
-
-    RP["Governed reports<br/>PDF / XLSX packs"]
-
-    P --> S
-    PR --> O
-    X -->|fills| L
-    B --> RC
-    F --> RC
-    L --> RC --> C --> RP
-
-    EV[("Evidence vault<br/>+ hash-chained audit")]
-    S -.-> EV
-    X -.-> EV
-    RC -.-> EV
-    C -.-> EV
-    RP -.-> EV
-
-    classDef plate fill:#F8F7F3,stroke:#D2CDC3,color:#20252B
-    classDef chrome fill:#29323A,stroke:#29323A,color:#F1EFEA
-    classDef signal fill:#FCFBF8,stroke:#C56343,stroke-width:2px,color:#20252B
-    class P,B,F,S,BT,PR,O,R,X,L,RC,C plate
-    class RP chrome
-    class EV signal
-```
+</details>
 
 ## Architecture
 
-Both operator clients stay thin. Business rules live in shared .NET services and are exposed
-through one API and shared read models, so the browser and WPF workstations never fork product
-state.
+Business rules live once, in .NET services. The browser and desktop clients stay thin and read the
+same API and read models, so they cannot disagree about product state.
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","primaryColor":"#F8F7F3","primaryBorderColor":"#D2CDC3","primaryTextColor":"#20252B","lineColor":"#AAA49A","clusterBkg":"#F2F0EB","clusterBorder":"#D2CDC3"}}}%%
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#F8F7F3","primaryBorderColor":"#D2CDC3","primaryTextColor":"#20252B","lineColor":"#AAA49A","clusterBkg":"#F2F0EB","clusterBorder":"#D2CDC3"}}}%%
 flowchart TB
-    subgraph Clients["Operator clients (co-equal)"]
-        WEB["Browser workstation<br/>src/Meridian.Ui/dashboard<br/>React + TypeScript"]
-        WPF["WPF desktop workstation<br/>src/Meridian.Wpf"]
-        MCP["MCP server<br/>src/Meridian.Mcp"]
+    subgraph Clients["Clients"]
+        WEB["Browser workstation<br/>React · TypeScript"]
+        WPF["WPF desktop<br/>workstation"]
+        CLI["CLI host<br/>backfill · demo · setup"]
+        MCP["MCP server<br/>AI tooling"]
     end
 
     subgraph Seam["Shared contract seam"]
         API["Host & HTTP API<br/>src/Meridian"]
-        RM["Read models & UI services<br/>Meridian.Ui.Services / Ui.Shared<br/>Reporting.ReadModels"]
+        RM["Shared read models<br/>Ui.Services · Ui.Shared"]
     end
 
-    subgraph Core["Domain and application services"]
-        APP["Application orchestration<br/>& workflow"]
-        STR["Strategies · Backtesting<br/>QuantScript"]
+    subgraph Domain["Application and domain services"]
+        APP["Orchestration<br/>& workflow"]
+        RESX["Research<br/>Strategies · Backtesting · QuantScript"]
         EXE["Execution · Risk"]
         FIN["Ledger · FinancialOperations<br/>PortfolioRecords · Reporting"]
         GOV["Identity · Audit · Documents"]
-        DOM["Domain · Contracts · Instruments<br/>F# domain libraries"]
+        DOM["Contracts · Instruments<br/>F# domain kernels"]
     end
 
     subgraph Infra["Infrastructure"]
         PROV["Provider adapters<br/>ProviderSdk"]
-        STO["Storage<br/>WAL, archives, atomic writes"]
-        PG[("PostgreSQL<br/>governance persistence")]
+        PIPE["Event pipeline<br/>bounded channels"]
+        STO[("WAL · JSONL · Parquet<br/>market-data store")]
+        PG[("PostgreSQL<br/>governance & books")]
     end
 
     WEB --> API
     WPF --> API
     WPF --> RM
+    CLI --> APP
+    MCP --> API
     API --> RM --> APP
-    MCP --> APP
-    APP --> STR & EXE & FIN & GOV
-    STR & EXE & FIN & GOV --> DOM
-    APP --> PROV & STO
+    APP --> RESX & EXE & FIN & GOV
+    RESX & EXE & FIN & GOV --> DOM
+    PROV --> PIPE --> STO
+    APP --> PROV
     FIN --> PG
     GOV --> PG
 
-    classDef plate fill:#F8F7F3,stroke:#D2CDC3,color:#20252B
     classDef chrome fill:#29323A,stroke:#29323A,color:#F1EFEA
-    classDef signal fill:#FCFBF8,stroke:#C56343,stroke-width:2px,color:#20252B
-    class WEB,WPF,MCP chrome
-    class APP,STR,EXE,FIN,GOV,DOM,PROV,STO,PG plate
-    class API,RM signal
+    classDef seam fill:#FCFBF8,stroke:#C56343,stroke-width:2px,color:#20252B
+    class WEB,WPF,CLI,MCP chrome
+    class API,RM seam
 ```
 
-Generated, more detailed views are maintained under [docs/diagrams](docs/diagrams/README.md):
-the C4 [context](docs/diagrams/architecture/c4/c4-level1-context.svg),
-[container](docs/diagrams/architecture/c4/c4-level2-containers.svg), and
-[component](docs/diagrams/architecture/c4/c4-level3-components.svg) diagrams, the
-[project dependency graph](docs/diagrams/architecture/platform/project-dependencies.svg),
-[provider architecture](docs/diagrams/architecture/platform/provider-architecture.svg), and the
-[UI navigation map](docs/diagrams/ui-navigation-map.svg).
-
-## Design System
-
-Both workstations share one visual language, **Programmed Institutionalism**, shipped as the
-[Meridian Design System](Meridian%20Design%20System/README.md) package and mirrored in the WPF
-styles (`src/Meridian.Wpf/Styles/*.xaml`). It is built for long, dense operator sessions where
-trust in each number matters more than decoration.
-
-<p align="center">
-  <img src="docs/diagrams/readme/meridian-design-language.svg" alt="Meridian design language: paper, rail, plate, and well surfaces, graphite chrome, a single terracotta signal, blue focus, desaturated status trios, environment modes, and IBM Plex Sans and Mono type" width="100%">
-</p>
-
-| Choice | Why it matters to an operator |
+| Design choice | Problem it solves |
 | --- | --- |
-| **Paper canvas, plate panels, hairline rules, flat surfaces** | Structure comes from rules, not shadows or rounding, so dense tables stay calm and scannable |
-| **Graphite chrome and one primary action per screen** | The next safe step is always obvious |
-| **One terracotta signal per composition** | Identity and emphasis never compete with status; terracotta is never an error, loss, or button color |
-| **Blue for focus and selection only** | The system's feedback is consistent across every brand skin |
-| **Desaturated status trios** (dim text, 1px border, 10% fill) | Blocked, action, review, and success read clearly without alarm-colored fills |
-| **Always-visible Live / Paper / Fixture modes** | Real money is never confused with simulated or replayed data |
-| **IBM Plex Sans for interface, IBM Plex Mono (tabular, slashed zero) for every number** | Figures align in columns and `0` is never mistaken for `O` |
-| **Material dark mode** | Low-glare night use with the same hierarchy, no glow or gradients |
+| Shared contracts and read models for both clients | Two UIs without two copies of business rules |
+| Provider SDK with streaming, historical, search and brokerage contracts | New data sources plug in without touching the pipeline or storage |
+| Bounded channels and a write-ahead log before archives | Bursty feeds cannot exhaust memory, and a crash does not lose acknowledged data |
+| Event-based ledger with approval, period locks and reversal/rebook | Corrections are new entries with history, never silent edits |
+| F# kernels for ledger, trading and direct-lending rules | Financial rules are expressed as small, testable pure functions |
+| Fail-closed startup and labeled synthetic data | A misconfiguration cannot quietly produce numbers that look real |
 
-Start with [Visual Foundations](Meridian%20Design%20System/VISUAL_FOUNDATIONS.md), the
-[brand guidelines](Meridian%20Design%20System/BRAND_GUIDELINES.md),
-[content fundamentals](Meridian%20Design%20System/CONTENT_FUNDAMENTALS.md),
-[iconography](Meridian%20Design%20System/ICONOGRAPHY.md), and [patterns](Meridian%20Design%20System/PATTERNS.md).
-New UI work uses the tokens in `Meridian Design System/tokens/` rather than raw values.
+More detail: [Architecture overview](docs/architecture/README.md),
+[module map](docs/architecture/module-map.md), [ADRs](docs/adr/README.md), and the generated
+[C4 container](docs/diagrams/architecture/c4/c4-level2-containers.svg) and
+[project dependency](docs/diagrams/architecture/platform/project-dependencies.svg) diagrams.
 
-## Screenshot Tour
+### Technology stack
 
-All captures come from the seeded demo; the [screenshot catalog](docs/screenshots/README.md)
-holds the full browser and WPF sets with capture provenance.
-
-| Strategy | Trading |
+| Layer | Technology |
 | --- | --- |
-| [![Strategy overview with a run leaderboard and retained strategy runs](docs/screenshots/web/web-strategy-workspace.png)](docs/screenshots/web/web-strategy-workspace.png) | [![Trading workspace](docs/screenshots/web/web-trading-workspace.png)](docs/screenshots/web/web-trading-workspace.png) |
-| Versioned runs, leaderboard, and promotion review | Paper trading cockpit, orders, positions, and risk |
-| **Accounting** | **Desktop (WPF)** |
-| [![Accounting reconciliation workspace](docs/screenshots/web/web-accounting-reconciliation.png)](docs/screenshots/web/web-accounting-reconciliation.png) | [![WPF accounting shell](docs/screenshots/desktop/wpf-accounting-shell.png)](docs/screenshots/desktop/wpf-accounting-shell.png) |
-| Reconciliation breaks with evidence and approvals | The Windows workstation, converging on browser parity |
+| Runtime and services | .NET 10 (SDK pinned in [`global.json`](global.json)), C#, F# for domain kernels |
+| Browser workstation | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Vitest |
+| Desktop workstation | WPF on Windows 10/11 (`net10.0-windows`) |
+| Storage | Write-ahead log, JSONL and Parquet market-data archives; PostgreSQL for governance, Security Master and books |
+| Integration | Provider SDK adapters, HTTP API, Model Context Protocol server |
+| Reports | PDF (QuestPDF) and XLSX (ClosedXML) report packs |
+| Build and CI | GitHub Actions, central NuGet package management, Python build tooling (`buildctl.py`) |
 
-## Get Meridian Running
+## Getting started
 
-Run source commands from the repository root. Choose prerequisites for your task:
+### Try it in one command
 
-| Task | Prerequisites |
-| --- | --- |
-| Run the tracked browser workstation or seeded demo | Git and the .NET SDK pinned by [global.json](global.json) |
-| Develop the browser workstation | Node.js 24 and npm, plus .NET for the connected backend |
-| Use Windows development helpers | PowerShell 7 |
-| Run build and documentation automation | Python 3.11 or newer; GNU Make is optional |
-
-See [Start Here](docs/start/README.md#prerequisites) for the complete setup path.
-
-Choose the [source setup path](docs/start/README.md) below, or use the
-[Windows installer guide](docs/operators/browser-workstation-installer.md) to check release
-artifacts and installation requirements. The [release list](https://github.com/rodoHasArrived/Meridian-main/releases)
-is the authority for downloadable builds.
-
-### See it working in one command
+You need **Git** and the **.NET SDK** pinned by [`global.json`](global.json). The browser bundle is
+not committed, so build it once with **Node.js 24** first (or restore the CI artifact for your
+revision; installed builds already include it):
 
 ```bash
+npm --prefix src/Meridian.Ui/dashboard ci --include=optional
+npm --prefix src/Meridian.Ui/dashboard run build
 dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo
 ```
 
-This provisions a durable, clearly-labelled **Seeded** demo workspace and opens the browser
-workstation on it, so the first screen is populated — reconciliation casework in the control tower
-and a completed paper strategy run on the Strategy desk — rather than an empty shell. Demo data
-lives in its own root (`{dataRoot}/demo-workspace`), never mixes with real data, carries `Seeded`
-provenance on every record, and is removed by `--reset-demo`. Re-open it later with `--demo`.
+`--seed-demo` creates a separate workspace labeled **Seeded** and opens the browser workstation on
+it, with reconciliation casework and a completed paper strategy run already in place. It needs no
+database, credentials or provider keys. Demo data lives in its own root and never mixes with real
+data. Use `--demo` to reopen it and `--reset-demo` to remove it.
 
-You need the .NET SDK pinned by [global.json](global.json) and Git. The browser bundle is not in the
-repository, so before the first source launch either build it with Node.js
-(`npm --prefix src/Meridian.Ui/dashboard ci --include=optional`, then
-`npm --prefix src/Meridian.Ui/dashboard run build`) or restore that revision's CI browser artifact.
-Published and installed layouts already include it. See
-[the workstation bundle](docs/start/README.md#the-workstation-bundle-the-demo-serves).
+### Other ways to start
 
-### Running against your own data
-
-`--seed-demo` and `--demo` select a database-less local profile. Normal workstation launches
-require configured governance persistence and an operator credential path. Follow
-[operator preflight](docs/operators/preflight-checklist.md) for prerequisites, separate host and
-request terminals, authenticated checks, and recovery steps.
-
-Use the [environment reference](docs/reference/environment-variables.md) for PostgreSQL connection
-precedence and the explicitly non-production, file-backed governance opt-in. That opt-in does not
-make every money-path store durable. The environment defaults to Production when none is named.
-
-### What is supported today
-
-The v1 envelope in [ADR-019](docs/adr/019-production-support-matrix-and-deployment-posture.md) is a
-**single-operator, single-company, single-node local workstation** on Windows 11 x64. Container
-(`deploy/docker/`, `deploy/k8s/`), systemd, remote-hosted `ProductionApi`, and multi-node
-topologies are **experimental and fail closed** — they are not a supported way to run Meridian, and
-the installer offers Docker only on that basis. Meridian is not production-certified: the release
-gate in the
-[Implementation and Readiness Tracker](docs/product/implementation-todo-list.md) requires every
-`P0` row to be complete on one release commit, and that has not happened yet.
-
-## Current Product Status
-
-Use the owning records for status instead of a second capability checklist here:
-
-| Question | Authoritative record |
+| Goal | Path |
 | --- | --- |
-| What does the product intend to do? | [Design charter](docs/product/meridian-design-document.md) |
-| What is implemented, and what blocks release? | [Implementation and Readiness Tracker](docs/product/implementation-todo-list.md) |
-| Which milestones have accepted evidence? | [Generated roadmap summary](docs/roadmap/generated/ROADMAP_SUMMARY.md), rendered from the [roadmap registry](docs/roadmap/README.md) |
-| What should be worked on next? | [Product Plans](docs/product/plans/README.md) |
-| What follows from the expanded strategy and OMS objectives? | [Strategy and order-management follow-up](docs/product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives) |
+| Install on Windows | [Windows installer guide](docs/operators/browser-workstation-installer.md) and the [releases page](https://github.com/rodoHasArrived/Meridian-main/releases) |
+| Run against your own data | [Operator preflight](docs/operators/preflight-checklist.md): PostgreSQL governance persistence and an operator credential are required |
+| Develop the browser workstation | `npm ci`, `npm --prefix src/Meridian.Ui/dashboard ci`, then `npm run dev` ([browser development](docs/engineering/web-development.md)) |
+| Develop the desktop workstation | `pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Development` on Windows |
+| Configure providers | [Provider credentials](docs/operators/provider-credentials.md) and `--recommend-providers` |
+| Full setup reference | [Start Here](docs/start/README.md) and [environment variables](docs/reference/environment-variables.md) |
 
-### Delivery snapshot
+**Supported today:** a single-operator, single-company, single-node workstation on Windows 11 x64
+([ADR-019](docs/adr/019-production-support-matrix-and-deployment-posture.md)). Linux is used for
+development and CI (the WPF project compiles to a stub there); non-Windows hosts are not supported
+for operation. Docker, Kubernetes, systemd and
+multi-node deployments are experimental and fail closed.
 
-Rendered from the [roadmap registry](docs/roadmap/README.md) by `buildctl.py regen`, so it
-follows the registry rather than hand-copied figures. The
-[generated summary](docs/roadmap/generated/ROADMAP_SUMMARY.md) lists every item.
+### Example workflows
+
+Download daily bars with no credentials (Stooq is the default historical provider):
+
+```bash
+dotnet run --project src/Meridian/Meridian.csproj -- \
+  --backfill --backfill-symbols AAPL,MSFT --backfill-from 2024-01-01 --backfill-to 2024-12-31
+```
+
+Validate configuration offline, then get a scored provider recommendation:
+
+```bash
+dotnet run --project src/Meridian/Meridian.csproj -- --check-config
+dotnet run --project src/Meridian/Meridian.csproj -- --recommend-providers
+```
+
+Walk an evidence chain in the seeded demo (synthetic data):
+
+1. Open **Today** and select *Cash variance needs review*. The drawer shows source, freshness and the blocked approval.
+2. Follow *Open break queue* into **Accounting → Reconciliation** to see expected versus actual, tolerance and history.
+3. Open **Strategy** to inspect the completed paper run, then **Accounting → Ledger** for the journal entries it produced.
+
+Ask an AI assistant about your books through the MCP server, which exposes read-only tools such as
+`get_ledger_trial_balance`, `list_reconciliation_breaks` and `search_security_master`:
+
+```bash
+dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj
+```
+
+Run `dotnet run --project src/Meridian/Meridian.csproj -- --help` for every command, or see the
+[command reference](docs/HELP.md).
+
+## Project status and roadmap
+
+Meridian is in **active development** and is **not production-certified**. The release gate in the
+[Implementation and Readiness Tracker](docs/product/implementation-todo-list.md) requires every `P0`
+row to be complete on one release commit, which has not happened yet. Roadmap work is organized
+in waves:
+
+| Wave | Focus |
+| --- | --- |
+| W1–W7 | Provider trust, paper trading, research-to-paper continuity, reconciliation, report packs, evidence vault, live-readiness governance |
+| W8 | Browser screen consolidation and WPF parity with the browser |
+| W9 | Truthful demo and data labeling, paper realism, kill switch, route authorization, hash-chained audit, NAV economics, statement ingestion |
+| W10–W12 | Stale-mark policy, break lineage, close readiness, returns, intercompany accounting, investor capital, year-end, external GL |
+| W13–W14 | Governed order management, strategy lifecycle, self-directed principal attestation |
+
+The counts below are generated from the [roadmap registry](docs/roadmap/README.md) whenever
+`buildctl.py regen` runs, so they match the registry. The
+[generated summary](docs/roadmap/generated/ROADMAP_SUMMARY.md) lists every item, and
+[Product Plans](docs/product/plans/README.md) says what comes next.
 
 <!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 <!-- Rendered by build/scripts/docs/render-roadmap-docs.py from docs/roadmap/data/*.yml; edit the registry, not this block. -->
@@ -375,190 +399,75 @@ pie showData title Roadmap items by status
 
 <!-- END AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 
-A completed roadmap row applies to its named scope and linked evidence. Release decisions still
-require current preflight, packaging, deployment, and required GitHub Actions evidence for the
-release commit.
+## Engineering quality and governance
 
-Active operator UI work spans both:
+- **Tests:** xUnit and F# test projects under [`tests/`](tests/), Vitest suites for the browser workstation, and Python tests for build and documentation tooling. Financial domains are tested with synthetic fixtures and deterministic synthetic market worlds rather than live accounts.
+- **CI gate:** every pull request runs the four-lane `Meridian CI / quality-gate` (.NET, browser, docs, workflows) plus a PostgreSQL-backed `integration-gate`; CodeQL and secret-scan workflows run alongside. See [CI/CD ownership](docs/engineering/ci-cd-optimization.md).
+- **Decisions on record:** architecture choices are captured in [ADRs](docs/adr/README.md); product scope lives in the [design charter](docs/product/meridian-design-document.md).
+- **Generated, checked documentation:** roadmap views, API references and diagrams are generated from source data, and CI fails when they drift ([generated output delivery](docs/engineering/generated-output-delivery.md)).
+- **Financial controls in code:** double-entry invariants, idempotent posting, period locks, approval gates and hash-chained audit are enforced by services, not by UI conventions.
 
-- Windows desktop workstation: `src/Meridian.Wpf/`
-- Browser workstation: `src/Meridian.Ui/dashboard/`, built into `src/Meridian.Ui/wwwroot/workstation/`
+## Design system
 
-Both clients should stay thin over shared contracts, shared API endpoints, and shared read models in `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`.
+Both workstations share one visual language, **Programmed Institutionalism**: a paper canvas, flat
+panels with hairline rules, graphite chrome, blue for focus and selection only, one terracotta
+signal per screen, and desaturated status colors. Every number uses IBM Plex Mono with tabular
+figures so columns align, and Live, Paper and Fixture modes stay visible at all times. The
+[Meridian Design System](Meridian%20Design%20System/README.md) package holds the tokens, and the
+WPF styles mirror them.
 
-Visible root operator navigation remains limited to:
+<p align="center">
+  <img src="docs/diagrams/readme/meridian-design-language.svg" alt="Meridian design language: paper, rail, plate and well surfaces, graphite chrome, a single terracotta signal, focus blue, desaturated status badges, Live, Paper and Fixture environment modes, and IBM Plex Sans and Mono type samples" width="100%">
+</p>
 
-```text
-Trading, Portfolio, Accounting, Reporting, Strategy, Data, Settings
-```
+## Documentation
 
-## End-User Value
-
-Meridian's intended value spans financial operators, researchers, portfolio managers, and traders
-who need to connect decisions, execution, and financial records with reviewable evidence.
-
-The target workflows help users:
-
-- formulate versioned strategies, inspect their data and parameter assumptions, and compare retained validation and run evidence;
-- manage authorized orders and strategy execution through supported account, broker, risk, promotion, and recovery controls;
-- import provider, broker, custodian, statement, or file evidence while retaining the original source;
-- validate mappings, freshness, provider confidence, and data quality before downstream use;
-- reconcile positions, transactions, balances, capital activity, and accounting records;
-- investigate exceptions with owner, SLA, materiality, blocked-output, evidence, and approval context;
-- keep ledger, capital-account, close, and report impacts tied to the same proof trail;
-- approve, reopen, restate, publish, or block workflows based on explicit policy and retained evidence;
-- produce report packs and exports that can be traced back to source records, approvals, and audit history;
-- use browser or WPF workstations without duplicating business rules in each client.
-
-The Close, Data, and Evidence Control Tower remains a bounded financial-operations package.
-Strategy formulation, order management, and governed execution are peer objectives under the
-[design charter](docs/product/meridian-design-document.md#227-strategy-and-order-management-direction).
-Their expanded scope does not establish complete OMS coverage, live-trading authority, or release
-certification. The [strategy, order, and execution domain guide](docs/domain/strategy-order-execution.md)
-defines the shared concepts and authority boundaries.
-
-## Future Plans
-
-[Product Plans](docs/product/plans/README.md) identifies the current priority determination and
-links supporting engineering plans. The [roadmap registry](docs/roadmap/README.md) owns milestone
-state; the [design charter](docs/product/meridian-design-document.md) owns product scope and
-deferred boundaries. Consult these records before treating a proposal or dated review as an
-active commitment.
-
-## Start Here
-
-| Task | Start with |
+| I want to… | Start with |
 | --- | --- |
-| Run a demo or set up a checkout | [Start Here](docs/start/README.md) |
-| Understand scope, readiness, and priorities | [Product](docs/product/README.md) |
-| Build, test, or contribute | [Engineering](docs/engineering/README.md) |
-| Install, configure, or recover a workstation | [Operators](docs/operators/README.md) |
-| Look up APIs, configuration, or providers | [Reference](docs/reference/README.md) |
-| Find documentation or its owner | [Documentation index](docs/README.md) and [ownership contract](docs/documentation-ownership.md) |
+| Run the demo or set up a checkout | [Start Here](docs/start/README.md) |
+| Understand scope, status and priorities | [Product](docs/product/README.md) and the [design charter](docs/product/meridian-design-document.md) |
+| Build, test or contribute | [Engineering](docs/engineering/README.md) |
+| Install, configure or recover a workstation | [Operators](docs/operators/README.md) |
+| Look up APIs, configuration or providers | [Reference](docs/reference/README.md) |
+| Learn the domain language | [Domain guides](docs/domain/README.md) |
+| Find any document or its owner | [Documentation index](docs/README.md) |
 
-## Repository Map
+## Contributing
 
-Use [Project Structure](docs/architecture/project-structure.md) and [Module Map](docs/architecture/module-map.md) for maintained ownership and dependency boundaries.
+1. Read [Engineering](docs/engineering/README.md) and the [solo-developer workflow](docs/ai/solo-developer-workflow.md).
+2. Work on a `codex/<task>` or `claude/<task>` branch and open a pull request to `main` using the [PR template](.github/pull_request_template.md).
+3. Before pushing, run `python build/python/cli/buildctl.py regen --fix` and the smallest relevant lane, for example `bash scripts/ci.sh --lane verify-dotnet`. `buildctl.py recommend-validation` suggests which tests your change needs.
+4. `Meridian CI / quality-gate` decides whether a change can merge.
+
+To add a market-data provider, start from the [provider templates](src/Meridian.Infrastructure/Adapters/Templates/) and the
+[provider capability matrix](docs/reference/provider-capability-matrix.md). AI-assisted
+contributors should read [`CLAUDE.md`](CLAUDE.md) or [`AGENTS.md`](AGENTS.md).
+
+<details>
+<summary><strong>Repository map</strong></summary>
 
 | Area | Entry point |
 | --- | --- |
-| Host and application orchestration | `src/Meridian/`, `src/Meridian.Application/` |
-| Domain, contracts, providers, and storage | [Source Documentation Mesh](docs/source/README.md) |
-| Accounting, financial operations, and audit | `src/Meridian.Ledger/`, `src/Meridian.FinancialOperations/`, `src/Meridian.Audit/` |
-| Trading, execution, risk, and backtesting | `src/Meridian.Execution/`, `src/Meridian.Risk/`, `src/Meridian.Strategies/`, `src/Meridian.Backtesting/` |
+| Host and orchestration | `src/Meridian/`, `src/Meridian.Application/` |
+| Domain, contracts, providers, storage | [Source documentation mesh](docs/source/README.md) |
+| Accounting, financial operations, audit | `src/Meridian.Ledger/`, `src/Meridian.FinancialOperations/`, `src/Meridian.Audit/` |
+| Trading, execution, risk, backtesting | `src/Meridian.Execution/`, `src/Meridian.Risk/`, `src/Meridian.Strategies/`, `src/Meridian.Backtesting/` |
 | Browser workstation and shared services | `src/Meridian.Ui/dashboard/`, `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/` |
-| Windows workstation and installed lifecycle | `src/Meridian.Wpf/`, `src/Meridian.Launcher/`, `src/Meridian.LifecycleSupervisor/`, `src/Meridian.Setup/` |
+| Windows workstation and installer | `src/Meridian.Wpf/`, `src/Meridian.Launcher/`, `src/Meridian.LifecycleSupervisor/`, `src/Meridian.Setup/` |
 | Tests and benchmarks | `tests/`, `benchmarks/` |
 
-## Quick Commands
+Maintained maps: [project structure](docs/architecture/project-structure.md) and
+[module map](docs/architecture/module-map.md).
 
-Use [Start Here](docs/start/README.md) for setup and launch profiles,
-[Engineering](docs/engineering/README.md) for build and test commands, and
-[Operator preflight](docs/operators/preflight-checklist.md) before using your own data.
-The [command help](docs/HELP.md) and [reference index](docs/reference/README.md) own detailed lookup material.
-
-### Main CLI host - `src/Meridian`
-
-Discover host commands directly:
-
-```bash
-dotnet run --project src/Meridian/Meridian.csproj -- --help
-python build/python/cli/buildctl.py --help
-```
-
-For a configured local browser host, use `--mode workstation --http-port 8080`;
-it serves `http://localhost:8080/workstation/`. Complete
-[operator preflight](docs/operators/preflight-checklist.md) first.
-Config path resolution is `--config <path>` → `MDC_CONFIG_PATH` → `config/appsettings.json`.
-
-### Browser workstation - `src/Meridian.Ui/dashboard`
-
-Install root and dashboard dependencies, then launch the coordinated development environment:
-
-```bash
-npm ci
-npm --prefix src/Meridian.Ui/dashboard ci
-npm run dev
-```
-
-The root launcher seeds the demo backend, starts the host in watch mode, and starts Vite at
-`http://localhost:5173/workstation/`. Use `npm run dev:fixtures` for fixture-only UI work
-without a backend. See [browser development](docs/engineering/web-development.md) for
-prerequisites, modes, readiness checks, and shutdown behavior.
-
-For Vite alone, use `npm --prefix src/Meridian.Ui/dashboard run dev` and start a configured
-API host separately. Vite proxies `/api` to `MERIDIAN_API_BASE_URL`, or
-`http://localhost:8080` by default.
-
-When dashboard source changes, rebuild the bundle:
-
-```bash
-npm --prefix src/Meridian.Ui/dashboard run build
-```
-
-`src/Meridian.Ui/wwwroot/workstation/` is gitignored. CI builds it from the dashboard source in the
-browser lane and passes it to later jobs as an artifact.
-See [Start Here](docs/start/README.md#the-workstation-bundle-the-demo-serves) for the bundle contract.
-
-### MCP server
-
-Meridian includes a lightweight Model Context Protocol host for repo-navigation and code-review AI tooling. Diagnostic output goes to stderr; stdout is reserved for the MCP protocol.
-
-```bash
-dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj
-```
-
-### Windows WPF desktop app - `src/Meridian.Wpf`
-
-The WPF desktop shell is an active, co-equal product/UI lane. Its immediate focus is closing
-browser-first parity gaps under `W8-WPF-PARITY-001`. It shares contracts, read models, and API seams
-with the browser workstation. WPF runs on Windows; non-Windows builds compile a stub for CI
-compatibility and do not validate desktop behavior.
-
-```bash
-pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Development
-pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Development -Fixture
-pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Production -BuildOnly
-```
-
-## Validation Lanes
-
-Use the smallest lane that covers your change during development:
-
-| Change | Focused command |
-| --- | --- |
-| Documentation and generated-doc contracts | `bash scripts/ci.sh --lane verify-docs` |
-| Browser source and built bundle | `bash scripts/ci.sh --lane verify-browser` |
-| .NET source and tests | `bash scripts/ci.sh --lane verify-dotnet` |
-| Workflow and lane contracts | `bash scripts/ci.sh --lane verify-workflows` |
-
-Scale local validation to the risk tier in the
-[solo-developer workflow](docs/ai/solo-developer-workflow.md#verification-tiers): Level 1 needs only the focused
-lane, Level 2 should add targeted invariant tests (the full aggregate `bash scripts/ci.sh` is
-recommended), and Level 3 or build/CI-tooling changes should run it when practical. State which
-checks ran and which did not.
-
-Contribute through a `codex/<short-task-name>` or `claude/<short-task-name>` branch and a pull
-request targeting `main`.
-The hosted `Meridian CI / quality-gate` remains the authoritative merge result.
-See [Engineering](docs/engineering/README.md#buildtestrun) for desktop and release validation,
-build isolation, and hosted validation when local tooling is unavailable.
-
-## Planning Source Of Truth
-
-Use these documents together when planning or implementing new work:
-
-- [Roadmap Registry](docs/roadmap/README.md) and `docs/roadmap/data/*.yml` for active wave and gate records.
-- [Generated Roadmap Summary](docs/roadmap/generated/ROADMAP_SUMMARY.md) for rendered roadmap state.
-- [Design Charter](docs/product/meridian-design-document.md) for the canonical product framing and evidence-backed operations model.
-- [Implementation and Readiness Tracker](docs/product/implementation-todo-list.md) for current implementation, evidence, and readiness follow-up.
-- [Provider Capability Matrix](docs/reference/provider-capability-matrix.md) and [Provider Validation Matrix](docs/reference/provider-validation-matrix.md) for provider-confidence scope.
-- [Engineering Guide](docs/engineering/README.md) for execution architecture and shared-model guidance.
-- [Operator Guide](docs/operators/README.md) for governance and support posture.
-- [Source Documentation Mesh](docs/source/README.md) and `docs/source/data/source-modules.yml` for source README ownership and module traceability.
+</details>
 
 <!-- readme-tree start -->
 
 The full repository tree is generated into `docs/generated/repository-structure.md` by CI and by `python build/python/cli/buildctl.py regen --fix --docs-only`; it is not committed. For maintained ownership and dependency boundaries, use [docs/architecture/project-structure.md](docs/architecture/project-structure.md) and [docs/architecture/module-map.md](docs/architecture/module-map.md).
 
 <!-- readme-tree end -->
+
+## License
+
+Meridian is released under the [MIT License](LICENSE). IBM Plex fonts in the design system are
+licensed under the SIL Open Font License.
