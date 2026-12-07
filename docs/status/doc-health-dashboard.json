@@ -1,11 +1,11 @@
 {
-  "total_files": 1080,
+  "total_files": 1081,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:103cbc22ceb5d1e851483408111365443f720103244249c0ec0529626d1b6f7e",
+  "signal_digest": "sha256:279496ce7065bee275d8436b9eb707ed2793ff30fff7403f3cc31e54f946f297",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4233,6 +4233,13 @@
     },
     {
       "path": "docs/reference/export-preflight-rules.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/holdings-snapshot-exchange.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
