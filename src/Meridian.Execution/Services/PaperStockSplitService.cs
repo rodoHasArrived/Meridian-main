@@ -97,13 +97,10 @@ public sealed class PaperStockSplitService(
             if (!session.IsActive || persistence.GetActivePortfolio(session.SessionId) is not { } portfolio)
                 continue;
 
-            var recorded = persistence.GetRecordedSplitKeys(session.SessionId);
             foreach (var position in portfolio.GetOpenSplitEligiblePositions())
             {
                 foreach (var split in await FindDueSplitsAsync(securityMaster, position, now, today, ct).ConfigureAwait(false))
                 {
-                    if (recorded.Contains(split.Key))
-                        continue;
                     try
                     {
                         if (await persistence.RecordSplitAsync(session.SessionId, split, ct).ConfigureAwait(false))
@@ -115,6 +112,14 @@ public sealed class PaperStockSplitService(
                             "Paper session {SessionId} cannot take split {CorporateActionId} for {Symbol}: {Reason}",
                             session.SessionId, split.CorporateActionId, split.Symbol, ex.Message);
                         break;
+                    }
+                    catch (InvalidDataException ex)
+                    {
+                        // An amendment changed the ratio of a split this session already took;
+                        // it needs a human adjustment, never a second automatic application.
+                        logger.LogWarning(
+                            "Paper session {SessionId} refused amended split {CorporateActionId} for {Symbol}: {Reason}",
+                            session.SessionId, split.CorporateActionId, split.Symbol, ex.Message);
                     }
                 }
             }
@@ -157,7 +162,9 @@ public sealed class PaperStockSplitService(
             .Select(candidate => PaperSessionSplitRecord.Create(
                 position.AccountId,
                 position.Symbol,
-                candidate.State.Effective.CorpActId,
+                // Key by the original announcement, so an amendment (a new CorpActId superseding it)
+                // is recognized as the split already applied rather than a second one.
+                candidate.State.Timeline[0].CorpActId,
                 candidate.Terms!.Ratio!.Value,
                 candidate.State.Effective.ExDate,
                 new DateTimeOffset(candidate.State.Effective.ExDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)))

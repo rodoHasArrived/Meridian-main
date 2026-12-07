@@ -4,8 +4,8 @@ public sealed partial class PaperTradingPortfolio
 {
     /// <summary>
     /// Applies a stock split (or reverse split) to one open position: quantity is multiplied by
-    /// <paramref name="ratio"/> and each lot's per-unit cost divided by it, so total cost, cash and
-    /// realized P&amp;L are unchanged and no journal is needed. Returns false when the account holds
+    /// <paramref name="ratio"/> and each lot's per-unit cost and the retained market mark divided by
+    /// it, so total cost, market value, cash and realized P&amp;L are unchanged and no journal is needed. Returns false when the account holds
     /// no open position in the symbol.
     /// </summary>
     public bool ApplyStockSplit(string accountId, string symbol, decimal ratio)
@@ -30,6 +30,9 @@ public sealed partial class PaperTradingPortfolio
             pos.Quantity = adjustedQuantity;
             pos.CostBasis = pos.Quantity == 0m ? 0m : pos.OpenCostBasis / (Math.Abs(pos.Quantity) * pos.EconomicMultiplier);
             pos.RescaleOwnerQuantities(ratio);
+            // The retained mark is per pre-split share; rebase it so market value is unchanged
+            // until the next price update.
+            pos.MarketPrice /= ratio;
             return true;
         }
     }

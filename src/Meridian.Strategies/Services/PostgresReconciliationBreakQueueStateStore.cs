@@ -35,7 +35,8 @@ public sealed class ReconciliationBreakQueueStoreOptions
 /// single <c>reconciliation_break_queue_state</c> row (so commits apply one at a time and audit
 /// sequences stay contiguous), then writes each changed break with
 /// <c>UPDATE ... WHERE row_version = @expected</c> (or an insert/delete with the same check) and
-/// appends its audit events. A zero row count, a duplicate key, or a dependency that changed since
+/// appends its audit events. A written row's version is the revision of the commit that wrote it, so
+/// a case deleted and recreated never reuses a version an earlier mutation loaded. A zero row count, a duplicate key, or a dependency that changed since
 /// load raises <see cref="ReconciliationBreakQueueConcurrencyException"/> and nothing is retained.
 /// Break-scoped casework may commit after other writers changed other breaks; serialized mutations
 /// (bulk casework, lineage, close checkpoints) require that nothing was committed since they
@@ -289,7 +290,11 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
                 AddAuditInsert(writes, retained);
             }
 
-            AddItemWrites(writes, diff);
+            // Every row a commit writes takes that commit's queue revision as its version. The
+            // revision only grows, so a case deleted and recreated never reuses a version an
+            // earlier mutation loaded, and that stale mutation's concurrency check fails.
+            var rowVersion = head.Revision + 1;
+            AddItemWrites(writes, diff, rowVersion);
             AddKeyedWrites(writes, diff.CommandReceipts, receipt => RestateAuditEvidence(receipt, renumbered),
                 "reconciliation_break_command_receipts", "command_key",
                 (command, key, receipt) =>
@@ -314,7 +319,7 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
                 },
                 "bulk_action_id, tenant_id, company_id", "@id, @tenant, @company");
             AddIdempotencyWrites(writes, diff);
-            AddLockWrites(writes, diff);
+            AddLockWrites(writes, diff, rowVersion);
 
             var closeScopeRevision = head.CloseScopeRevision + (diff.Locks.IsEmpty ? 0 : 1);
             var stateUpdate = writes.Add(
@@ -337,8 +342,8 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
                 auditSequence,
                 closeScopeRevision,
                 Stale: interleaved,
-                diff.NextItemVersions(),
-                diff.NextLockVersions(),
+                diff.NextItemVersions(rowVersion),
+                diff.NextLockVersions(rowVersion),
                 commit.Current);
         }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UniqueViolation
@@ -435,7 +440,7 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
         command.Parameters.AddWithValue("payload", NpgsqlDbType.Json, JsonSerializer.Serialize(auditEvent, _json));
     }
 
-    private void AddItemWrites(CommitWrites writes, CommitDiff diff)
+    private void AddItemWrites(CommitWrites writes, CommitDiff diff, long rowVersion)
     {
         foreach (var item in diff.ItemInserts)
         {
@@ -443,11 +448,12 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
                 $"""
                 INSERT INTO {_schema}.reconciliation_break_items
                     (break_key, break_id, tenant_id, company_id, tenant_key, company_key, status, row_version, payload, updated_at)
-                VALUES (@key, @break_id, @tenant, @company, @tenant_key, @company_key, @status, 1, @payload, now())
+                VALUES (@key, @break_id, @tenant, @company, @tenant_key, @company_key, @status, @row_version, @payload, now())
                 ON CONFLICT (break_key) DO NOTHING
                 """,
                 $"new reconciliation case '{item.BreakId}'");
             BindItem(command, item);
+            command.Parameters.AddWithValue("row_version", rowVersion);
         }
 
         foreach (var (item, expected) in diff.ItemUpdates)
@@ -457,11 +463,12 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
                 UPDATE {_schema}.reconciliation_break_items
                 SET break_id = @break_id, tenant_id = @tenant, company_id = @company, tenant_key = @tenant_key,
                     company_key = @company_key, status = @status, payload = @payload,
-                    row_version = row_version + 1, updated_at = now()
+                    row_version = @row_version, updated_at = now()
                 WHERE break_key = @key AND row_version = @expected
                 """,
                 $"reconciliation case '{item.BreakId}' at version {expected}");
             BindItem(command, item);
+            command.Parameters.AddWithValue("row_version", rowVersion);
             command.Parameters.AddWithValue("expected", expected);
         }
 
@@ -472,12 +479,13 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
             var command = writes.Add(
                 $"""
                 UPDATE {_schema}.reconciliation_break_items
-                SET row_version = row_version + 1, updated_at = now()
+                SET row_version = @row_version, updated_at = now()
                 WHERE break_key = @key AND row_version = @expected
                 """,
                 $"reconciliation case '{key}' at version {expected}");
             command.Parameters.AddWithValue("key", key);
             command.Parameters.AddWithValue("expected", expected);
+            command.Parameters.AddWithValue("row_version", rowVersion);
         }
 
         foreach (var (key, expected) in diff.ItemDeletes)
@@ -583,18 +591,19 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
         }
     }
 
-    private void AddLockWrites(CommitWrites writes, CommitDiff diff)
+    private void AddLockWrites(CommitWrites writes, CommitDiff diff, long rowVersion)
     {
         foreach (var (key, record) in diff.Locks.Added)
         {
             var command = writes.Add(
                 $"""
                 INSERT INTO {_schema}.reconciliation_break_close_scope_locks (scope_key, row_version, payload, updated_at)
-                VALUES (@key, 1, @payload, now())
+                VALUES (@key, @row_version, @payload, now())
                 ON CONFLICT (scope_key) DO NOTHING
                 """,
                 $"close-scope lock '{key}'");
             command.Parameters.AddWithValue("key", key);
+            command.Parameters.AddWithValue("row_version", rowVersion);
             command.Parameters.AddWithValue("payload", NpgsqlDbType.Json, JsonSerializer.Serialize(record, _json));
         }
 
@@ -604,12 +613,13 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
             var command = writes.Add(
                 $"""
                 UPDATE {_schema}.reconciliation_break_close_scope_locks
-                SET payload = @payload, row_version = row_version + 1, updated_at = now()
+                SET payload = @payload, row_version = @row_version, updated_at = now()
                 WHERE scope_key = @key AND row_version = @expected
                 """,
                 $"close-scope lock '{key}' at version {expected}");
             command.Parameters.AddWithValue("key", key);
             command.Parameters.AddWithValue("expected", expected);
+            command.Parameters.AddWithValue("row_version", rowVersion);
             command.Parameters.AddWithValue("payload", NpgsqlDbType.Json, JsonSerializer.Serialize(record, _json));
         }
 
@@ -951,22 +961,22 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
             return diff;
         }
 
-        public IReadOnlyDictionary<string, long> NextItemVersions()
+        public IReadOnlyDictionary<string, long> NextItemVersions(long rowVersion)
         {
             var versions = new Dictionary<string, long>(Baseline.ItemVersions, StringComparer.Ordinal);
             foreach (var item in ItemInserts)
             {
-                versions[BreakKey(item.BreakId)] = 1;
+                versions[BreakKey(item.BreakId)] = rowVersion;
             }
 
             foreach (var (item, expected) in ItemUpdates)
             {
-                versions[BreakKey(item.BreakId)] = expected + 1;
+                versions[BreakKey(item.BreakId)] = rowVersion;
             }
 
-            foreach (var (key, expected) in ItemTouches)
+            foreach (var (key, _) in ItemTouches)
             {
-                versions[key] = expected + 1;
+                versions[key] = rowVersion;
             }
 
             foreach (var (key, _) in ItemDeletes)
@@ -977,17 +987,17 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
             return versions;
         }
 
-        public IReadOnlyDictionary<string, long> NextLockVersions()
+        public IReadOnlyDictionary<string, long> NextLockVersions(long rowVersion)
         {
             var versions = new Dictionary<string, long>(Baseline.LockVersions, StringComparer.Ordinal);
             foreach (var (key, _) in Locks.Added)
             {
-                versions[key] = 1;
+                versions[key] = rowVersion;
             }
 
             foreach (var (key, _) in Locks.Changed)
             {
-                versions[key] = Baseline.LockVersions[key] + 1;
+                versions[key] = rowVersion;
             }
 
             foreach (var key in Locks.Removed)

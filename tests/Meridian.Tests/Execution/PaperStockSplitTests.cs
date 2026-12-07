@@ -53,6 +53,8 @@ public sealed class PaperStockSplitTests : IDisposable
         (await service.RecordSplitAsync(session.SessionId, ThreeForOne())).Should().BeTrue();
 
         AssertAcme(service.GetActivePortfolio(session.SessionId)!, quantity: 300, costBasis: 100m);
+        service.GetActivePortfolio(session.SessionId)!.Positions[Acme].UnrealizedPnl
+            .Should().Be(0m, "the $300 mark is rebased to $100 per post-split share, not a $60,000 gain");
         (await service.RecordSplitAsync(session.SessionId, ThreeForOne())).Should().BeFalse("the split is already applied");
         var conflicting = () => service.RecordSplitAsync(session.SessionId, ThreeForOne() with { Ratio = 2m });
         await conflicting.Should().ThrowAsync<InvalidDataException>();
@@ -143,6 +145,29 @@ public sealed class PaperStockSplitTests : IDisposable
         (await sweep.RunOnceAsync()).Should().Be(1, "only the 3-for-1 is effective, due, and after the position opened");
         AssertAcme(persistence.GetActivePortfolio(session.SessionId)!, quantity: 300, costBasis: 100m);
         (await sweep.RunOnceAsync()).Should().Be(0, "the split is already recorded");
+    }
+
+    [Theory]
+    [InlineData(3, 300)]
+    [InlineData(2, 300)]
+    public async Task Sweep_TreatsAnAmendmentAsTheSplitAlreadyApplied_NeverASecondSplit(int amendedRatio, long expectedQuantity)
+    {
+        await using var persistence = Service(Store());
+        var session = await persistence.CreateSessionAsync(new CreatePaperSessionDto("split", null, 100_000m));
+        await persistence.RecordFillAsync(session.SessionId, Equity(OrderSide.Buy, 100m, 300m, Monday));
+        var original = Action(SplitActionId, CorporateActionEventTypes.StockSplit, ExDate, splitRatio: 3m);
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
+        securityMaster.GetCorporateActionsAsync(AcmeId, Arg.Any<CancellationToken>()).Returns([original]);
+        var sweep = Sweep(persistence, securityMaster, now: new DateTimeOffset(2026, 11, 5, 12, 0, 0, TimeSpan.Zero));
+        (await sweep.RunOnceAsync()).Should().Be(1);
+
+        // Security Master then amends the split under a new id that supersedes the original.
+        var amendment = Action(Guid.NewGuid(), CorporateActionEventTypes.StockSplit, ExDate, splitRatio: amendedRatio)
+            with { SupersedesCorpActId = SplitActionId };
+        securityMaster.GetCorporateActionsAsync(AcmeId, Arg.Any<CancellationToken>()).Returns([original, amendment]);
+
+        (await sweep.RunOnceAsync()).Should().Be(0, "an amendment is the same split; a changed ratio is refused, not applied again");
+        AssertAcme(persistence.GetActivePortfolio(session.SessionId)!, quantity: expectedQuantity, costBasis: 100m);
     }
 
     [Fact]
