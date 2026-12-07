@@ -438,6 +438,9 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
 
             sink.AppendedEvents.Should().ContainSingle();
             pipeline.DeduplicatedCount.Should().Be(1);
+            // data-pipeline-009: the suppression is attributed to its source and event type.
+            pipeline.GetDeduplicatedBySourceAndType().Should().ContainSingle()
+                .Which.Should().Be(new KeyValuePair<(string Source, MarketEventType Type), long>((evt.Source, evt.Type), 1));
         }
 
         await ledger.DisposeAsync();
