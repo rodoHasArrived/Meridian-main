@@ -297,6 +297,27 @@ public static partial class FundAccountEndpoints
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
 
+        app.MapGet(Meridian.Contracts.Api.UiApiRoutes.PortfolioBrokerReportedAccounts, async (HttpContext context) =>
+        {
+            if (!HasBrokerageSyncAccess(context))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            var states = await sync.GetReportedAccountStatesAsync(
+                    (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return Results.Json(states, jsonOptions);
+        })
+        .WithName("GetBrokerReportedAccountStates").RequirePermission(UserPermission.ViewTrades)
+        .WithDescription("Returns what each linked broker last reported about its account (status, permissions, blocks, headline balances) from retained sync views. No broker is contacted.")
+        .Produces<BrokerReportedAccountStateDto[]>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope();
+
         app.MapGet("/api/fund-accounts/{accountId:guid}/brokerage-sync/status", async (Guid accountId, HttpContext context) =>
         {
             if (!await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))

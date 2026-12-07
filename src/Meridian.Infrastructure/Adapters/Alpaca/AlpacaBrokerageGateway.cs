@@ -535,6 +535,11 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 ? BrokerHealthStatus.Healthy($"Account {account.AccountId} active")
                 : BrokerHealthStatus.Unhealthy($"Account status: {account.Status}");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled check has not found the broker unhealthy.
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Alpaca health check failed");

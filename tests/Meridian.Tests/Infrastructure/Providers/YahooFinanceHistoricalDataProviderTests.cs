@@ -37,6 +37,31 @@ public sealed class YahooFinanceHistoricalDataProviderTests
     }
 
     [Fact]
+    public async Task IsAvailableAsync_WhenCallerCancelsMidRequest_ThrowsInsteadOfReportingUnavailable()
+    {
+        using var cts = new CancellationTokenSource();
+        using var http = CreateHttpClient(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        });
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+
+        var probe = () => provider.IsAvailableAsync(cts.Token);
+
+        await probe.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task IsAvailableAsync_WhenTheRequestFails_StillReportsUnavailable()
+    {
+        using var http = CreateHttpClient(_ => throw new HttpRequestException("connection refused"));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+
+        (await provider.IsAvailableAsync(CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetDailyBarsAsync_PrefersAdjustedValuesAndFiltersRequestedRange()
     {
         var httpClient = CreateHttpClient(_ => CreateJsonResponse(

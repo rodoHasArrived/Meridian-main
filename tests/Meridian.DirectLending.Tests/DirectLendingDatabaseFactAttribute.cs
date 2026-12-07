@@ -1,6 +1,5 @@
 using Meridian.TestSupport;
 using System.IO;
-using System.IO.Pipes;
 using Xunit;
 
 namespace Meridian.DirectLending.Tests;
@@ -44,7 +43,7 @@ internal static class DirectLendingDatabaseTestEnvironment
             return false;
         }
 
-        if (IsDockerAvailable())
+        if (DockerAvailability.IsDockerAvailable())
         {
             reason = null;
             return false;
@@ -54,32 +53,5 @@ internal static class DirectLendingDatabaseTestEnvironment
                  $"Start Docker, set {ConnectionStringVariable} to an external Postgres instance, " +
                  $"or set {DisableDockerVariable}=true to suppress this suite explicitly.";
         return true;
-    }
-
-    private static bool IsDockerAvailable()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var pipe = new NamedPipeClientStream(".", "docker_engine", PipeDirection.InOut, PipeOptions.Asynchronous);
-                pipe.Connect(250);
-                return pipe.IsConnected;
-            }
-
-            return File.Exists("/var/run/docker.sock");
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
     }
 }

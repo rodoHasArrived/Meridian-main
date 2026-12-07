@@ -279,36 +279,10 @@ public sealed class ReportingDatabaseFactAttribute : FactAttribute
             return;
         }
 
-        if (!ReportingDockerAvailability.IsDockerAvailable())
+        if (!DockerAvailability.IsDockerAvailable())
         {
             Skip = "Reporting PostgreSQL tests are skipped because Docker is unavailable. " +
                    $"Start Docker, set {ConnectionStringVariable}, or set {DisableDockerVariable}=true.";
-        }
-    }
-}
-
-file static class ReportingDockerAvailability
-{
-    public static bool IsDockerAvailable()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var pipe = new System.IO.Pipes.NamedPipeClientStream(
-                    ".",
-                    "docker_engine",
-                    System.IO.Pipes.PipeDirection.InOut,
-                    System.IO.Pipes.PipeOptions.Asynchronous);
-                pipe.Connect(250);
-                return pipe.IsConnected;
-            }
-
-            return File.Exists("/var/run/docker.sock");
-        }
-        catch
-        {
-            return false;
         }
     }
 }
