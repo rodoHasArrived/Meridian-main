@@ -507,7 +507,9 @@ checks; a successful preview grants no routing authority.
 evidence in a synchronous WAL. Submission attempts keep separate identities when a client order
 ID is reused; uncertain cancel or replacement outcomes retain their evidence for reconciliation.
 FIFO operational attribution uses ledger lot helpers and preserves unknown cost/basis as
-unavailable. Restarting a local paper portfolio without restoring its positions retains an
+unavailable. `ExecutionQualityAsync` measures each order's fills against the quote retained at its
+dispatch and totals the measured orders by strategy and symbol, listing the reason for any order it
+cannot measure. Restarting a local paper portfolio without restoring its positions retains an
 economic coverage gap, preserving order history while withholding cross-book P&L.
 `ExecutionAlertService` supplies persistent alerts and outbox selection. See
 [execution workflows](../../docs/engineering/execution-workflows.md) for API, recovery, limits and

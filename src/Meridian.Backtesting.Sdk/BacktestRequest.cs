@@ -163,6 +163,17 @@ public sealed record BacktestRequest(
     public bool ApplyStoredCorporateActions { get; init; } = true;
 
     /// <summary>
+    /// When set, only market events recorded from one of these sources are replayed; every other
+    /// stored event is skipped as if it were not there. Names are compared without regard to case
+    /// or surrounding space, and an event with no recorded source matches
+    /// <see cref="Meridian.Contracts.Domain.MarketDataSources.Unknown"/>. <c>null</c> (the default)
+    /// replays every stored event, whatever its source. The sources a run actually read are
+    /// reported in its input coverage, and so reach its realism fingerprint through the source-mix hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? BarSources { get; init; }
+
+    /// <summary>
     /// When set, and the engine has a ledger journal store, every journal the run posts is written
     /// as it happens to an append-only, hash-chained journal under this id (normally the run id),
     /// so the run's books survive a crash and can be re-verified later. Operational only: it does

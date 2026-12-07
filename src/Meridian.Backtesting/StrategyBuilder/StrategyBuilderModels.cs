@@ -122,6 +122,10 @@ public sealed record StrategyBuilderCashEvent(string Symbol, DateOnly Date, deci
 /// <param name="IncludeDailySeries">When true, the response carries every series value and close for every trading day, for charting.</param>
 /// <param name="RegimeSeries">Name of a series to split trades by: those entered while it was above zero against those entered while it was not.</param>
 /// <param name="UseStoredDividends">When true, an instrument with no Security Master dividends and no cash events in the request takes its imported dividend history.</param>
+/// <param name="BarSources">
+/// When given, only bars stored from these sources are replayed, so the run reads one provider's
+/// history where the store holds several. Null replays every stored bar, whatever its source.
+/// </param>
 public sealed record StrategyBuilderBacktestRequest(
     StrategyDefinition? Definition,
     DateOnly From,
@@ -136,7 +140,8 @@ public sealed record StrategyBuilderBacktestRequest(
     bool RequireSecurityMaster = false,
     bool UseStoredDividends = true,
     bool IncludeDailySeries = false,
-    string? RegimeSeries = null);
+    string? RegimeSeries = null,
+    IReadOnlyList<string>? BarSources = null);
 
 /// <summary>Headline results of a backtest.</summary>
 public sealed record StrategyBuilderBacktestSummary(

@@ -1,0 +1,310 @@
+using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
+
+namespace Meridian.Backtesting.StrategyBuilder;
+
+// The source comparison: one backtest repeated on each stored source's bars alone.
+public sealed partial class StrategyBuilderResearchService
+{
+    /// <summary>Most sources one comparison may run.</summary>
+    public const int MaxComparedSources = 6;
+
+    /// <summary>Most one-sided trades listed per pair of sources; the counts still cover them all.</summary>
+    public const int MaxListedEntryDifferences = 200;
+
+    /// <summary>
+    /// Runs the backtest once on every stored bar to learn which sources the instruments' bars
+    /// came from, then once per source on that source's bars alone, and sets each pair of runs
+    /// against each other: where the closes differ, which trades only one run made, and whether
+    /// the result changes sign.
+    /// </summary>
+    public async Task<StrategyBuilderProviderSensitivityResponse> ProviderSensitivityAsync(
+        StrategyBuilderProviderSensitivityRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var tolerance = request.PriceToleranceBasisPoints;
+        var (validation, error) = await CheckAsync(request.Backtest, StrategyBuilderObjective.RuleContribution, ct).ConfigureAwait(false);
+        if (error is not null)
+            return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, Error: error);
+        if (tolerance is < 0m or > 10_000m)
+            return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, Error: "The price tolerance must be between 0 and 10000 basis points.");
+        if (request.Sources is not null && (request.Sources.Count == 0 || request.Sources.Any(string.IsNullOrWhiteSpace)))
+            return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, Error: "Name at least one source to compare, or leave the list out to compare every stored source.");
+
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
+        var backtest = frozen with { BarSources = null, IncludeDailySeries = true, RegimeSeries = null };
+
+        // The unrestricted run is what an ordinary backtest returns, and its source mix is the
+        // only record of which sources the stored bars came from.
+        var asStored = await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
+        if (asStored.Summary is null)
+            return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, Error: Failure(asStored));
+
+        var stored = asStored.DataSources ?? [];
+        var symbols = backtest.Definition!.Instruments
+            .Where(instrument => !string.IsNullOrWhiteSpace(instrument.Symbol))
+            .Select(instrument => instrument.Symbol.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var found = stored.Select(row => row.Source).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var wanted = request.Sources?.Select(BacktestInputEvidence.SourceLabel).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var warnings = new List<string>();
+        if (wanted is not null)
+        {
+            var absent = wanted.Except(found, StringComparer.Ordinal).ToArray();
+            if (absent.Length > 0)
+            {
+                return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary,
+                    Error: $"No stored bars of this definition's instruments came from {string.Join(", ", absent)}. Stored sources: {(found.Length > 0 ? string.Join(", ", found) : "none recorded")}.");
+            }
+        }
+
+        var sources = wanted ?? found;
+        if (sources.Length > MaxComparedSources)
+        {
+            return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary,
+                Error: $"The stored bars came from {sources.Length} sources ({string.Join(", ", sources)}). Name at most {MaxComparedSources} of them to compare.");
+        }
+
+        var runs = new StrategyBuilderProviderRun[sources.Length];
+        var responses = new StrategyBuilderBacktestResponse?[sources.Length];
+        var runWarnings = new IReadOnlyList<string>?[sources.Length];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, sources.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
+            async (index, token) =>
+            {
+                var source = sources[index];
+                var coverage = stored.Where(row => string.Equals(row.Source, source, StringComparison.Ordinal)).ToArray();
+                var missing = symbols
+                    .Where(symbol => !coverage.Any(row => string.Equals(row.Symbol, symbol, StringComparison.OrdinalIgnoreCase) && row.Bars > 0))
+                    .ToArray();
+                if (missing.Length > 0)
+                {
+                    runs[index] = new StrategyBuilderProviderRun(source, StrategyBuilderProviderRunStatus.IncompleteCoverage, coverage, missing);
+                    return;
+                }
+
+                var response = await backtests.RunAsync(backtest with { BarSources = [source] }, token).ConfigureAwait(false);
+                if (response.Summary is null)
+                {
+                    runs[index] = new StrategyBuilderProviderRun(
+                        source, StrategyBuilderProviderRunStatus.Failed, coverage, missing, Error: Failure(response));
+                    return;
+                }
+
+                responses[index] = response;
+                runWarnings[index] = response.Warnings ?? [];
+                var trades = response.Trades ?? [];
+                runs[index] = new StrategyBuilderProviderRun(
+                    source, StrategyBuilderProviderRunStatus.Ran, coverage, missing, response.Summary,
+                    response.Attribution?.RuleContribution, trades.Count,
+                    trades.Count(trade => trade.Status == ComposedTradeStatus.Closed));
+            }).ConfigureAwait(false);
+
+        var comparisons = new List<StrategyBuilderProviderComparison>();
+        for (var first = 0; first < sources.Length; first++)
+        {
+            for (var second = first + 1; second < sources.Length; second++)
+            {
+                if (responses[first] is { } a && responses[second] is { } b)
+                    comparisons.Add(Compare(sources[first], a, sources[second], b, backtest.Definition!, tolerance));
+            }
+        }
+
+        var ran = runs.Count(run => run.Status == StrategyBuilderProviderRunStatus.Ran);
+        if (found.Length == 0)
+            warnings.Add("The stored bars carry no record of their source, so there is nothing to compare.");
+        else if (sources.Length == 1)
+            warnings.Add(found.Length == 1
+                ? $"Every stored bar of these instruments came from {sources[0]}. With one source there is nothing to compare; this says nothing about whether another source would agree."
+                : $"Only {sources[0]} was named, of {found.Length} stored sources ({string.Join(", ", found)}), so there is nothing to compare.");
+        else if (ran < 2)
+            warnings.Add("Fewer than two sources hold bars for every instrument, so no two runs could be set against each other.");
+
+        foreach (var run in runs.Where(run => run.Status == StrategyBuilderProviderRunStatus.IncompleteCoverage))
+            warnings.Add($"{run.Source} holds no bars for {string.Join(", ", run.MissingSymbols)} in this window, so it was not run. Bars from another source were not substituted.");
+        foreach (var comparison in comparisons)
+        {
+            // Two sources that cover different days are being run over different histories; that
+            // is a difference of window, and must not be read as a dispute over prices.
+            foreach (var price in comparison.Prices.Where(price =>
+                (price.OnlyInFirst + price.OnlyInSecond) * 10 > price.SharedDays + price.OnlyInFirst + price.OnlyInSecond))
+            {
+                warnings.Add(
+                    $"{comparison.First} and {comparison.Second} cover different days for {price.Symbol}: {price.SharedDays} in both, {price.OnlyInFirst} only in {comparison.First}, {price.OnlyInSecond} only in {comparison.Second}. " +
+                    "Their runs are over different histories, so a difference in result here is mostly a difference in what each source holds.");
+            }
+        }
+
+        var signPairs = comparisons.Where(comparison => comparison.NetPnlSignDiffers).ToArray();
+        if (signPairs.Any(comparison => comparison.Prices.Any(price => price.DisputedDays > 0)))
+            warnings.Add("The run makes money on one source and loses it on another. Settle which source is right for the disputed days before drawing a conclusion from either.");
+        else if (signPairs.Length > 0)
+            warnings.Add("The run makes money on one source and loses it on another, although no close the two share is disputed. The difference comes from days only one source holds, or from a day's open, high, low or volume.");
+        else if (comparisons.Any(comparison => comparison.RuleContributionSignDiffers == true))
+            warnings.Add("The trade rules add value on one source and cost it on another, so whether the rules have an edge depends on the source.");
+        if (comparisons.Count > 0)
+        {
+            warnings.Add("Only daily closes are compared between sources. Sources can also differ in a day's open, high, low and volume, which change fills and the volume cap without showing up as a disputed close.");
+            warnings.Add("Agreement between two sources does not make either right: both can carry the same error.");
+        }
+
+        warnings.AddRange(BacktestWarningsAboutSources(asStored));
+        // What one source's run warned of and the unrestricted run did not: its own data findings,
+        // a repeated session inside that source, or a baseline that could not be run.
+        var common = (asStored.Warnings ?? []).ToHashSet(StringComparer.Ordinal);
+        for (var index = 0; index < sources.Length; index++)
+        {
+            warnings.AddRange((runWarnings[index] ?? [])
+                .Where(warning => !common.Contains(warning) && !warning.StartsWith("Only bars stored from", StringComparison.Ordinal))
+                .Select(warning => $"{sources[index]}: {warning}"));
+        }
+
+        AddRunWarnings(warnings, [], storedDividends);
+        return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary, runs, comparisons, warnings);
+    }
+
+    private static IEnumerable<string> BacktestWarningsAboutSources(StrategyBuilderBacktestResponse asStored) =>
+        (asStored.Warnings ?? []).Where(warning =>
+            warning.Contains("sessions were replayed more than once", StringComparison.Ordinal)
+            || warning.Contains("bars came from", StringComparison.Ordinal))
+            .Select(warning => $"As stored: {warning}");
+
+    /// <summary>Sets two finished runs of the same request against each other.</summary>
+    internal static StrategyBuilderProviderComparison Compare(
+        string first,
+        StrategyBuilderBacktestResponse a,
+        string second,
+        StrategyBuilderBacktestResponse b,
+        StrategyDefinition definition,
+        decimal toleranceBasisPoints)
+    {
+        var prices = new List<StrategyBuilderProviderPriceDifference>();
+        var disputed = new HashSet<DateOnly>();
+        var oneSided = new HashSet<DateOnly>();
+        foreach (var instrument in definition.Instruments.Where(instrument => !string.IsNullOrWhiteSpace(instrument.Alias)))
+        {
+            var left = Closes(a.Daily, instrument.Alias);
+            var right = Closes(b.Daily, instrument.Alias);
+            int shared = 0, differing = 0;
+            decimal? widest = null;
+            DateOnly? widestDate = null;
+            foreach (var (date, leftClose) in left)
+            {
+                if (!right.TryGetValue(date, out var rightClose))
+                {
+                    oneSided.Add(date);
+                    continue;
+                }
+
+                shared++;
+                var average = (leftClose + rightClose) / 2m;
+                var difference = average == 0m ? 0m : Math.Abs(leftClose - rightClose) / Math.Abs(average) * 10_000m;
+                if (difference > toleranceBasisPoints)
+                {
+                    differing++;
+                    disputed.Add(date);
+                }
+
+                if (widest is null || difference > widest)
+                    (widest, widestDate) = (difference, date);
+            }
+
+            var onlyRight = right.Keys.Where(date => !left.ContainsKey(date)).ToArray();
+            oneSided.UnionWith(onlyRight);
+            prices.Add(new StrategyBuilderProviderPriceDifference(
+                instrument.Alias,
+                instrument.Symbol.Trim().ToUpperInvariant(),
+                shared,
+                differing,
+                left.Count - shared,
+                onlyRight.Length,
+                widest is { } value ? Math.Round(value, 2) : null,
+                widestDate,
+                widestDate is { } day ? left[day] : null,
+                widestDate is { } sameDay ? right[sameDay] : null));
+        }
+
+        // A trade is identified by the rule that opened it and the day it decided to: a rule holds
+        // one trade at a time, so the pair is unique within a run.
+        var leftTrades = ByEntry(a.Trades);
+        var rightTrades = ByEntry(b.Trades);
+        var differences = new List<StrategyBuilderProviderEntryDifference>();
+        void OneSided(Dictionary<(string Rule, DateOnly EntryDate), ComposedTrade> mine,
+            Dictionary<(string Rule, DateOnly EntryDate), ComposedTrade> theirs, string source)
+        {
+            foreach (var (key, trade) in mine)
+            {
+                if (theirs.ContainsKey(key))
+                    continue;
+                var cause = disputed.Contains(key.EntryDate) ? StrategyBuilderProviderDifferenceCause.PriceDisputedThatDay
+                    : oneSided.Contains(key.EntryDate) ? StrategyBuilderProviderDifferenceCause.BarMissingThatDay
+                    : StrategyBuilderProviderDifferenceCause.EarlierDifference;
+                differences.Add(new StrategyBuilderProviderEntryDifference(key.Rule, key.EntryDate, source, cause, trade.RelativePnl));
+            }
+        }
+
+        OneSided(leftTrades, rightTrades, first);
+        OneSided(rightTrades, leftTrades, second);
+        var onlyFirst = differences.Count(difference => difference.TakenBy == first);
+        var onlySecond = differences.Count - onlyFirst;
+        var sharedEntries = leftTrades.Count - onlyFirst;
+        var exitDifferences = leftTrades.Count(pair =>
+            rightTrades.TryGetValue(pair.Key, out var other)
+            && (other.ExitDate != pair.Value.ExitDate || !string.Equals(other.ExitReason, pair.Value.ExitReason, StringComparison.Ordinal)));
+
+        var (summaryA, summaryB) = (a.Summary!, b.Summary!);
+        var netDifference = summaryB.NetPnl - summaryA.NetPnl;
+        var agreement = differences.Count > 0 || exitDifferences > 0 ? StrategyBuilderProviderAgreement.DifferentTrades
+            : Math.Abs(netDifference) >= 0.01m ? StrategyBuilderProviderAgreement.SameTradesDifferentResult
+            : StrategyBuilderProviderAgreement.Identical;
+        bool? contributionSign = a.Attribution is { } left0 && b.Attribution is { } right0
+            ? OppositeSigns(left0.RuleContribution, right0.RuleContribution)
+            : null;
+
+        return new StrategyBuilderProviderComparison(
+            first,
+            second,
+            agreement,
+            sharedEntries,
+            onlyFirst,
+            onlySecond,
+            exitDifferences,
+            netDifference,
+            summaryB.TotalReturn - summaryA.TotalReturn,
+            OppositeSigns(summaryA.NetPnl, summaryB.NetPnl),
+            contributionSign,
+            prices,
+            [
+                .. differences
+                    .OrderBy(difference => difference.EntryDate)
+                    .ThenBy(difference => difference.Rule, StringComparer.Ordinal)
+                    .ThenBy(difference => difference.TakenBy, StringComparer.Ordinal)
+                    .Take(MaxListedEntryDifferences)
+            ]);
+    }
+
+    private static Dictionary<(string Rule, DateOnly EntryDate), ComposedTrade> ByEntry(IReadOnlyList<ComposedTrade>? trades) =>
+        (trades ?? [])
+            .GroupBy(trade => (trade.Rule, trade.EntryDate))
+            .ToDictionary(group => group.Key, group => group.First());
+
+    // Zero is neither a gain nor a loss, so a flat run never differs in sign from another.
+    private static bool OppositeSigns(decimal first, decimal second) =>
+        (first > 0m && second < 0m) || (first < 0m && second > 0m);
+
+    private static Dictionary<DateOnly, decimal> Closes(StrategyBuilderDailySeries? daily, string alias)
+    {
+        var closes = new Dictionary<DateOnly, decimal>();
+        if (daily is null || !daily.Closes.TryGetValue(alias, out var column))
+            return closes;
+        for (var index = 0; index < daily.Dates.Count && index < column.Count; index++)
+        {
+            if (column[index] is { } close)
+                closes[daily.Dates[index]] = close;
+        }
+
+        return closes;
+    }
+}

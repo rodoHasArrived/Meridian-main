@@ -7,6 +7,7 @@ import {
   runStrategyBuilderCombination,
   runStrategyBuilderCostSensitivity,
   runStrategyBuilderPeriods,
+  runStrategyBuilderProviderSensitivity,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward
 } from "@/lib/api";
@@ -18,6 +19,7 @@ import type {
   StrategyBuilderObjective,
   StrategyBuilderPeriodLength,
   StrategyBuilderPeriodResponse,
+  StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderSweepResponse,
   StrategyBuilderWalkForwardResponse
 } from "@/types";
@@ -30,6 +32,7 @@ import {
   planCombination,
   type SleeveDraft
 } from "@/screens/strategy-builder-portfolio-studies.view-model";
+import { DEFAULT_PRICE_TOLERANCE_BASIS_POINTS, parsePriceTolerance } from "@/screens/strategy-builder-source-study.view-model";
 import {
   createParameterRangeDraft,
   createWalkForwardForm,
@@ -45,7 +48,7 @@ import {
   type WalkForwardForm
 } from "@/screens/strategy-builder-studies.view-model";
 
-export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "periods" | "combination";
+export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "providerSensitivity" | "periods" | "combination";
 
 interface StudyOutcome<T> {
   /** Fingerprint of the definition the study ran on. */
@@ -85,6 +88,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [walkForwardForm, setWalkForwardForm] = useState<WalkForwardForm>(createWalkForwardForm);
   const [walkForwardObjective, setWalkForwardObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
   const [slippageLevels, setSlippageLevels] = useState(DEFAULT_SLIPPAGE_LEVELS);
+  const [toleranceText, setToleranceText] = useState(DEFAULT_PRICE_TOLERANCE_BASIS_POINTS);
   const [periodLength, setPeriodLength] = useState<StrategyBuilderPeriodLength>("Year");
   /** Capital for the editor's definition in a combination, as typed; blank means the backtest's starting cash. */
   const [ownCapitalText, setOwnCapitalText] = useState<string | null>(null);
@@ -95,6 +99,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [sweep, setSweep] = useState<StudySlot<StrategyBuilderSweepResponse>>(EMPTY_SLOT);
   const [walkForward, setWalkForward] = useState<StudySlot<StrategyBuilderWalkForwardResponse>>(EMPTY_SLOT);
   const [costSensitivity, setCostSensitivity] = useState<StudySlot<StrategyBuilderCostSensitivityResponse>>(EMPTY_SLOT);
+  const [providerSensitivity, setProviderSensitivity] = useState<StudySlot<StrategyBuilderProviderSensitivityResponse>>(EMPTY_SLOT);
   const [periods, setPeriods] = useState<StudySlot<StrategyBuilderPeriodResponse>>(EMPTY_SLOT);
   const [combination, setCombination] = useState<StudySlot<StrategyBuilderCombinationResponse>>(EMPTY_SLOT);
 
@@ -106,6 +111,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     [backtestForm.from, backtestForm.to, parameterPlan, walkForwardForm]
   );
   const slippagePlan = useMemo(() => parseSlippageLevels(slippageLevels), [slippageLevels]);
+  const tolerancePlan = useMemo(() => parsePriceTolerance(toleranceText), [toleranceText]);
   const ownCapital = ownCapitalText ?? backtestForm.initialCash;
   const combinationPlan = useMemo(
     () => planCombination(definition, ownCapital, sleeveDrafts, saved),
@@ -114,6 +120,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
 
   /** The backtest settings these two studies reuse: window, cash, costs and corporate actions. */
   const settingsKey = useMemo(() => JSON.stringify(backtestForm), [backtestForm]);
+  /** A source comparison is stale once the tolerance or the settings change. */
+  const providerInputs = toleranceText.trim() + settingsKey;
   /** A period study is stale once the period or the settings change. */
   const periodInputs = periodLength + settingsKey;
   /** A combination is stale once a sleeve, its capital or the settings change. */
@@ -215,6 +223,18 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     );
   }, [sharedBlocker, slippagePlan.error, slippagePlan.levels, start]);
 
+  const runProviderSensitivity = useCallback(() => {
+    const priceToleranceBasisPoints = tolerancePlan.basisPoints;
+    if (sharedBlocker || priceToleranceBasisPoints === null) return;
+    start(
+      "providerSensitivity",
+      setProviderSensitivity,
+      (backtest, signal) => runStrategyBuilderProviderSensitivity({ backtest, priceToleranceBasisPoints }, { signal }),
+      "The source comparison could not be run.",
+      providerInputs
+    );
+  }, [providerInputs, sharedBlocker, start, tolerancePlan.basisPoints]);
+
   const runPeriods = useCallback(() => {
     if (sharedBlocker) return;
     start(
@@ -260,13 +280,15 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     sweep: viewSlot(sweep, fingerprint),
     walkForward: viewSlot(walkForward, fingerprint),
     costSensitivity: viewSlot(costSensitivity, fingerprint),
+    toleranceText, setToleranceText, tolerancePlan,
+    providerSensitivity: viewSlot(providerSensitivity, fingerprint + providerInputs),
     periodLength, setPeriodLength,
     periods: viewSlot(periods, fingerprint + periodInputs),
     savedDefinitions: saved,
     ownCapital, setOwnCapital: setOwnCapitalText,
     sleeveDrafts, addSleeve, updateSleeve, removeSleeve, combinationPlan,
     combination: viewSlot(combination, fingerprint + combinationInputs),
-    runSweep, runWalkForward, runCostSensitivity, runPeriods, runCombination
+    runSweep, runWalkForward, runCostSensitivity, runProviderSensitivity, runPeriods, runCombination
   };
 }
 

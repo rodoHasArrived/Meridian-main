@@ -4,8 +4,8 @@ import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workben
 import { Activity, AlertTriangle, Cable, CandlestickChart, CheckCircle, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React, { type ReactNode } from "react";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
+import { ExecutionJournalSection } from "./trading-screen.execution-quality";
 import { StrategyInterventionPreviewPanel } from "./trading-screen.intervention-preview.view";
-import { ExecutionJournalPanel } from "./trading-screen.journal";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
@@ -923,7 +923,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
       ) : null}
 
       {showOrders ? (
-        <ExecutionJournalPanel accountId={fundAccountId} />
+        <ExecutionJournalSection accountId={fundAccountId} />
       ) : null}
 
       {showOverview ? (

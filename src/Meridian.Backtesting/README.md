@@ -335,6 +335,22 @@ definition model) to the workstation:
     cold, so short periods understate how often rules trade.
   - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
     the interpolated level at which the rule contribution reaches zero.
+  - **Data sources** (`/provider-sensitivity`): the same run once per stored source, each on that
+    source's bars alone (`StrategyBuilderResearchService.ProviderSensitivityAsync`). A first run
+    on every stored bar finds which sources the instruments' bars came from. A source that holds
+    no bars for one of the instruments is reported as `IncompleteCoverage` and not run; no other
+    source's bars are substituted. Each pair of sources that ran is compared: per instrument, the
+    days both have, the days their closes differ by more than `priceToleranceBasisPoints`
+    (default 10, measured against the average of the two closes), the days only one has, and the
+    widest difference with its date and both closes; the trades only one run entered, each with
+    what the two sources' bars show on the entry day (`PriceDisputedThatDay`,
+    `BarMissingThatDay`, or `EarlierDifference` when that day's closes agree); and whether net
+    P&L or the rule contribution changes sign. `agreement` is `Identical`,
+    `SameTradesDifferentResult` or `DifferentTrades`. Only closes are compared, so a difference
+    in a day's open, high, low or volume shows up in the result and not in the disputed-day
+    count. Sources that hold different days are named in a warning, since
+    their runs then cover different histories. Two sources that agree can share the same error. At most six sources are compared;
+    `sources` names which.
   - **Periods** (`/periods`): one run split by calendar month, quarter or year
     (`PortfolioStudyStatistics.SplitByPeriod`). Each period reports its change in value, the
     rules-off baseline's change, the difference (what the rules added), its return, the largest
@@ -396,6 +412,17 @@ definition model) to the workstation:
   Cash events in the request feed those fields the same way. `useStoredDividends: false` turns
   the lookup off.
 
+A backtest request may carry `barSources`: only bars stored from the named sources are replayed
+(`BacktestRequest.BarSources`; names match without regard to case, and a bar with no recorded
+source is `UNKNOWN`). The run is refused, and nothing substituted, when those sources hold no bars
+for an instrument. Without it every stored bar is replayed, so a session stored from two sources is
+replayed twice: orders can fill against either copy and the copy read last sets the close. A
+backtest now says so, per instrument, with the number of repeated sessions.
+
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`.
+Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
+running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
+trade.
 - `AddMeridianStrategyBuilder` registers the builder's services; the workstation host calls it
   with its data-root resolver.
 - `StrategyBuilderEvidenceService` and `StrategyBuilderEvidenceStore` keep research for a saved
