@@ -19,6 +19,7 @@ export * from "./types/brokerage-recovery";
 export type * from "./types/cancel-incidents.types";
 export * from "./types/close-preparation";
 export type * from "./types/cost-and-fill-presets";
+export type * from "./types/setup-assistant";
 export * from "./types/ledger-amount-proof";
 export * from "./types/ledger-tax-results";
 export * from "./types/lifecycle";

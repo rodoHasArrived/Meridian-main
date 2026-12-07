@@ -304,6 +304,7 @@ public static class UiEndpoints
         // React workstation shell and bootstrap data
         app.MapWorkstationEndpoints(jsonOptions);
         app.MapFirstRunEndpoints();
+        app.MapSetupAssistantEndpoints();
         app.MapEvidenceEndpoints(jsonOptions);
 
         // Paper trading cockpit endpoints

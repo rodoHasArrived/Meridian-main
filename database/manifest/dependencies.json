@@ -23608,6 +23608,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupAssistantPlanDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupCapabilityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupCapabilityStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupConfigurationAuthority"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupEnvironmentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPlanStepDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupProfileDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupRemediationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException"
     },
     {
@@ -24917,6 +24977,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.UpdateSecurityFieldRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.UpdateSetupAssistantProgressRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -61737,6 +61803,72 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupAssistantPlanDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupCapabilityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupAssistantPlanDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupEnvironmentDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupAssistantPlanDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPlanStepDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupAssistantPlanDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupAssistantPlanDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupProfileDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupCapabilityDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupCapabilityStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPlanStepDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPlanStepDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupRemediationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupConfigurationAuthority"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupRemediationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SinglePrincipalAttestationStateDto",
       "target": "contract:Meridian.Contracts.Workstation.PreparerAttestationReceiptDto"
     },
@@ -75560,7 +75692,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "bd9c98b074d6cb0fca6eb14d165a933b2f2ac4beccacd5c117fe2623e759b25b",
+  "fingerprint": "3917933d587c91698a71dd2c5451ab8fe42371cdc350c0c2b1dd66b114059703",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99218,6 +99350,66 @@
       "label": "Meridian.Contracts.Workstation.SettlementInstruction"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupAssistantPlanDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupAssistantPlanDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupCapabilityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupCapabilityDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupCapabilityStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupCapabilityStatus"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupConfigurationAuthority",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupConfigurationAuthority"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupEnvironmentDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupEnvironmentDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupPlanStepDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupPlanStepDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupPrerequisiteDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupPrerequisiteStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupProfileDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupProfileDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupRemediationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupRemediationDto"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException",
       "kind": "contract-type",
@@ -100530,6 +100722,12 @@
       "id": "contract:Meridian.Contracts.Workstation.UpdateSecurityFieldRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.UpdateSecurityFieldRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.UpdateSetupAssistantProgressRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.UpdateSetupAssistantProgressRequestDto"
     },
     {
       "classification": "record",
@@ -111279,11 +111477,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4601,
-    "contract_set_memberships": 6128,
-    "edges": 12553,
+    "contract_references": 4612,
+    "contract_set_memberships": 6139,
+    "edges": 12575,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6212
+    "nodes": 6223
   }
 }
