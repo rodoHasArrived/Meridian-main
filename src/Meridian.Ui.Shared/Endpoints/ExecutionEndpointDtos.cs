@@ -1,3 +1,4 @@
+using Meridian.Execution.Interfaces;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
@@ -31,6 +32,80 @@ public sealed record ExecutionGatewayHealth(
     bool IsAvailable,
     DateTimeOffset AsOf,
     string? SelectedGatewayId = null);
+
+/// <summary>
+/// The order terms the active gateway declares it accepts. This is the adapter's own statement of
+/// what it can send. It is not what the broker has enabled on an account, and it grants nothing.
+/// </summary>
+/// <param name="Basis">
+/// <c>BrokerageAdapterDeclaration</c> when a brokerage gateway declared the terms and order
+/// admission enforces them; <c>GatewayDeclaration</c> for any other gateway, where the session,
+/// fractional and short-sale terms are not declared and are null.
+/// </param>
+public sealed record ExecutionOrderTermsDto(
+    string GatewayId,
+    string BrokerName,
+    string Mode,
+    string Basis,
+    bool EnforcedAtAdmission,
+    IReadOnlyList<string> OrderTypes,
+    IReadOnlyList<string> TimeInForce,
+    bool SupportsOrderModification,
+    bool? SupportsExtendedHours,
+    bool? SupportsFractionalShares,
+    bool? SupportsShortSelling,
+    IReadOnlyList<string> AssetClasses,
+    IReadOnlyList<string> Markets)
+{
+    public const string BrokerageAdapterDeclaration = "BrokerageAdapterDeclaration";
+    public const string GatewayDeclaration = "GatewayDeclaration";
+
+    /// <summary>
+    /// Reads the declaration from the gateway orders are actually routed through, so the panel
+    /// and order admission cannot describe two different gateways.
+    /// </summary>
+    public static ExecutionOrderTermsDto From(IOrderGateway view, IExecutionGateway? routed)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (routed is IBrokerageGateway brokerage)
+        {
+            var declared = brokerage.BrokerageCapabilities;
+            return new ExecutionOrderTermsDto(
+                brokerage.GatewayId,
+                brokerage.BrokerDisplayName,
+                view.Mode.ToString(),
+                BrokerageAdapterDeclaration,
+                EnforcedAtAdmission: true,
+                Names(declared.SupportedOrderTypes),
+                Names(declared.SupportedTimeInForce),
+                declared.SupportsOrderModification,
+                declared.SupportsExtendedHours,
+                declared.SupportsFractionalShares,
+                declared.SupportsShortSelling,
+                [.. declared.SupportedAssetClasses],
+                [.. declared.SupportedMarkets]);
+        }
+
+        var capabilities = view.Capabilities;
+        return new ExecutionOrderTermsDto(
+            routed?.GatewayId ?? view.BrokerName,
+            view.BrokerName,
+            view.Mode.ToString(),
+            GatewayDeclaration,
+            EnforcedAtAdmission: false,
+            Names(capabilities.SupportedOrderTypes),
+            Names(capabilities.SupportedTimeInForce),
+            capabilities.SupportsOrderModification,
+            SupportsExtendedHours: null,
+            SupportsFractionalShares: null,
+            SupportsShortSelling: null,
+            AssetClasses: [],
+            Markets: []);
+    }
+
+    private static IReadOnlyList<string> Names<T>(IReadOnlySet<T> values) where T : struct, Enum =>
+        [.. values.OrderBy(static value => value).Select(static value => value.ToString())];
+}
 
 /// <summary>Request to create a new paper trading session.</summary>
 public sealed record CreatePaperSessionRequest(
