@@ -1358,6 +1358,7 @@
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="190" />
@@ -1436,7 +1437,60 @@
                                                            Margin="0,8,0,0"
                                                            TextWrapping="Wrap" />
                                             </Grid>
-                                            <TextBlock Grid.Row="2"
+                                            <!-- reconciliation-006: governed casework actions and the case audit history. -->
+                                            <Expander Grid.Row="2" Grid.ColumnSpan="3" Header="Casework actions and audit history" Margin="0,12,0,0"
+                                                      AutomationProperties.AutomationId="ReconciliationCaseworkExpander">
+                                                <StackPanel Margin="0,8,0,0">
+                                                    <UniformGrid Columns="3">
+                                                        <StackPanel Margin="0,0,12,8">
+                                                            <TextBlock Text="Reason" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                            <TextBox Text="{Binding CaseworkReasonText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="ReconciliationCaseworkReasonTextBox" AutomationProperties.Name="Reason" TabIndex="26" />
+                                                        </StackPanel>
+                                                        <StackPanel Margin="0,0,12,8">
+                                                            <TextBlock Text="Assignee" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                            <TextBox Text="{Binding CaseworkAssigneeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="ReconciliationCaseworkAssigneeTextBox" AutomationProperties.Name="Assignee" TabIndex="27" />
+                                                        </StackPanel>
+                                                        <StackPanel Margin="0,0,12,8">
+                                                            <TextBlock Text="Evidence reference" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                            <TextBox Text="{Binding CaseworkEvidenceText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="ReconciliationCaseworkEvidenceTextBox" AutomationProperties.Name="Evidence reference" TabIndex="28" />
+                                                        </StackPanel>
+                                                        <StackPanel Margin="0,0,12,8">
+                                                            <TextBlock Text="Approver (not you)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                            <TextBox Text="{Binding CaseworkApprovalActorText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="ReconciliationCaseworkApprovalActorTextBox" AutomationProperties.Name="Approver (not you)" TabIndex="29" />
+                                                        </StackPanel>
+                                                        <StackPanel Margin="0,0,12,8">
+                                                            <TextBlock Text="Approval reference" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                            <TextBox Text="{Binding CaseworkApprovalReferenceText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="ReconciliationCaseworkApprovalReferenceTextBox" AutomationProperties.Name="Approval reference" TabIndex="30" />
+                                                        </StackPanel>
+                                                        <StackPanel Margin="0,0,12,8">
+                                                            <TextBlock Text="Successor break id (supersede)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                            <TextBox Text="{Binding CaseworkSupersedingBreakIdText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="ReconciliationCaseworkSuccessorTextBox" AutomationProperties.Name="Successor break id (supersede)" TabIndex="31" />
+                                                        </StackPanel>
+                                                    </UniformGrid>
+                                                    <CheckBox Content="Privileged override (sign-off of own resolution, reopen)" IsChecked="{Binding CaseworkPrivileged}" AutomationProperties.AutomationId="ReconciliationCaseworkPrivilegedCheckBox" TabIndex="32" />
+                                                    <TextBlock Text="{Binding CaseworkRequirementText}" Style="{StaticResource CardDescriptionStyle}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                                    <WrapPanel Margin="0,8,0,0">
+                                                        <Button Content="Assign" Click="OnAssignBreakClick" IsEnabled="{Binding CanAssignSelectedBreak}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" TabIndex="33" />
+                                                        <Button Content="Waive" Click="OnWaiveBreakClick" IsEnabled="{Binding CanWaiveSelectedBreak}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" TabIndex="34" />
+                                                        <Button Content="Supersede" Click="OnSupersedeBreakClick" IsEnabled="{Binding CanSupersedeSelectedBreak}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" TabIndex="35" />
+                                                        <Button Content="Sign Off" Click="OnSignOffBreakClick" IsEnabled="{Binding CanSignOffSelectedBreak}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" TabIndex="36" />
+                                                        <Button Content="Reopen" Click="OnReopenBreakClick" IsEnabled="{Binding CanReopenSelectedBreak}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" TabIndex="37" />
+                                                        <Button Content="Load Audit History" Click="OnLoadBreakAuditClick" IsEnabled="{Binding CanLoadSelectedBreakAudit}" Style="{StaticResource GhostButtonStyle}" Margin="0,0,8,0" TabIndex="38" />
+                                                    </WrapPanel>
+                                                    <TextBlock Text="{Binding ReconciliationCaseAuditStatusText}" Style="{StaticResource CardDescriptionStyle}" Margin="0,8,0,0" />
+                                                    <DataGrid ItemsSource="{Binding ReconciliationCaseAuditRows}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220" Margin="0,6,0,0"
+                                                              AutomationProperties.AutomationId="ReconciliationCaseAuditGrid">
+                                                        <DataGrid.Columns>
+                                                            <DataGridTextColumn Header="When" Binding="{Binding OccurredAtText}" Width="140" />
+                                                            <DataGridTextColumn Header="Event" Binding="{Binding EventType}" Width="120" />
+                                                            <DataGridTextColumn Header="Lifecycle" Binding="{Binding LifecycleText}" Width="160" />
+                                                            <DataGridTextColumn Header="Actor" Binding="{Binding ActorText}" Width="120" />
+                                                            <DataGridTextColumn Header="Note" Binding="{Binding NoteText}" Width="*" />
+                                                        </DataGrid.Columns>
+                                                    </DataGrid>
+                                                </StackPanel>
+                                            </Expander>
+                                            <TextBlock Grid.Row="3"
                                                        Grid.ColumnSpan="3"
                                                        Text="{Binding ReconciliationDetailGuidanceText}"
                                                        Style="{StaticResource CardDescriptionStyle}"

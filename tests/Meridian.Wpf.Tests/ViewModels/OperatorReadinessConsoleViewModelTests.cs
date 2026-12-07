@@ -1136,5 +1136,15 @@ public sealed class OperatorReadinessConsoleViewModelTests
 
         public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
             => Task.FromResult<ReconciliationTaxonomySnapshot?>(null);
+
+        public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+            string breakId,
+            string routeTemplate,
+            ReconciliationCaseworkCommand command,
+            CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Meridian.Strategies.Services.ReconciliationBreakQueueAuditEvent>?> GetAuditHistoryAsync(string breakId, CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 }

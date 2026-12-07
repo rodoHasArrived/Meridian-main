@@ -546,6 +546,146 @@ public sealed class FundLedgerViewModelTests
     }
 
     [Fact]
+    public void Casework_actions_gate_on_server_requirements_and_walk_waive_signoff_reopen_assign()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var storagePath = Path.Combine(
+                Path.GetTempPath(),
+                "meridian-fund-ledger-tests",
+                $"{Guid.NewGuid():N}.json");
+
+            try
+            {
+                var navigation = NavigationService.Instance;
+                navigation.ResetForTests();
+                navigation.Initialize(new Frame());
+
+                var fundContext = new FundContextService(storagePath);
+                await fundContext.UpsertProfileAsync(new FundProfileDetail(
+                    FundProfileId: "alpha-fund",
+                    DisplayName: "Alpha Fund",
+                    LegalEntityName: "Alpha Fund LP",
+                    BaseCurrency: "USD",
+                    DefaultWorkspaceId: "governance",
+                    DefaultLandingPageTag: "FundLedger",
+                    DefaultLedgerScope: FundLedgerScope.Consolidated,
+                    EntityIds: ["entity-alpha"],
+                    SleeveIds: ["sleeve-credit"],
+                    VehicleIds: ["vehicle-master"],
+                    IsDefault: true));
+                await fundContext.SelectFundProfileAsync("alpha-fund");
+
+                var store = new StrategyRunStore();
+                await store.RecordRunAsync(BuildFundScopedRun("run-fund-ops"));
+
+                var portfolioReadService = new PortfolioReadService();
+                var ledgerReadService = new LedgerReadService();
+                var runReadService = new StrategyRunReadService(store, portfolioReadService, ledgerReadService);
+                var workspaceService = new StrategyRunWorkspaceService(store, runReadService, fundContext);
+                var fakeApiClient = new FakeWorkstationReconciliationApiClient(
+                    [BuildBreakQueueItem("run-fund-ops")],
+                    [BuildStrategyDetail("run-fund-ops")]);
+                var fundAccountService = new InMemoryFundAccountService();
+                var fundAccountReadService = new FundAccountReadService(fundAccountService);
+                var cashFinancingReadService = new CashFinancingReadService(workspaceService, fundAccountReadService);
+                var strategyReconciliationService = new ReconciliationRunService(
+                    runReadService: runReadService,
+                    projectionService: new ReconciliationProjectionService(),
+                    repository: new InMemoryReconciliationRunRepository());
+                var workbenchService = new FundReconciliationWorkbenchService(
+                    new ReconciliationReadService(workspaceService, fakeApiClient),
+                    fundAccountService,
+                    workspaceService,
+                    fakeApiClient);
+
+                using var viewModel = new FundLedgerViewModel(
+                    new FundLedgerReadService(workspaceService, fundContext, fundAccountReadService),
+                    fundContext,
+                    navigation,
+                    fundAccountReadService,
+                    cashFinancingReadService,
+                    workbenchService,
+                    CreateFundOperationsWorkspaceReadService(fundAccountService, store, portfolioReadService, strategyReconciliationService),
+                    workspaceService);
+
+                await viewModel.LoadAsync();
+                await WaitForConditionAsync(() => viewModel.SupportsSelectedBreakActions);
+                var breakId = viewModel.SelectedBreakQueueItem!.BreakId;
+                viewModel.ReconciliationOperatorText = "ops-1";
+
+                // Waive: reason, evidence, approval reference, and an approver who is not the operator.
+                viewModel.CanWaiveSelectedBreak.Should().BeFalse();
+                viewModel.CaseworkRequirementText.Should().Contain("approver other than you");
+                viewModel.CaseworkReasonText = "Below materiality threshold.";
+                viewModel.CaseworkEvidenceText = "evidence:memo-7";
+                viewModel.CaseworkApprovalReferenceText = "APPROVAL-9";
+                viewModel.CaseworkApprovalActorText = "OPS-1";
+                viewModel.CanWaiveSelectedBreak.Should().BeFalse("the operator cannot approve their own waiver");
+                viewModel.CaseworkApprovalActorText = "controller-2";
+                viewModel.CanWaiveSelectedBreak.Should().BeTrue();
+                viewModel.CanSupersedeSelectedBreak.Should().BeFalse("supersede also needs a successor break id");
+                viewModel.CanSignOffSelectedBreak.Should().BeFalse("only resolved cases can be signed off");
+
+                await viewModel.WaiveSelectedBreakAsync();
+                await WaitForConditionAsync(() =>
+                    viewModel.SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.Resolved);
+                fakeApiClient.CaseworkRequests.Should().ContainSingle()
+                    .Which.Command.ApprovalActor.Should().Be("controller-2");
+                viewModel.ReconciliationActionFeedbackText.Should().StartWith("Case waived");
+
+                // Sign-off by the resolver needs privileged override with a reason.
+                viewModel.CanSignOffSelectedBreak.Should().BeFalse("ops-1 resolved the case");
+                viewModel.CaseworkPrivileged = true;
+                viewModel.CanSignOffSelectedBreak.Should().BeTrue();
+                await viewModel.SignOffSelectedBreakAsync();
+                await WaitForConditionAsync(() =>
+                    viewModel.SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.SignedOff);
+
+                // Reopen is privileged and needs a reason.
+                viewModel.CaseworkPrivileged = false;
+                viewModel.CanReopenSelectedBreak.Should().BeFalse();
+                viewModel.CaseworkPrivileged = true;
+                viewModel.CanReopenSelectedBreak.Should().BeTrue();
+                await viewModel.ReopenSelectedBreakAsync();
+                await WaitForConditionAsync(() =>
+                    viewModel.SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.Reopened);
+
+                viewModel.CanAssignSelectedBreak.Should().BeFalse("no assignee is entered");
+                viewModel.CaseworkAssigneeText = "ops-2";
+                await viewModel.AssignSelectedBreakAsync();
+                await WaitForConditionAsync(() => fakeApiClient.CaseworkRequests.Count == 4);
+                fakeApiClient.CaseworkRequests.Select(request => request.Command.Action).Should().Equal(
+                    ReconciliationCaseworkAction.Waive,
+                    ReconciliationCaseworkAction.SignOff,
+                    ReconciliationCaseworkAction.Reopen,
+                    ReconciliationCaseworkAction.Assign);
+                fakeApiClient.CaseworkRequests.Select(request => request.Command.ExpectedVersion)
+                    .Should().BeInAscendingOrder().And.OnlyHaveUniqueItems("each action sends the version it reviewed");
+
+                fakeApiClient.AuditHistory[breakId] =
+                [
+                    new Meridian.Strategies.Services.ReconciliationBreakQueueAuditEvent("e1", breakId, "Waived",
+                        ReconciliationBreakQueueStatus.Open, ReconciliationBreakQueueStatus.Resolved,
+                        ReconciliationCaseLifecycleState.Open, ReconciliationCaseLifecycleState.Resolved,
+                        DateTimeOffset.UtcNow, null, null, "ops-1", "Below materiality threshold.", Actor: "ops-1")
+                ];
+                await viewModel.LoadSelectedBreakAuditAsync();
+                viewModel.ReconciliationCaseAuditRows.Should().ContainSingle()
+                    .Which.LifecycleText.Should().Be("Open -> Resolved");
+                viewModel.ReconciliationCaseAuditStatusText.Should().Contain("1 retained audit event");
+            }
+            finally
+            {
+                if (File.Exists(storagePath))
+                {
+                    File.Delete(storagePath);
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void RefreshReconciliationWorkbenchAsync_PreservesRunSelection_AndExcludesDesktopLocalAccountRuns()
     {
         WpfTestThread.Run(async () =>
@@ -2516,6 +2656,16 @@ public sealed class FundLedgerViewModelTests
             FundReconciliationBreakQueueRow breakRow,
             string operatorName,
             string note,
+            CancellationToken ct = default)
+            => throw new NotSupportedException();
+        public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+            FundReconciliationBreakQueueRow breakRow,
+            FundReconciliationCaseworkRequest request,
+            CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<FundReconciliationAuditRow>> GetAuditHistoryAsync(
+            FundReconciliationBreakQueueRow breakRow,
             CancellationToken ct = default)
             => throw new NotSupportedException();
     }

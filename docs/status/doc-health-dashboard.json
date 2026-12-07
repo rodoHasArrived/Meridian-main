@@ -1,11 +1,11 @@
 {
-  "total_files": 1075,
-  "orphaned_count": 383,
+  "total_files": 1076,
+  "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:b0dcde75a725f16fa314a36c55fea8a33804ac520cc902b24807cd38a331beb3",
+  "signal_digest": "sha256:5f44e93ad42b107f6605390964299de29229b1d7f91a38d5dc3303979382cccf",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -347,6 +347,7 @@
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
     "docs/docfx/api/index.md",
+    "docs/engineering/repository-quality-review-2026-12-07.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2938,6 +2939,13 @@
     },
     {
       "path": "docs/engineering/repository-quality-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/repository-quality-review-2026-12-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

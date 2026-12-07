@@ -125,6 +125,7 @@ public sealed partial class FundLedgerViewModel
 
             ReconciliationSection.SelectedBreakQueueItem = value;
             RaisePropertyChanged();
+            ResetCaseworkAuditForSelection();
             NotifyReconciliationDerivedStateChanged();
             UpdateReconciliationOperatorGuidance();
             if (!_isApplyingReconciliationSelection && ReconciliationSection.SelectedQueueView == FundReconciliationQueueView.BreakQueue)
@@ -1205,6 +1206,7 @@ public sealed partial class FundLedgerViewModel
         RaisePropertyChanged(nameof(CanOpenSelectedReconciliationAccountWorkflow));
         RaisePropertyChanged(nameof(HasReconciliationDetail));
         RaisePropertyChanged(nameof(IsReconciliationBusy));
+        NotifyCaseworkStateChanged();
         OpenSelectedReconciliationAccountWorkflowCommand.NotifyCanExecuteChanged();
     }
 

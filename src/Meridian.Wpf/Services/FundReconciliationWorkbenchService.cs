@@ -1,6 +1,8 @@
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Services;
 using Meridian.Wpf.Models;
 using UtcFormat = Meridian.Ui.Services.FormatHelpers;
 
@@ -40,6 +42,15 @@ public interface IFundReconciliationWorkbenchService
         FundReconciliationBreakQueueRow breakRow,
         string operatorName,
         string note,
+        CancellationToken ct = default);
+
+    Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        FundReconciliationBreakQueueRow breakRow,
+        FundReconciliationCaseworkRequest request,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<FundReconciliationAuditRow>> GetAuditHistoryAsync(
+        FundReconciliationBreakQueueRow breakRow,
         CancellationToken ct = default);
 }
 
@@ -269,6 +280,85 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             ct);
     }
 
+    // reconciliation-006: assign, waive, supersede, sign-off and reopen go through the same governed
+    // casework routes as the browser, carrying the reviewed case version and a human-operator origin.
+    public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        FundReconciliationBreakQueueRow breakRow,
+        FundReconciliationCaseworkRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(breakRow);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (routeTemplate, command) = BuildCaseworkCommand(breakRow, request);
+        return _apiClient.ApplyCaseworkAsync(breakRow.BreakId, routeTemplate, command, ct);
+    }
+
+    internal static (string RouteTemplate, ReconciliationCaseworkCommand Command) BuildCaseworkCommand(
+        FundReconciliationBreakQueueRow breakRow,
+        FundReconciliationCaseworkRequest request)
+    {
+        var (action, route) = request.Action switch
+        {
+            FundReconciliationCaseworkAction.Assign => (ReconciliationCaseworkAction.Assign, UiApiRoutes.ReconciliationBreakAssign),
+            FundReconciliationCaseworkAction.Waive => (ReconciliationCaseworkAction.Waive, UiApiRoutes.ReconciliationBreakWaive),
+            FundReconciliationCaseworkAction.Supersede => (ReconciliationCaseworkAction.Supersede, UiApiRoutes.ReconciliationBreakSupersede),
+            FundReconciliationCaseworkAction.SignOff => (ReconciliationCaseworkAction.SignOff, UiApiRoutes.ReconciliationBreakSignOff),
+            FundReconciliationCaseworkAction.Reopen => (ReconciliationCaseworkAction.Reopen, UiApiRoutes.ReconciliationBreakReopen),
+            _ => throw new ArgumentOutOfRangeException(nameof(request), request.Action, "Unsupported casework action.")
+        };
+
+        var reason = Trimmed(request.Reason);
+        var evidence = Trimmed(request.EvidenceReference);
+        var command = new ReconciliationCaseworkCommand(
+            BreakId: breakRow.BreakId,
+            Action: action,
+            Actor: request.OperatorName.Trim(),
+            CommandId: Guid.NewGuid().ToString("N"),
+            CorrelationId: Guid.NewGuid().ToString("N"),
+            Source: "wpf-workstation",
+            ExpectedVersion: breakRow.Version,
+            Reason: reason,
+            Assignee: Trimmed(request.Assignee),
+            Note: reason,
+            EvidenceLinks: evidence is null ? null : [evidence],
+            Privileged: request.Privileged,
+            ActionOrigin: OperationsActionOriginDto.HumanOperator,
+            ApprovalActor: Trimmed(request.ApprovalActor),
+            ApprovalReference: Trimmed(request.ApprovalReference),
+            SupersedingBreakId: Trimmed(request.SupersedingBreakId));
+        return (route, command);
+    }
+
+    private static string? Trimmed(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public async Task<IReadOnlyList<FundReconciliationAuditRow>> GetAuditHistoryAsync(
+        FundReconciliationBreakQueueRow breakRow,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(breakRow);
+
+        var history = await _apiClient.GetAuditHistoryAsync(breakRow.BreakId, ct).ConfigureAwait(false);
+        return history is null ? [] : BuildAuditRows(history);
+    }
+
+    internal static IReadOnlyList<FundReconciliationAuditRow> BuildAuditRows(IEnumerable<ReconciliationBreakQueueAuditEvent> history)
+        => history
+            .OrderByDescending(static entry => entry.OccurredAt)
+            .Select(static entry => new FundReconciliationAuditRow(
+                EventType: Humanize(entry.EventType),
+                LifecycleText: entry.PreviousLifecycleState is { } previous && previous != entry.NewLifecycleState
+                    ? $"{previous} -> {entry.NewLifecycleState}"
+                    : entry.NewLifecycleState.ToString(),
+                ActorText: FirstNonBlank(entry.Actor, entry.ResolvedBy, entry.ReviewedBy, entry.AssignedTo) ?? "system",
+                OccurredAtText: FormatTimestamp(entry.OccurredAt),
+                NoteText: string.IsNullOrWhiteSpace(entry.Note) ? string.Empty : entry.Note.Trim()))
+            .ToArray();
+
+    private static string? FirstNonBlank(params string?[] values)
+        => values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value));
+
     private static async Task<OptionalWorkstationRead<T>> ReadOptionalWorkstationAsync<T>(
         Func<CancellationToken, Task<T>> readAsync,
         T fallback,
@@ -431,22 +521,27 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
              EvidenceCount: item.EvidenceCount,
              LastActivityText: item.LastActivityAt.HasValue ? FormatTimestamp(item.LastActivityAt.Value) : FormatTimestamp(item.LastUpdatedAt),
              SignOffChecklist: BuildSignOffChecklist(item))
-        { Lineage = item.Lineage, Version = item.Version };
+        { Lineage = item.Lineage, Version = item.Version, LifecycleState = item.LifecycleState };
     }
 
     internal static string FormatMonetaryTotal(decimal? amount, string? currency, string? unavailableReason)
     {
-        if (unavailableReason is not null || !amount.HasValue) return "Unavailable";
-        if (amount == 0m && currency is null) return "No monetary breaks";
+        if (unavailableReason is not null || !amount.HasValue)
+            return "Unavailable";
+        if (amount == 0m && currency is null)
+            return "No monetary breaks";
         return string.IsNullOrWhiteSpace(currency) ? "Unavailable" : FormatCurrency(amount, currency);
     }
 
     internal static string FormatQueueVariance(ReconciliationBreakQueueItem item)
     {
-        if (item.Measures is not { Count: > 0 }) return FormatCurrency(item.Variance, "USD");
-        if (item.Measures.Count > 1) return "Multiple measures";
+        if (item.Measures is not { Count: > 0 })
+            return FormatCurrency(item.Variance, "USD");
+        if (item.Measures.Count > 1)
+            return "Multiple measures";
         var measure = item.Measures[0];
-        if (measure.UnavailableReason is not null || measure.Variance is null) return "Unavailable";
+        if (measure.UnavailableReason is not null || measure.Variance is null)
+            return "Unavailable";
         var unit = string.IsNullOrWhiteSpace(measure.Unit) || measure.Unit == "currency"
             ? "Currency unavailable" : measure.Unit;
         return $"{measure.Variance.Value.ToString("G29", System.Globalization.CultureInfo.InvariantCulture)} {unit}";
@@ -745,7 +840,8 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
     private static IReadOnlyList<FundReconciliationCheckDetailRow> MapStrategyMeasures(
         FundReconciliationCheckDetailRow row, IReadOnlyList<ReconciliationBreakMeasureDto>? measures)
     {
-        if (measures is not { Count: > 0 }) return [row];
+        if (measures is not { Count: > 0 })
+            return [row];
         return measures.Select(measure =>
         {
             var label = measure.Kind switch

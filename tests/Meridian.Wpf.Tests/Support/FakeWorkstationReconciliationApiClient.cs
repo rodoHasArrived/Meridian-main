@@ -2,6 +2,7 @@ using System.Net.Http;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Contracts.Reconciliation;
+using Meridian.Strategies.Services;
 using Meridian.Wpf.Services;
 
 namespace Meridian.Wpf.Tests.Support;
@@ -43,6 +44,46 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
 
     public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
         => Task.FromResult(CaseTaxonomy);
+
+    /// <summary>Every governed casework command the workstation sent, with the route it targeted.</summary>
+    public List<(string RouteTemplate, ReconciliationCaseworkCommand Command)> CaseworkRequests { get; } = [];
+
+    /// <summary>Retained audit history served per break id; a missing id answers as not found.</summary>
+    public Dictionary<string, IReadOnlyList<ReconciliationBreakQueueAuditEvent>> AuditHistory { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        string breakId,
+        string routeTemplate,
+        ReconciliationCaseworkCommand command,
+        CancellationToken ct = default)
+    {
+        if (!_breakQueueById.TryGetValue(breakId, out var item))
+        {
+            return Task.FromResult(new WorkstationReconciliationActionResult(false, "Break was not found.", null));
+        }
+
+        CaseworkRequests.Add((routeTemplate, command));
+        if (command.ExpectedVersion != item.Version)
+        {
+            return Task.FromResult(new WorkstationReconciliationActionResult(false, "Case version conflict.", item));
+        }
+
+        var updated = command.Action switch
+        {
+            ReconciliationCaseworkAction.Assign => item with { AssignedTo = command.Assignee },
+            ReconciliationCaseworkAction.Waive => item with { LifecycleState = ReconciliationCaseLifecycleState.Resolved, Status = ReconciliationBreakQueueStatus.Resolved, ResolvedBy = command.Actor },
+            ReconciliationCaseworkAction.Supersede => item with { LifecycleState = ReconciliationCaseLifecycleState.Superseded, Status = ReconciliationBreakQueueStatus.Dismissed, SupersedingBreakId = command.SupersedingBreakId },
+            ReconciliationCaseworkAction.SignOff => item with { LifecycleState = ReconciliationCaseLifecycleState.SignedOff, Status = ReconciliationBreakQueueStatus.SignedOff, SignedOffBy = command.Actor },
+            ReconciliationCaseworkAction.Reopen => item with { LifecycleState = ReconciliationCaseLifecycleState.Reopened, Status = ReconciliationBreakQueueStatus.Open },
+            _ => item
+        };
+        updated = updated with { Version = item.Version + 1, LastUpdatedAt = DateTimeOffset.UtcNow };
+        _breakQueueById[breakId] = updated;
+        return Task.FromResult(BuildSuccessfulActionResult(updated, null));
+    }
+
+    public Task<IReadOnlyList<ReconciliationBreakQueueAuditEvent>?> GetAuditHistoryAsync(string breakId, CancellationToken ct = default)
+        => Task.FromResult(AuditHistory.TryGetValue(breakId, out var history) ? history : null);
 
     public FakeWorkstationReconciliationApiClient(
         IEnumerable<ReconciliationBreakQueueItem>? breakQueueItems = null,
