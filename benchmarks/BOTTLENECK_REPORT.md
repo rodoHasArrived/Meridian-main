@@ -1,7 +1,8 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-04-22
-**Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage
+**Date:** 2026-03-04 | **Updated:** 2026-12-07
+**Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
+backtest replay and ledger account reads (2026-12-07)
 
 ---
 
@@ -33,6 +34,40 @@ path before promoting it to the production `MemoryMappedJsonlReader`.
 | `NewlineScan_Avx2` _(SIMD — CI excluded)_ | 0 | 20 |
 
 ---
+
+---
+
+## Backtest Replay and Ledger Account Reads (2026-12-07)
+
+`BacktestReplayBenchmarks.Replay` replays daily bars for 10 symbols with a strategy that trades
+every bar and never goes flat. Before this pass, 4× the days cost about 10× the time and 9× the
+allocation. A thread-time trace (`dotnet-trace`, `dotnet-sampled-thread-time`) put about half of
+replay time in `SimulatedPortfolio.PostFillLedgerEntries`.
+
+| Finding | Cause | Fix | Benchmark |
+|---|---|---|---|
+| Per-fill cost grew with fills held | Every fill re-merged (`Concat().Distinct()`) the open position's retained market inputs, and every close re-froze and re-serialized the whole history into its journal tag | `MarketDataInputEvidenceHistory` freezes and serializes each input once and appends in place. The tag text is unchanged, byte for byte | `RetainedMarketInputTagBenchmarks` |
+| `Ledger.GetEntries(account, from, to)` scanned the whole journal | No per-account line index | The per-account balance snapshots now hold their line, already in journal order, and the range is read from them by binary search | `LedgerAccountEntriesBenchmarks` |
+
+Before and after on one host (Intel Xeon 2.30 GHz, 4 cores, .NET 10.0.100, Release, BenchmarkDotNet
+`launchCount: 1, warmupCount: 1, iterationCount: 5` for replay, default job otherwise). Local
+evidence on a shared VM, so the error bars are wide; compare equivalent runs, not absolute values.
+
+| Benchmark | Size | Before | After |
+|---|---|---|---|
+| `BacktestReplayBenchmarks.Replay` | 250 days | 795 ms, 219 MB | 455 ms, 173 MB |
+| `BacktestReplayBenchmarks.Replay` | 1,000 days | 7,937 ms, 2,014 MB | 4,343 ms, 1,270 MB |
+| `RetainedMarketInputTagBenchmarks` | 250 held fills | 7.7 ms, 8.05 MB | 0.68 ms, 3.36 MB |
+| `RetainedMarketInputTagBenchmarks` | 1,000 held fills | 133 ms, 124 MB | 29 ms, 49 MB |
+| `LedgerAccountEntriesBenchmarks` (50 accounts) | 5,000 journals | 10.17 ms, 5.81 MB | 16.9 µs, 32 KB |
+| `LedgerAccountEntriesBenchmarks` (50 accounts) | 50,000 journals | 144.8 ms, 57.6 MB | 269 µs, 296 KB |
+
+**Still open:** each closing journal of a long-held position carries the whole retained input
+history as JSON, so stored tag text grows with the square of fills held. The 1,000-day replay
+above retains about 250 million characters of it (over 3.5 GB working set). Reducing that needs a
+change to the evidence contract, for example referencing a retained history instead of
+repeating it, and is not a performance-only change. Per-day snapshots also copy every open and
+closed lot, which is O(lots) per day.
 
 ---
 
