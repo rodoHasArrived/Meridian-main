@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,35 +38,78 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
 
     public async Task<DataQualityProviderComparisonPresentation> GetProviderComparisonAsync(
         string symbol,
+        string eventType = "Trade",
         CancellationToken ct = default)
     {
-        var response = await _apiClient.GetProviderComparisonAsync(symbol, ct).ConfigureAwait(false);
-        if (response?.Providers is not { Count: > 0 })
+        var response = await _apiClient.GetSourceAgreementAsync(symbol, utcDate: null, eventType, ct).ConfigureAwait(false);
+        return BuildSourceAgreement(symbol, response, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>
+    /// Maps the shared source-agreement contract for desktop display. A missing response stays
+    /// "Unavailable"; it is never presented as "no providers" or as agreement.
+    /// </summary>
+    public static DataQualityProviderComparisonPresentation BuildSourceAgreement(
+        string symbol,
+        SourceAgreementResponse? response,
+        DateTimeOffset now)
+    {
+        if (response is null)
         {
             return new DataQualityProviderComparisonPresentation
             {
                 Symbol = symbol,
-                Providers = Array.Empty<DataQualityProviderComparisonItem>()
+                StatusCode = "unavailable",
+                StatusText = "Unavailable",
+                ExplanationText = "Source agreement could not be loaded from the host. Nothing is inferred about provider agreement."
             };
         }
 
+        var method = response.Method;
         return new DataQualityProviderComparisonPresentation
         {
             Symbol = response.Symbol,
+            StatusCode = response.Status,
+            StatusText = SourceAgreementStatusText(response.Status),
+            ExplanationText = response.StatusExplanation,
+            ScopeText = $"{response.EventType} observations · {response.UtcDate:yyyy-MM-dd} (UTC date)",
+            MethodText = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Tolerances now: price {method.PriceTolerancePercent:0.###}%, quote {method.QuoteTolerancePercent:0.###}%, volume {method.VolumeTolerancePercent:0.###}% ({method.VolumeMode}) · compared within {method.ComparisonWindowSeconds}s · {method.Retention}"),
             Providers = response.Providers.Select(provider => new DataQualityProviderComparisonItem
             {
                 Name = provider.Provider,
-                CompletenessText = $"{provider.CompletenessScore * 100:F1}%",
-                LatencyText = provider.Latency > 0 ? $"{provider.Latency:F0}ms" : "--",
-                FreshnessText = provider.LastEvent > DateTimeOffset.MinValue
-                    ? FormatRelativeTime(provider.LastEvent.UtcDateTime)
-                    : "--",
-                Status = provider.EventCount == 0
-                    ? "Unavailable"
-                    : provider.CompletenessScore >= 0.8 ? "Good" : provider.CompletenessScore >= 0.6 ? "Fair" : "Poor"
+                ObservationsText = provider.ObservationCount.ToString("N0", CultureInfo.InvariantCulture) + " observations",
+                ObservedRangeText = $"{provider.FirstObservedAt.UtcDateTime:HH:mm:ss}–{provider.LastObservedAt.UtcDateTime:HH:mm:ss} UTC",
+                IntervalsText = $"{provider.IntervalsOverGapThreshold} interval(s) over {method.GapThresholdSeconds}s",
+                FreshnessText = FormatRelativeTime(provider.LastObservedAt.UtcDateTime, now.UtcDateTime)
+            }).ToArray(),
+            Disagreements = response.Disagreements.Select(row => new DataQualitySourceDisagreementItem
+            {
+                ObservedAtText = row.ObservedAt.UtcDateTime.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
+                Field = row.Field,
+                ValuesText = $"{row.Provider1} {row.Value1} vs {row.Provider2} {row.Value2}",
+                DifferenceText = row.RelativeDifferencePercent is { } relative
+                    ? string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} ({relative:0.####}%)")
+                    : string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} (relative difference not recorded)"),
+                ToleranceText = row.TolerancePercent is { } tolerance
+                    ? string.Create(CultureInfo.InvariantCulture, $"tolerance {tolerance:0.###}%")
+                    : "tolerance not recorded",
+                Severity = row.Informational ? "Informational" : row.Severity,
+                Informational = row.Informational
             }).ToArray()
         };
     }
+
+    private static string SourceAgreementStatusText(string status) => status switch
+    {
+        SourceAgreementStatuses.NoObservations => "No observations",
+        SourceAgreementStatuses.SingleSource => "Single source",
+        SourceAgreementStatuses.NoConcurrentObservations => "Not compared",
+        SourceAgreementStatuses.WithinTolerance => "Within tolerance",
+        SourceAgreementStatuses.DisagreementRecorded => "Disagreement recorded",
+        _ => "Unknown status"
+    };
 
     public DataQualitySymbolDrilldownPresentation BuildSymbolDrilldown(DataQualitySymbolPresentation symbol)
     {
@@ -274,9 +318,11 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
     private static string ReadEnumString(int value, IReadOnlyList<string> names, string fallback) =>
         value >= 0 && value < names.Count ? names[value] : fallback;
 
-    private static string FormatRelativeTime(DateTime time)
+    private static string FormatRelativeTime(DateTime time) => FormatRelativeTime(time, DateTime.UtcNow);
+
+    private static string FormatRelativeTime(DateTime time, DateTime now)
     {
-        var span = DateTime.UtcNow - time;
+        var span = now - time;
         return span.TotalSeconds < 60 ? "Just now"
             : span.TotalMinutes < 60 ? $"{(int)span.TotalMinutes} minutes ago"
             : span.TotalHours < 24 ? $"{(int)span.TotalHours} hours ago"

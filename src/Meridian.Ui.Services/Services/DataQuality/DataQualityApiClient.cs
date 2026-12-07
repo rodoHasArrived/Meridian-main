@@ -39,10 +39,22 @@ public sealed class DataQualityApiClient : DataQualityServiceBase, IDataQualityA
     public Task<QualityLatencyStatisticsResponse?> GetLatencyStatisticsAsync(CancellationToken ct = default)
         => GetAsync<QualityLatencyStatisticsResponse>(UiApiRoutes.QualityLatencyStatistics, ct);
 
-    public Task<QualityComparisonResponse?> GetProviderComparisonAsync(string symbol, CancellationToken ct = default)
-        => GetAsync<QualityComparisonResponse>(
-            UiApiRoutes.WithParam(UiApiRoutes.QualityComparison, "symbol", symbol),
+    public Task<SourceAgreementResponse?> GetSourceAgreementAsync(
+        string symbol,
+        DateOnly? utcDate = null,
+        string eventType = "Trade",
+        CancellationToken ct = default)
+    {
+        var query = $"eventType={Uri.EscapeDataString(eventType)}";
+        if (utcDate is { } date)
+        {
+            query += $"&date={date:yyyy-MM-dd}";
+        }
+
+        return GetAsync<SourceAgreementResponse>(
+            UiApiRoutes.WithQuery(UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", symbol), query),
             ct);
+    }
 
     public async Task<bool> AcknowledgeAnomalyAsync(string anomalyId, CancellationToken ct = default)
     {
