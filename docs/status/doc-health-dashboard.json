@@ -1,11 +1,11 @@
 {
-  "total_files": 1087,
+  "total_files": 1088,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:478f1f1e4a4229367f879d3c7000dda80b37ad36e58a97d8c4a893480dddc15b",
+  "signal_digest": "sha256:3d9ef2e9edb97e7e9a1e0c3fb435ed06245543e2d6dd1bf0815e6f50878fecfb",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3953,6 +3953,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-broker-order-terms.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

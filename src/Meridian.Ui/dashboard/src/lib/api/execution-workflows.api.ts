@@ -92,3 +92,21 @@ export function getExecutionAlertSettings(accountId: string, options: ApiRequest
 export function saveExecutionAlertSettings(settings: ExecutionAlertSettings) {
   return apiPostJson<void>("/api/execution/alert-settings", settings, { allowDevelopmentFallback: false });
 }
+
+/**
+ * What the routed gateway declares it accepts. A null flag means the gateway declared nothing
+ * about that term; it is neither "accepts" nor "does not accept".
+ */
+export interface ExecutionOrderTerms {
+  gatewayId: string; brokerName: string; mode: string;
+  basis: "BrokerageAdapterDeclaration" | "GatewayDeclaration" | string;
+  /** Terms order admission refuses on; empty when none is enforced. Short sales are never among them. */
+  termsEnforcedAtAdmission: string[];
+  orderTypes: string[]; timeInForce: string[];
+  supportsOrderModification: boolean;
+  supportsExtendedHours: boolean | null; supportsFractionalShares: boolean | null; supportsShortSelling: boolean | null;
+  assetClasses: string[]; markets: string[];
+}
+export function getExecutionOrderTerms(options: ApiRequestOptions = {}) {
+  return apiGetJson<ExecutionOrderTerms>("/api/execution/order-terms", { ...options, allowDevelopmentFallback: false });
+}

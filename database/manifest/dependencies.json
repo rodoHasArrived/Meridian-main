@@ -25240,6 +25240,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionApprovalQueueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionAuthorizationDto"
     },
     {
@@ -25247,6 +25253,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionEffectDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionHeldOrderDto"
     },
     {
       "kind": "contract-set-member",
@@ -25289,6 +25301,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyPositionAccountingEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceLineDto"
     },
     {
       "kind": "contract-set-member",
@@ -64659,8 +64695,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionApprovalQueueDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionHeldOrderDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionsDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionApprovalQueueDto"
     },
     {
       "kind": "contract-reference",
@@ -64691,6 +64739,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionOrderDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceLineDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceItemDto"
     },
     {
       "kind": "contract-reference",
@@ -77858,7 +77918,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "d7013e040a463f9276b022cbe54871759cc64e95ac2d0c3884b3d04eaeff897c",
+  "fingerprint": "dc22c24c06db4f8eb341d6ebf17426a8eee3bcbde399dc3d980a1652cc365c68",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -103149,6 +103209,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionApprovalQueueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionApprovalQueueDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionAuthorizationDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyInterventionAuthorizationDto"
@@ -103158,6 +103224,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionEffectDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyInterventionEffectDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionHeldOrderDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionHeldOrderDto"
     },
     {
       "classification": "dto",
@@ -103200,6 +103272,30 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyPositionAccountingEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyPositionAccountingEvidence"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRevisionAssessmentTokens"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceItemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRevisionEvidenceItemDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRevisionEvidenceLineDto"
     },
     {
       "classification": "dto",
@@ -114627,11 +114723,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4750,
-    "contract_set_memberships": 6361,
-    "edges": 12936,
+    "contract_references": 4754,
+    "contract_set_memberships": 6367,
+    "edges": 12946,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6387
+    "nodes": 6393
   }
 }
