@@ -307,6 +307,28 @@
                         <TextBlock Text="{Binding EvidenceText}" FontFamily="{DynamicResource MeridianDataFontFamily}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding RunText}" FontFamily="{DynamicResource MeridianDataFontFamily}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
                         <controls:PreparerDraftCheckPanel DataContext="{Binding DraftCheck}" />
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Retained runs" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="Refresh list" Command="{Binding RefreshRunsCommand}" Padding="12,4" />
+                        </Grid>
+                        <TextBlock Text="{Binding RetainedRunsStatusText}" Margin="0,4,0,0" TextWrapping="Wrap" Opacity="0.8" AutomationProperties.Name="Retained runs status" />
+                        <DataGrid ItemsSource="{Binding RetainedRuns}" SelectedItem="{Binding SelectedRetainedRun, Mode=TwoWay}" SelectionMode="Single" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="220" Margin="0,4,0,0" AutomationProperties.Name="Retained cash-flow runs">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Retained" Binding="{Binding Retained}" />
+                                <DataGridTextColumn Header="Request" Binding="{Binding Request}" />
+                                <DataGridTextColumn Header="Events" Binding="{Binding Events}" />
+                                <DataGridTextColumn Header="Net cash" Binding="{Binding NetCash}" />
+                                <DataGridTextColumn Header="Output hash" Binding="{Binding OutputHash}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button Content="Open selected run" Command="{Binding OpenSelectedRunCommand}" Padding="12,6" Margin="0,0,8,0" />
+                            <Button Content="Compare open run with selected" Command="{Binding CompareSelectedRunCommand}" Padding="12,6" />
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                             <StackPanel Width="320" Margin="0,0,8,0">
                                 <TextBlock Text="Retained run identity" Opacity="0.8" />
