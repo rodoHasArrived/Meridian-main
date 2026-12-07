@@ -1,7 +1,7 @@
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
-using Meridian.Ui.Shared.Services.SetupAssistant;
+using Meridian.Application.Setup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 

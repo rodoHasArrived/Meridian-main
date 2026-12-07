@@ -1,7 +1,7 @@
 using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Workstation;
 
-namespace Meridian.Ui.Shared.Services.SetupAssistant;
+namespace Meridian.Application.Setup;
 
 /// <summary>Result of one host lifecycle readiness check, as reported by <c>/ready</c>.</summary>
 public sealed record SetupLifecycleCheckEvidence(LifecycleCheckStatus Status, string Message);
