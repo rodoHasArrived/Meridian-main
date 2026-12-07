@@ -290,15 +290,16 @@ account's identifiers rather than the evidence.
 The reconciliation break queue (cases, casework receipts, audit evidence, bulk results and
 close-scope checkpoints) has two interchangeable stores with the same casework behavior:
 
-- **PostgreSQL** when `MERIDIAN_RECONCILIATION_CONNECTION_STRING` is set, or else when the ledger
-  connection string `MERIDIAN_LEDGER_CONNECTION_STRING` is set. Tables live in the
+- **PostgreSQL** only when `MERIDIAN_RECONCILIATION_CONNECTION_STRING` is set. The ledger
+  connection string is not a fallback, because switching stores starts an empty queue (see below)
+  and must be deliberate. Tables live in the
   `reconciliation_casework` schema (override with `MERIDIAN_RECONCILIATION_SCHEMA`) and are created
   on first use by the `reconciliation-casework` migration set. Each case is one row with a version,
   so several hosts can work on different cases at the same time. A decision made against a version
   another host already changed is refused with the usual concurrency conflict, and the operator
   reloads the case. Audit evidence is append-only: the database rejects updates and deletes.
-- **File** (`<DataRoot>/workstation/reconciliation-break-queue.json`) when neither connection
-  string is set, in production as well. That file is the queue's existing book of record, so a host
+- **File** (`<DataRoot>/workstation/reconciliation-break-queue.json`) when that setting is not
+  set, in production as well. That file is the queue's existing book of record, so a host
   without PostgreSQL keeps it. Hosts that share one file serialize every mutation.
 
 Selecting PostgreSQL does not import an existing file queue. Finish or export open casework first,

@@ -323,6 +323,16 @@ merges financing and settlements into fill replay, preserving paid charges when 
 rebuild the projection. This endpoint serves single-account paper sessions; account-level charge
 allocation to promoted strategy runs requires a retained run allocation and is not inferred.
 
+Stock splits and reverse splits are session records too (`splits.jsonl`, one
+`PaperSessionSplitRecord` per account, symbol and corporate action). `RecordSplitAsync` persists the
+record before applying it and rebuilds the book by replay, so a split applies once, survives
+restart, and lands at its ex-date among the fills (lot quantities scale by the ratio; total cost is
+unchanged; no cash moves). A different ratio for the same action fails closed. A session with a
+durable journal refuses a split once fills of that symbol on or after the ex-date are posted,
+since posted effects cannot be rewritten. `PaperStockSplitService` (Ui.Shared, opt-in through
+`PaperTrading:StockSplits:Enabled`) applies due Security Master splits to open paper equity
+positions; other action types are not applied. Focused coverage: `PaperStockSplitTests`.
+
 The financing writer owns one immutable posting context. After an explicit period rollover,
 the catalog preserves historical bindings and permits new sessions in the current context.
 Historical sessions are read-only: fills, order updates, settlements, financing and close cannot

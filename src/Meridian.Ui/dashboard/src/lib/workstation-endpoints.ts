@@ -3,14 +3,6 @@ export type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTria
 import { UI_API_ROUTES } from "./ui-api-routes.generated";
 import { queryString } from "./endpoint-query-string";
 
-// The period-adjustment routes (LedgerEndpoints.CloseSnapshots.cs) have no UiApiRoutes constant yet.
-// Once `LedgerPeriodAdjustmentPrepare` / `LedgerPeriodAdjustmentScheduleMarkReversal` are added to
-// UiApiRoutes.cs and the TS routes regenerated, replace this object with `UI_API_ROUTES`.
-const LEDGER_PERIOD_ADJUSTMENT_ROUTES = {
-  LedgerPeriodAdjustmentPrepare: "/api/ledger/period-adjustments/prepare",
-  LedgerPeriodAdjustmentScheduleMarkReversal: "/api/ledger/period-adjustments/schedule-mark-reversal"
-} as const;
-
 export const WORKSTATION_API_ENDPOINTS = {
   systemStatus: UI_API_ROUTES.Status,
   demoMode: UI_API_ROUTES.DemoMode,
@@ -76,8 +68,8 @@ export const WORKSTATION_API_ENDPOINTS = {
   closeManagementEvidenceReview: UI_API_ROUTES.LedgerCloseManagementEvidenceReview,
   closeManagementPeriodLock: UI_API_ROUTES.LedgerCloseManagementPeriodLock,
   closeManagementPeriodReopen: UI_API_ROUTES.LedgerCloseManagementPeriodReopen,
-  periodAdjustmentPrepare: LEDGER_PERIOD_ADJUSTMENT_ROUTES.LedgerPeriodAdjustmentPrepare,
-  periodAdjustmentScheduleMarkReversal: LEDGER_PERIOD_ADJUSTMENT_ROUTES.LedgerPeriodAdjustmentScheduleMarkReversal,
+  periodAdjustmentPrepare: UI_API_ROUTES.LedgerPeriodAdjustmentPrepare,
+  periodAdjustmentScheduleMarkReversal: UI_API_ROUTES.LedgerPeriodAdjustmentScheduleMarkReversal,
   manualJournalEntryWorkbench: UI_API_ROUTES.LedgerManualJournalEntryWorkbench,
   privateCapitalActivity: UI_API_ROUTES.LedgerPrivateCapitalActivity,
   privateCapitalFundEventRecord: UI_API_ROUTES.LedgerPrivateCapitalFundEventRecord,

@@ -32,6 +32,24 @@ try its next provider. The immutable price reference retains these facts through
 journal metadata and retry fingerprints. Research-bar adjustment settings remain independent.
 Focused coverage: `AccountingCloseMarkPriceSourceTests`, `AlpacaAccountingClosePriceTests`.
 
+The workstation and desktop close compose `CrossCheckedMarkPriceSource` around that source. It
+reads the same session's raw close from an independent real provider (a different provider and
+feed, never a simulated one) and grades the mark: `High` when the two agree within
+`CrossProviderTolerancePolicy.DefaultBackfillCloseTolerancePercent`, `Low` (so the freshness
+policy blocks it) when they disagree, and `Medium` when no second source answers. The verdict is
+appended to the evidence reference after `&crossCheck=`; `ValuationMarkCorrectionService` compares
+references with that suffix stripped. Focused coverage: `CrossCheckedMarkPriceSourceTests`.
+
+`CorporateActionLotPlanProposer` generates an unreviewed lot successor plan for an accepted split,
+reverse split, stock merger or spin-off case (states `TermsConfirmed`, `AllocationPending`,
+`AccountingReview`) from the book's open canonical lots the day before the ex-date, and attaches it
+as `LotPlanProposal` case evidence keyed by the plan's SHA-256. Spin-off allocations, fractional
+units and missing successor securities are left blank and listed as issues. It never drafts,
+approves or posts; the reviewer still prepares the reviewed successor instruction for
+`CanonicalLotCorporateActionService`. Exposed as `POST
+/api/security-master/corporate-actions/cases/{caseId}/lot-plan-proposal`. Focused coverage:
+`CorporateActionLotPlanProposerTests`.
+
 Cross-source backfill reconciliation resolves a complete, bounded exchange-session calendar before
 judging provider agreement. Missing leading, interior or trailing sessions block closure even when
 every provider omits the same date. Results retain the calendar identity, range and expected sessions;

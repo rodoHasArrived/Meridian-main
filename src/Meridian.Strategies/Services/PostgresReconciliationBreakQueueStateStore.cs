@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Workstation;
+using static Meridian.Contracts.Text.TextPrimitives;
 using Meridian.Storage.Migrations;
 using Npgsql;
 using NpgsqlTypes;
@@ -427,8 +428,8 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
         command.Parameters.AddWithValue("key", NormalizeKey(auditEvent.EventId));
         command.Parameters.AddWithValue("event_id", auditEvent.EventId);
         command.Parameters.AddWithValue("break_id", auditEvent.BreakId);
-        command.Parameters.AddWithValue("tenant", (object?)NullIfBlank(auditEvent.TenantId) ?? DBNull.Value);
-        command.Parameters.AddWithValue("company", (object?)NullIfBlank(auditEvent.CompanyId) ?? DBNull.Value);
+        command.Parameters.AddWithValue("tenant", (object?)NormalizeOptional(auditEvent.TenantId) ?? DBNull.Value);
+        command.Parameters.AddWithValue("company", (object?)NormalizeOptional(auditEvent.CompanyId) ?? DBNull.Value);
         command.Parameters.AddWithValue("event_type", auditEvent.EventType);
         command.Parameters.AddWithValue("occurred_at", auditEvent.OccurredAt.ToUniversalTime());
         command.Parameters.AddWithValue("payload", NpgsqlDbType.Json, JsonSerializer.Serialize(auditEvent, _json));
@@ -491,8 +492,8 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
 
     private void BindItem(NpgsqlBatchCommand command, ReconciliationBreakQueueItem item)
     {
-        var tenant = NullIfBlank(item.TenantId);
-        var company = NullIfBlank(item.CompanyId);
+        var tenant = NormalizeOptional(item.TenantId);
+        var company = NormalizeOptional(item.CompanyId);
         command.Parameters.AddWithValue("key", BreakKey(item.BreakId));
         command.Parameters.AddWithValue("break_id", item.BreakId);
         command.Parameters.AddWithValue("tenant", (object?)tenant ?? DBNull.Value);
@@ -757,8 +758,6 @@ internal sealed partial class PostgresReconciliationBreakQueueStateStore : IReco
     internal static string NormalizeKey(string value) => value.ToUpperInvariant();
 
     internal static string BreakKey(string breakId) => NormalizeKey(breakId);
-
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     [GeneratedRegex("^[a-z_][a-z0-9_]{0,62}$")]
     private static partial Regex SchemaPattern();

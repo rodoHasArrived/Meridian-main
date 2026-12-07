@@ -9,10 +9,11 @@ namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
 /// Selects the reconciliation break queue's persistence. With
-/// <c>MERIDIAN_RECONCILIATION_CONNECTION_STRING</c> (or, failing that, the ledger connection string)
-/// the queue uses PostgreSQL per-break rows, which several hosts can work on at once. Without one it
-/// keeps the file store under the workstation data directory, in production as well: the file store
-/// is the queue's existing book of record, so leaving it in place does not weaken any guard.
+/// <c>MERIDIAN_RECONCILIATION_CONNECTION_STRING</c> the queue uses PostgreSQL per-break rows, which
+/// several hosts can work on at once. Without it the queue keeps the file store under the workstation
+/// data directory, in production as well: the file store is the queue's existing book of record. The
+/// ledger connection string is deliberately not a fallback: existing file casework is not imported,
+/// so switching stores must be an explicit operator decision rather than a side effect.
 /// </summary>
 public static class ReconciliationBreakQueueServiceCollectionExtensions
 {
@@ -27,8 +28,7 @@ public static class ReconciliationBreakQueueServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(resolveDataDirectory);
 
-        var connectionString = configuration[ConnectionStringSetting]
-            ?? configuration.GetConnectionString("MERIDIAN_LEDGER_CONNECTION_STRING");
+        var connectionString = configuration[ConnectionStringSetting];
         if (!string.IsNullOrWhiteSpace(connectionString))
         {
             var options = new ReconciliationBreakQueueStoreOptions
