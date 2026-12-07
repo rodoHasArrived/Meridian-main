@@ -503,6 +503,8 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchPendingRevisions = "/api/security-master/workbench/revisions";
     public const string SecurityMasterImport = "/api/security-master/import";
     public const string SecurityMasterImportPlan = "/api/security-master/import/plan";
+    public const string SecurityMasterExchangePackage = "/api/security-master/exchange/package";
+    public const string SecurityMasterExchangeReconcile = "/api/security-master/exchange/reconcile";
     public const string SecurityMasterIngestStatus = "/api/security-master/ingest/status";
     public const string SecurityMasterEdgarIngest = "/api/security-master/ingest/edgar";
 
@@ -523,6 +525,11 @@ public static class UiApiRoutes
     public const string SecurityMasterCashFlowSource = "/api/security-master/{securityId:guid}/cashflow-source";
     public const string SecurityMasterCashFlowProjections = "/api/security-master/{securityId:guid}/cashflow-projections";
     public const string SecurityMasterCashFlowProjectionPreview = "/api/security-master/{securityId:guid}/cashflow-projections/preview";
+    // Financial arrangement builder: hypothetical, template-bounded contracts calculated by the shared engine (never persisted or posted)
+    public const string FinancialArrangementTemplates = "/api/financial-arrangements/templates";
+    public const string FinancialArrangementPreview = "/api/financial-arrangements/preview";
+    public const string FinancialArrangementComparison = "/api/financial-arrangements/compare";
+    public const string FinancialArrangementAmendmentPreview = "/api/financial-arrangements/amendments/preview";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
     public const string SecurityMasterCashFlowProjectionRunCompare = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -1019,6 +1026,10 @@ public static class UiApiRoutes
     public const string ReconciliationStatementFetchSchedules = "/api/workstation/reconciliation/statement-fetch-schedules";
     public const string ReconciliationStatementFetchScheduleById = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}";
     public const string ReconciliationStatementFetchScheduleRun = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}/run";
+    public const string ReconciliationToleranceProfiles = "/api/reconciliation/tolerance-profiles";
+    public const string ReconciliationToleranceProfileById = "/api/reconciliation/tolerance-profiles/{profileId}";
+    public const string ReconciliationToleranceProfileVersion = "/api/reconciliation/tolerance-profiles/{profileId}/versions/{version:int}";
+    public const string ReconciliationToleranceProfilePreview = "/api/reconciliation/tolerance-profiles/{profileId}/preview";
     public const string ReconciliationMarginControl = "/api/workstation/reconciliation/margin-control";
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";

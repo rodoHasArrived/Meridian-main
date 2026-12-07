@@ -118,7 +118,12 @@ public sealed class SecurityMasterImportPlanner
             }
             else if (extension == "json")
             {
-                requests = (JsonSerializer.Deserialize(fileContent, SecurityMasterJsonContext.Default.ListCreateSecurityRequest) ?? [])
+                if (!SecurityMasterExchangePackageReader.TryReadImportRequests(fileContent, out var parsed, out var packageErrors))
+                {
+                    return new SecurityMasterImportPlan([], packageErrors);
+                }
+
+                requests = parsed
                     .Select(request => SecurityMasterImportService.StampImportAuthority(request, actor, now))
                     .ToList();
             }

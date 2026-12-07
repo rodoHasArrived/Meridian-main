@@ -5,11 +5,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
-  push:
-    branches:
-      - main
+  # Main is analyzed daily rather than on every merge. With dozens of merges a day, each
+  # push started an analysis that the next push cancelled, holding shared runners for no
+  # result. The daily main analysis is the baseline pull request alerts are compared with.
   schedule:
-    - cron: "34 9 * * 2"
+    - cron: "34 9 * * *"
   workflow_dispatch:
 
 permissions:
@@ -39,8 +39,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # No-build extraction reads the sources directly. A traced Release build took
+          # 12-19 of this job's ~31 minutes and held a runner the whole time.
           - language: csharp
-            build-mode: manual
+            build-mode: none
           - language: javascript-typescript
             build-mode: none
 
@@ -48,7 +50,7 @@ jobs:
       # A pull request whose changes cannot affect this language's analysis (documentation,
       # dashboard-only changes for C#, .NET-only changes for JavaScript/TypeScript) keeps the
       # required "Analyze <language>" check green but skips the ~20 minute build and analysis.
-      # Unknown paths and empty diffs analyze. Main pushes, merge groups, schedules, manual
+      # Unknown paths and empty diffs analyze. Merge groups, schedules, manual
       # runs and reusable release callers always analyze. The skip is step-level because a
       # skipped matrix job reports an unexpanded name and leaves required checks pending.
       - name: Check out PR history for change detection
@@ -106,9 +108,8 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Restore runs before init: it produces no compiler invocations for CodeQL to
-      # observe, so keeping it outside the traced window avoids tracing overhead.
-      # Deliberately uncached: measured cold at 9s (run #7092), while caching
+      # Restore before init so no-build extraction resolves package references from the
+      # local NuGet cache instead of guessing them. Deliberately uncached: measured cold at 9s (run #7092), while caching
       # ~/.nuget/packages cost 21s to restore plus 24s to save (run #7091).
       - name: Restore C# solution
         if: steps.changes.outputs.analyze == 'true' && matrix.language == 'csharp'
@@ -121,13 +122,6 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           config-file: .github/codeql/codeql-config.yml
-
-      # RunAnalyzers=false skips Roslyn diagnostic analyzers, which this job never
-      # consumes; source generators still run, so CodeQL extracts the same
-      # compilations. The build-warning gate stays in Meridian CI (ci.yml).
-      - name: Build C# solution
-        if: steps.changes.outputs.analyze == 'true' && matrix.language == 'csharp'
-        run: dotnet build Meridian.WebWorkstation.slnf -c Release --no-restore /p:EnableWindowsTargeting=true /p:UseAppHost=false /p:RunAnalyzers=false
 
       - name: Perform CodeQL analysis
         if: steps.changes.outputs.analyze == 'true'
