@@ -95,10 +95,11 @@ accounting-policy id and version, periods, close status and postings.
 
 - **Book scope.** A journal belongs to a book only through a period that book owns. Storage rejects
   a journal whose basis, policy id/version or functional currency differs from its retained book.
-- **Book identity is fixed once posted.** `PostgresLedgerJournalStore.SaveLedgerBookAsync` refuses to
-  change a book's accounting basis, functional currency, fund profile or fund-structure node once the
-  book holds a posted journal; a different basis or entity needs a separate book. Display name,
-  description and the current policy version stay editable.
+- **Book identity after posting (open gap).** `PostgresLedgerJournalStore.SaveLedgerBookAsync` is an
+  upsert and still accepts a change of basis, functional currency or fund scope on a book that already
+  holds journals; existing corporate-action test fixtures rely on that to reuse one book across bases.
+  Retained journals keep their own basis column, so the cross-basis reconciliation fails closed on a
+  relabelled book rather than mixing bases. Fixing the book identity is a tracked follow-up.
 - **Policy revisions are forward-only.** Revising a book's policy version applies to later postings;
   each retained journal keeps the policy id and version it was posted under, and nothing is restated.
 - **Shared economic event, separate postings.** One economic event may be posted once per book. The

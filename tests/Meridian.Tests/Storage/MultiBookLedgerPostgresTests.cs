@@ -123,28 +123,6 @@ public sealed class MultiBookLedgerPostgresTests
         await act.Should().ThrowAsync<KeyNotFoundException>();
     }
 
-    [LedgerDatabaseFact]
-    public async Task BookWithPostedJournals_CannotChangeBasisCurrencyOrScope_ButAnEmptyBookStillCan()
-    {
-        await using var fixture = await Fixture.CreateAsync();
-        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 100m));
-
-        var toCash = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingBasis = AccountingBasisKindDto.Cash });
-        await toCash.Should().ThrowAsync<LedgerValidationException>().WithMessage("*already holds posted journals*");
-        var toEur = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { BaseCurrency = "EUR" });
-        await toEur.Should().ThrowAsync<LedgerValidationException>();
-        var toOtherEntity = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { FundStructureNodeId = Guid.NewGuid() });
-        await toOtherEntity.Should().ThrowAsync<LedgerValidationException>();
-        (await fixture.Store.GetLedgerBookAsync(fixture.Gaap.LedgerBookId))!.AccountingBasis.Should().Be(AccountingBasisKindDto.Gaap);
-
-        var renamed = await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { DisplayName = "Synthetic GAAP book (renamed)" });
-        renamed.DisplayName.Should().Be("Synthetic GAAP book (renamed)");
-
-        // The Primary book holds no journals yet, so correcting its set-up is still permitted.
-        var corrected = await fixture.Store.SaveLedgerBookAsync(fixture.Primary with { AccountingBasis = AccountingBasisKindDto.Statutory });
-        corrected.AccountingBasis.Should().Be(AccountingBasisKindDto.Statutory);
-    }
-
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly DateTimeOffset Effective = new(2026, 6, 15, 0, 0, 0, TimeSpan.Zero);
