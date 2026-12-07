@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-06
+**Reviewed:** 2026-12-07
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -47,6 +47,22 @@ branch. See the [2026-12-06 review](repository-quality-review-2026-12-06.md).
 | `Websocket.Client` | No type from the package is used; streaming adapters use `System.Net.WebSockets`. | Package reference and central version removed. |
 | `src/Meridian.Ui.Services/Services/ErrorMessages.cs`, unused WPF workstation base view models, controls and converters | No references found, but they are public symbols or need a Windows build to prove. | Retain until a Windows-validated change removes them. |
 | `Microsoft.Extensions.ObjectPool` in `Meridian.Infrastructure` | No use in code; its central version is asserted by `tests/scripts/test_central_package_versions.py`. | Retain until the pin's intent is confirmed. |
+
+### 2026-12-07 pass: candidates only, nothing removed
+
+Found by reference search across `src`, `tests`, docs, XAML and configuration. Nothing was built
+without them. See the [2026-12-07 review](repository-quality-review-2026-12-07.md).
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `Polly.Extensions`, `prometheus-net.AspNetCore`, `OpenTelemetry.Exporter.Prometheus.AspNetCore`, `Serilog.Settings.Configuration` | No type or extension method from any of them is used. | Candidate. Remove references and central versions together, then build every project. |
+| `Microsoft.Extensions.ObjectPool` in `Meridian.Infrastructure` | No use in code. `prometheus-net` depends on the package, and the central version pins that transitive copy. | Remove the project reference; keep the central version. |
+| `StartupRequest`, `WizardSummary`, `StatusSnapshot`, `FSharpInteropJsonContext`, `ScoreExplanationProjection`, `PositionExtensions`, `CompositeMarketDataStore`, `ContractVerificationExtensions` | Zero references outside the declaring file; no attribute-based discovery. | Candidate. All but one are public, so the coverage report counts change. |
+| `ServiceRegistry`, `ISymbolStateStore<T>` and its implementations | Zero references, but both carry `[ImplementsAdr("ADR-001", ...)]`. | Retain until ADR-001's implementation list is checked. |
+| `CashSyncOrchestrationService` | Registered in `WorkstationServiceCollectionExtensions`, never resolved; used by one test file. | Candidate, with its test and registration line. |
+| `CashOperationsOrchestratorService` and `Contracts/Workstation/CashOperationsDtos.cs` | Used only by one test file. Eight of its DTO names collide with records in the service above. | Retain until reviewed: removal deletes 16 public `Meridian.Contracts` types. |
+| `LeanApiModels.cs`, `AccountManagementOptions`, `IProviderModuleSettingsSchema`, `FinnhubConstants` | No consumer found. Public wire, options or provider contracts; `LayerBoundaryTests` asserts `FinnhubConstants` exists. | Retain. |
+| `config/score-reason-registry.json`, `build/scripts/duplication-audit.ps1`, the `Sharpino` package | Referenced by one document each, or by nothing; `Sharpino` is described as staged for migration work. | Owner decision. |
 
 No `#if false`, `#if LEGACY_*`, `#if DEPRECATED_*`, `TODO remove`, `FIXME remove`,
 `HACK remove`, or `NotImplementedException` candidates were found under `src/**` in this pass.

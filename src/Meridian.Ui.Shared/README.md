@@ -2313,7 +2313,7 @@ envelope, including fund, entity, sleeve, strategy, investor, capital account, a
 instrument, tax lot, cost center, counterparty, organization, portfolio, book, customer, vendor,
 project, and external-GL fields, so report consumers can load ledger facts without reconstructing
 dimensions from account names or route scope.
-Governed report-package access stays server-owned. `SecureReportingDistributionApplicationService`
+Governed report-package access stays server-owned. `ReportingSecureDistributionApplicationService`
 binds every delivery or access grant to one released run/package, immutable tenant and access-policy
 scope, audience, artifacts, and retained-byte hashes. The authenticated operator artifact route and
 the secure portal verify release authority and exact bytes before returning PDF/XLSX/CSV content.
@@ -3146,7 +3146,7 @@ Run comparison endpoints consume contract-owned compare and diff payloads from
 `Meridian.Contracts.Workstation`; keep request/result schema additions in contracts and let this
 layer focus on endpoint validation, dependency resolution, and service orchestration.
 The host-composed W6 path is the Covered Call endpoint and `CoveredCallBacktestService`, registered
-by `AddWorkstationServices`, into the shared `IStrategyRepository`. `CoveredCallRunProjection`
+by `AddWorkstationSharedServices`, into the shared `IStrategyRepository`. `CoveredCallRunProjection`
 requires operator acceptance text as a requirement, while the service requires a bounded, strict
 `evidence://evidence-vault/{vaultId}` reference whose manifest resolves through the scoped
 `IEvidenceArtifactStore` before queueing the native run. The service records the exact
@@ -3500,7 +3500,7 @@ retained source-backed snapshots. It also emits the freshness policy evidence us
 view, including source age and the live/stale threshold seconds. Browser auto-refresh should call
 the shared portfolio refresh route and then render these emitted fields; freshness classification
 remains owned by this service.
-`SecureReportingDistributionApplicationService` is the authoritative delivery boundary. Durable
+`ReportingSecureDistributionApplicationService` is the authoritative delivery boundary. Durable
 PostgreSQL grant and delivery stores retain immutable package identity, recipient scope, transport,
 idempotency key, retry/lease state, exact payload hashes, and append-only sent, delivered, failed,
 and provider receipt evidence. Queueing and dispatch both re-verify the governed `Released` receipt

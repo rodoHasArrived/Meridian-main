@@ -22,6 +22,7 @@ public sealed class TwelveDataParsingTests
 {
     private static readonly string TwelveDataOkResponse = """
         {
+          "meta": { "symbol": "AAPL", "interval": "1day", "currency": "USD" },
           "status": "ok",
           "values": [
             { "datetime": "2024-01-03", "open": "185.00", "high": "187.50", "low": "184.20", "close": "186.80", "volume": "75000000" },
@@ -395,6 +396,7 @@ public sealed class NasdaqDataLinkParsingTests
           "dataset": {
             "dataset_code": "AAPL",
             "database_code": "WIKI",
+            "frequency": "daily",
             "column_names": ["Date","Open","High","Low","Close","Volume","Ex-Dividend","Split Ratio","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
             "data": []
           }

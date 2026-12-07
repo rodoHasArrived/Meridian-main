@@ -424,6 +424,114 @@ public sealed partial class IBBrokerageGatewayTests
     }
 
     [Fact]
+    public async Task PortfolioSnapshot_FullAccountSummary_CarriesAccountEvidenceAndLeavesUnreportedPermissionsNull()
+    {
+        var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var client = new FakeIbBrokerageClient
+        {
+            OnRequestNextValidId = c => c.RaiseNextValidId(9001),
+            OnRequestAccountSummary = (c, id) =>
+            {
+                foreach (var (tag, value) in new[]
+                {
+                    ("NetLiquidation", "250000"), ("TotalCashValue", "-12500.50"), ("SettledCash", "-12500.50"),
+                    ("BuyingPower", "400000"), ("InitMarginReq", "75000"), ("MaintMarginReq", "60000"), ("ExcessLiquidity", "190000"), ("SMA", "31000")
+                })
+                    c.RaiseAccountSummary(new IBAccountSummaryUpdate(id, "U100", tag, value, "USD", now));
+                c.RaiseAccountSummaryCompleted(id);
+            },
+            OnRequestPositions = c => c.RaisePositionsCompleted()
+        };
+        await using var sut = CreateSut(client, paper: false);
+        await sut.ConnectAsync();
+
+        var portfolio = await ((IBrokeragePortfolioSync)sut).GetPortfolioSnapshotAsync("U100");
+
+        var account = portfolio.AccountSnapshot!;
+        account.AccountId.Should().Be("U100");
+        account.AsOf.Should().Be(now);
+        account.Currency.Should().Be("USD");
+        account.MarginRegime.Should().Be(BrokerageMarginRegime.Unknown, "the account summary carries no margin type");
+        account.Status.Should().BeEmpty("paper or live is this gateway's setting, not the broker's statement");
+        account.Cash.Should().Be(-12500.50m);
+        account.Equity.Should().Be(250000m);
+        account.BuyingPower.Should().Be(400000m);
+        account.SettledCash.Should().Be(-12500.50m);
+        account.InitialMargin.Should().Be(75000m);
+        account.MaintenanceMargin.Should().Be(60000m);
+        account.ExcessLiquidity.Should().Be(190000m);
+        account.SpecialMemorandumAccount.Should().Be(31000m);
+        account.MarginLoan.Should().Be(12500.50m, "a debit cash balance is the amount borrowed");
+        // The account summary carries none of these; absent is not "no".
+        account.TradingBlocked.Should().BeNull();
+        account.ShortingEnabled.Should().BeNull();
+        account.OptionsApprovedLevel.Should().BeNull();
+        account.OptionsTradingLevel.Should().BeNull();
+        account.SourceAttributes!["blocksReported"].Should().Be("false");
+        portfolio.Balance.MarginBalance.Should().Be(0m, "the legacy balance shape is unchanged for this gateway");
+        portfolio.IsComplete.Should().BeFalse();
+        portfolio.CompletenessIssues.Should().Equal("Interactive Brokers does not certify this read as a complete portfolio.");
+    }
+
+    [Fact]
+    public async Task PortfolioSnapshot_SummaryWithoutCashOrBuyingPower_NamesThemAndWithholdsAccountEvidence()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var client = new FakeIbBrokerageClient
+        {
+            OnRequestNextValidId = c => c.RaiseNextValidId(9001),
+            OnRequestAccountSummary = (c, id) =>
+            {
+                c.RaiseAccountSummary(new IBAccountSummaryUpdate(id, "U100", "NetLiquidation", "250000", "USD", now));
+                c.RaiseAccountSummaryCompleted(id);
+            },
+            OnRequestPositions = c =>
+            {
+                c.RaisePosition(new IBPositionUpdate("U100", "IEF", "BOND", 5m, 99.5d, "USD", "SMART", null, now));
+                c.RaisePositionsCompleted();
+            }
+        };
+        await using var sut = CreateSut(client);
+        await sut.ConnectAsync();
+
+        var portfolio = await ((IBrokeragePortfolioSync)sut).GetPortfolioSnapshotAsync("U100");
+
+        portfolio.AccountSnapshot.Should().BeNull("an account snapshot cannot say that cash or buying power is unknown");
+        portfolio.IsComplete.Should().BeFalse();
+        portfolio.CompletenessIssues.Should().Equal(
+            "Broker cash (TotalCashValue) was not reported; the cash figure is a placeholder, not a balance.",
+            "Broker buying power was not reported; the buying-power figure is a placeholder, not a balance.",
+            "Positions are valued at average cost; Interactive Brokers position callbacks carry no market price.");
+        portfolio.Balance.Equity.Should().Be(250000m);
+        portfolio.Balance.MarginBalance.Should().Be(0m);
+    }
+
+    // One net cash figure in base currency: a net credit can hide a debit in another currency.
+    [Fact]
+    public async Task PortfolioSnapshot_NetCreditCash_DoesNotClaimThereIsNoLoan()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var client = new FakeIbBrokerageClient
+        {
+            OnRequestNextValidId = c => c.RaiseNextValidId(9001),
+            OnRequestAccountSummary = (c, id) =>
+            {
+                foreach (var (tag, value) in new[] { ("NetLiquidation", "250000"), ("TotalCashValue", "40000"), ("BuyingPower", "400000") })
+                    c.RaiseAccountSummary(new IBAccountSummaryUpdate(id, "U100", tag, value, "USD", now));
+                c.RaiseAccountSummaryCompleted(id);
+            },
+            OnRequestPositions = c => c.RaisePositionsCompleted()
+        };
+        await using var sut = CreateSut(client);
+        await sut.ConnectAsync();
+
+        var portfolio = await ((IBrokeragePortfolioSync)sut).GetPortfolioSnapshotAsync("U100");
+
+        portfolio.AccountSnapshot!.Cash.Should().Be(40000m);
+        portfolio.AccountSnapshot.MarginLoan.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ReadSideSync_MapsAccountPortfolioAndSessionExecutionEvidence()
     {
         var now = DateTimeOffset.UtcNow;
