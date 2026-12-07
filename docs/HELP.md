@@ -63,6 +63,7 @@ dotnet run --project src/Meridian/Meridian.csproj -- --show-config
 dotnet run --project src/Meridian/Meridian.csproj -- --check-config
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-config
 dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
+dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --instrument-type Bond --capability historical
 dotnet run --project src/Meridian/Meridian.csproj -- --recommend-providers
 ```
 

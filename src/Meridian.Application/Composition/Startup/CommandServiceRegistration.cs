@@ -102,6 +102,7 @@ internal static class CommandServiceRegistration
             FileStatementToleranceProfileProvider.Load(dataRoot)));
 
         services.AddSingleton<ICliCommand, HelpCommand>();
+        services.AddSingleton<ICliCommand, ProviderCapabilitiesCommand>();
         services.AddSingleton<ICliCommand>(sp => new ConfigCommands(
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));

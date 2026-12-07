@@ -342,6 +342,7 @@ FIRST-TIME SETUP:
     --quickstart            Auto-detect, validate, and configure (fastest)
     --wizard                Interactive configuration wizard (step-by-step)
     --auto-config           Auto-configure from environment variables
+    --provider-capabilities Provider capabilities by instrument type, with credential presence
     --detect-providers      Show available providers and their status
     --generate-config       Generate a config template
     --generate-config-schema Generate JSON Schema for appsettings.json
@@ -460,45 +461,55 @@ EXAMPLES:
 ");
     }
 
-    private static void ShowProvidersHelp()
+    private static void ShowProvidersHelp() => Console.Write(BuildProvidersHelp());
+
+    /// <summary>
+    /// Provider help is generated from the provider capability catalog so it lists exactly the
+    /// families and surfaces this build implements, instead of a hand-maintained copy.
+    /// </summary>
+    internal static string BuildProvidersHelp()
     {
-        Console.WriteLine(@"
-DATA PROVIDERS
-══════════════
+        var report = ProviderRouting.ProviderCapabilityReportBuilder.Build(static _ => null);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine();
+        sb.AppendLine("DATA PROVIDERS");
+        sb.AppendLine("══════════════");
+        sb.AppendLine();
+        sb.AppendLine("Provider families implemented in this build, by capability.");
 
-Streaming (real-time) and historical data providers.
+        foreach (var surface in Enum.GetValues<ProviderRouting.ProviderCapabilitySurface>())
+        {
+            var providers = report.Providers
+                .Where(provider => provider.Surfaces.Any(item => item.Surface == surface))
+                .ToArray();
+            if (providers.Length == 0)
+                continue;
 
-STREAMING PROVIDERS:
-    alpaca          WebSocket streaming, trades + quotes
-    polygon         WebSocket streaming, trades + quotes + depth
-    ib              Interactive Brokers TWS/Gateway, full L2
-    nyse            NYSE hybrid streaming + historical
+            sb.AppendLine();
+            sb.AppendLine($"{ProviderCapabilitiesCommand.FormatSurface(surface).ToUpperInvariant()}:");
+            foreach (var provider in providers)
+            {
+                var types = provider.Surfaces.First(item => item.Surface == surface).InstrumentTypes;
+                var credentials = provider.Credentials.Any(credential => credential.RequiredFor.Contains(surface))
+                    ? "API credentials"
+                    : "no API key";
+                sb.AppendLine($"    {provider.ProviderId,-14}  {provider.DisplayName} ({credentials}): {string.Join(", ", types)}");
+            }
+        }
 
-HISTORICAL (BACKFILL) PROVIDERS:
-    stooq           Free daily bars, no API key needed
-    yahoo           Free daily + intraday bars (1m, 5m, 15m, 30m, 1h, 4h synthetic)
-    tiingo          Free tier: 500 req/hour
-    finnhub         Free tier: 60 req/min
-    alphavantage    Free tier: 5 req/min
-    alpaca          200 req/min (account required)
-    polygon         Varies by plan
-    nasdaq          Nasdaq Data Link
-    ib              IB historical data (pacing rules)
-
-SYMBOL SEARCH PROVIDERS:
-    alpaca          US equities + crypto
-    finnhub         US + international exchanges
-    polygon         US equities
-    openfigi        Global identifier mapping
+        sb.AppendLine(@"
 FAILOVER:
     The system supports automatic provider failover. Configure failover
     rules via the web API at /api/failover/config.
 
 DETECTION:
+    --provider-capabilities Capabilities by instrument type, with credential presence
+                            (--instrument-type <type>, --capability <name>, --json)
     --detect-providers      Show available providers and their status
     --validate-credentials  Validate all configured API keys
     --test-connectivity     Test connections to all providers
 ");
+        return sb.ToString();
     }
 
     internal static void ShowHelp()

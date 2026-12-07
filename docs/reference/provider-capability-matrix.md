@@ -27,6 +27,20 @@ Capability coverage, runtime availability, and acceptance have different evidenc
 | Can the configured host construct and use the capability? | Descriptor/module factories, [provider credentials](../operators/provider-credentials.md), and [`ProviderReadinessService`](../../src/Meridian.Ui.Shared/Services/ProviderReadinessService.cs). |
 | What validation and sign-off does a use require? | [Provider Validation Matrix](provider-validation-matrix.md) and [validation evidence schema](provider-validation-evidence-schema.md). |
 
+### Checking from the command line
+
+`Meridian --provider-capabilities` prints the same per-instrument rules the browser Data
+workspace matrix uses, joined with whether the credentials each family's adapters declare
+(`[RequiresCredential]`) are set in the environment. Filter with `--instrument-type <type>` and
+`--capability <streaming|historical|search|corporate-actions|options-chain|brokerage>`, or add
+`--json` for automation. Unknown filters fail with the list of valid values; an empty result names
+the other capabilities available for that instrument type.
+
+The command reads environment variables only. It does not inspect configuration-file values, and
+"credentials set" is never authentication, entitlement or connectivity. Use
+`--validate-credentials` and `--test-connectivity` for those. `--help providers` is generated from
+the same catalog.
+
 The registry owns family readiness labels such as `complete`, `partial`, `experimental`, and
 `template-only`; this page does not maintain a second overall readiness inventory. A completed
 implementation or passing deterministic test does not establish account entitlement, live
