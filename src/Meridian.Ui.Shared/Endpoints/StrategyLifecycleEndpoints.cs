@@ -63,8 +63,8 @@ public static class StrategyLifecycleEndpoints
         // --- Intervention preview ---
 
         // Read-only. Requires the permission that sends the command, because the preview is the
-        // operator's check before sending it. Counts are always reported; order rows follow the
-        // same rule as GET /api/execution/orders and position rows need ViewTrades.
+        // operator's check before sending it. Counts are always reported; order rows and held-order
+        // rows follow the same rule as GET /api/execution/orders and position rows need ViewTrades.
         group.MapGet("/{strategyId}/intervention-preview", async (string strategyId, string? action, HttpContext context) =>
         {
             var manager = context.RequestServices.GetService<StrategyLifecycleManager>();
@@ -78,13 +78,19 @@ public static class StrategyLifecycleEndpoints
             var services = context.RequestServices;
             var orderManager = services.GetService<IOrderManager>();
             var canViewTrades = EndpointAuthorization.HasPermission(context, UserPermission.ViewTrades);
+            var approvalQueue = services.GetService<RiskEscalationQueueService>();
             IReadOnlySet<Guid> readableAccounts = new HashSet<Guid>();
-            if (canViewTrades && orderManager is not null)
+            if (canViewTrades && (orderManager is not null || approvalQueue is not null))
             {
-                var scopedAccounts = orderManager.GetOpenOrders()
+                var scopedAccounts = (orderManager?.GetOpenOrders() ?? [])
                     .Where(order => order.IntentId.HasValue && order.FundAccountId.HasValue &&
                                     string.Equals(order.StrategyId, strategyId, StringComparison.Ordinal))
-                    .Select(static order => order.FundAccountId!.Value).Distinct().ToArray();
+                    .Select(static order => order.FundAccountId!.Value)
+                    .Concat((approvalQueue?.GetUnresolved() ?? [])
+                        .Where(entry => entry.Request.FundAccountId.HasValue &&
+                                        string.Equals(entry.Request.StrategyId, strategyId, StringComparison.Ordinal))
+                        .Select(static entry => entry.Request.FundAccountId!.Value))
+                    .Distinct().ToArray();
                 readableAccounts = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ViewTrades,
                     AccessScopeKindDto.Account, scopedAccounts, context.RequestAborted).ConfigureAwait(false);
             }
@@ -100,7 +106,13 @@ public static class StrategyLifecycleEndpoints
             var access = new StrategyInterventionReadAccess(
                 order => runAccountReadable && (!order.IntentId.HasValue ||
                     (order.FundAccountId is { } account && readableAccounts.Contains(account))),
-                runAccountReadable);
+                runAccountReadable)
+            {
+                // A held order is an order not yet sent: its row follows the order-row rule, and
+                // one bound to a fund account needs the caller's access to that account.
+                CanReadHeldOrder = entry => runAccountReadable &&
+                    (entry.Request.FundAccountId is not { } heldAccount || readableAccounts.Contains(heldAccount))
+            };
             var preview = await new StrategyInterventionPreviewService(
                     manager,
                     orderManager,
@@ -109,7 +121,8 @@ public static class StrategyLifecycleEndpoints
                     services.GetService<TimeProvider>(),
                     services.GetService<PaperSessionPersistenceService>() is { } paperSessions
                         ? StrategyInterventionPreviewService.PaperRunBookFrom(paperSessions)
-                        : null)
+                        : null,
+                    approvalQueue is null ? null : approvalQueue.GetUnresolved)
                 .PreviewAsync(strategyId, requested, access, context.RequestAborted).ConfigureAwait(false);
             return preview is null
                 ? Results.NotFound(new { strategyId, error = "Strategy not registered." })

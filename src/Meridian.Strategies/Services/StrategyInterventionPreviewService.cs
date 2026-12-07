@@ -11,7 +11,13 @@ namespace Meridian.Strategies.Services;
 /// <param name="CanReadPositions">True when the caller may read position rows.</param>
 public sealed record StrategyInterventionReadAccess(Func<OrderState, bool> CanReadOrder, bool CanReadPositions)
 {
-    public static StrategyInterventionReadAccess Full { get; } = new(static _ => true, true);
+    public static StrategyInterventionReadAccess Full { get; } = new(static _ => true, true)
+    {
+        CanReadHeldOrder = static _ => true
+    };
+
+    /// <summary>True when the caller may read this held order's row. Rows are withheld unless granted.</summary>
+    public Func<RiskEscalationEntry, bool> CanReadHeldOrder { get; init; } = static _ => false;
 }
 
 /// <summary>
@@ -26,7 +32,8 @@ public sealed class StrategyInterventionPreviewService(
     PortfolioRegistry? portfolios = null,
     StrategyLiveAuthorizationService? liveAuthorization = null,
     TimeProvider? clock = null,
-    Func<string, IReadOnlyCollection<IPosition>?>? paperRunBook = null)
+    Func<string, IReadOnlyCollection<IPosition>?>? paperRunBook = null,
+    Func<IReadOnlyList<RiskEscalationEntry>>? heldOrders = null)
 {
     /// <summary>Rows returned per preview; the counts cover every order.</summary>
     public const int MaxOrderRows = 50;
@@ -94,6 +101,7 @@ public sealed class StrategyInterventionPreviewService(
 
         var warnings = new List<string>();
         var workingOrders = ReadWorkingOrders(strategyId, run, access);
+        var approvalQueue = ReadApprovalQueue(strategyId, run, access);
         var runPortfolio = ReadRunPortfolio(run);
         var positions = ReadPositions(run, runPortfolio.Positions, runPortfolio.OwnsPaperSession, access);
         var authorization = await ReadAuthorizationAsync(run, ct).ConfigureAwait(false);
@@ -102,6 +110,13 @@ public sealed class StrategyInterventionPreviewService(
         {
             warnings.Add(
                 "No open run is bound to this strategy, so orders and positions cannot be attributed to it.");
+        }
+
+        if (approvalQueue.OtherRunCount is > 0)
+        {
+            warnings.Add(
+                $"{approvalQueue.OtherRunCount} order(s) held for risk approval name this strategy but not its current run. " +
+                "This command is not tied to them.");
         }
 
         if (workingOrders.OtherRunCount is > 0)
@@ -123,8 +138,85 @@ public sealed class StrategyInterventionPreviewService(
             workingOrders,
             positions,
             authorization,
-            BuildEffects(isPause, control.SessionActive, runPortfolio.OwnsPaperSession, workingOrders, positions, authorization),
-            warnings);
+            BuildEffects(isPause, control.SessionActive, runPortfolio.OwnsPaperSession, workingOrders, approvalQueue, positions, authorization),
+            warnings)
+        {
+            ApprovalQueue = approvalQueue
+        };
+    }
+
+    /// <summary>
+    /// The risk gate's unresolved entries for the current run. An entry belongs to the run only
+    /// when it carries the run's identifier: the risk gate records the strategy identifier in its
+    /// place when an order arrives without one, and such an entry is counted as another run's.
+    /// </summary>
+    private StrategyInterventionApprovalQueueDto ReadApprovalQueue(
+        string strategyId,
+        StrategyRunEntry? run,
+        StrategyInterventionReadAccess access)
+    {
+        if (heldOrders is null)
+        {
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, [],
+                "The approval queue is not active, so orders waiting for risk approval could not be read.");
+        }
+
+        IReadOnlyList<RiskEscalationEntry> held;
+        try
+        {
+            held = heldOrders();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, [],
+                "The approval queue could not report its held orders.");
+        }
+
+        // Only entries that can still send an order: waiting for a decision, or approved and not yet sent.
+        var unresolved = held
+            .Where(static entry => entry.Status is RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved)
+            .ToArray();
+        var otherRun = unresolved.Count(entry =>
+            string.Equals(entry.Request.StrategyId, strategyId, StringComparison.Ordinal) &&
+            (run is null || !string.Equals(entry.RunId, run.RunId, StringComparison.Ordinal)));
+        if (run is null)
+        {
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, otherRun, [],
+                "No open run is bound to this strategy, so no held order can be attributed to it.");
+        }
+
+        var attributed = unresolved
+            .Where(entry => string.Equals(entry.RunId, run.RunId, StringComparison.Ordinal))
+            .OrderBy(static entry => entry.ParkedAt)
+            .ThenBy(static entry => entry.EscalationId, StringComparer.Ordinal)
+            .ToArray();
+        var readable = attributed.Where(access.CanReadHeldOrder).ToArray();
+        var rows = readable.Take(MaxOrderRows).Select(static entry => new StrategyInterventionHeldOrderDto(
+            entry.EscalationId,
+            entry.Request.ClientOrderId,
+            entry.Request.Symbol,
+            entry.Request.Side.ToString(),
+            entry.Request.Type.ToString(),
+            entry.Request.Quantity,
+            entry.Request.LimitPrice,
+            entry.Status.ToString(),
+            entry.Reason,
+            entry.ParkedAt)).ToArray();
+        var approved = attributed.Count(static entry => entry.Status == RiskEscalationStatus.Approved);
+        var detail = attributed.Length == 0
+            ? "The approval queue holds no order for this run."
+            : readable.Length > MaxOrderRows
+                ? $"{attributed.Length} order(s) of this run are held for risk approval; the first {MaxOrderRows} are listed."
+                : $"{attributed.Length} order(s) of this run are held for risk approval.";
+        return new(
+            attributed.Length == 0 ? StrategyInterventionTokens.ObservedEmpty : StrategyInterventionTokens.Observed,
+            attributed.Length,
+            attributed.Length - approved,
+            approved,
+            attributed.Length - readable.Length,
+            otherRun,
+            rows,
+            detail);
     }
 
     private StrategyInterventionWorkingOrdersDto ReadWorkingOrders(
@@ -299,10 +391,17 @@ public sealed class StrategyInterventionPreviewService(
         bool sessionActive,
         bool ownsPaperSession,
         StrategyInterventionWorkingOrdersDto workingOrders,
+        StrategyInterventionApprovalQueueDto approvalQueue,
         StrategyInterventionPositionsDto positions,
         StrategyInterventionAuthorizationDto authorization)
     {
         var effects = new List<StrategyInterventionEffectDto>();
+        var heldPhrase = approvalQueue.State switch
+        {
+            StrategyInterventionTokens.Unavailable => "orders waiting for risk approval (the approval queue could not be read; check it)",
+            StrategyInterventionTokens.ObservedEmpty => "orders waiting for risk approval (none is held for this run now)",
+            _ => $"the {approvalQueue.Count} order(s) of this run held for risk approval"
+        };
         var open = workingOrders.Count;
         var orderPhrase = workingOrders.State switch
         {
@@ -335,7 +434,7 @@ public sealed class StrategyInterventionPreviewService(
             effects.Add(new("orders-not-cancelled", StrategyInterventionTokens.EffectWillNot,
                 $"Pausing does not cancel {orderPhrase}. They can still fill while the strategy is paused."));
             effects.Add(new("approval-queue-not-withdrawn", StrategyInterventionTokens.EffectWillNot,
-                "Pausing does not withdraw orders waiting for risk approval. They are not listed here; check the approval queue."));
+                $"Pausing does not withdraw {heldPhrase}. An approval given while the strategy is paused can still send them."));
         }
         else
         {
@@ -344,13 +443,14 @@ public sealed class StrategyInterventionPreviewService(
             if (sessionActive)
             {
                 effects.Add(new("approval-queue-withdrawn", StrategyInterventionTokens.EffectWill,
-                    "The engine attempts to withdraw this run's orders waiting for risk approval, so a later approval cannot send them. " +
-                    "They are not listed here, and a withdrawal that fails is reported in the stop result."));
+                    $"The engine attempts to withdraw {heldPhrase}, so a later approval cannot send them. " +
+                    "It withdraws the ones it held in this engine session; one held before the host last restarted stays in the queue. " +
+                    "A withdrawal that fails is reported in the stop result."));
             }
             else
             {
                 effects.Add(new("approval-queue-not-withdrawn", StrategyInterventionTokens.EffectWillNot,
-                    "No engine session is bound to this strategy, so orders waiting for risk approval are not withdrawn. Check the approval queue."));
+                    $"No engine session is bound to this strategy, so stopping does not withdraw {heldPhrase}."));
             }
 
             effects.Add(new("orders-not-cancelled", StrategyInterventionTokens.EffectWillNot,

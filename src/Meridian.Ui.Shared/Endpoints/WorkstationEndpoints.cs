@@ -688,6 +688,32 @@ public static partial class WorkstationEndpoints
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
 
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsRevisionAssessment), async (string runId, string? againstRunId, HttpContext context) =>
+        {
+            var assessmentService = context.RequestServices.GetService<StrategyRevisionAssessmentService>();
+            if (assessmentService is null)
+            {
+                return Results.Problem("Strategy revision assessment service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var assessment = await assessmentService.GetAsync(
+                    runId,
+                    againstRunId,
+                    ResolveStrategyRunReadScope(context),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return assessment is null
+                ? Results.NotFound()
+                : Results.Json(assessment, jsonOptions);
+        })
+        .WithName("GetRunRevisionAssessment")
+        .Produces<StrategyRevisionAssessmentDto>(200)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsEquityCurve), async (string runId, HttpContext context) =>
         {
             var readService = context.RequestServices.GetService<StrategyRunReadService>();

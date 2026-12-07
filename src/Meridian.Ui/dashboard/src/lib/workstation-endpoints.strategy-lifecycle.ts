@@ -13,3 +13,8 @@ export function strategyInterventionPreviewEndpoint(strategyId: string, action: 
 export function workstationRunResearchComparisonEndpoint(runId: string, researchRunId?: string | null): string {
   return `${routeWithParam(UI_API_ROUTES.RunsResearchComparison, "runId", runId)}${queryString({ researchRunId })}`;
 }
+
+/** Which retained evidence and approvals belong to a run's strategy version and not to another. */
+export function workstationRunRevisionAssessmentEndpoint(runId: string, againstRunId?: string | null): string {
+  return `${routeWithParam(UI_API_ROUTES.RunsRevisionAssessment, "runId", runId)}${queryString({ againstRunId })}`;
+}
