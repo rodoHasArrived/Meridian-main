@@ -994,6 +994,8 @@ public static class UiApiRoutes
     public const string ReconciliationStatementMappingProfileById = "/api/workstation/reconciliation/statement-mapping-profiles/{profileId}";
     public const string ReconciliationStatementImportPreview = "/api/workstation/reconciliation/statement-imports/preview";
     public const string ReconciliationStatementImportCommit = "/api/workstation/reconciliation/statement-imports/commit";
+    public const string ReconciliationStatementImportLineage = "/api/workstation/reconciliation/statement-imports/lineage";
+    public const string ReconciliationStatementTransactionHistory = "/api/workstation/reconciliation/statement-imports/transaction-history";
     public const string ReconciliationStatementImportReviewRows = "/api/workstation/reconciliation/statement-imports/reviews/{reviewId}/rows";
     public const string ReconciliationStatementImportReviewOutcomes = "/api/workstation/reconciliation/statement-imports/reviews/{reviewId}/outcomes";
     public const string ReconciliationStatementReconciliationReport = "/api/workstation/reconciliation/statement-reconciliation-report";
@@ -1148,6 +1150,9 @@ public static class UiApiRoutes
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";
     public const string LedgerManualJournalEntryEvidence = "/api/ledger/journal-entry-workbench/evidence";
     public const string LedgerManualJournalEntryLifecycleAction = "/api/ledger/journal-entry-workbench/lifecycle-action";
+    public const string LedgerJournalFileImportPreview = "/api/ledger/journal-file-import/preview";
+    public const string LedgerJournalFileImportAccept = "/api/ledger/journal-file-import/accept";
+    public const string LedgerJournalFileImportGeneralLedgerProfile = "/api/ledger/journal-file-import/profiles/general-ledger-v1";
     public const string LedgerJournalAutomationDividendIntake = "/api/ledger/journal-automation/dividend-intake";
     public const string LedgerOpenLotBackfillExceptions = "/api/ledger/books/{ledgerBookId:guid}/open-lots/backfill/exceptions";
     public const string LedgerOpenLotBackfillSurvey = "/api/ledger/books/{ledgerBookId:guid}/open-lots/backfill/survey";

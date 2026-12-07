@@ -2,11 +2,18 @@
 
 # `ledger-contracts` data objects - page 3 of 8
 
-Objects 161-240 of 593. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 617. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AssetAccountingPostIntentDto["AssetAccountingPostIntentDto"] {
+        +PostPostingRuleJournalCandidateRequestDto CanonicalRequest
+        +string DocumentId
+        +JournalEntryLifecycleActionRequestDto OriginalCommand
+        +string OriginalCommandHash
+        +string VaultId
+    }
     class Meridian_Contracts_Ledger_AttachManualJournalEntryEvidenceRequest["AttachManualJournalEntryEvidenceRequest"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor
@@ -676,8 +683,6 @@ classDiagram
         +decimal RoundingDifferenceSignedAmount
         +decimal TranslationDifferenceSignedAmount
         +decimal TranslationReserveSignedAmount
-    }
-    class Meridian_Contracts_Ledger_ConsolidationFxValidation["ConsolidationFxValidation"] {
     }
     Meridian_Contracts_Ledger_AutomatedJournalEvidenceAssessmentDto --> Meridian_Contracts_Ledger_AutomatedJournalEvidenceQualityDto
     Meridian_Contracts_Ledger_AutomatedPostingGrantDto --> Meridian_Contracts_Ledger_AutomatedPostingGrantReferenceDto

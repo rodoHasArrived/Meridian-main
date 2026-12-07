@@ -21,6 +21,32 @@ public sealed class FeatureCapabilityGateTests
     }
 
     [Fact]
+    public void Constructor_WithCaseVariantOverrideKeys_KeepsTheFirstAndDoesNotThrow()
+    {
+        // Hand-edited configuration can hold keys that differ only by case. The gate shares the
+        // workstation API's normalization, so it keeps the first value instead of failing to build.
+        using var scope = CreateGate(new FeatureCapabilityOptions(new Dictionary<string, bool>(StringComparer.Ordinal)
+        {
+            ["desktop.test.optional"] = false,
+            ["DESKTOP.TEST.OPTIONAL"] = true
+        }));
+
+        scope.Gate.IsEnabled("desktop.test.optional").Should().BeFalse();
+        scope.Gate.IsEnabled(" Desktop.Test.Optional ").Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsEnabled_PermanentCapabilityConfiguredOff_StaysEnabled()
+    {
+        using var scope = CreateGate(new FeatureCapabilityOptions(new Dictionary<string, bool>
+        {
+            ["desktop.test.required"] = false
+        }));
+
+        scope.Gate.IsEnabled("desktop.test.required").Should().BeTrue();
+    }
+
+    [Fact]
     public void SetEnabled_ShouldPersistOverrideRoundTrip()
     {
         using var scope = CreateGate();
