@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Ledger;
+using Meridian.Storage.Columnar;
 using Meridian.Storage.Export;
 using Meridian.Storage.Ledger;
 using Parquet;
@@ -54,7 +55,7 @@ public sealed class LedgerJournalExporterTests
         var ledger = BuildLedger();
         var bytes = await LedgerJournalExporter.ExportParquetAsync(ledger);
         using var stream = new MemoryStream(bytes);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         reader.RowGroupCount.Should().Be(1);
         using var group = reader.OpenRowGroupReader(0);
         group.RowCount.Should().Be(2);
@@ -89,7 +90,7 @@ public sealed class LedgerJournalExporterTests
         await Assert.ThrowsAsync<ArgumentException>(() => LedgerJournalExporter.ExportParquetAsync(BuildLedger(), mapping));
         var empty = await LedgerJournalExporter.ExportParquetAsync(new Meridian.Ledger.Ledger());
         using var stream = new MemoryStream(empty);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         reader.RowGroupCount.Should().Be(0);
         reader.Schema.GetDataFields().Should().Contain(field => field.Name == "metadata_json");
     }
