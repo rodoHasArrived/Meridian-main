@@ -5,6 +5,7 @@ import type {
   ContractualCashFlowResult,
   ContractualCashFlowRun,
   ContractualCashFlowRunComparison,
+  ContractualCashFlowRunSummary,
   ContractualCashFlowSubjectKind,
   CreateContractualCashFlowRunRequest
 } from "@/types/contractual-cash-flow.types";
@@ -32,15 +33,6 @@ export function previewContractualCashFlows(
   return apiPostJson<ContractualCashFlowResult>(subjectRoute(kind, "preview", subjectId), request, { ...options, allowDevelopmentFallback: false });
 }
 
-/** Supported two-leg same-currency IRS analytics through the existing retained-contract engine. */
-export function previewVanillaInterestRateSwap(
-  securityId: string,
-  request: ContractualCashFlowRequest,
-  options: ApiRequestOptions = {}
-): Promise<ContractualCashFlowResult> {
-  return previewContractualCashFlows("Security", securityId, { ...request, calculationProfile: "vanilla-irs-v1" }, options);
-}
-
 /**
  * Retains a complete replay packet under a client-generated run identity. A retry with the same identity
  * and request returns the retained run; a blocked projection comes back as a result without a run id.
@@ -52,6 +44,15 @@ export function retainContractualCashFlowRun(
   options: ApiRequestOptions = {}
 ): Promise<ContractualCashFlowRun | ContractualCashFlowResult> {
   return apiPostJson<ContractualCashFlowRun | ContractualCashFlowResult>(subjectRoute(kind, "runs", subjectId), request, { ...options, allowDevelopmentFallback: false });
+}
+
+/** Retained runs of one subject, newest first, read from their replay packets; unverifiable packets are listed with their failure. */
+export function listContractualCashFlowRuns(
+  kind: ContractualCashFlowSubjectKind,
+  subjectId: string,
+  options: ApiRequestOptions = {}
+): Promise<ContractualCashFlowRunSummary[]> {
+  return apiGetJson<ContractualCashFlowRunSummary[]>(subjectRoute(kind, "runs", subjectId), { ...options, allowDevelopmentFallback: false });
 }
 
 export function getContractualCashFlowRun(
