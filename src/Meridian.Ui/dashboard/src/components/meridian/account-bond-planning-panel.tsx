@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { AccountBondTools } from "@/components/meridian/account-bond-tools";
+import { AccountAssetLiabilityPanel } from "@/components/meridian/account-asset-liability-panel";
 import { AccountBondPerformancePanel } from "@/components/meridian/account-bond-performance-panel";
 import { captureBondMonitoring, getBondMonitoring, planAccountBondIncome } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
@@ -117,6 +118,7 @@ function PlanningInputs({ accountId, plan, history, capture }: {
       <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>{pending ? "Loading account evidence…" : "Build bond income plan"}</Button><Button type="button" variant="outline" disabled={pending} onClick={() => void run("history")}>Load collection and watch history</Button></div>
     </form>
     <AccountBondTools key={`${book}-${account}-${start}`} bookId={book} accountId={account} asOf={start} />
+    <AccountAssetLiabilityPanel key={`alm-${book}-${account}-${start}`} bookId={book} accountId={account} asOf={start} />
     <AccountBondPerformancePanel key={`performance-${book}-${account}-${start}-${end}`} bookId={book} accountId={account} start={start} end={end} />
     {result || monitoring ? <details className="rounded border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Retain payment, deduction and watch evidence</summary><div className="mt-3 space-y-3"><label htmlFor={`${id}-receipts`} className="block text-xs text-muted-foreground">Evidence JSON with complete selected payments, allocations, receiptRevisions and observations arrays. Omitted arrays retain the previous snapshot’s inputs. Every observed amount or deduction requires its retained source evidence. Contractual obligations remain bound to the original plan.</label><textarea id={`${id}-receipts`} value={receiptHandoff} onChange={(e) => { active.current?.abort(); setPending(false); setReceiptRunId(""); setError(null); setReceiptHandoff(e.target.value); }} className="min-h-28 w-full rounded border border-border bg-background p-2 font-mono text-xs" /><FormRow label="Monitoring correction rationale" labelFor={`${id}-rationale`}><Input id={`${id}-rationale`} value={receiptRationale} onChange={(e) => { active.current?.abort(); setPending(false); setReceiptRunId(""); setReceiptRationale(e.target.value); }} /></FormRow><Button type="button" variant="outline" disabled={pending || !receiptHandoff.trim()} onClick={() => void retainReceiptEvidence()}>Retain receipt and watch evidence</Button></div></details> : null}
     {error ? <StatusBanner tone="danger" role="alert" title="Account planning unavailable" detail={error} /> : null}

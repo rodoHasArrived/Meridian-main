@@ -50,7 +50,8 @@ public sealed class SettingsFeatureModuleTests
             new SettingsFeatureModule(),
             "desktop.settings.workspace",
             "desktop.settings.capabilities",
-            "desktop.settings.workflow-library");
+            "desktop.settings.workflow-library",
+            "desktop.settings.provider-connection-center-inline-management");
     }
 
     [Fact]

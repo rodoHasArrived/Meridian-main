@@ -503,6 +503,35 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task RetentionSweep_LeavesFinancialRecordsUnderTheDataRootAlone()
+    {
+        // data-pipeline-011: fills, ledgers and audit trails share the root and the extension.
+        var expired = DateTime.UtcNow.AddDays(-30);
+        var protectedRecords = new[]
+        {
+            Path.Combine(TestDataRoot, "execution", "sessions", "s-1", "fills.jsonl"),
+            Path.Combine(TestDataRoot, "strategies", "promotions", "promotion-history.jsonl"),
+            Path.Combine(TestDataRoot, "_audit", "dropped_events.jsonl"),
+        };
+        foreach (var path in protectedRecords)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "{\"record\":1}\n");
+            File.SetLastWriteTimeUtc(path, expired);
+        }
+        var marketData = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl");
+        await File.WriteAllTextAsync(marketData, "{\"trade\":1}\n");
+        File.SetLastWriteTimeUtc(marketData, expired);
+
+        var options = new StorageOptions { RootPath = TestDataRoot, RetentionDays = 7, MaxTotalBytes = 1 };
+        await using (var sink = new JsonlStorageSink(options, new TestStoragePolicy(TestDataRoot)))
+            sink.RunRetentionCleanup();
+
+        protectedRecords.Should().OnlyContain(path => File.Exists(path), "neither the age nor the size sweep may touch them");
+        File.Exists(marketData).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RetentionByteBudget_CountsChecksumSidecars()
     {
         var older = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl.gz");

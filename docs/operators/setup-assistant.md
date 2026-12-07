@@ -1,0 +1,98 @@
+---
+title: Setup Assistant
+status: active
+owner: core-team
+reviewed: 2026-12-07
+audience: operators
+---
+
+# Setup Assistant
+
+The Setup Assistant is the first panel on **Settings**. It answers three questions for the
+installation you are looking at:
+
+1. Which capabilities do I need for what I want to do?
+2. Which of them work right now, and which do not — and why?
+3. What is the next thing to configure, and where is it configured?
+
+It stays useful after first-run onboarding: open it whenever you add a capability, after an
+upgrade, or when something that used to work stops working.
+
+## Goals (profiles)
+
+Pick the goal closest to how you use Meridian. A goal only selects which capabilities you see
+in your plan; it never installs, enables, or grants anything.
+
+| Goal | Capabilities |
+| --- | --- |
+| Minimal or offline | Local workstation, historical research and backtesting (synthetic data) |
+| Market data workstation | Local workstation, market data collection, Security Master |
+| Quantitative research | Local workstation, research and backtesting, market data, paper trading |
+| Portfolio management | Local workstation, portfolio records, market data |
+| Investment accounting / Fund operations | Local workstation, Security Master, portfolio records, investment accounting, governed reporting |
+| Trading and execution | Research, market data, paper trading, and live trading (always shown as governed separately) |
+| Custom | Local workstation plus the capabilities you add |
+
+If you completed first-run onboarding, the starter workspace you chose there is used as your
+goal until you pick another one. Use **Add a capability later** to add one capability without
+changing anything you already set up.
+
+## What the statuses mean
+
+| Capability status | Meaning |
+| --- | --- |
+| Ready | Every required prerequisite is verified by the host. |
+| Configured, not verified | Configured, but configuration alone cannot prove it works (for example, a provider connection that has not been tested). |
+| Degraded | Works, but the host reports a degraded dependency. |
+| Not configured | None of the required prerequisites are configured. |
+| Setup incomplete | Some required prerequisites are configured and some are not. |
+| Configuration rejected | Configured, but the host rejected it (for example, a database whose migrations did not complete). |
+| Dependency unavailable | Configured, but missing or unreachable now (for example, the data directory). |
+| Unverified | A check could not run, timed out, or is still running. Never treated as ready. |
+| Governed separately | Needs authorization that setup cannot grant. Live trading is always in this state. |
+
+A database **connection** and its **schema** are separate prerequisites. A configured
+connection string is configuration; only the host's startup migration receipt proves the
+database was reachable and the schema migrated.
+
+## Where things are configured
+
+Every step names the setting behind it and who owns it:
+
+- **Host environment** — environment variables such as `MERIDIAN_DATABASE_URL`. Set them on
+  the machine running the Meridian host and restart it. The browser cannot change them.
+  See [Environment Variables](../reference/environment-variables.md).
+- **Host configuration** — `appsettings.json` keys such as `DataRoot` and `DataSource`.
+  Changing `DataRoot` does not move data already stored under the old directory.
+- **Governed** — live trading. Enabling `Execution:Brokerage:LiveExecutionEnabled` is a host
+  change outside setup, and every strategy still needs promotion and approval. See
+  [Live Execution Controls](../operations/live-execution-controls.md).
+
+## Deferring, resuming, and rechecking
+
+- **Defer for now** moves a step to the end of your plan. The capabilities that need it stay
+  unavailable; deferring never marks anything ready.
+- Your goal, added capabilities, and deferrals are saved per operator in
+  `<DataRoot>/workspaces/<user>/setup-assistant.json`. The file holds ids and timestamps only —
+  no connection strings, credentials, or authority.
+- Readiness is recomputed on every visit, so resumed setup always reflects the host as it is now.
+- **Recheck readiness** also records which capabilities were verified ready. If one of them later
+  stops being ready, it is flagged as no longer ready with the date it was last verified, so you
+  can tell a regression from something that was never set up.
+
+## What the Setup Assistant never does
+
+- It does not create, migrate, or reset databases. Migrations run only through the host's
+  startup path.
+- It does not write host configuration, environment variables, or credentials.
+- It does not connect to providers or brokers. Provider tests run from Provider Connections,
+  and a successful login does not establish entitlement to every feed.
+- It does not grant or verify trading authority.
+
+## API
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/workstation/setup-assistant` | Evaluate readiness for the signed-in operator (read-only). |
+| POST | `/api/workstation/setup-assistant/recheck` | Evaluate and record verified capabilities for drift detection. |
+| PUT | `/api/workstation/setup-assistant/progress` | Update goal, added capabilities, or deferrals. Unknown ids are rejected with 400. |

@@ -481,6 +481,13 @@ public sealed record CapitalAccountWorkbenchInvestorAccountDto(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Meridian.Contracts.Workstation.ReportLedgerAmountBindingDto>? CertifiedCapitalAmounts { get; init; }
+
+    /// <summary>
+    /// Since-inception paid-in, distributions, DPI/RVPI/TVPI, and net money-weighted return for this
+    /// account. Set only on API responses; the residual value comes only from the certified closing row.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PrivateCapitalPerformanceDto? Performance { get; init; }
 }
 
 public sealed record CapitalAccountWorkbenchAllocationRuleDto(
@@ -606,4 +613,11 @@ public sealed record CapitalAccountWorkbenchDto(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CertifiedCapitalRunId { get; init; }
+
+    /// <summary>The cutoff date of <see cref="CertifiedCapitalRunId"/>; null when there is no certified run.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? CertifiedCapitalAsOf { get; init; }
+
+    /// <summary>LP-level performance per currency across the investor accounts shown. Set only on API responses.</summary>
+    public IReadOnlyList<PrivateCapitalPerformanceDto> FundPerformance { get; init; } = [];
 }
