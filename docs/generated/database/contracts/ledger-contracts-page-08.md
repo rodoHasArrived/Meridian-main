@@ -2,11 +2,42 @@
 
 # `ledger-contracts` data objects - page 8 of 8
 
-Objects 561-600 of 600. References crossing pages remain available in the dependency manifest.
+Objects 561-603 of 603. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalReportOutputDto["PrivateCapitalReportOutputDto"] {
+        +string? ApprovalRoute
+        +ManualJournalEntryStatusDto ApprovalState
+        +string CapitalAccountId
+        +string? CapitalAccountSubledgerRoute
+        +string Currency
+        +string DisplayName
+        +DateOnly EffectiveDate
+        +int EvidenceLinkCount
+        +IReadOnlyList~string~ EvidenceLinks
+        +string? EvidenceRoute
+        +string FundEventId
+        +string? FundEventRecordRoute
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalScopeDto["PrivateCapitalScopeDto"] {
+        +string CompanyId
+        +string Currency
+        +string EntityId
+        +string FundProfileId
+        +Guid LedgerBookId
+        +string TenantId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterHoldingDto["PrivateCapitalUnitRegisterHoldingDto"] {
+        +decimal ContingentRedemption
+        +decimal EqualisationCredit
+        +string InvestorId
+        +decimal RedeemedAmount
+        +decimal SubscribedAmount
+        +decimal Units
+        +decimal Value
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterMovementDto["PrivateCapitalUnitRegisterMovementDto"] {
         +decimal Amount
         +string CapitalAccountId
@@ -398,8 +429,11 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
+    Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterHoldingDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterMovementDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceMovementDto
+    Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
 ```
