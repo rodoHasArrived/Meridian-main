@@ -209,7 +209,8 @@ public sealed class DirectLendingServicerStatementDurabilityTests : IDisposable
 
         var preview = await service.PreviewAsync(Remittance(
             "rowId,kind,servicerLoanNumber,statementDate,effectiveDate,grossAmount,principalAmount,currency\n" +
-            "REM-2,Remittance,SVC-000123,2026-05-31,2026-05-31,5000.00,5000.00,USD") with { ServicerName = "Other Servicer" });
+            "REM-2,Remittance,SVC-000123,2026-05-31,2026-05-31,5000.00,5000.00,USD") with
+        { ServicerName = "Other Servicer" });
 
         preview.Rows.Should().ContainSingle(row => row.LoanId == null && row.Status == ServicerStatementRowStatus.Unmapped);
     }

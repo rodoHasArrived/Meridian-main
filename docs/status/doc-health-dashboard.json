@@ -1,11 +1,11 @@
 {
-  "total_files": 1071,
+  "total_files": 1072,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:a797d4d2009b54810c47d0ca2da9a2b62019d551de0fb82cd2dda6978d94a706",
+  "signal_digest": "sha256:c8219ae6f269d4d3562083626ea8a5042c5fc5dd761c6177be876b26b04f3f15",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3862,6 +3862,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-05.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-06-cash-in-transit.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

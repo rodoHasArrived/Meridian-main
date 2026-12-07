@@ -315,7 +315,8 @@ public sealed partial class WorkstationEndpointsTests
             // visible to another if scoping failed.
             services.AddSingleton<IReconciliationBreakQueueRepository>(_ => new FileReconciliationBreakQueueRepository(
                 queueRoot, Microsoft.Extensions.Logging.Abstractions.NullLogger<FileReconciliationBreakQueueRepository>.Instance));
-        });
+        }
+        );
     }
 
     private static AccountSummaryDto CashTransferAccount(Guid fundId, AccountTypeDto type, string code, string name)
