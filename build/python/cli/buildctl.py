@@ -2130,7 +2130,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     from dev_environment import add_parser as add_environment_parser
     from validation_metrics import add_parser as add_validation_metrics_parser
+    from push_readiness import add_parser as add_push_readiness_parser
     add_environment_parser(sub)
+    add_push_readiness_parser(sub)
     add_validation_metrics_parser(sub)
 
     return parser
@@ -2173,6 +2175,9 @@ def main() -> int:
     if args.command == "environment":
         from dev_environment import cmd_environment
         return cmd_environment(args, REPO_ROOT)
+    if args.command == "push-readiness":
+        from push_readiness import cmd_push_readiness
+        return cmd_push_readiness(args, REPO_ROOT)
     if args.command == "validation-metrics":
         from validation_metrics import cmd_validation_metrics
         return cmd_validation_metrics(args, REPO_ROOT)
