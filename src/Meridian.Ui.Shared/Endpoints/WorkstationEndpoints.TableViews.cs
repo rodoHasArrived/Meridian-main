@@ -229,6 +229,9 @@ public static partial class WorkstationEndpoints
             "book-income-receipts");
         Add([UserPermission.AdminMaintenance],
             "accounting-audit-integrity", "data-maintenance-executions");
+        // Mirrors GET /api/storage/lifecycle/disposition-preview.
+        Add([UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
+            "data-retention-disposition-preview");
         Add([UserPermission.ViewStrategies, UserPermission.ManageStrategies],
             "strategy-runs",
             "strategy-comparison", "strategy-position-diff", "strategy-parameter-diff", "strategy-promotion-history",
