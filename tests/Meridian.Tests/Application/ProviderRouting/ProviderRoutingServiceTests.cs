@@ -133,7 +133,7 @@ public sealed class ProviderRoutingServiceTests : IDisposable
             ProviderConnections: new ProviderConnectionsConfig(
                 Connections:
                 [
-                    new ProviderConnectionConfig("broker-1", "broker", "Broker", ConnectionType: ProviderConnectionType.Brokerage)
+                    new ProviderConnectionConfig("broker-1", "broker", "Broker", ConnectionType: ProviderConnectionType.Brokerage, ConnectionMode: ProviderConnectionMode.Paper)
                 ],
                 Bindings:
                 [

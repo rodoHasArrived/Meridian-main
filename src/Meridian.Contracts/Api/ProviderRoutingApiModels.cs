@@ -224,3 +224,53 @@ public sealed class ProviderRouteScopeDto
     [JsonPropertyName("accountId")]
     public Guid? AccountId { get; set; }
 }
+
+/// <summary>
+/// What one configured connection is set up to do, capability by capability. It describes
+/// Meridian's own configuration only: it is not evidence of what the institution has granted the
+/// account, and it does not report whether the connection is healthy at the moment.
+/// </summary>
+public sealed record ProviderConnectionCapabilityReportDto(
+    string ConnectionId,
+    string DisplayName,
+    string ProviderFamilyId,
+    string ConnectionType,
+    string ConnectionMode,
+    bool Enabled,
+    bool ProductionReady,
+    string? ExternalAccountId,
+    ProviderConnectionCertificationSummaryDto? Certification,
+    IReadOnlyList<ProviderConnectionCapabilityRowDto> Capabilities,
+    IReadOnlyList<string> Notes);
+
+/// <summary>The certification last retained for a connection. Null on the report when none was retained.</summary>
+public sealed record ProviderConnectionCertificationSummaryDto(
+    string Status,
+    DateTimeOffset? LastRunAt,
+    DateTimeOffset? ExpiresAt,
+    bool Expired);
+
+/// <summary>One capability on one connection.</summary>
+/// <param name="Capability">The <c>ProviderCapabilityKind</c> name.</param>
+/// <param name="Support">
+/// <c>DeclaredByAdapter</c>, <c>AssumedFromConnectionType</c>, <c>NotSupported</c>,
+/// <c>NotRequestedByTemplate</c> or <c>RefusedByConnectionMode</c>.
+/// </param>
+/// <param name="State">
+/// <c>Configured</c> (the router would consider it), <c>NotBound</c>, <c>BlockedByConnectionMode</c>, <c>NeedsAccountScopedBinding</c>,
+/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c> or <c>BoundButNotSupported</c>.
+/// </param>
+/// <param name="SendsInstructions">True when using the capability sends an instruction to the institution.</param>
+public sealed record ProviderConnectionCapabilityRowDto(
+    string Capability,
+    string Support,
+    string State,
+    string Reason,
+    bool IsAccountCapability,
+    bool SendsInstructions,
+    int EnabledBindingCount,
+    int AccountScopedBindingCount,
+    string SafetyMode,
+    bool RequiresExplicitBinding,
+    bool RequiresProductionReady,
+    bool PolicyIsDefault);

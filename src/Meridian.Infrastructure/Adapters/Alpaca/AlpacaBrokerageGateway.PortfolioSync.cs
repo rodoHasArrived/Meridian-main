@@ -117,7 +117,9 @@ public sealed partial class AlpacaBrokerageGateway
                     ? account.Equity - account.MaintenanceMargin.Value
                     : null,
                 SpecialMemorandumAccount: account.SpecialMemorandumAccount,
-                MarginLoan: account.Cash < 0m ? -account.Cash : null,
+                // An Alpaca account holds one currency, so its cash figure is the whole picture: a debit
+                // is the loan, and no debit is a reported zero.
+                MarginLoan: Math.Max(0m, -account.Cash),
                 Multiplier: account.MarginMultiplier,
                 TradingBlocked: account.TradingBlocked,
                 TransfersBlocked: account.TransfersBlocked,
