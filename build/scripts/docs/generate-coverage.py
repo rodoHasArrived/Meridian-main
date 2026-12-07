@@ -952,9 +952,13 @@ def generate_markdown(report: CoverageReport) -> str:
     lines.append("## Overall Coverage")
     lines.append("")
     grade = _grade(report.overall_pct)
+    # The committed report omits absolute item counts. Every pull request that added or
+    # removed a public type rewrote them, so this file conflicted between almost all open
+    # pull requests while saying nothing a reviewer acts on. Percentages, grades and the
+    # undocumented-item list change only when documentation coverage itself changes. The
+    # counts remain in the --summary output (CI step summary) and in CoverageReport.
     lines.append(
-        f"**{report.overall_documented} / {report.overall_total}** items documented "
-        f"(**{report.overall_pct:.1f}%**) &mdash; Grade: **{grade}**"
+        f"**{report.overall_pct:.1f}%** of items documented &mdash; Grade: **{grade}**"
     )
     lines.append("")
     lines.append("```text")
@@ -965,12 +969,11 @@ def generate_markdown(report: CoverageReport) -> str:
     # --- Per-category table ---
     lines.append("## Coverage by Category")
     lines.append("")
-    lines.append("| Category | Documented | Total | Coverage | Grade |")
-    lines.append("| ---------- | ----------- | ------- | ---------- | ------- |")
+    lines.append("| Category | Coverage | Grade |")
+    lines.append("| ---------- | ---------- | ------- |")
     for cat in report.categories:
         lines.append(
-            f"| {cat.category} | {cat.documented} | {cat.total} "
-            f"| {cat.coverage_pct:.1f}% | {_grade(cat.coverage_pct)} |"
+            f"| {cat.category} | {cat.coverage_pct:.1f}% | {_grade(cat.coverage_pct)} |"
         )
     lines.append("")
 
