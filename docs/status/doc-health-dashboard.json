@@ -1,11 +1,11 @@
 {
-  "total_files": 1077,
+  "total_files": 1079,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:9a036ed2890c77cebdbf0cc097b402de04b6f46e9bbbfea231103c29ec4c50e1",
+  "signal_digest": "sha256:bc7c95202d85f445bbe265c6e80fbcd64f2b47849788e898b19784ff43935652",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2083,6 +2083,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/local-dev-tools.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/mockups/web-ui/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2980,6 +2987,13 @@
     },
     {
       "path": "docs/engineering/strategy-lifecycle-assessment.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/synthetic-financial-scenarios.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
