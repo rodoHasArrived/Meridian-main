@@ -321,17 +321,39 @@ public sealed class SystemHealthViewModel : BindableBase, IDisposable
         finally { IsRefreshEnabled = true; }
     }
 
+    /// <summary>
+    /// Exports a redacted diagnostic bundle through the shared bundle client. Overridable in tests.
+    /// </summary>
+    internal Func<DiagnosticBundleRequest, string, CancellationToken, Task<DiagnosticBundleExportOutcome>> ExportDiagnosticBundle { get; set; }
+        = DiagnosticBundleApiClient.Default.ExportAsync;
+
     public async Task GenerateDiagnosticsAsync()
     {
         IsDiagnosticsEnabled = false;
         try
         {
-            var bundle = await _healthService.GenerateDiagnosticBundleAsync();
-            var message = bundle != null
-                ? $"Diagnostic bundle created:\n{bundle.FilePath}\nSize: {FormatHelpers.FormatBytes(bundle.FileSizeBytes)}"
-                : "Diagnostic bundle generated successfully.";
+            // Generation, download, and save each report their own failure, so the operator is
+            // never told a bundle was produced when the host refused or could not be reached.
+            var outcome = await ExportDiagnosticBundle(
+                new DiagnosticBundleRequest(),
+                DiagnosticBundleApiClient.DefaultSaveDirectory,
+                CancellationToken.None);
 
-            MessageBox.Show(message, "Diagnostics", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (outcome.Success)
+            {
+                MessageBox.Show(
+                    $"{outcome.Message}\n\nFiles included: {outcome.FilesIncluded.Count}",
+                    "Diagnostics", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                _loggingService.LogWarning(
+                    "Diagnostic bundle export stopped",
+                    ("stage", outcome.Stage.ToString()),
+                    ("detail", outcome.Message));
+                MessageBox.Show(outcome.Message, "Diagnostic bundle not saved",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
         catch (Exception ex)
         {

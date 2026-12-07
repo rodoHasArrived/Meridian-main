@@ -175,6 +175,33 @@ public class ParquetConversionServiceTests : IDisposable
         result.FilesConverted.Should().Be(1);
         result.RecordsConverted.Should().Be(2);
         result.Errors.Should().Be(0);
+        result.UnparseableLinesSkipped.Should().Be(1, "a dropped source line must be reported, not silent");
+    }
+
+    [Fact]
+    public async Task ConvertCompletedDaysAsync_SourceAppendedAfterConversion_RefreshesTheStaleCopy()
+    {
+        // data-pipeline-015: an existing Parquet copy used to be skipped forever, even after a
+        // late append to its completed-day source.
+        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
+        var filePath = Path.Combine(_testDataRoot, $"QQQ.Trade.{yesterday:yyyy-MM-dd}.jsonl");
+        await File.WriteAllTextAsync(filePath, "{\"Symbol\":\"QQQ\",\"Price\":400.5,\"Size\":100}\n");
+        File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow.AddHours(-2));
+        (await _service.ConvertCompletedDaysAsync()).FilesConverted.Should().Be(1);
+        var parquetPath = Directory.GetFiles(Path.Combine(_testDataRoot, "_parquet"), "*.parquet", SearchOption.AllDirectories).Single();
+        File.SetLastWriteTimeUtc(parquetPath, DateTime.UtcNow.AddHours(-1));
+
+        await File.AppendAllTextAsync(filePath, "{\"Symbol\":\"QQQ\",\"Price\":400.6,\"Size\":50}\n");
+        File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow.AddMinutes(-30));
+
+        var refreshed = await _service.ConvertCompletedDaysAsync();
+
+        refreshed.SkippedAlreadyConverted.Should().Be(0);
+        refreshed.StaleCopiesRefreshed.Should().Be(1);
+        refreshed.RecordsConverted.Should().Be(2, "the refreshed copy holds the appended row too");
+
+        var unchanged = await _service.ConvertCompletedDaysAsync();
+        unchanged.SkippedAlreadyConverted.Should().Be(1, "a copy newer than its source is current");
     }
 
     [Theory]

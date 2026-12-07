@@ -672,6 +672,36 @@ other validation codes are `400`. A host without the preset store answers `503`.
 declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
 list them.
 
+### Portfolio analytical classifications (`/api/portfolio/classifications*`)
+
+User-defined sleeves, research themes or issuer groups that partition the caller's authorized
+cross-strategy exposure. Source:
+[`AnalyticalClassificationEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/AnalyticalClassificationEndpoints.cs)
+and [`AnalyticalClassificationStore`](../../src/Meridian.Strategies/Services/AnalyticalClassificationStore.cs).
+A classification never changes instrument identity, asset class, accounting treatment, valuation,
+risk limits, collateral eligibility or restrictions; grouped totals equal `/api/portfolio/exposure`
+for the same caller. Every route requires `ViewTrades`.
+
+| Method | Route | Description | Who may change |
+|--------|-------|-------------|----------------|
+| GET | `/api/portfolio/classifications` | Shared classifications plus the caller's personal ones, with revision history, limits and reserved names | — |
+| POST | `/api/portfolio/classifications` | Create at revision 1 (`name`, `description`, `scope` `personal`\|`shared`, `buckets`, `assignments`); `201` | Owner; `shared` needs `ModifyConfig` |
+| PUT | `/api/portfolio/classifications/{schemeId}` | Add a revision (`expectedRevision`, content) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/classifications/{schemeId}/restore` | Copy `fromRevision` forward as a new revision (`expectedRevision`, `fromRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/archive` | Hide from the catalog; revisions are retained (`expectedRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/preview` | Before/after grouping, held symbols that change bucket, and what the preview cannot establish. Saves nothing | — |
+| GET | `/api/portfolio/classifications/{schemeId}/exposure` | Authorized exposure grouped by the current revision, with the revision used, an `Unclassified` bucket and assigned symbols with no readable exposure | — |
+
+Failures return `{ code, error, problems }`: `unknown_classification` and `unknown_revision` are
+`404` (another user's personal classification is reported as unknown), `not_permitted` is `403`,
+`stale_revision`, `duplicate_name` and `unsupported_schema` are `409`, and `invalid_classification`
+(with every problem listed) and other validation codes are `400`. Names that read as an
+authoritative classification (for example `Asset class`, `Issuer`, `Collateral eligibility`) are
+refused. The store file carries `schemaVersion`; a file from a newer schema is refused and left
+untouched, and stored fields this host does not recognize are kept on save and reported in
+`compatibilityNotes`. The browser Portfolio overview renders this as **Exposure by your
+classifications**.
+
 ### Risk (`/api/risk/*`)
 
 | Method | Route | Description |
@@ -1005,7 +1035,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**502 declarations** from **66 source files**.
+**511 declarations** from **67 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1147,16 +1177,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs](../../src/M
 | `/api/loans/{loanId}/journals` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1232](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1232) |
 | `/api/journals/{journalEntryId}/post` | POST | `async (Guid journalEntryId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1240](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1240) |
 | `/api/loans/{loanId}/reconcile` | POST | `async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1263](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1263) |
-| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1291](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1291) |
-| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1299](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1299) |
-| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1308](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1308) |
-| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1317](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1317) |
-| `/api/servicer-reports` | POST | `async (JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.Json` | — | [L1340](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1340) |
-| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1368](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1368) |
-| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1376](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1376) |
-| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1385](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1385) |
-| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1394](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1394) |
-| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1414](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1414) |
+| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1313](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1313) |
+| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1321) |
+| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1330](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1330) |
+| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1339](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1339) |
+| `/api/servicer-reports` | POST | `async (JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.Json` | — | [L1362](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1362) |
+| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1390](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1390) |
+| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1398](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1398) |
+| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1407](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1407) |
+| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1416](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1416) |
+| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1436](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1436) |
 
 ### EnvironmentDesignerEndpoints
 
@@ -1515,6 +1545,22 @@ Source: [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs](../../src/Meri
 | `/api/historical/symbols` | GET | `(HistoricalDataQueryService queryService) => …` | `Produces(200)`; `Produces(400)`; `Results.Json`; `Results.BadRequest` | `WithName("GetAvailableSymbols")` | [L70](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L70) |
 | `/api/historical/{symbol}/daterange` | GET | `(HistoricalDataQueryService queryService, string symbol) => …` | `Produces(200)`; `Produces(400)`; `Results.BadRequest`; `Results.Json` | `WithName("GetSymbolDateRange")` | [L87](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L87) |
 | `/api/historical/{symbol}/bars` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, int? intervalMinutes = null, DateOnly? from = null, DateOnly? to = null, int? maxBars = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("GetSymbolBars")` | [L109](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L109) |
+
+### HoldingsMigrationEndpoints
+
+Source: [src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/portfolio/holdings-migrations/profiles/{profileId}` | PUT | `async (string profileId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("SaveHoldingsMigrationProfile")` | [L41](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L41) |
+| `/api/portfolio/holdings-migrations/profiles/{profileId}` | GET | `async (string profileId, int? revision, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetHoldingsMigrationProfile")` | [L53](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L53) |
+| `/api/portfolio/holdings-migrations/stages` | POST | `async (string profileId, string? fileName, HttpContext context) => …` | `Results.Json` | `WithName("StageHoldingsMigrationFile")` | [L60](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L60) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetHoldingsMigrationStage")` | [L70](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L70) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/rejections.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Text` | `WithName("ExportHoldingsMigrationRejections")` | [L76](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L76) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/holdings.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportHoldingsMigrationStage")` | [L82](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L82) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/accept` | POST | `async (string stageId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("AcceptHoldingsMigrationStage")` | [L88](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L88) |
+| `/api/portfolio/holdings-migrations/reconciliations` | GET | `async (string sourceStageId, string? destinationStageId, Guid? destinationRunId, HttpContext context) => …` | `Results.Json` | `WithName("ReconcileHoldingsMigration")` | [L105](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L105) |
+| `/api/portfolio/holdings-migrations/runs/{runId}/holdings.csv` | GET | `async (Guid runId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportPortfolioImportRunHoldings")` | [L115](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L115) |
 
 ### IngestionJobEndpoints
 
@@ -1926,8 +1972,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1290](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1290) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1293](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1293) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1291](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1291) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1294](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1294) |
 
 ### WorkstationEndpoints.OperatorTriage
 
