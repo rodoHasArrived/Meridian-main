@@ -672,64 +672,35 @@ other validation codes are `400`. A host without the preset store answers `503`.
 declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
 list them.
 
-### Portfolio watch conditions (`/api/portfolio/watch-conditions*`)
+### Portfolio analytical classifications (`/api/portfolio/classifications*`)
 
-Saved, revisable checks over the cross-strategy exposure the caller can read. The browser surface is
-**Your watch conditions** on Portfolio → Overview. Source:
-[`PortfolioWatchConditionEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/PortfolioWatchConditionEndpoints.cs)
-and [`PortfolioWatchConditionStore`](../../src/Meridian.Strategies/Services/PortfolioWatchConditionStore.cs).
+User-defined sleeves, research themes or issuer groups that partition the caller's authorized
+cross-strategy exposure. Source:
+[`AnalyticalClassificationEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/AnalyticalClassificationEndpoints.cs)
+and [`AnalyticalClassificationStore`](../../src/Meridian.Strategies/Services/AnalyticalClassificationStore.cs).
+A classification never changes instrument identity, asset class, accounting treatment, valuation,
+risk limits, collateral eligibility or restrictions; grouped totals equal `/api/portfolio/exposure`
+for the same caller. Every route requires `ViewTrades`.
 
-A condition measures one metric from a closed catalog. Each metric has a fixed unit, and the catalog
-response publishes its accepted range:
+| Method | Route | Description | Who may change |
+|--------|-------|-------------|----------------|
+| GET | `/api/portfolio/classifications` | Shared classifications plus the caller's personal ones, with revision history, limits and reserved names | — |
+| POST | `/api/portfolio/classifications` | Create at revision 1 (`name`, `description`, `scope` `personal`\|`shared`, `buckets`, `assignments`); `201` | Owner; `shared` needs `ModifyConfig` |
+| PUT | `/api/portfolio/classifications/{schemeId}` | Add a revision (`expectedRevision`, content) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/classifications/{schemeId}/restore` | Copy `fromRevision` forward as a new revision (`expectedRevision`, `fromRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/archive` | Hide from the catalog; revisions are retained (`expectedRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/preview` | Before/after grouping, held symbols that change bucket, and what the preview cannot establish. Saves nothing | — |
+| GET | `/api/portfolio/classifications/{schemeId}/exposure` | Authorized exposure grouped by the current revision, with the revision used, an `Unclassified` bucket and assigned symbols with no readable exposure | — |
 
-| Metric | Unit | Accepted thresholds |
-|--------|------|---------------------|
-| `gross-exposure` | money | at least 0 |
-| `net-exposure` | money | any value; net can be negative |
-| `symbol-share-of-gross` | percent | 0 to 100; takes an optional symbol, and with none it watches the largest holding |
-| `unrealised-loss` | money | at least 0 |
-| `position-count` | count | a whole number of at least 0 |
-
-The condition flags the portfolio when the measured value is `above` or `below` the threshold.
-Its only action is `flag-for-investigation`. A request for any other action is refused with
-`action_not_permitted` (`403`). A watch condition never blocks, sizes or submits orders and never
-changes the governed pre-trade risk limits.
-
-| Method | Route | Description | Permission |
-|--------|-------|-------------|------------|
-| GET | `/api/portfolio/watch-conditions` | Metric catalog, shared conditions and the caller's personal ones, with revision history and the caller's last evaluation; `?includeArchived=true` adds archived ones | `ViewTrades` |
-| POST | `/api/portfolio/watch-conditions` | Save a condition at revision 1 (`visibility`, `definition`, `reason`); `201` | `ViewTrades`; `shared` also needs `ModifyConfig` |
-| PUT | `/api/portfolio/watch-conditions/{conditionId}` | Add a revision (`expectedRevision`, `definition`, `reason`) | Owner, or `ModifyConfig` for shared |
-| POST | `/api/portfolio/watch-conditions/{conditionId}/restore` | Copy an earlier revision forward (`expectedRevision`, `revision`, `reason`); evaluates nothing | Owner, or `ModifyConfig` for shared |
-| POST | `/api/portfolio/watch-conditions/{conditionId}/archive` | Stop evaluating; revisions and evaluations are kept (`expectedRevision`, `reason`) | Owner, or `ModifyConfig` for shared |
-| POST | `/api/portfolio/watch-conditions/preview` | Measure a draft `definition` against current exposure; saves nothing | `ViewTrades` |
-| POST | `/api/portfolio/watch-conditions/evaluate` | Measure every active condition the caller can see and retain one evaluation each | `ViewTrades` |
-
-Preview and evaluate build the measured exposure with the same fund-scope filter and cost-basis
-valuation as `/api/portfolio/exposure`. A result therefore measures the figure the caller reads, and
-it never includes accounts the caller cannot see.
-
-Each retained evaluation records the revision and threshold it used. `changed` compares it with the
-same caller's previous evaluation of that condition, because another reader of a shared condition
-measures a different account scope. Nothing evaluates conditions in the background.
-
-The store file carries a `schemaVersion`:
-
-- A file written by a newer schema is refused with `unsupported_schema` (`409`) and left untouched.
-- Stored fields this host does not recognize are kept on save and reported in `compatibilityNotes`.
-- A condition whose current revision uses a retired metric is kept and reports `not-evaluable`. Such a
-  revision cannot be restored (`incompatible_revision`).
-
-Failures return `{ code, error, problems }`:
-
-| Status | Codes |
-|--------|-------|
-| `404` | `unknown_condition` (another user's personal condition is not disclosed), `unknown_revision` |
-| `403` | `not_permitted`, `action_not_permitted` |
-| `409` | `stale_revision`, `duplicate_name`, `archived`, `unsupported_schema` |
-| `400` | other validation codes |
-
-A host without the store or the aggregate portfolio service answers `503`.
+Failures return `{ code, error, problems }`: `unknown_classification` and `unknown_revision` are
+`404` (another user's personal classification is reported as unknown), `not_permitted` is `403`,
+`stale_revision`, `duplicate_name` and `unsupported_schema` are `409`, and `invalid_classification`
+(with every problem listed) and other validation codes are `400`. Names that read as an
+authoritative classification (for example `Asset class`, `Issuer`, `Collateral eligibility`) are
+refused. The store file carries `schemaVersion`; a file from a newer schema is refused and left
+untouched, and stored fields this host does not recognize are kept on save and reported in
+`compatibilityNotes`. The browser Portfolio overview renders this as **Exposure by your
+classifications**.
 
 ### Risk (`/api/risk/*`)
 

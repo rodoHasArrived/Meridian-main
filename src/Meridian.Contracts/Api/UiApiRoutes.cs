@@ -803,6 +803,14 @@ public static class UiApiRoutes
     public const string PortfolioWatchConditionPreview = "/api/portfolio/watch-conditions/preview";
     public const string PortfolioWatchConditionEvaluate = "/api/portfolio/watch-conditions/evaluate";
 
+    // User-defined analytical classifications (sleeves, themes) and the exposure they group
+    public const string PortfolioClassifications = "/api/portfolio/classifications";
+    public const string PortfolioClassificationById = "/api/portfolio/classifications/{schemeId}";
+    public const string PortfolioClassificationRestore = "/api/portfolio/classifications/{schemeId}/restore";
+    public const string PortfolioClassificationArchive = "/api/portfolio/classifications/{schemeId}/archive";
+    public const string PortfolioClassificationPreview = "/api/portfolio/classifications/{schemeId}/preview";
+    public const string PortfolioClassifiedExposure = "/api/portfolio/classifications/{schemeId}/exposure";
+
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";
