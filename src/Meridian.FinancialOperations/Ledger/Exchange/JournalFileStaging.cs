@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
@@ -138,9 +137,9 @@ public static class JournalFileStaging
     public static Guid ProposedJournalEntryId(string? tenantId, string? companyId, string fundProfileId,
         Guid ledgerBookId, string sourceIdentity)
     {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\u001f',
+        var bytes = Sha256Digest.ComputeBytesUtf8(string.Join('\u001f',
             "journal-file-import.v1", tenantId ?? "", companyId ?? "", fundProfileId.Trim().ToLowerInvariant(),
-            ledgerBookId.ToString("D"), sourceIdentity)));
+            ledgerBookId.ToString("D"), sourceIdentity));
         var guid = bytes.AsSpan(0, 16).ToArray();
         guid[7] = (byte)((guid[7] & 0x0F) | 0x80); // RFC 9562 version 8 (custom, name-derived)
         guid[8] = (byte)((guid[8] & 0x3F) | 0x80);
