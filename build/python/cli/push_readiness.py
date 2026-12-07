@@ -117,6 +117,36 @@ def _read_stamp(root: Path) -> str | None:
     return tree if isinstance(tree, str) and tree else None
 
 
+def gated_check(gated: dict | None, check, local: dict | None = None) -> None:
+    """Report database/Docker-gated tests that reference the change and whether they run here."""
+    if not gated or not gated.get("classes"):
+        return
+    from validation_plan import _gated_tests_module
+    module = _gated_tests_module()
+    local = module.availability() if local is None else local
+    classes = [c for c in gated["classes"] if c.get("kind") in ("database", "docker")]
+    if not classes:
+        return
+    skipping = [c for c in classes if not module.runs_here(c["kind"], c["variables"], None, local)]
+    tests = sum(c["tests"] for c in classes)
+    rehearsal = next(iter(gated.get("rehearsals") or []), None)
+    remedy = shlex.join(rehearsal["argv"]) if rehearsal else "python build/python/cli/buildctl.py gated-tests --base origin/main"
+    if gated.get("unlaned"):
+        check("gated-tests", "attention",
+              f"{len(gated['unlaned'])} database-gated class(es) referencing the change run in no hosted lane: "
+              + ", ".join(gated["unlaned"][:3]),
+              "Add [Trait(\"Category\", \"Integration\")] so integration-gate runs them, and run them locally: " + remedy)
+    elif skipping:
+        check("gated-tests", "attention",
+              f"{tests} database-gated test(s) in {len(classes)} class(es) reference the change and skip on this machine "
+              "(no Docker or connection string); a local pass did not exercise them",
+              remedy)
+    else:
+        check("gated-tests", "info",
+              f"{tests} database-gated test(s) in {len(classes)} class(es) reference the change; a database is available "
+              "here, so a focused run executes them", remedy)
+
+
 def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_push: bool = False,
                            recommendations: bool = True) -> dict:
     if not base or base.startswith("-") or any(char in base for char in "\0\n\r"):
@@ -241,6 +271,7 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
                 "coverageWarnings": plan["coverageWarnings"],
                 "finalChecks": plan["requiredFinalChecks"],
             }
+            gated_check(plan.get("gatedTests"), check)
         except (OSError, ValueError, ImportError) as exc:
             check("recommendations", "attention", f"Focused validation could not be computed: {exc}",
                   "python build/python/cli/buildctl.py recommend-validation --base " + shlex.quote(base))

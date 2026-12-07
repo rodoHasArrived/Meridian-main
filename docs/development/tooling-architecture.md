@@ -51,6 +51,7 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | Desktop validation | Windows: `pwsh ./scripts/dev/validate-wpf-dev.ps1 -Restore` | `make desktop-build`, `make desktop-test*` |
 | Environment diagnostics | `python3 build/python/cli/buildctl.py ...` | `make doctor*`, `make diagnose*`, `make collect-debug*` |
 | Isolated test PostgreSQL | `python3 build/python/cli/buildctl.py dev-db up\|status\|env\|down\|reset\|check` ([local dev tools](local-dev-tools.md)) | `make dev-db-up`, `make dev-db-down` |
+| Gated-test coverage for a change | `python3 build/python/cli/buildctl.py gated-tests [--base REF] [--unlaned]` | `make gated-tests` |
 | Fixture and known-defect discovery | `python3 build/python/cli/buildctl.py fixtures [terms]`, `... defects [ID] [--run]` | `make fixtures`, `make defects` |
 
 ## 3) Generated artifacts and ownership
