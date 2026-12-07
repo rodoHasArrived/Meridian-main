@@ -329,7 +329,7 @@ record before applying it and rebuilds the book by replay, so a split applies on
 restart, and lands at its ex-date among the fills (lot quantities scale by the ratio; total cost is
 unchanged; no cash moves). A different ratio for the same action fails closed. A session with a
 durable journal refuses a split once fills of that symbol on or after the ex-date are posted,
-since posted effects cannot be rewritten. `PaperStockSplitService` (Ui.Shared, opt-in through
+since posted effects cannot be rewritten. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
 `PaperTrading:StockSplits:Enabled`) applies due Security Master splits to open paper equity
 positions; other action types are not applied. Focused coverage: `PaperStockSplitTests`.
 
