@@ -48,6 +48,10 @@ GitHub repository rules allow, use the pull-request workflow:
    (d) `python build/python/cli/buildctl.py push-readiness [--run-pre-push]` predicts those hook
    results read-only before you push. The installer refuses to replace another hooks setup; if it
    exits 2, report that instead of passing `--force`.
+   (e) When a change touches PostgreSQL-backed stores or `Category=Integration` tests,
+   `python build/python/cli/buildctl.py integration-env up` then `integration-env run --suite <name>`
+   rehearses `Meridian CI / integration-gate` against an isolated loopback database (`--external`
+   for an existing local server). Report it as local rehearsal; the hosted gate stays authoritative.
 9. Push the feature branch to GitHub.
 10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.
