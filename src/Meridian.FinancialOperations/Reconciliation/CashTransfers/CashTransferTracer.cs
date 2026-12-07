@@ -213,15 +213,13 @@ public static class CashTransferTracer
             .Select(static (movement, index) => new Leg(index, movement))
             .ToArray();
 
-        // A leg's key must not change when unrelated movements arrive, because a reconciliation
-        // case can be raised against it. A leg with an institution id is keyed by that id; one
-        // without is keyed by its position among identical movements on the same account and day.
+        // A leg's key must not change when unrelated movements arrive or when the same movement
+        // is later read from another source under another id, because a reconciliation case can
+        // be raised against it. The key is what the movement is (account, date, amount, currency)
+        // and its position among identical movements, never an institution id.
         var occurrences = new Dictionary<(Guid, DateOnly, decimal, string?), int>();
         foreach (var leg in legs)
         {
-            if (leg.Movement.ExternalId is not null)
-                continue;
-
             var content = Content(leg.Movement);
             occurrences.TryGetValue(content, out var seenSoFar);
             leg.Occurrence = seenSoFar + 1;
@@ -626,7 +624,7 @@ public static class CashTransferTracer
     private static string LegKey(Leg leg)
         => string.Create(
             CultureInfo.InvariantCulture,
-            $"{leg.Movement.FundAccountId:N}:{leg.Movement.BookingDate:yyyyMMdd}:{leg.Movement.Amount}:{leg.Movement.ExternalId ?? $"#{leg.Occurrence}"}");
+            $"{leg.Movement.FundAccountId:N}:{leg.Movement.BookingDate:yyyyMMdd}:{leg.Movement.Amount:0.############################}:{leg.Movement.Currency}:{leg.Occurrence}");
 
     private static string SourceLabel(CashMovementSource source)
         => source switch

@@ -335,6 +335,32 @@ public sealed class CashTransferTracerTests
     }
 
     [Fact]
+    public void Trace_TransferKey_DoesNotChangeWhenTheSameMovementIsLaterReadFromAnotherSourceOrOtherMovementsArrive()
+    {
+        // A case can be raised against a transfer's key. First the deposit is known only from
+        // live sync; later a statement reports it under another id, with the amount written to
+        // two decimals, and an unrelated transfer has arrived.
+        var fromSync = new CashMovementObservation(
+            Broker, CashMovementSource.BrokerageSync, "brokerage-sync", new DateOnly(2026, 7, 1), null, 250_000m, "USD",
+            DeclaredTransfer: true, ExternalId: "sync-id", TypeLabel: "CashDeposit");
+        var debit = BankLine(Bank, new DateOnly(2026, 6, 29), -250_000m);
+
+        var before = Trace([fromSync, debit]);
+        var after = Trace(
+            [
+                BrokerEvent(Broker, new DateOnly(2026, 7, 1), 250_000.00m, "statement-id"),
+                fromSync,
+                debit,
+                BankLine(Bank, new DateOnly(2026, 6, 2), -1_000m),
+                BrokerEvent(Broker, new DateOnly(2026, 6, 3), 1_000m, "other")
+            ]);
+
+        var key = before.Transfers.Should().ContainSingle().Subject.TransferKey;
+        after.Transfers.Single(transfer => transfer.Amount == 250_000m).TransferKey.Should().Be(key);
+        after.Transfers.Select(transfer => transfer.TransferKey).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
     public void Trace_SpareDebitOfTheSameAmountInTheSendingAccount_IsNotGuessedAt()
     {
         // 27 June: a 5,000 vendor payment. 29 June: the 5,000 wire to the broker, credited 30 June.

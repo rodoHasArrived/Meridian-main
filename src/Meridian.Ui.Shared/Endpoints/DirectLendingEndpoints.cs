@@ -650,6 +650,39 @@ public static class DirectLendingEndpoints
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
 
+        mutationGroup.MapPost("/servicer-statements/{batchId:guid}/rows/{rowId}/apply-outcome", async (
+            Guid batchId, string rowId, ServicerStatementApplyOutcomeRequestDto request, HttpContext context) =>
+        {
+            var service = ResolveServicerStatementService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Note))
+            {
+                return Results.Problem("Say what the loan's servicing history showed.", statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor) || string.IsNullOrWhiteSpace(actor))
+            {
+                return Results.Problem("A signed-in operator is required to record an apply outcome.", statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var batch = await service
+                .ResolveApplyOutcomeAsync(batchId, rowId, request.WasApplied, actor, request.Note, context.RequestAborted)
+                .ConfigureAwait(false);
+            return batch is null ? Results.NotFound() : Results.Json(batch, jsonOptions);
+        })
+        .WithName("ResolveServicerStatementApplyOutcome")
+        .Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
         group.MapGet("/{loanId:guid}/collateral", async (Guid loanId, HttpContext context) =>
         {
             var service = ResolveService(context);

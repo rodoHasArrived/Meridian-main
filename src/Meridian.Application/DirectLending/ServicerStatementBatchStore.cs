@@ -11,7 +11,8 @@ namespace Meridian.Application.DirectLending;
 /// <para>
 /// <see cref="Applied"/> is <c>null</c> while the outcome is unknown: the command was sent and the
 /// process stopped, or the call failed in a way that does not say whether the loan changed. A row
-/// with an unknown attempt is never applied again automatically.
+/// with an unknown attempt is never applied again automatically. An operator who has checked the
+/// loan can state the outcome; <see cref="ResolvedBy"/> and <see cref="ResolutionNote"/> record that.
 /// </para>
 /// </summary>
 public sealed record ServicerStatementApplyAttempt(
@@ -20,7 +21,9 @@ public sealed record ServicerStatementApplyAttempt(
     DateTimeOffset StartedAtUtc,
     DateTimeOffset? CompletedAtUtc = null,
     bool? Applied = null,
-    string? FailureMessage = null);
+    string? FailureMessage = null,
+    string? ResolvedBy = null,
+    string? ResolutionNote = null);
 
 /// <summary>An imported servicer statement batch with every attempt to apply its rows.</summary>
 public sealed record ServicerStatementBatchRecord(

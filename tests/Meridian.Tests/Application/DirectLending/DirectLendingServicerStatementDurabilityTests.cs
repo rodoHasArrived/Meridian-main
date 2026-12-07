@@ -253,6 +253,101 @@ public sealed class DirectLendingServicerStatementDurabilityTests : IDisposable
         (await afterRestart.ListServicerLoanNumbersAsync()).Should().ContainSingle().Which.LoanId.Should().Be(termLoan);
     }
 
+    [Fact]
+    public async Task ImportAsync_TwoRowsSharingARowId_AreRefusedSoOneCannotStandForTheOther()
+    {
+        var directLending = new InMemoryDirectLendingService();
+        var loan = await FundAsync(directLending, Guid.NewGuid(), "Acme Term Loan", "DL-ACME-TERM", 100_000m);
+        var service = new DirectLendingServicerStatementService(directLending);
+
+        var result = await service.ImportAsync(Remittance(
+            "rowId,kind,securitySymbol,statementDate,effectiveDate,grossAmount,principalAmount,currency\n" +
+            "R1,Remittance,DL-ACME-TERM,2026-04-30,2026-04-30,1000.00,1000.00,USD\n" +
+            "R1,Remittance,DL-ACME-TERM,2026-04-30,2026-04-30,2000.00,2000.00,USD"));
+
+        result.Status.Should().Be("Rejected");
+        result.Preview.Issues.Where(issue => issue.IssueCode == "servicer-statement.row-id-repeated").Should().HaveCount(2);
+        (await directLending.GetServicingStateAsync(loan))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+    }
+
+    [Fact]
+    public async Task ImportAsync_SuppliedRows_DoNotCarryTheirOwnAppliedStatusOrDuplicateHash()
+    {
+        var directLending = new InMemoryDirectLendingService();
+        var loan = await FundAsync(directLending, Guid.NewGuid(), "Acme Term Loan", "DL-ACME-TERM", 100_000m);
+        var service = new DirectLendingServicerStatementService(directLending);
+        ServicerStatementImportRequestDto Rows(string hash, ServicerStatementRowStatus status) => new(
+            ServicerStatementKind.Remittance, "Northwind Servicer", new DateOnly(2026, 4, 30), "json", "remit.json", RawPayload: null,
+            FundAccountId: "fund-direct-lending", CashAccountId: "cash-operating",
+            Rows:
+            [
+                new ServicerStatementRowDto("REM-1", ServicerStatementKind.Remittance, 1, status, null, null, "DL-ACME-TERM", null, null, null, null, null,
+                    new DateOnly(2026, 4, 30), new DateOnly(2026, 4, 30), null, null, null, null, null, null, 10_000m, 10_000m, null, null, null,
+                    CurrencyCode.USD, null, hash, string.Empty, ServicerStatementApplyMode.ApplyPrincipalPayment)
+            ]);
+
+        // The row arrives claiming to be applied already. It is not: no servicing command ran.
+        var first = await service.ImportAsync(Rows("hash-a", ServicerStatementRowStatus.Applied));
+        // The same remittance again, with a different hash supplied.
+        var second = await service.ImportAsync(Rows("hash-b", ServicerStatementRowStatus.Mapped));
+
+        first.Status.Should().Be("Imported");
+        first.Preview.Rows.Should().ContainSingle(row => row.Status == ServicerStatementRowStatus.ReadyToApply);
+        first.Preview.AppliedRowCount.Should().Be(0);
+        second.Status.Should().Be("Rejected");
+        second.Preview.Issues.Should().Contain(issue => issue.IssueCode == "servicer-statement.duplicate-row");
+        (await directLending.GetServicingStateAsync(loan))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+    }
+
+    [Theory]
+    [InlineData(true, 100_000, 0)]
+    [InlineData(false, 90_000, 1)]
+    public async Task ResolveApplyOutcome_RecordsWhatTheOperatorFoundAndOnlyThenLetsTheRowMove(bool loanShowsThePayment, int principalAfterwards, int appliedOnRetry)
+    {
+        var directLending = new InMemoryDirectLendingService();
+        var loan = await FundAsync(directLending, Guid.NewGuid(), "Acme Term Loan", "DL-ACME-TERM", 100_000m);
+        var store = new FileServicerStatementBatchStore(_root);
+        var imported = await new DirectLendingServicerStatementService(directLending, store).ImportAsync(Remittance(RemittanceCsv));
+        var record = (await store.LoadAsync()).Batches.Single();
+        await store.SaveBatchAsync(
+            record with { ApplyAttempts = [new ServicerStatementApplyAttempt("REM-1", ServicerStatementApplyMode.ApplyPrincipalPayment, new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero))] },
+            []);
+        var service = new DirectLendingServicerStatementService(directLending, new FileServicerStatementBatchStore(_root));
+
+        var resolved = await service.ResolveApplyOutcomeAsync(imported.BatchId, "REM-1", loanShowsThePayment, "ops-user", "Checked the loan's cash history for 30 April.");
+        var noOpenAttempt = await service.ResolveApplyOutcomeAsync(imported.BatchId, "REM-1", true, "ops-user", "Again.");
+        var retry = await service.ApplyAsync(imported.BatchId, new ServicerStatementApplyRequestDto(["REM-1"]));
+        var retained = (await new FileServicerStatementBatchStore(_root).LoadAsync()).Batches.Single().ApplyAttempts.First();
+
+        resolved!.Rows.Single().Issues.Should().NotContain(issue => issue.IssueCode == "servicer-statement.apply-outcome-unknown");
+        resolved.Rows.Single().Status.Should().Be(loanShowsThePayment ? ServicerStatementRowStatus.Applied : ServicerStatementRowStatus.ReadyToApply);
+        noOpenAttempt.Should().BeNull("the outcome was already recorded");
+        retry.AppliedRowCount.Should().Be(appliedOnRetry);
+        retained.Applied.Should().Be(loanShowsThePayment);
+        retained.ResolvedBy.Should().Be("ops-user");
+        retained.ResolutionNote.Should().Be("Checked the loan's cash history for 30 April.");
+        // Recording an outcome sends nothing: the loan changes only if the row is then applied.
+        (await directLending.GetServicingStateAsync(loan))!.Balances.PrincipalOutstanding.Should().Be(principalAfterwards);
+    }
+
+    [Fact]
+    public async Task RemoveServicerLoanNumber_HoldsBackImportedRowsThatWereMatchedUnderIt()
+    {
+        var (directLending, _, revolver) = await CreateTwoFundedLoansAsync();
+        var service = new DirectLendingServicerStatementService(directLending);
+        var imported = await service.ImportAsync(Remittance(
+            "rowId,kind,securitySymbol,servicerLoanNumber,statementDate,effectiveDate,grossAmount,principalAmount,currency\n" +
+            "REM-1,Remittance,DL-ACME-RCF,SVC-000123,2026-04-30,2026-04-30,5000.00,5000.00,USD"));
+
+        await service.RemoveServicerLoanNumberAsync("Northwind Servicer", "SVC-000123");
+        var applied = await service.ApplyAsync(imported.BatchId, new ServicerStatementApplyRequestDto(["REM-1"]));
+        var batch = await service.GetBatchAsync(imported.BatchId);
+
+        applied.AppliedRowCount.Should().Be(0);
+        batch!.Rows.Single().Issues.Should().Contain(issue => issue.IssueCode == "servicer-statement.loan-number-removed");
+        (await directLending.GetServicingStateAsync(revolver))!.Balances.PrincipalOutstanding.Should().Be(40_000m);
+    }
+
     private static ServicerStatementImportRequestDto Remittance(string csv) =>
         new(ServicerStatementKind.Remittance, "Northwind Servicer", new DateOnly(2026, 4, 30), "csv", "remit.csv", csv,
             FundAccountId: "fund-direct-lending", CashAccountId: "cash-operating");

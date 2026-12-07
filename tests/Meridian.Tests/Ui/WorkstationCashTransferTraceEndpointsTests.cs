@@ -205,8 +205,10 @@ public sealed partial class WorkstationEndpointsTests
             raisedCase.SourceReference.Should().Be(inTransit.TransferKey);
             var measure = raisedCase.Measures.Should().ContainSingle().Subject;
             measure.Unit.Should().Be("USD");
+            // By 30 June 250,000 had left the bank and none had arrived.
             measure.Expected.Should().Be(250_000m);
-            measure.Actual.Should().Be(250_000m);
+            measure.Actual.Should().Be(0m);
+            raisedCase.ExplainabilitySummary.Should().Contain("Raised by ops-user");
         }
         finally
         {

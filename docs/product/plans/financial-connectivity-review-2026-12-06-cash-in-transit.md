@@ -119,6 +119,9 @@ A row that resolves on its other references while naming a security symbol no lo
 - Batches, apply attempts and servicer loan numbers are retained through `IServicerStatementBatchStore`; the host registers `FileServicerStatementBatchStore`.
 - Imports and applies run one at a time, so "check the row is new, then import it" and "check the row is ready, then apply it" are each one step.
 - An attempt is retained before the servicing command is sent and completed when the outcome is known. An attempt with no outcome blocks the row. A refused command is a definite outcome and leaves the row ready.
+- An operator who has checked the loan records what it showed (`POST …/rows/{rowId}/apply-outcome`). That releases the row either way, records who said so, and sends nothing to loan servicing.
+- A row's duplicate hash and status are derived by the service. A row sent as JSON cannot carry its own applied status, or avoid duplicate detection with a different hash. Two rows sharing a row id are refused.
+- Removing a servicer loan number holds back rows already imported under it that are not yet applied.
 - A history that cannot be read is an error on every call.
 - The first imported row to carry a servicer loan number establishes it for the loan its other references identify. The number then takes part in identification like any other reference. Numbers are listed and removed at `/api/loans/servicer-statements/loan-numbers`.
 
@@ -134,7 +137,9 @@ A row that resolves on its other references while naming a security symbol no lo
 | Waiting for the other statement | Missing external statement coverage | The observed leg, signed |
 | Other side not in these accounts | Missing cash coverage | The observed leg, signed |
 
-A side that was not observed is recorded as not observed, not as zero. A timing case is identified by its as-of date as well as the transfer; the others by the transfer alone.
+A side that was not observed is recorded as not observed, not as zero. A timing case is identified by its as-of date as well as the transfer; the others by the transfer alone. A transfer's key is what the movement is (account, date, amount, currency), so it does not change when the same movement is later read from another source. Each case records who raised it and the window used.
+
+A second agent review of this batch found ten defects, six in the servicer path and four in case raising. Nine are fixed with regression tests. The tenth is a limit, stated below: cases are not bound to a ledger book or period. That review is not human review.
 
 ## Scenarios used
 
@@ -170,6 +175,12 @@ A side that was not observed is recorded as not observed, not as zero. A timing 
 - Nothing is converted, posted or adjusted, and no break is created.
 - Live-sync broker cash is typed for canonical subtype names and Alpaca codes only. Interactive Brokers live sync returns no cash transactions; its transfers still need a Flex statement.
 - There is no desktop view yet (item 8).
-- A servicer row whose apply outcome was not recorded stays blocked. There is no in-app action to release it.
+- A servicer row whose apply outcome was not recorded stays blocked until an operator records the outcome. The action is an API route; no screen offers it yet.
+- A CSV servicer row is recognised as a duplicate by its text, so the same remittance re-exported with different spacing or column order is not recognised.
+- Removing a servicer loan number is not audited with the operator who removed it.
+- A servicer loan number whose loan no longer exists is ignored and cannot be re-established until it is removed.
 - Servicer statement history is one file for the host, as the service was one in-memory store before. It is not partitioned by tenant.
-- The transfer case categories reuse existing queue categories. Whether an open in-transit case should hold up a period close is not decided here; it follows whatever the queue already does for that category.
+- The transfer case categories reuse existing queue categories. Cases carry no ledger book or accounting period, because the trace knows external accounts only, so the queue's closed-period lock does not apply to them and they sit outside a close checkpoint.
+- A raised case is not updated or withdrawn when the transfer's status later changes.
+- Case publication is built in the endpoint, not in a source service as the three-way reconciliation does, and takes no per-subject lease; two simultaneous requests for one transfer are resolved by the queue's own create check.
+- Alpaca's activity codes are applied to any provider's synced type text. `JNL` and `JNLC` also cover broker credits and corrections, which then show as one-sided transfers.

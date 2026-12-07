@@ -15,7 +15,7 @@ public sealed class CashTransferCaseFactoryTests
     {
         var transfer = Transfer(CashTransferTraceStatus.Completed, Leg("Operating bank", -5_000m, new DateOnly(2026, 6, 8)), Leg("Prime broker", 5_000m, new DateOnly(2026, 6, 9)));
 
-        CashTransferCaseFactory.Create(transfer, QuarterEnd, "tenant", "company", Observed).Should().BeNull();
+        CashTransferCaseFactory.Create(transfer, QuarterEnd, "tenant", "company", Observed, "ops-user", 5).Should().BeNull();
     }
 
     [Theory]
@@ -25,7 +25,7 @@ public sealed class CashTransferCaseFactoryTests
     {
         var transfer = Transfer(status, Leg("Operating bank", -5_000m, new DateOnly(2026, 6, 29)), Leg("Prime broker", 5_000m, new DateOnly(2026, 7, 1)));
 
-        var item = CashTransferCaseFactory.Create(transfer, QuarterEnd, "tenant", "company", Observed)!;
+        var item = CashTransferCaseFactory.Create(transfer, QuarterEnd, "tenant", "company", Observed, "ops-user", 5)!;
 
         item.Category.Should().Be(category);
         item.Variance.Should().Be(variance, "in transit leaves the balances short; received ahead leaves them long");
@@ -33,7 +33,12 @@ public sealed class CashTransferCaseFactoryTests
         item.TenantId.Should().Be("tenant");
         item.CompanyId.Should().Be("company");
         item.FundProfileId.Should().Be(Fund.ToString("D"));
-        item.Measures.Should().ContainSingle().Which.Unit.Should().Be("EUR");
+        var measure = item.Measures.Should().ContainSingle().Subject;
+        measure.Unit.Should().Be("EUR");
+        // At the as-of date: sent less arrived for in transit (5,000 and 0); the reverse for received ahead.
+        ((measure.Actual ?? 0m) - (measure.Expected ?? 0m)).Should().Be(variance);
+        item.ExplainabilitySummary.Should().Contain("Raised by ops-user").And.Contain("within 5 days");
+        item.LedgerBookId.Should().BeNull("the trace does not know a ledger book");
         item.Reason.Should().Contain("5000 EUR").And.Contain("2026-06-30");
     }
 
@@ -45,7 +50,7 @@ public sealed class CashTransferCaseFactoryTests
     {
         var transfer = Transfer(status, outflow: Leg("Prime broker", -40_000m, new DateOnly(2026, 6, 28)), inflow: null) with { CandidateCount = 2 };
 
-        var item = CashTransferCaseFactory.Create(transfer, QuarterEnd, "tenant", "company", Observed)!;
+        var item = CashTransferCaseFactory.Create(transfer, QuarterEnd, "tenant", "company", Observed, "ops-user", 5)!;
 
         item.Category.Should().Be(category);
         item.Variance.Should().Be(-40_000m);
@@ -62,7 +67,7 @@ public sealed class CashTransferCaseFactoryTests
         var oneSided = Transfer(CashTransferTraceStatus.NoCounterpartObserved, Leg("Prime broker", -40_000m, new DateOnly(2026, 6, 28)), null);
 
         string Id(CashTransferTraceItemDto transfer, DateOnly asOf, string tenant = "tenant")
-            => CashTransferCaseFactory.Create(transfer, asOf, tenant, "company", Observed)!.BreakId;
+            => CashTransferCaseFactory.Create(transfer, asOf, tenant, "company", Observed, "ops-user", 5)!.BreakId;
 
         Id(inTransit, QuarterEnd).Should().Be(Id(inTransit, QuarterEnd));
         Id(inTransit, QuarterEnd).Should().NotBe(Id(inTransit, new DateOnly(2026, 6, 29)), "in transit at 29 June is a different period-end difference");

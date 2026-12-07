@@ -246,8 +246,40 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
         }
 
         RefuseInconsistentServicerNumbers(mappedRows, issues, loansByServicerNumber);
+        RefuseRepeatedRowIds(mappedRows, issues);
 
         return BuildPreview(null, request, ComputeHash(request.RawPayload ?? JsonSerializer.Serialize(request.Rows ?? [], JsonOptions)), mappedRows, issues);
+    }
+
+    /// <summary>
+    /// A row is applied, and its outcome retained, by its row id. Two rows sharing an id could not
+    /// be told apart: applying one would mark both applied. Every row carrying a repeated id is
+    /// refused.
+    /// </summary>
+    private static void RefuseRepeatedRowIds(List<ServicerStatementRowDto> rows, List<ServicerStatementValidationIssueDto> issues)
+    {
+        var repeated = rows
+            .GroupBy(static row => row.RowId, StringComparer.Ordinal)
+            .Where(static group => group.Count() > 1)
+            .Select(static group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (!repeated.Contains(row.RowId))
+            {
+                continue;
+            }
+
+            var issue = Issue(
+                "servicer-statement.row-id-repeated",
+                "Error",
+                $"Row id '{row.RowId}' appears on more than one row. Each row needs its own id.",
+                row.RowId,
+                "rowId");
+            rows[index] = row with { Status = ServicerStatementRowStatus.Rejected, Issues = [.. row.Issues ?? [], issue] };
+            issues.Add(issue);
+        }
     }
 
     /// <summary>
@@ -332,7 +364,7 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                                   !_loanNumbers.Any(known => ServicerStatementStateChanges.SameNumber(known, request.ServicerName, row.ServicerLoanNumber)))
                     .GroupBy(static row => row.ServicerLoanNumber!.Trim(), StringComparer.OrdinalIgnoreCase)
                     .Select(group => new ServicerLoanNumberDto(
-                        request.ServicerName.Trim(),
+                        (request.ServicerName ?? string.Empty).Trim(),
                         group.Key,
                         group.First().LoanId!.Value,
                         batch.ServicerReportBatchId,
@@ -351,7 +383,9 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                 _loanNumbers.AddRange(established);
             }
 
-            await _store.SaveBatchAsync(record, established, ct).ConfigureAwait(false);
+            // The servicer report batch exists, so its history is retained even if the caller has
+            // gone away: losing it would let the same file be imported again after a restart.
+            await _store.SaveBatchAsync(record, established, CancellationToken.None).ConfigureAwait(false);
             return new ServicerStatementImportResultDto(batch.ServicerReportBatchId, "Imported", evidenceRoute, imported);
         }
         finally
@@ -412,12 +446,122 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
         try
         {
             var removed = await _store.RemoveLoanNumberAsync(servicerName, servicerLoanNumber, ct).ConfigureAwait(false);
+            ServicerStatementBatchRecord[] affected;
             lock (_gate)
             {
                 _loanNumbers.RemoveAll(known => ServicerStatementStateChanges.SameNumber(known, servicerName, servicerLoanNumber));
+
+                // A number is removed because it named the wrong loan. Rows already imported under
+                // it still point at that loan, so the ones not yet applied are held back.
+                affected = !removed
+                    ? []
+                    : _batches.Values
+                        .Where(record => string.Equals(record.Batch.ServicerName?.Trim(), servicerName.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                                         record.Batch.Rows.Any(row => CarriesRemovedNumber(row, servicerLoanNumber)))
+                        .ToArray();
+            }
+
+            foreach (var record in affected)
+            {
+                var added = new List<ServicerStatementValidationIssueDto>();
+                var rows = record.Batch.Rows
+                    .Select(row =>
+                    {
+                        if (!CarriesRemovedNumber(row, servicerLoanNumber))
+                        {
+                            return row;
+                        }
+
+                        var issue = Issue(
+                            "servicer-statement.loan-number-removed",
+                            "Error",
+                            $"Servicer loan number '{row.ServicerLoanNumber!.Trim()}' was removed after this row was imported. The loan it was matched to may be wrong; import the row again to apply it.",
+                            row.RowId,
+                            "servicerLoanNumber");
+                        added.Add(issue);
+                        return row with { Status = ServicerStatementRowStatus.Rejected, Issues = [.. row.Issues ?? [], issue] };
+                    })
+                    .ToArray();
+                await RetainAsync(
+                    record with
+                    {
+                        Batch = record.Batch with
+                        {
+                            Rows = rows,
+                            Issues = [.. record.Batch.Issues, .. added],
+                            Status = "ReviewRequired",
+                            ReadyToApplyRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.ReadyToApply)
+                        }
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
             }
 
             return removed;
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
+
+        static bool CarriesRemovedNumber(ServicerStatementRowDto row, string number)
+            => row.Status is ServicerStatementRowStatus.ReadyToApply or ServicerStatementRowStatus.Mapped &&
+               string.Equals(row.ServicerLoanNumber?.Trim(), number.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<ServicerStatementPreviewDto?> ResolveApplyOutcomeAsync(
+        Guid batchId,
+        string rowId,
+        bool wasApplied,
+        string resolvedBy,
+        string note,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rowId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(resolvedBy);
+        ArgumentException.ThrowIfNullOrWhiteSpace(note);
+        await EnsureLoadedAsync(ct).ConfigureAwait(false);
+        await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ServicerStatementBatchRecord? record;
+            lock (_gate)
+            {
+                _batches.TryGetValue(batchId, out record);
+            }
+
+            var open = record?.ApplyAttempts.Where(attempt => attempt.Applied is null && attempt.RowId == rowId).ToArray() ?? [];
+            if (record is null || open.Length == 0)
+            {
+                return null;
+            }
+
+            // The operator has looked at the loan and states what happened. The statement, who made
+            // it and when are retained on the attempt; nothing is sent to loan servicing.
+            var resolvedAt = DateTimeOffset.UtcNow;
+            var attempts = record.ApplyAttempts
+                .Select(attempt => open.Contains(attempt)
+                    ? attempt with
+                    {
+                        CompletedAtUtc = resolvedAt,
+                        Applied = wasApplied,
+                        ResolvedBy = resolvedBy.Trim(),
+                        ResolutionNote = note.Trim()
+                    }
+                    : attempt)
+                .ToArray();
+            var rows = wasApplied
+                ? record.Batch.Rows.Select(row => row.RowId == rowId ? row with { Status = ServicerStatementRowStatus.Applied } : row).ToArray()
+                : record.Batch.Rows;
+            record = new ServicerStatementBatchRecord(
+                record.Batch with
+                {
+                    Rows = rows,
+                    AppliedRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.Applied),
+                    ReadyToApplyRowCount = rows.Count(static row => row.Status == ServicerStatementRowStatus.ReadyToApply)
+                },
+                attempts);
+            await RetainAsync(record, CancellationToken.None).ConfigureAwait(false);
+            return Present(record);
         }
         finally
         {
@@ -452,7 +596,7 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                 var issue = Issue(
                     ApplyOutcomeUnknownCode,
                     "Error",
-                    "Applying this row was started and no outcome was recorded. Check the loan's servicing history before doing anything else; the row will not be applied again.",
+                    "Applying this row was started and no outcome was recorded. Check the loan's servicing history, then record what it shows; until then the row will not be applied again.",
                     row.RowId);
                 added.Add(issue);
                 return row with { Issues = [.. row.Issues ?? [], issue] };
@@ -612,8 +756,12 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                 }
             }
 
-            record = record with { Batch = record.Batch with { Status = issues.Any(IsHardIssue) ? "ReviewRequired" : "Applied" } };
-            await RetainAsync(record, CancellationToken.None).ConfigureAwait(false);
+            if (issues.Any(IsHardIssue) || appliedNow > 0)
+            {
+                record = record with { Batch = record.Batch with { Status = issues.Any(IsHardIssue) ? "ReviewRequired" : "Applied" } };
+                await RetainAsync(record, CancellationToken.None).ConfigureAwait(false);
+            }
+
             var presented = Present(record);
             return new ServicerStatementApplyResultDto(batchId, selected.Length, appliedNow, selected.Length - appliedNow, presented.Rows, issues, presented.Status);
         }
@@ -739,21 +887,37 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
 
     private static ServicerStatementRowDto NormalizeRow(ServicerStatementImportRequestDto request, ServicerStatementRowDto row, int rowNumber)
     {
-        var rawPayload = string.IsNullOrWhiteSpace(row.RawPayloadJson)
-            ? JsonSerializer.Serialize(row, JsonOptions)
-            : row.RawPayloadJson;
-        return row with
+        var normalized = row with
         {
             Kind = request.Kind == ServicerStatementKind.Mixed ? row.Kind : request.Kind,
             RowNumber = row.RowNumber > 0 ? row.RowNumber : rowNumber,
             RowId = string.IsNullOrWhiteSpace(row.RowId) ? rowNumber.ToString(CultureInfo.InvariantCulture) : row.RowId,
-            Status = row.Status == ServicerStatementRowStatus.Applied ? row.Status : ServicerStatementRowStatus.Mapped,
+            // A supplied row says what the servicer reported. Whether it was imported or applied
+            // is this service's record alone, so a status sent with the row is not carried over.
+            Status = ServicerStatementRowStatus.Mapped,
             StatementDate = row.StatementDate ?? request.StatementDate,
             FundAccountId = row.FundAccountId ?? request.FundAccountId,
             CashAccountId = row.CashAccountId ?? request.CashAccountId,
-            RowHash = string.IsNullOrWhiteSpace(row.RowHash) ? ComputeHash(rawPayload) : row.RowHash,
-            RawPayloadJson = rawPayload,
-            Issues = row.Issues ?? []
+            Issues = []
+        };
+
+        // The hash is what stops a second import, so it is derived here from what the row says and
+        // never taken from the request: the same remittance sent again with a different hash, row
+        // number or presentation field is still the same remittance.
+        var identity = normalized with
+        {
+            RowNumber = 0,
+            RowHash = string.Empty,
+            RawPayloadJson = string.Empty,
+            LoanId = null,
+            SecurityId = null,
+            SuggestedApplyMode = null,
+            EvidenceRoute = null
+        };
+        return normalized with
+        {
+            RowHash = ComputeHash(JsonSerializer.Serialize(identity, JsonOptions)),
+            RawPayloadJson = string.IsNullOrWhiteSpace(row.RawPayloadJson) ? JsonSerializer.Serialize(row, JsonOptions) : row.RawPayloadJson
         };
     }
 

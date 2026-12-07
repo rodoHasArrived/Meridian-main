@@ -10,6 +10,10 @@ namespace Meridian.FinancialOperations.Reconciliation.CashTransfers;
 /// journal, and raising it posts and adjusts nothing. A transfer with both legs on or before the
 /// as-of date is not a difference and cannot be raised.
 /// </para>
+/// <para>
+/// The trace knows external accounts, not ledger books or accounting periods, so a case carries
+/// neither. The queue's closed-period lock, which is keyed on them, does not apply to these cases.
+/// </para>
 /// </summary>
 public static class CashTransferCaseFactory
 {
@@ -22,11 +26,14 @@ public static class CashTransferCaseFactory
         DateOnly asOfDate,
         string tenantId,
         string companyId,
-        DateTimeOffset observedAt)
+        DateTimeOffset observedAt,
+        string raisedBy,
+        int windowDays)
     {
         ArgumentNullException.ThrowIfNull(transfer);
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(raisedBy);
         if (transfer.Status == CashTransferTraceStatus.Completed)
             return null;
 
@@ -93,7 +100,9 @@ public static class CashTransferCaseFactory
             observedAt,
             observedAt,
             FundAccountId: observed.FundAccountId.ToString("D"),
-            ExplainabilitySummary: $"{transfer.Note} Amounts are what each institution reported, in {transfer.Currency}; nothing was converted or posted.",
+            ExplainabilitySummary: string.Create(
+                CultureInfo.InvariantCulture,
+                $"{transfer.Note} Raised by {raisedBy.Trim()} from the transfer trace at {asOf}, matching legs booked within {windowDays} days. Amounts are what each institution reported, in {transfer.Currency}; nothing was converted or posted."),
             RecommendedAction: action,
             EvidenceLinks: evidence,
             EvidenceCount: evidence.Length,
@@ -105,8 +114,12 @@ public static class CashTransferCaseFactory
             [
                 new ReconciliationBreakMeasureDto(
                     ReconciliationBreakMeasureKindDto.Value,
-                    Expected: transfer.Outflow is null ? null : Math.Abs(transfer.Outflow.Amount),
-                    Actual: transfer.Inflow is null ? null : Math.Abs(transfer.Inflow.Amount),
+                    // For a timing difference the comparison is at the as-of date: what had left
+                    // against what had arrived by then. Otherwise it is one leg against the other.
+                    Expected: transfer.Status == CashTransferTraceStatus.ReceivedAhead ? 0m
+                        : transfer.Outflow is null ? null : Math.Abs(transfer.Outflow.Amount),
+                    Actual: transfer.Status == CashTransferTraceStatus.InTransit ? 0m
+                        : transfer.Inflow is null ? null : Math.Abs(transfer.Inflow.Amount),
                     Variance: variance,
                     Tolerance: null,
                     Unit: transfer.Currency,

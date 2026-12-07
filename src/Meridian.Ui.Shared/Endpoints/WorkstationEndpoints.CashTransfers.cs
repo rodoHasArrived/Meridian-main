@@ -84,8 +84,11 @@ public static partial class WorkstationEndpoints
                 return Results.BadRequest(new { error = $"The matching window must be between 1 and {CashTransferTracer.MaxWindowDays} days." });
             if (request.LookbackDays is < 1 or > CashTransferTracer.MaxLookbackDays)
                 return Results.BadRequest(new { error = $"The lookback must be between 1 and {CashTransferTracer.MaxLookbackDays} days." });
-            if (!TryResolveReconciliationBreakQueueScope(context, out var scope))
+            if (!TryResolveReconciliationBreakQueueScope(context, out var scope) ||
+                !EndpointAuthorization.TryResolveActor(context, out var raisedBy) || string.IsNullOrWhiteSpace(raisedBy))
+            {
                 return EndpointHelpers.Forbidden();
+            }
 
             var ct = context.RequestAborted;
             var now = (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
@@ -97,7 +100,9 @@ public static partial class WorkstationEndpoints
             if (trace is null)
                 return EndpointHelpers.Forbidden();
 
-            var byKey = trace.Transfers.ToDictionary(static transfer => transfer.TransferKey, StringComparer.Ordinal);
+            var byKey = trace.Transfers
+                .GroupBy(static transfer => transfer.TransferKey, StringComparer.Ordinal)
+                .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.Ordinal);
             var outcomes = new List<CashTransferCaseResultItemDto>(keys.Length);
             foreach (var key in keys)
             {
@@ -109,7 +114,8 @@ public static partial class WorkstationEndpoints
                     continue;
                 }
 
-                var item = CashTransferCaseFactory.Create(transfer, request.AsOfDate, scope.TenantId, scope.CompanyId, now);
+                var item = CashTransferCaseFactory.Create(
+                    transfer, request.AsOfDate, scope.TenantId, scope.CompanyId, now, raisedBy, options.WindowDays);
                 if (item is null)
                 {
                     outcomes.Add(new CashTransferCaseResultItemDto(key, CashTransferCaseOutcome.NotRaised, null,
@@ -133,14 +139,15 @@ public static partial class WorkstationEndpoints
                 }
                 catch (InvalidOperationException exception)
                 {
-                    // The queue refused the case, for example because the period is hard-closed.
+                    // The queue refused the case, for example a create that conflicts with a
+                    // retained one. The transfer is reported as not raised, with the queue's reason.
                     outcomes.Add(new CashTransferCaseResultItemDto(key, CashTransferCaseOutcome.NotRaised, null, exception.Message));
                 }
             }
 
             return Results.Json(new CashTransferCaseResultDto(request.AsOfDate, outcomes), jsonOptions);
         })
-        .WithName("RaiseCashTransferCases").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
+        .WithName("RaiseCashTransferCases").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy).RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
         .Produces<CashTransferCaseResultDto>(200)
         .Produces(400)
         .Produces(403)

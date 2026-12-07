@@ -280,8 +280,11 @@ it to the reconciliation queue, where it is assigned, reviewed and resolved like
 
 Raising a case posts and adjusts nothing. Choosing **Raise case** again for the same transfer finds
 the existing case. An in-transit case belongs to its as-of date; the same wire viewed at an earlier
-period end is a separate case. The queue can refuse a case, for example in a hard-closed period;
-the row then says why.
+period end is a separate case. The case records who raised it and the matching window used.
+
+These cases name external accounts, not a ledger book or accounting period, so the queue's
+closed-period lock does not apply to them. A case is not withdrawn automatically if the transfer
+later completes; resolve it in the queue.
 
 ```powershell
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/cash-transfers?asOf=2026-06-30&windowDays=5" -WebSession $operatorSession
@@ -299,14 +302,15 @@ are kept in `direct-lending/servicer-statement-batches.json` under the workstati
 They survive a restart.
 
 - **A file is imported once.** A row already imported is refused as a duplicate, including after a
-  restart.
+  restart. A CSV row is recognised by its text; a row sent as JSON by what it says, whatever hash
+  or status accompanies it. Two rows sharing a row id are both refused.
 - **A row is applied once.** Only a row that is ready to apply, with no validation errors, can be
   applied. Naming an applied row again does nothing and says so.
 - **Outcome not recorded.** Meridian records that it is about to apply a row before it sends the
   servicing command. If the host stops in between, the row shows *Applying this row was started and
   no outcome was recorded* and is never applied again automatically. Check the loan's servicing
-  history. If the payment is there, nothing more is needed. If it is not, book it through loan
-  servicing directly; there is no in-app action yet to release the row.
+  history, then record what it shows (below). If the payment is there the row becomes applied. If
+  it is not, the row can be applied again. Recording the outcome sends nothing to loan servicing.
 - **History that cannot be read is an error.** If the file is damaged, servicer imports and applies
   fail until it is repaired or restored. They do not start from an empty history.
 - **Servicer loan numbers.** The first imported row that carries a `servicerLoanNumber` and
@@ -317,10 +321,14 @@ They survive a restart.
 ```powershell
 Invoke-RestMethod "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers" -WebSession $operatorSession
 Invoke-RestMethod -Method Delete "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers?servicer=Northwind%20Servicer&number=SVC-000123" -WebSession $operatorSession
+Invoke-RestMethod -Method Post "$meridianBaseUrl/api/loans/servicer-statements/$batchId/rows/REM-1/apply-outcome" -WebSession $operatorSession -ContentType "application/json" -Body '{"wasApplied":true,"note":"Loan cash history shows the 30 April payment."}'
 ```
 
 Expected result: the list shows each number with the batch and row that established it. Remove a
-number established for the wrong loan; the next imported row that carries it establishes it again.
+number established for the wrong loan; the next imported row that carries it establishes it again,
+and rows already imported under it that are not yet applied are held back with an error. The
+apply-outcome call needs a note, records who made it, and returns `404` when the row has no open
+attempt.
 
 ## Mandatory Checks
 
