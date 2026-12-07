@@ -23,6 +23,7 @@ Diagram source/artifact triplets are organized by domain to reduce top-level spr
 - `reference/`
 - `analytics/`
 - `uml/`
+- `readme/` — hand-authored explanatory SVGs for the root `README.md` (capability map, evidence trail, design language). They follow the [Meridian Design System](../../Meridian%20Design%20System/VISUAL_FOUNDATIONS.md) tokens; values in them are illustrative.
 
 The auto-generated WPF UI diagrams (`ui-*.{dot,svg,png}`) live only at the top level of
 `docs/diagrams/`; the generators write nowhere else.
