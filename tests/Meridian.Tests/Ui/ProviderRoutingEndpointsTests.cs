@@ -285,6 +285,7 @@ public sealed class ProviderRoutingEndpointsTests
     [InlineData(UiApiRoutes.ProviderRoutingConnections)]
     [InlineData(UiApiRoutes.ProviderRoutingBindings)]
     [InlineData(UiApiRoutes.ProviderRoutingTrustSnapshots)]
+    [InlineData(UiApiRoutes.ProviderRoutingConnectionCapabilities)]
     public async Task RoutingDiscovery_ExcludesForeignAndUnassignedConnections(string route)
     {
         await using var app = await CreateAppAsync();
@@ -615,6 +616,50 @@ public sealed class ProviderRoutingEndpointsTests
     }
 
     [Fact]
+    public async Task ConnectionCapabilities_ReportAReadOnlyBrokerageAsUnableToTakeOrders()
+    {
+        await using var app = await CreateAppAsync();
+        var store = app.Services.GetRequiredService<ApplicationConfigStore>();
+        var account = Guid.Parse("0e5c2f0a-3f51-4a39-8b77-5c3e2d6f1a10");
+        var config = store.Load() with
+        {
+            ProviderConnections = new ProviderConnectionsConfig(
+                Connections: [
+                    new("broker", "unlisted-broker", "Broker", ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly,
+                        TenantId: "tenant-test", ExternalAccountId: "U-100", CredentialEnvironment: "live")],
+                Bindings: [
+                    new("orders", ProviderCapabilityKind.OrderExecution, "broker", Target: new ProviderBindingTarget(AccountId: account)),
+                    new("balances", ProviderCapabilityKind.AccountBalances, "broker", Target: new ProviderBindingTarget(AccountId: account))])
+        };
+        await File.WriteAllTextAsync(store.ConfigPath, JsonSerializer.Serialize(config));
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.ProviderRoutingConnectionCapabilities);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var report = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        report.GetProperty("connectionId").GetString().Should().Be("broker");
+        report.GetProperty("connectionMode").GetString().Should().Be("ReadOnly");
+        var rows = report.GetProperty("capabilities").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("capability").GetString()!, row => row.GetProperty("state").GetString());
+        rows["OrderExecution"].Should().Be("BlockedByConnectionMode");
+        rows["AccountBalances"].Should().Be("Configured");
+        rows["AccountPositions"].Should().Be("NotBound");
+        // Nothing about the credential is part of the report.
+        report.TryGetProperty("credentialReference", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ConnectionCapabilities_WithoutManageCredentials_ReturnsForbidden()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageProviders);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.ProviderRoutingConnectionCapabilities);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task ConfigureProvider_WithoutManageProviders_ReturnsForbidden()
     {
         await using var app = await CreateAppAsync(UserPermission.ViewTrades);
@@ -924,6 +969,7 @@ public sealed class ProviderRoutingEndpointsTests
         builder.Services.AddSingleton<ProviderSetupService>();
         builder.Services.AddSingleton<ProviderConnectionService>();
         builder.Services.AddSingleton<ProviderBindingService>();
+        builder.Services.AddSingleton<ProviderConnectionCapabilityService>();
         builder.Services.AddSingleton<KernelObservabilityService>();
         builder.Services.AddSingleton<IProviderConnectionHealthSource, HealthyProviderConnectionHealthSource>();
         builder.Services.AddSingleton<IProviderFamilyCatalogService, TestProviderFamilyCatalogService>();
