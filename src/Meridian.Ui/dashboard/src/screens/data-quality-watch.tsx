@@ -133,6 +133,13 @@ export function DataQualityWatch() {
   }, [refresh]);
 
   const unavailableText = loading ? "Loading evidence…" : "Evidence unavailable.";
+  // The banner already names every read that failed. When several tables have nothing to show,
+  // repeating the same line under each heading adds no information, so those tables are left out
+  // and the banner says it once. One or two missing tables keep their place and their own line.
+  const unavailableTableCount = [unhealthy, slowSymbols, errorSymbols, lowCompleteness, anomalies]
+    .filter((rows) => rows === null).length;
+  const omitUnavailableTables = !loading && unavailableTableCount > 2;
+  const showTable = (rows: unknown[] | null) => rows !== null || !omitUnavailableTables;
   const headline = useMemo(() => buildQualityHeadline(health), [health]);
   const unhealthyRows = useMemo(() => (unhealthy ?? []).map(buildUnhealthySymbolRow), [unhealthy]);
   const latencyView = useMemo(() => buildLatencyOverview(latency), [latency]);
@@ -205,7 +212,7 @@ export function DataQualityWatch() {
           <StatusBanner role="status" tone="warning" title="Symbols have stopped reporting" detail={staleView.notice} />
         ) : null}
 
-        <Section title="Unhealthy symbols" count={unhealthy?.length}>
+        {showTable(unhealthy) && <Section title="Unhealthy symbols" count={unhealthy?.length}>
           <DenseDataTable
             columns={unhealthyColumns}
             rows={unhealthyRows}
@@ -215,10 +222,10 @@ export function DataQualityWatch() {
             ariaLabel="Unhealthy symbols"
             caption="Symbols the quality service scores below healthy, with the issues it attributes to each."
           />
-        </Section>
+        </Section>}
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <Section
+          {showTable(slowSymbols) && <Section
             title={`Slowest symbols (p99 over ${HIGH_LATENCY_THRESHOLD_MS}ms)`}
             count={slowSymbols?.length}
             note={latency && latency.totalSamples > 0 ? `${latencyView.spreadLabel} · ${latencyView.sampleLabel}` : undefined}
@@ -231,9 +238,9 @@ export function DataQualityWatch() {
               ariaLabel="Symbols above the latency threshold"
               caption={latencyView.extremesLabel}
             />
-          </Section>
+          </Section>}
 
-          <Section title="Noisiest symbols" count={errorSymbols?.length}>
+          {showTable(errorSymbols) && <Section title="Noisiest symbols" count={errorSymbols?.length}>
             <DenseDataTable
               columns={symbolCountColumns("Sequence errors")}
               rows={errorRows}
@@ -242,10 +249,10 @@ export function DataQualityWatch() {
               ariaLabel="Symbols with the most sequence errors"
               caption={`Top ${TOP_ERROR_SYMBOL_COUNT} symbols by retained sequence-error count.`}
             />
-          </Section>
+          </Section>}
         </div>
 
-        <Section
+        {showTable(lowCompleteness) && <Section
           title="Lowest completeness"
           count={lowCompleteness?.length}
           note={completeness && completeness.totalSymbolDates > 0
@@ -271,9 +278,9 @@ export function DataQualityWatch() {
             ariaLabel="Symbols below the completeness threshold"
             caption={`Score range across tracked symbol-dates: ${completenessView.spreadLabel}.`}
           />
-        </Section>
+        </Section>}
 
-        <Section title="Unacknowledged anomalies" count={anomalies?.length}>
+        {showTable(anomalies) && <Section title="Unacknowledged anomalies" count={anomalies?.length}>
           <DenseDataTable
             columns={anomalyColumns}
             rows={anomalyRows}
@@ -283,7 +290,7 @@ export function DataQualityWatch() {
             ariaLabel="Unacknowledged quality anomalies"
             caption={`The ${UNACKNOWLEDGED_ANOMALY_COUNT} most recent anomalies awaiting acknowledgement.`}
           />
-        </Section>
+        </Section>}
 
         {gapSelection && <QualityGapInspector key={JSON.stringify([gapSelection.symbol, gapSelection.date])}
           row={gapSelection} onClose={() => {
