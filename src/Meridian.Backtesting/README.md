@@ -576,6 +576,13 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   The replay engine acts on that result: an order the fill model cancels, and an immediate order
   whose generated fills the account rejected, is removed from the pending set and cannot fill on a
   later event. This applies to every fill model, including the order-book model.
+- On the order-book model, a `FillOrKill` order is checked against the total executable depth
+  (within its limit, after queue-ahead): when the levels together cover it, it sweeps them level by
+  level and fills completely, even if no single level could take all of it; otherwise it is
+  cancelled with no fill. Before this, such an order was killed unless the best executable level
+  alone covered it, so backtests with order-book execution and multi-level FOK orders now report
+  fills they previously did not. A resting order with `AllowPartialFills = false` still fills only
+  from a single level.
 - Order rules shared by the fill models have one owner each under `FillModels/`.
   `BarOrderPricing` decides whether an order triggers on a bar and its price before slippage or
   impact (midpoint, conservative limit and stop rules) for both bar models. `OrderFillRules` holds

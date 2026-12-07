@@ -99,20 +99,79 @@ public sealed class OrderBookFillRulesCharacterizationTests
         result.RemoveOrder.Should().BeTrue();
     }
 
-    /// <summary>
-    /// Existing behaviour, pinned and not endorsed: total depth (100) covers the order, but an
-    /// all-or-nothing order only fills when a single level can take all of it, so it is killed.
-    /// </summary>
     [Fact]
-    public void FillOrKill_NeedingTwoLevels_IsKilledWithoutAFill()
+    public void FillOrKill_NeedingTwoLevels_SweepsBothLevelsAndFills()
     {
+        // Total depth (50 + 50) covers 100 though neither level does alone.
         var result = Model().TryFill(NewOrder(OrderType.Market, 100, tif: TimeInForce.FillOrKill), Book());
+
+        result.Fills.Select(static f => (f.FilledQuantity, f.FillPrice))
+            .Should().Equal((50L, 100.00m), (50L, 100.10m));
+        result.UpdatedOrder.FilledQuantity.Should().Be(100);
+        result.UpdatedOrder.Status.Should().Be(OrderStatus.Filled);
+        result.RemoveOrder.Should().BeTrue();
+    }
+
+    [Fact]
+    public void FillOrKill_DisallowingPartialFills_NeedingTwoLevels_StillSweepsAndFills()
+    {
+        var order = NewOrder(OrderType.Market, 100, tif: TimeInForce.FillOrKill, allowPartialFills: false);
+
+        var result = Model().TryFill(order, Book());
+
+        result.Fills.Should().HaveCount(2);
+        result.UpdatedOrder.Status.Should().Be(OrderStatus.Filled);
+    }
+
+    [Fact]
+    public void FillOrKill_Sell_NeedingTwoLevels_SweepsTheBidsAndFills()
+    {
+        var result = Model().TryFill(NewOrder(OrderType.Market, -100, tif: TimeInForce.FillOrKill), Book());
+
+        result.Fills.Select(static f => (f.FilledQuantity, f.FillPrice))
+            .Should().Equal((-50L, 99.90m), (-50L, 99.80m));
+        result.UpdatedOrder.Status.Should().Be(OrderStatus.Filled);
+    }
+
+    [Fact]
+    public void FillOrKill_WhoseLimitExcludesTheSecondLevel_IsKilledWithoutAFill()
+    {
+        // Only the 100.00 level is within the limit, and its 50 cannot cover 100.
+        var result = Model().TryFill(
+            NewOrder(OrderType.Limit, 100, limit: 100.05m, tif: TimeInForce.FillOrKill), Book());
 
         result.Fills.Should().BeEmpty();
         result.UpdatedOrder.Status.Should().Be(OrderStatus.Cancelled);
         result.RemoveOrder.Should().BeTrue();
     }
 
+    [Fact]
+    public void FillOrKill_LargerThanTotalDepth_IsKilledWithoutAFill()
+    {
+        var result = Model().TryFill(NewOrder(OrderType.Market, 101, tif: TimeInForce.FillOrKill), Book());
+
+        result.Fills.Should().BeEmpty();
+        result.UpdatedOrder.Status.Should().Be(OrderStatus.Cancelled);
+        result.RemoveOrder.Should().BeTrue();
+    }
+
+    [Fact]
+    public void FillOrKill_WithQueueAhead_SweepsTheAdjustedDepthOfEachLevel()
+    {
+        // Queue-ahead 0.2 leaves 40 per level: 80 fillable in total covers an order of 80.
+        var model = new OrderBookFillModel(new FixedCommissionModel(0m), queueAheadFraction: 0.2m);
+
+        var result = model.TryFill(NewOrder(OrderType.Market, 80, tif: TimeInForce.FillOrKill), Book());
+
+        result.Fills.Select(static f => (f.FilledQuantity, f.FillPrice))
+            .Should().Equal((40L, 100.00m), (40L, 100.10m));
+        result.UpdatedOrder.Status.Should().Be(OrderStatus.Filled);
+    }
+
+    /// <summary>
+    /// Existing behaviour, pinned and not endorsed: a resting order that disallows partial fills
+    /// only fills when a single level can take all of it.
+    /// </summary>
     [Fact]
     public void DayOrder_DisallowingPartialFills_NeedingTwoLevels_StaysWorkingUnfilled()
     {

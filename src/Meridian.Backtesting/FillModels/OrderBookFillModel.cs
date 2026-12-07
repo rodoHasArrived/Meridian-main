@@ -62,7 +62,11 @@ internal sealed class OrderBookFillModel(
                 WasTriggered: triggered && !order.IsTriggered);
         }
 
-        var allowPartial = BarTimeInForce.AllowsPartialFill(order);
+        // A fill-or-kill order that got past the depth check above is covered by the executable
+        // levels together, so it sweeps them level by level and still ends completely filled. Other
+        // orders split across levels only when they allow partial fills.
+        var allowPartial = BarTimeInForce.AllowsPartialFill(order) ||
+            order.TimeInForce == TimeInForce.FillOrKill;
         var fills = new List<FillEvent>();
         var commissionOrder = order;
         foreach (var level in executableLevels)
