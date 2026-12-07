@@ -148,4 +148,29 @@ public sealed record BacktestResult(
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Operations.ProviderProvenanceReceipt? ProviderProvenance { get; init; }
+
+    /// <summary>The sealed research working set the run read, when it was run against one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ResearchWorkingSetEvidence? ResearchWorkingSet { get; init; }
 }
+
+/// <summary>
+/// The sealed research working set a run read, verified immediately before replay.
+/// </summary>
+/// <param name="WorkingSetId">The working set's id.</param>
+/// <param name="Name">Its operator-facing name.</param>
+/// <param name="DatasetIdentity">Content identity of the sealed partitions (layout, paths, sizes and hashes).</param>
+/// <param name="SealedAtUtc">When it was sealed.</param>
+/// <param name="VerifiedAtUtc">When the engine re-hashed the partitions this run could read.</param>
+/// <param name="PartitionsVerified">Sealed partitions in the run's scope that were re-hashed.</param>
+/// <param name="CoverageGaps">Symbols with weekdays in the run's range that have no sealed partition.</param>
+/// <param name="UsageRights">What is known about the provider's terms for the sealed data.</param>
+public sealed record ResearchWorkingSetEvidence(
+    string WorkingSetId,
+    string Name,
+    string DatasetIdentity,
+    DateTimeOffset SealedAtUtc,
+    DateTimeOffset VerifiedAtUtc,
+    int PartitionsVerified,
+    IReadOnlyList<string> CoverageGaps,
+    string UsageRights);

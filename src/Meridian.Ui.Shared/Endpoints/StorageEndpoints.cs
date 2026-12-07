@@ -678,6 +678,7 @@ public static class StorageEndpoints
         .Produces(200);
 
         app.MapStorageLifecycleEndpoints(jsonOptions);
+        app.MapResearchWorkingSetEndpoints(jsonOptions);
     }
 
     private static string FormatBytes(long bytes)
