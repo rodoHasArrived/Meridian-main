@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:a15c456bba8eb23c893c9343d3b3cb58881fe52cf81d6a00460bba3377e2a2fc",
+  "signal_digest": "sha256:fb74eddf311b5b50d7d72c442c75e8236b092f89a42e9f38129d51f8a33ed471",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2090,6 +2090,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/local-integration-gate.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/mockups/web-ui/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2693,13 +2700,6 @@
     },
     {
       "path": "docs/engineering/execution-workflows.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/financial-numerical-contracts.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
