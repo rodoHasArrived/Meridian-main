@@ -177,7 +177,9 @@ public abstract partial class ReconciliationBreakQueueRepository :
                 items = items.Where(item => item.Status == status.Value);
             }
 
+            var now = DateTimeOffset.UtcNow;
             return items
+                .Select(item => ProjectCurrentSla(item, now))
                 .OrderByDescending(static item => item.LastUpdatedAt)
                 .ToArray();
         }
@@ -204,7 +206,9 @@ public abstract partial class ReconciliationBreakQueueRepository :
                 items = items.Where(item => item.Status == status.Value);
             }
 
+            var now = DateTimeOffset.UtcNow;
             return items
+                .Select(item => ProjectCurrentSla(item, now))
                 .OrderByDescending(static item => item.LastUpdatedAt)
                 .ToArray();
         }
@@ -245,7 +249,8 @@ public abstract partial class ReconciliationBreakQueueRepository :
         try
         {
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
-            return _items!.GetValueOrDefault(breakId);
+            var item = _items!.GetValueOrDefault(breakId);
+            return item is null ? null : ProjectCurrentSla(item, DateTimeOffset.UtcNow);
         }
         finally
         {
@@ -266,7 +271,7 @@ public abstract partial class ReconciliationBreakQueueRepository :
         {
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             var item = _items!.GetValueOrDefault(breakId);
-            return IsInScope(item, scope) ? item : null;
+            return IsInScope(item, scope) ? ProjectCurrentSla(item!, DateTimeOffset.UtcNow) : null;
         }
         finally
         {

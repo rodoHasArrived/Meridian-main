@@ -54,6 +54,7 @@ public static partial class FundStructureEndpoints
         return workbench with
         {
             CertifiedCapitalRunId = certified.RunId,
+            CertifiedCapitalAsOf = certified.CutoffUtc is { } cutoff ? DateOnly.FromDateTime(cutoff.UtcDateTime) : null,
             InvestorAccounts = workbench.InvestorAccounts.Select(account => account with
             {
                 CertifiedCapitalAmounts = account.InvestorId is { } investor

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -22,6 +23,11 @@ public sealed class JsonlReplayer
     internal const int MaxConcurrentReplaySorts = MaxReplayIoHandles / MaxOpenHandlesPerSort;
     internal const int ReplayPageRecordLimit = 128;
 
+    // Spool streams match the 64 KiB source-archive buffer. On Linux each async FileStream refill
+    // is a thread-pool hop, so 4 KiB buffers (about ten events) dominated merge and page reads.
+    // Worst case is MaxReplayIoHandles * 64 KiB = 8 MiB of buffers across all admitted sorts.
+    private const int SpoolBufferSize = 64 * 1024;
+
     // Admission is taken atomically for each complete external-sort preparation. Seven admitted
     // sorts can open at most 7 * (16 input readers + 1 output writer) = 119 handles, below the
     // global budget. Page loads use the same gate and release it before any event is yielded.
@@ -33,6 +39,11 @@ public sealed class JsonlReplayer
     // stripes avoid retaining a semaphore for each historical path.
     private static readonly SemaphoreSlim[] SourceReadGates = Enumerable.Range(0, 64)
         .Select(static _ => new SemaphoreSlim(1, 1)).ToArray();
+
+    private static readonly string[] RequiredEnvelopeFields = ["timestamp", "symbol", "type", "schemaVersion", "payload"];
+    private static readonly byte[][] RequiredEnvelopeFieldsUtf8 = RequiredEnvelopeFields
+        .Select(static name => Encoding.UTF8.GetBytes(name)).ToArray();
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly string _path;
     private readonly int _sortRunRecordLimit;
@@ -47,13 +58,17 @@ public sealed class JsonlReplayer
 
     /// <summary>Replays only these effective symbols, using their ranks for equal timestamps.</summary>
     public JsonlReplayer(string path, IReadOnlyDictionary<string, int> symbolOrder)
-        : this(path)
+        : this(path, SortRunRecordLimit, MaxMergeReaders, spoolRoot: null,
+            symbolOrder ?? throw new ArgumentNullException(nameof(symbolOrder)))
     {
-        ArgumentNullException.ThrowIfNull(symbolOrder);
-        _symbolOrder = new Dictionary<string, int>(symbolOrder, StringComparer.OrdinalIgnoreCase);
     }
 
-    internal JsonlReplayer(string path, int sortRunRecordLimit, int maxMergeReaders, string? spoolRoot = null)
+    internal JsonlReplayer(
+        string path,
+        int sortRunRecordLimit,
+        int maxMergeReaders,
+        string? spoolRoot = null,
+        IReadOnlyDictionary<string, int>? symbolOrder = null)
     {
         _path = path ?? throw new ArgumentNullException(nameof(path));
         if (sortRunRecordLimit <= 0)
@@ -64,6 +79,8 @@ public sealed class JsonlReplayer
         _sortRunRecordLimit = sortRunRecordLimit;
         _maxMergeReaders = maxMergeReaders;
         _spoolRoot = spoolRoot ?? Path.GetTempPath();
+        if (symbolOrder is not null)
+            _symbolOrder = new Dictionary<string, int>(symbolOrder, StringComparer.OrdinalIgnoreCase);
     }
 
     public async IAsyncEnumerable<MarketEvent> ReadEventsAsync(
@@ -149,10 +166,10 @@ public sealed class JsonlReplayer
                 if (page.Records.Count == 0)
                     break;
                 pageOffset = page.NextOffset;
-                foreach (var record in page.Records)
+                foreach (var evt in page.Records)
                 {
                     ct.ThrowIfCancellationRequested();
-                    yield return record.Event;
+                    yield return evt;
                 }
             }
 
@@ -182,21 +199,21 @@ public sealed class JsonlReplayer
         }
     }
 
-    private static async Task<(IReadOnlyList<ReplayRecord> Records, long NextOffset)> ReadSpoolPageAsync(
+    private static async Task<(IReadOnlyList<MarketEvent> Records, long NextOffset)> ReadSpoolPageAsync(
         string path, long offset, CancellationToken ct)
     {
         await ReplayIoAdmissions.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
-                FileShare.Read, bufferSize: 4096, useAsync: true);
+                FileShare.Read, bufferSize: SpoolBufferSize, useAsync: true);
             stream.Position = offset;
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false);
-            var records = new List<ReplayRecord>(ReplayPageRecordLimit);
+            var records = new List<MarketEvent>(ReplayPageRecordLimit);
             while (records.Count < ReplayPageRecordLimit &&
                    await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
             {
-                records.Add(ParseSpoolRecord(line, path));
+                records.Add(ParseSpoolEvent(line, path));
                 // Writers use BOM-free UTF-8 and LF. StreamReader.Position includes read-ahead.
                 offset += Encoding.UTF8.GetByteCount(line) + 1L;
             }
@@ -215,7 +232,7 @@ public sealed class JsonlReplayer
             Mode = FileMode.CreateNew,
             Access = FileAccess.Write,
             Share = FileShare.None,
-            BufferSize = 4096,
+            BufferSize = SpoolBufferSize,
             Options = FileOptions.Asynchronous
         };
         if (!OperatingSystem.IsWindows())
@@ -241,12 +258,17 @@ public sealed class JsonlReplayer
         string output,
         CancellationToken ct)
     {
+        // Merge passes order by the spooled sort key and copy each line verbatim. The event JSON
+        // was produced once when its sorted run was written and is parsed again only on read-back.
         await using var writer = CreateSpoolWriter(output);
-        await foreach (var record in MergeRunsAsync(inputRuns, ct).ConfigureAwait(false))
-            await WriteSpoolRecordAsync(writer, record, ct).ConfigureAwait(false);
+        await foreach (var line in MergeRunsAsync(inputRuns, ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            await writer.WriteLineAsync(line.AsMemory(), ct).ConfigureAwait(false);
+        }
     }
 
-    private static async Task WriteRunAsync(
+    private async Task WriteRunAsync(
         IReadOnlyList<ReplayRecord> records,
         string output,
         CancellationToken ct)
@@ -256,32 +278,36 @@ public sealed class JsonlReplayer
             await WriteSpoolRecordAsync(writer, record, ct).ConfigureAwait(false);
     }
 
-    private static async ValueTask WriteSpoolRecordAsync(
+    private async ValueTask WriteSpoolRecordAsync(
         StreamWriter writer,
         ReplayRecord record,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        // Spool line: utcTicks, symbol rank, file index, line number, then the event JSON. The
+        // prefix is the complete sort key, so merge passes never deserialize the event.
         var json = JsonSerializer.Serialize(record.Event, MarketDataJsonContext.HighPerformanceOptions);
         var line = string.Concat(
-            record.FileIndex.ToString(CultureInfo.InvariantCulture),
-            "\t",
-            record.LineNumber.ToString(CultureInfo.InvariantCulture),
+            string.Join('\t',
+                record.Event.Timestamp.UtcTicks.ToString(CultureInfo.InvariantCulture),
+                SymbolRank(record.Event).ToString(CultureInfo.InvariantCulture),
+                record.FileIndex.ToString(CultureInfo.InvariantCulture),
+                record.LineNumber.ToString(CultureInfo.InvariantCulture)),
             "\t",
             json);
         await writer.WriteLineAsync(line.AsMemory(), ct)
             .ConfigureAwait(false);
     }
 
-    private async IAsyncEnumerable<ReplayRecord> MergeRunsAsync(
+    private static async IAsyncEnumerable<string> MergeRunsAsync(
         IReadOnlyList<string> runs,
         [EnumeratorCancellation] CancellationToken ct)
     {
         if (runs.Count == 0)
             yield break;
 
-        var enumerators = new IAsyncEnumerator<ReplayRecord>?[runs.Count];
-        var heap = new PriorityQueue<int, ReplayRecord>(runs.Count, new ReplayRecordComparer(this));
+        var enumerators = new IAsyncEnumerator<SpoolLine>?[runs.Count];
+        var heap = new PriorityQueue<int, SpoolLine>(runs.Count, SpoolLineComparer.Instance);
         try
         {
             for (var index = 0; index < runs.Count; index++)
@@ -297,7 +323,7 @@ public sealed class JsonlReplayer
                 ct.ThrowIfCancellationRequested();
                 var index = heap.Dequeue();
                 var enumerator = enumerators[index]!;
-                yield return enumerator.Current;
+                yield return enumerator.Current.Line;
                 if (await enumerator.MoveNextAsync().ConfigureAwait(false))
                     heap.Enqueue(index, enumerator.Current);
             }
@@ -312,7 +338,7 @@ public sealed class JsonlReplayer
         }
     }
 
-    private static async IAsyncEnumerable<ReplayRecord> ReadSpoolRunAsync(
+    private static async IAsyncEnumerable<SpoolLine> ReadSpoolRunAsync(
         string path,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -321,41 +347,45 @@ public sealed class JsonlReplayer
             FileMode.Open,
             FileAccess.Read,
             FileShare.Read,
-            bufferSize: 4096,
+            bufferSize: SpoolBufferSize,
             useAsync: true);
         using var reader = new StreamReader(stream);
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
-            yield return ParseSpoolRecord(line, path);
+        {
+            var key = ParseSpoolKey(line, path, out _);
+            yield return new SpoolLine(key, line);
+        }
     }
 
-    private static ReplayRecord ParseSpoolRecord(string line, string path)
+    private static SpoolKey ParseSpoolKey(string line, string path, out int jsonStart)
     {
-        var firstTab = line.IndexOf('\t');
-        var secondTab = firstTab < 0 ? -1 : line.IndexOf('\t', firstTab + 1);
-        if (firstTab <= 0 || secondTab <= firstTab + 1)
+        var span = line.AsSpan();
+        Span<Range> fields = stackalloc Range[5];
+        if (span.Split(fields, '\t') != 5)
             throw new InvalidDataException($"Malformed replay spool record in '{path}'.");
 
-        if (!int.TryParse(
-                line.AsSpan(0, firstTab),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var fileIndex) ||
-            !long.TryParse(
-                line.AsSpan(firstTab + 1, secondTab - firstTab - 1),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var lineNumber) ||
+        if (!long.TryParse(span[fields[0]], NumberStyles.None, CultureInfo.InvariantCulture, out var utcTicks) ||
+            !int.TryParse(span[fields[1]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
+            !int.TryParse(span[fields[2]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
+            !long.TryParse(span[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
             fileIndex < 0 ||
             lineNumber <= 0)
         {
             throw new InvalidDataException($"Malformed replay spool position in '{path}'.");
         }
 
+        jsonStart = fields[4].Start.GetOffset(line.Length);
+        return new SpoolKey(utcTicks, rank, fileIndex, lineNumber);
+    }
+
+    private static MarketEvent ParseSpoolEvent(string line, string path)
+    {
+        ParseSpoolKey(line, path, out var jsonStart);
         MarketEvent? evt;
         try
         {
             evt = JsonSerializer.Deserialize<MarketEvent>(
-                line.AsSpan(secondTab + 1),
+                line.AsSpan(jsonStart),
                 MarketDataJsonContext.HighPerformanceOptions);
         }
         catch (JsonException ex)
@@ -363,10 +393,7 @@ public sealed class JsonlReplayer
             throw new InvalidDataException($"Malformed replay spool event in '{path}'.", ex);
         }
 
-        if (evt is null)
-            throw new InvalidDataException($"Null replay spool event in '{path}'.");
-
-        return new ReplayRecord(evt, lineNumber, fileIndex);
+        return evt ?? throw new InvalidDataException($"Null replay spool event in '{path}'.");
     }
 
     private static bool HasMatchingPayload(MarketEvent evt) => evt.Type switch
@@ -394,6 +421,67 @@ public sealed class JsonlReplayer
         MarketEventType.OrderReplace => evt.Payload is OrderReplace,
         _ => false
     };
+
+    /// <summary>
+    /// Requires the persisted envelope fields (case-insensitive, as the serializer binds them) on an
+    /// object root, then deserializes the same UTF-8 once. Non-object roots are left to the
+    /// serializer, which rejects them or yields null exactly as before.
+    /// </summary>
+    private static MarketEvent? ParseSourceEvent(string line)
+    {
+        var maxBytes = StrictUtf8.GetMaxByteCount(line.Length);
+        byte[]? rented = null;
+        var buffer = maxBytes <= 4096
+            ? stackalloc byte[4096]
+            : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+        try
+        {
+            var utf8 = buffer[..StrictUtf8.GetBytes(line, buffer)];
+            RequireEnvelopeFields(utf8);
+            return JsonSerializer.Deserialize<MarketEvent>(utf8, MarketDataJsonContext.HighPerformanceOptions);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static void RequireEnvelopeFields(ReadOnlySpan<byte> utf8)
+    {
+        var reader = new Utf8JsonReader(utf8);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            return;
+
+        var seen = 0;
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            seen |= RequiredEnvelopeFieldBit(ref reader);
+            reader.Read();
+            reader.Skip();
+        }
+
+        if (seen != (1 << RequiredEnvelopeFields.Length) - 1)
+            throw new JsonException("Missing required persisted event fields.");
+    }
+
+    private static int RequiredEnvelopeFieldBit(ref Utf8JsonReader reader)
+    {
+        var raw = reader.ValueSpan;
+        // ASCII names compare byte-wise; escaped or non-ASCII names use the same OrdinalIgnoreCase
+        // comparison the previous HashSet applied, so no spelling changes acceptance.
+        string? name = reader.ValueIsEscaped || !Ascii.IsValid(raw) ? reader.GetString() : null;
+        for (var index = 0; index < RequiredEnvelopeFields.Length; index++)
+        {
+            var match = name is null
+                ? Ascii.EqualsIgnoreCase(raw, RequiredEnvelopeFieldsUtf8[index])
+                : string.Equals(name, RequiredEnvelopeFields[index], StringComparison.OrdinalIgnoreCase);
+            if (match)
+                return 1 << index;
+        }
+
+        return 0;
+    }
 
     private static async IAsyncEnumerable<ReplayRecord> ReadFileAsync(
         string file,
@@ -426,15 +514,7 @@ public sealed class JsonlReplayer
                 MarketEvent? evt;
                 try
                 {
-                    using var document = JsonDocument.Parse(line);
-                    if (document.RootElement.ValueKind == JsonValueKind.Object)
-                    {
-                        var fields = document.RootElement.EnumerateObject()
-                            .Select(static property => property.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                        if (!fields.IsSupersetOf(["timestamp", "symbol", "type", "schemaVersion", "payload"]))
-                            throw new JsonException("Missing required persisted event fields.");
-                    }
-                    evt = document.RootElement.Deserialize<MarketEvent>(MarketDataJsonContext.HighPerformanceOptions);
+                    evt = ParseSourceEvent(line);
                     if (evt is not null && (evt.Timestamp == default || string.IsNullOrWhiteSpace(evt.Symbol) ||
                         evt.CanonicalSymbol is not null && string.IsNullOrWhiteSpace(evt.CanonicalSymbol) ||
                         evt.Type == MarketEventType.Unknown || !Enum.IsDefined(evt.Type) ||
@@ -463,27 +543,38 @@ public sealed class JsonlReplayer
         }
     }
 
-    private int CompareRecords(ReplayRecord left, ReplayRecord right)
-    {
-        var timestampComparison = left.Event.Timestamp.UtcTicks.CompareTo(right.Event.Timestamp.UtcTicks);
-        if (timestampComparison != 0)
-            return timestampComparison;
+    private int CompareRecords(ReplayRecord left, ReplayRecord right) =>
+        new SpoolKey(left.Event.Timestamp.UtcTicks, SymbolRank(left.Event), left.FileIndex, left.LineNumber)
+            .CompareTo(new SpoolKey(right.Event.Timestamp.UtcTicks, SymbolRank(right.Event), right.FileIndex, right.LineNumber));
 
-        if (_symbolOrder is not null)
-        {
-            var symbolComparison = _symbolOrder[left.Event.EffectiveSymbol]
-                .CompareTo(_symbolOrder[right.Event.EffectiveSymbol]);
-            if (symbolComparison != 0)
-                return symbolComparison;
-        }
-        var fileComparison = left.FileIndex.CompareTo(right.FileIndex);
-        return fileComparison != 0 ? fileComparison : left.LineNumber.CompareTo(right.LineNumber);
-    }
+    // Without a rank map every rank is zero, so ordering falls through to file and line position.
+    private int SymbolRank(MarketEvent evt) => _symbolOrder is null ? 0 : _symbolOrder[evt.EffectiveSymbol];
 
     private readonly record struct ReplayRecord(MarketEvent Event, long LineNumber, int FileIndex);
 
-    private sealed class ReplayRecordComparer(JsonlReplayer owner) : IComparer<ReplayRecord>
+    /// <summary>Replay order: UTC timestamp, requested symbol rank, source file, source line.</summary>
+    private readonly record struct SpoolKey(long UtcTicks, int SymbolRank, int FileIndex, long LineNumber)
+        : IComparable<SpoolKey>
     {
-        public int Compare(ReplayRecord x, ReplayRecord y) => owner.CompareRecords(x, y);
+        public int CompareTo(SpoolKey other)
+        {
+            var comparison = UtcTicks.CompareTo(other.UtcTicks);
+            if (comparison != 0)
+                return comparison;
+            comparison = SymbolRank.CompareTo(other.SymbolRank);
+            if (comparison != 0)
+                return comparison;
+            comparison = FileIndex.CompareTo(other.FileIndex);
+            return comparison != 0 ? comparison : LineNumber.CompareTo(other.LineNumber);
+        }
+    }
+
+    private readonly record struct SpoolLine(SpoolKey Key, string Line);
+
+    private sealed class SpoolLineComparer : IComparer<SpoolLine>
+    {
+        public static readonly SpoolLineComparer Instance = new();
+
+        public int Compare(SpoolLine x, SpoolLine y) => x.Key.CompareTo(y.Key);
     }
 }

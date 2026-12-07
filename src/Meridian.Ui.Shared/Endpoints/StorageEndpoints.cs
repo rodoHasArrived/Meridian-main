@@ -676,6 +676,8 @@ public static class StorageEndpoints
         .WithName("GetStorageCapacityForecast").RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage)
         .WithDescription("Returns storage capacity forecast with growth rate, disk usage, and days-until-full prediction.")
         .Produces(200);
+
+        app.MapStorageLifecycleEndpoints(jsonOptions);
     }
 
     private static string FormatBytes(long bytes)
