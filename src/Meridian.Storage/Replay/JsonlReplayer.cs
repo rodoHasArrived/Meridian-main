@@ -50,6 +50,8 @@ public sealed class JsonlReplayer
     private readonly int _maxMergeReaders;
     private readonly IReadOnlyDictionary<string, int>? _symbolOrder;
     private readonly string _spoolRoot;
+    private readonly DateOnly? _fromUtcDate;
+    private readonly DateOnly? _toUtcDate;
 
     public JsonlReplayer(string path)
         : this(path, SortRunRecordLimit, MaxMergeReaders)
@@ -63,12 +65,33 @@ public sealed class JsonlReplayer
     {
     }
 
+    /// <summary>
+    /// Replays only these effective symbols whose UTC timestamp date falls in
+    /// <paramref name="fromUtcDate"/> through <paramref name="toUtcDate"/> inclusive. Every source
+    /// record is still read and validated; records outside the window are dropped before they are
+    /// spooled, sorted and merged, so the replayed events and their order are those of an
+    /// unwindowed replay filtered by the same dates. A window that starts after it ends replays
+    /// nothing, as that filter would.
+    /// </summary>
+    public JsonlReplayer(
+        string path,
+        IReadOnlyDictionary<string, int> symbolOrder,
+        DateOnly fromUtcDate,
+        DateOnly toUtcDate)
+        : this(path, SortRunRecordLimit, MaxMergeReaders, spoolRoot: null,
+            symbolOrder ?? throw new ArgumentNullException(nameof(symbolOrder)),
+            fromUtcDate, toUtcDate)
+    {
+    }
+
     internal JsonlReplayer(
         string path,
         int sortRunRecordLimit,
         int maxMergeReaders,
         string? spoolRoot = null,
-        IReadOnlyDictionary<string, int>? symbolOrder = null)
+        IReadOnlyDictionary<string, int>? symbolOrder = null,
+        DateOnly? fromUtcDate = null,
+        DateOnly? toUtcDate = null)
     {
         _path = path ?? throw new ArgumentNullException(nameof(path));
         if (sortRunRecordLimit <= 0)
@@ -81,6 +104,8 @@ public sealed class JsonlReplayer
         _spoolRoot = spoolRoot ?? Path.GetTempPath();
         if (symbolOrder is not null)
             _symbolOrder = new Dictionary<string, int>(symbolOrder, StringComparer.OrdinalIgnoreCase);
+        _fromUtcDate = fromUtcDate;
+        _toUtcDate = toUtcDate;
     }
 
     public async IAsyncEnumerable<MarketEvent> ReadEventsAsync(
@@ -122,6 +147,9 @@ public sealed class JsonlReplayer
                 {
                     // Validate every source record before filtering by the requested symbols.
                     if (_symbolOrder is not null && !_symbolOrder.ContainsKey(record.Event.EffectiveSymbol))
+                        continue;
+                    // Out-of-window records are validated like any other but never spooled.
+                    if (!IsInWindow(record.Event))
                         continue;
                     chunk.Add(record with { FileIndex = fileIndex });
                     if (chunk.Count == _sortRunRecordLimit)
@@ -541,6 +569,14 @@ public sealed class JsonlReplayer
         {
             gate.Release();
         }
+    }
+
+    private bool IsInWindow(MarketEvent evt)
+    {
+        if (_fromUtcDate is null && _toUtcDate is null)
+            return true;
+        var date = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
+        return (_fromUtcDate is not { } from || date >= from) && (_toUtcDate is not { } to || date <= to);
     }
 
     private int CompareRecords(ReplayRecord left, ReplayRecord right) =>
