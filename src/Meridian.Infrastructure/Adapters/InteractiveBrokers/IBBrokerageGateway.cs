@@ -355,8 +355,9 @@ public sealed partial class IBBrokerageGateway :
     /// <inheritdoc />
     public async Task<AccountInfo> GetAccountInfoAsync(CancellationToken ct = default)
     {
-        var accounts = await GetAccountSummariesAsync(ct).ConfigureAwait(false);
-        return accounts.Count switch
+        var accounts = (await GetAccountSummariesAsync(ct).ConfigureAwait(false))
+            .Select(static summary => summary.Info).ToArray();
+        return accounts.Length switch
         {
             1 => accounts[0],
             0 => throw new InvalidOperationException("IB returned no account summaries."),
@@ -365,7 +366,7 @@ public sealed partial class IBBrokerageGateway :
         };
     }
 
-    private async Task<IReadOnlyList<AccountInfo>> GetAccountSummariesAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<IbAccountSummary>> GetAccountSummariesAsync(CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureConnected();
@@ -463,6 +464,7 @@ public sealed partial class IBBrokerageGateway :
     {
         var accounts = await GetAccountSummariesAsync(ct).ConfigureAwait(false);
         return accounts
+            .Select(static summary => summary.Info)
             .Select(account => new BrokerageExternalAccountDto(
                 ProviderId,
                 account.AccountId,
@@ -490,13 +492,27 @@ public sealed partial class IBBrokerageGateway :
         await Task.WhenAll(accountsTask, positionsTask).ConfigureAwait(false);
 
         var accounts = await accountsTask.ConfigureAwait(false);
-        var account = accounts.FirstOrDefault(candidate =>
-            string.Equals(candidate.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase));
-        if (account is null)
+        var summary = accounts.FirstOrDefault(candidate =>
+            string.Equals(candidate.Info.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase));
+        if (summary is null)
         {
             throw new InvalidOperationException(
                 $"IB account '{externalAccountId}' was not present in the account-summary response.");
         }
+
+        var account = summary.Info;
+        // The balance contract has no "unknown", so an unreported figure still travels as zero, as it
+        // always has on this path. It is named here so no reader takes that zero for the broker's
+        // statement, and no account evidence is produced from it.
+        var gaps = new List<string>();
+        if (summary.Cash is null)
+            gaps.Add("Broker cash (TotalCashValue) was not reported; the cash figure is a placeholder, not a balance.");
+        if (summary.Equity is null)
+            gaps.Add("Broker equity (NetLiquidation) was not reported; the equity figure is a placeholder, not a balance.");
+        if (summary.BuyingPower is null)
+            gaps.Add("Broker buying power was not reported; the buying-power figure is a placeholder, not a balance.");
+        if (summary.Currency is null)
+            gaps.Add("Broker base currency was not reported; USD is assumed.");
 
         var positions = (await positionsTask.ConfigureAwait(false))
             .Where(position =>
@@ -532,8 +548,56 @@ public sealed partial class IBBrokerageGateway :
                 AccruedInterest = position.Position.AccruedInterest,
                 ValuationBasis = position.Position.ValuationBasis
             }).ToArray(),
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            // Account evidence exists only when every headline figure was reported.
+            AccountSnapshot: summary is { Cash: { } cash, Equity: { } equity, BuyingPower: { } buyingPower, Currency: { } currency }
+                ? BuildAccountSnapshot(summary, cash, equity, buyingPower, currency)
+                : null,
+            // Position callbacks carry average cost and no market price, so this snapshot never
+            // certifies a complete valuation even when every balance was reported.
+            IsComplete: false,
+            CompletenessIssues:
+            [
+                .. gaps,
+                positions.Length == 0
+                    ? "Interactive Brokers does not certify this read as a complete portfolio."
+                    : "Positions are valued at average cost; Interactive Brokers position callbacks carry no market price."
+            ]);
     }
+
+    /// <summary>
+    /// Account evidence as the account summary reported it. Only what TWS carries is set. The
+    /// summary has no account status, margin type, block flags, short-selling permission or options
+    /// level, so those stay empty or null: not reported, which is not the same as not permitted.
+    /// </summary>
+    private BrokerageAccountSnapshotDto BuildAccountSnapshot(IbAccountSummary summary, decimal cash, decimal equity, decimal buyingPower, string currency)
+        => new(
+            ProviderId: ProviderId,
+            AccountId: summary.Info.AccountId,
+            AsOf: summary.Info.RetrievedAt,
+            Currency: currency,
+            // AccountInfo.Status is this gateway's paper/live setting, not something TWS said.
+            Status: string.Empty,
+            MarginRegime: BrokerageMarginRegime.Unknown,
+            Cash: cash,
+            Equity: equity,
+            BuyingPower: buyingPower,
+            SettledCash: summary.SettledCash,
+            InitialMargin: summary.InitialMargin,
+            MaintenanceMargin: summary.MaintenanceMargin,
+            ExcessLiquidity: summary.ExcessLiquidity,
+            SpecialMemorandumAccount: summary.SpecialMemorandumAccount,
+            // TotalCashValue is one net figure in base currency. A net debit is borrowed money. A net
+            // credit can still hide a debit in another currency, so it does not show there is no loan.
+            MarginLoan: cash < 0m ? -cash : null,
+            TradingBlocked: null,
+            SourceAttributes: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["sourceAuthority"] = "ProviderReported",
+                ["source"] = "TWS account summary",
+                // The account summary has no account or transfer block flags.
+                ["blocksReported"] = "false"
+            });
 
     /// <inheritdoc />
     /// <remarks>
@@ -1765,11 +1829,11 @@ public sealed partial class IBBrokerageGateway :
         public AccountSummaryCollector(bool paper)
         {
             _paper = paper;
-            Completion = new TaskCompletionSource<IReadOnlyList<AccountInfo>>(
+            Completion = new TaskCompletionSource<IReadOnlyList<IbAccountSummary>>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        public TaskCompletionSource<IReadOnlyList<AccountInfo>> Completion { get; }
+        public TaskCompletionSource<IReadOnlyList<IbAccountSummary>> Completion { get; }
 
         public void Apply(IBAccountSummaryUpdate update)
         {
@@ -1786,8 +1850,8 @@ public sealed partial class IBBrokerageGateway :
         {
             Completion.TrySetResult(
                 _accounts.Values
-                    .Select(static account => account.ToAccountInfo())
-                    .OrderBy(static account => account.AccountId, StringComparer.OrdinalIgnoreCase)
+                    .Select(static account => account.ToSummary())
+                    .OrderBy(static account => account.Info.AccountId, StringComparer.OrdinalIgnoreCase)
                     .ToArray());
         }
     }
@@ -1801,6 +1865,11 @@ public sealed partial class IBBrokerageGateway :
         private decimal? _cash;
         private decimal? _buyingPower;
         private string? _currency;
+        private decimal? _settledCash;
+        private decimal? _initialMargin;
+        private decimal? _maintenanceMargin;
+        private decimal? _excessLiquidity;
+        private decimal? _sma;
         private DateTimeOffset _retrievedAt;
 
         public AccountSummaryState(string accountId, bool paper)
@@ -1841,14 +1910,24 @@ public sealed partial class IBBrokerageGateway :
                     _cash = numericValue;
                 else if (string.Equals(update.Tag, "BuyingPower", StringComparison.OrdinalIgnoreCase))
                     _buyingPower = numericValue;
+                else if (string.Equals(update.Tag, "SettledCash", StringComparison.OrdinalIgnoreCase))
+                    _settledCash = numericValue;
+                else if (string.Equals(update.Tag, "InitMarginReq", StringComparison.OrdinalIgnoreCase))
+                    _initialMargin = numericValue;
+                else if (string.Equals(update.Tag, "MaintMarginReq", StringComparison.OrdinalIgnoreCase))
+                    _maintenanceMargin = numericValue;
+                else if (string.Equals(update.Tag, "ExcessLiquidity", StringComparison.OrdinalIgnoreCase))
+                    _excessLiquidity = numericValue;
+                else if (string.Equals(update.Tag, "SMA", StringComparison.OrdinalIgnoreCase))
+                    _sma = numericValue;
             }
         }
 
-        public AccountInfo ToAccountInfo()
+        public IbAccountSummary ToSummary()
         {
             lock (_sync)
             {
-                return new AccountInfo
+                var info = new AccountInfo
                 {
                     AccountId = _accountId,
                     Equity = _equity ?? 0m,
@@ -1858,9 +1937,27 @@ public sealed partial class IBBrokerageGateway :
                     Status = _paper ? "paper" : "active",
                     RetrievedAt = _retrievedAt == default ? DateTimeOffset.UtcNow : _retrievedAt
                 };
+                return new IbAccountSummary(info, _cash, _equity, _buyingPower, _currency,
+                    _settledCash, _initialMargin, _maintenanceMargin, _excessLiquidity, _sma);
             }
         }
     }
+
+    /// <summary>
+    /// One account's summary. <see cref="Info"/> is the legacy shape, where an unreported figure is
+    /// zero; the nullable members say what TWS actually reported.
+    /// </summary>
+    private sealed record IbAccountSummary(
+        AccountInfo Info,
+        decimal? Cash,
+        decimal? Equity,
+        decimal? BuyingPower,
+        string? Currency,
+        decimal? SettledCash,
+        decimal? InitialMargin,
+        decimal? MaintenanceMargin,
+        decimal? ExcessLiquidity,
+        decimal? SpecialMemorandumAccount);
 
     private sealed class UnsupportedIBBrokerageClient : IIBBrokerageClient
     {

@@ -117,7 +117,35 @@ The report reads configuration and the adapter catalog. It contacts nothing, and
 
 ### Review
 
+An agent review of the second batch found eleven points. Fixed: a Robinhood payload with no balance would have been stored as a zero balance instead of failing the sync; a net-credit Interactive Brokers account was reported as having no loan; the Interactive Brokers balance now carried a margin figure that fails three-way reconciliation capture; a locked sync view could fail the whole workspace; a relinked account's old view was used; a failed read dropped the account state while keeping the balance; the margin type was read from a tag that does not carry it; the gateway's paper or live setting was shown as the broker's status. Recorded as limits: the rest. That review is not human review.
+
 An agent review of the first draft found eight points. Fixed with tests: the report called an account capability set up when only a workspace-wide binding existed and the router would gate it; a disabled template connection lost its rows; a retained cursor capture with no cursor parameter was wrongly marked incomplete; a manifest with no pagination block failed after evidence was retained; the refusal text advised declaring cursor paging. Fixed in wording: the mode refusal is a routing rule, not the order gateway's control. Recorded as limits below: a wrongly declared cursor, and the remaining differences between report and router. That review is not human review.
+
+## Second batch: what the broker says
+
+Added to the same pull request at the owner's request: opportunities 9, 10, 11 and 12.
+
+**Verified before the change.** `IBBrokerageGateway` requested four account-summary tags and turned an unreported equity, cash or buying power into `0` and an unreported currency into `USD`; it produced no account snapshot and gave no reason for its snapshot being incomplete. The Robinhood adapter deserializes Meridian's own portfolio shape from a bridge, so a figure the bridge omitted arrived as zero, and an omitted balance object arrived as null. The treasury summary's margin balance was the literal `0m`. The browser showed no broker-reported account state anywhere.
+
+**Interactive Brokers.** The account summary request now asks for `SettledCash`, `InitMarginReq`, `MaintMarginReq`, `ExcessLiquidity` and `SMA` as well. When cash, equity, buying power and currency were all reported, the portfolio snapshot carries an account snapshot with those figures. The summary carries no account status, margin type, blocks, short-selling permission or options level, so those stay empty or null. The margin loan is the net debit of `TotalCashValue`; a net credit leaves it null, because that figure is one base-currency net and can hide a debit in another currency. When a headline figure was not reported there is no account snapshot, the read still succeeds as before, and the missing figure is named in the completeness issues. The snapshot never reads as complete, and the reason is now stated.
+
+**Alpaca.** The account snapshot's margin loan is now zero when cash is not negative, instead of null. An Alpaca account holds one currency, so its cash figure shows there is no loan.
+
+**Robinhood bridge.** The payload is checked for the four balance fields. A missing one is named and the snapshot is marked incomplete whatever the bridge claimed. A payload with no balance at all still fails the sync, as before.
+
+**Broker-reported account state.** Each retained sync view now carries what the broker said about the account (`BrokerReportedAccountStateDto`): status, margin type, blocks, short selling, options level, restrictions, headline balances, margin debit, and the gaps. `GET /api/portfolio/broker-reported-accounts` lists it for the fund accounts the caller may see, under the brokerage sync permission. The browser capability panel shows it for a brokerage connection, in its own section under the configuration table.
+
+**Treasury margin.** `CashFinancingSummary.MarginBalance` is now the broker-reported margin debit in the reporting currency, and `MarginPositions` lists the debit per currency with the number of brokerage accounts that reported nothing. Nothing is converted. Buying power is not used.
+
+Rules the tests hold:
+
+- A figure a broker did not report is null in the account state and named in the gaps. It is never shown as zero, and a block or permission the source does not carry is never shown as "not blocked" or "not enabled".
+- Account evidence that names another account is not attributed to the linked one.
+- Margin debit is what the gateway says its broker's figures show. Nothing is derived above the gateway: no loan figure means unknown, whatever the cash.
+- Margin debit is summed per currency and only over accounts whose debit is known. Every other brokerage account is counted as unobserved and adds nothing.
+- After a failed read the last good account state stays with the last good balance, dated by when the broker was read.
+- A view synced for an account the fund account is no longer linked to is not used.
+- The account state is listed only for fund accounts the caller is authorized to see.
 
 ## Scenarios used
 
@@ -147,3 +175,13 @@ An agent review of the first draft found eight points. Fixed with tests: the rep
 - Unsupported paging is refused when a run starts, not when the manifest is saved (item 7).
 - Captures made earlier under unsupported paging now read as incomplete, including ones where the source truly had a single page. They need a fresh fetch after the manifest is corrected.
 - There is no desktop view of the report (item 8).
+- The Interactive Brokers changes were exercised against a fake client only. The added account-summary tags are documented TWS tags, but no TWS session was contacted.
+- The account snapshot's cash, equity and buying power are not nullable, so an Interactive Brokers summary missing one of them yields no account snapshot at all, and the legacy balance shape still carries zero for the missing figure beside a named gap. Making the balance contract nullable touches every reader, including desktop code that cannot be compiled here.
+- A named gap does not change sync health. A broker read missing cash still stores a zero cash balance in balance history and reads as healthy, as it did before; the gap is on the account state and in the snapshot's completeness issues only.
+- An Interactive Brokers account with a net credit in cash shows margin debit as unknown, so treasury counts it as unobserved. Per-currency cash from TWS would be needed to say more.
+- A Robinhood bridge that omits block flags is shown as "Not blocked", because the bridge's shape cannot say the flag was absent.
+- A link made before connections were recorded is matched to a connection by provider family and account. Provider-family aliases (`ib`, `ibkr`) are not reconciled in the browser, and a connection with no external account shows no such link.
+- `MarginBalance` is zero both when brokers reported no debit and when none reported; `MarginPositions` tells them apart. The browser has no treasury summary screen, so the fund-level figure reaches the shared API and the desktop contract only; the desktop's own `CashFinancingReadService` still has its literal zero. Per-account margin debit is visible in the browser panel.
+- Margin debit has no freshness rule. Each position states the oldest and latest broker read.
+- A retained sync view from before this change carries no account state until the account syncs again.
+- Broker-reported state is shown beside configured capability and does not change routing. Order admission already enforces broker entitlements separately.

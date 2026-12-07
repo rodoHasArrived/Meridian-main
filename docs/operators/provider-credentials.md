@@ -373,6 +373,32 @@ is reachable; use the route preview and certification for those. A status descri
 not the order gateway's own control, and a "Set up" row still applies only to requests inside its
 binding's scope.
 
+### What the broker reports
+
+For a brokerage connection the panel also shows **What the broker reports for linked accounts**:
+the broker's own statement from the last sync of each fund account linked through the connection.
+It lists the account status, margin type, trading, account and transfer blocks, short selling,
+options level, restrictions, cash, buying power, margin debit, maintenance margin and excess
+liquidity, with the time the broker was read. The same data is at
+`GET /api/portfolio/broker-reported-accounts` (requires trade-view permission and a company scope;
+it lists only fund accounts the caller may see).
+
+- **Not reported** means the broker did not say. It never means no, none or zero. Interactive
+  Brokers' account summary carries no account status, margin type, trading, account or transfer
+  blocks, short-selling permission or options level, so those read "Not reported" for an
+  Interactive Brokers account.
+- **Margin debit** is what the broker's figures show is borrowed. For Alpaca, a single-currency
+  account, it is the debit cash balance, and zero when cash is not negative. For Interactive Brokers
+  it is the net debit of the base-currency cash figure; when that figure is a net credit the debit
+  reads "Not reported", because a net credit can hide a debit in another currency. Buying power is
+  shown separately and is never treated as cash or as debt.
+- After a failed read the last good report stays, with the time the broker was actually read.
+- A link made before a sync recorded this shows "no account report retained" until the account
+  syncs again.
+- The broker's statement is shown beside Meridian's configuration and is not merged with it. A
+  capability can be set up in Meridian while the broker reports the account as blocked, and the
+  reverse.
+
 **Behaviour change:** a brokerage connection in `ReadOnly` or `Research` mode no longer produces an
 order-execution route, including in route previews and as a failover target. Its balances,
 positions, execution history and reconciliation feed are unaffected. A connection that should take

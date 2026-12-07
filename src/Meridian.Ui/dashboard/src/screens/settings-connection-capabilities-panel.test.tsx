@@ -29,6 +29,8 @@ const report = (overrides: Partial<ProviderConnectionCapabilityReport> = {}): Pr
   ...overrides
 });
 
+const loadBrokerReports = vi.fn().mockResolvedValue([]);
+
 function open() {
   fireEvent.click(screen.getByText("What this connection is set up to do"));
   // jsdom does not toggle <details> on click; dispatch what the browser would.
@@ -40,14 +42,14 @@ function open() {
 describe("connection capabilities panel", () => {
   it("does not ask the server until the operator opens it", () => {
     const load = vi.fn().mockResolvedValue([report()]);
-    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load }} />);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports }} />);
 
     expect(load).not.toHaveBeenCalled();
   });
 
   it("shows each capability with its own status, and the mode block on order execution", async () => {
     const load = vi.fn().mockResolvedValue([report({ connectionId: "other", displayName: "Other" }), report()]);
-    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("BROKER-A")} api={{ load }} />);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("BROKER-A")} api={{ load, loadBrokerReports }} />);
     open();
 
     const table = await screen.findByRole("table", { name: "Capabilities of Broker A" });
@@ -78,7 +80,7 @@ describe("connection capabilities panel", () => {
     const load = vi.fn().mockResolvedValue([report({
       certification: { status: "Passed", lastRunAt: "2026-11-01T00:00:00Z", expiresAt: "2026-12-01T00:00:00Z", expired: true }
     })]);
-    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load }} />);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports }} />);
     open();
 
     await waitFor(() => expect(screen.getByLabelText("Alpaca connection summary")).toHaveTextContent("Passed, expired 2026-12-01"));
@@ -86,7 +88,7 @@ describe("connection capabilities panel", () => {
 
   it("says so when the server reports nothing for the selected connection", async () => {
     const load = vi.fn().mockResolvedValue([report({ connectionId: "other" })]);
-    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load }} />);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports }} />);
     open();
 
     expect(await screen.findByText("No capability report for this connection")).toBeInTheDocument();
@@ -95,7 +97,7 @@ describe("connection capabilities panel", () => {
 
   it("reports a failed load as an error and shows no capabilities", async () => {
     const load = vi.fn().mockRejectedValue(new Error("Forbidden"));
-    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load }} />);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports }} />);
     open();
 
     const alert = await screen.findByRole("alert");
@@ -106,11 +108,11 @@ describe("connection capabilities panel", () => {
 
   it("drops the previous connection's report when the selection changes", async () => {
     const load = vi.fn().mockResolvedValue([report(), report({ connectionId: "broker-b", displayName: "Broker B", capabilities: [] })]);
-    const view = render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load }} />);
+    const view = render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports }} />);
     open();
     await screen.findByRole("table", { name: "Capabilities of Broker A" });
 
-    view.rerender(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-b")} api={{ load }} />);
+    view.rerender(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-b")} api={{ load, loadBrokerReports }} />);
 
     expect(await screen.findByText("This connection offers no capability and nothing is bound to it.")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Capabilities of Broker A" })).not.toBeInTheDocument();
@@ -119,7 +121,7 @@ describe("connection capabilities panel", () => {
 
   it("asks for a selection when no connection is selected", () => {
     const load = vi.fn();
-    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={null} api={{ load }} />);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={null} api={{ load, loadBrokerReports }} />);
     open();
 
     expect(screen.getByText("Select an owned connection above.")).toBeInTheDocument();

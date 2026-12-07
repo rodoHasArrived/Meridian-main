@@ -4,6 +4,8 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { getProviderConnectionCapabilities } from "@/lib/api/provider-ownership.api";
 import type { ProviderRoutingConnection } from "@/types";
+import { BrokerReportedAccounts } from "./settings-broker-reported-accounts";
+import type { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
 import type {
   ProviderCapabilityConfigurationState,
   ProviderCapabilitySupport,
@@ -15,7 +17,7 @@ export interface ConnectionCapabilitiesPanelProps {
   displayName: string;
   /** The owned connection selected in the credential editor; null until the operator selects one. */
   connection: ProviderRoutingConnection | null;
-  api?: { load?: typeof getProviderConnectionCapabilities };
+  api?: { load?: typeof getProviderConnectionCapabilities; loadBrokerReports?: typeof getBrokerReportedAccountStates };
 }
 
 const supportLabel: Record<ProviderCapabilitySupport, string> = {
@@ -141,6 +143,10 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
           <ul className="grid gap-1 text-muted-foreground" aria-label={`${displayName} capability notes`}>
             {report.notes.map(note => <li key={note}>{note}</li>)}
           </ul>
+          {report.connectionType === "Brokerage"
+            ? <BrokerReportedAccounts displayName={displayName} connectionId={report.connectionId} providerFamilyId={report.providerFamilyId}
+              externalAccountId={report.externalAccountId} api={{ load: api.loadBrokerReports }} />
+            : null}
         </> : null}
       </div>
     </details>

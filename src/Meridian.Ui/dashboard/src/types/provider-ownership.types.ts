@@ -156,3 +156,36 @@ export interface ProviderConnectionCapabilityReport {
   capabilities: ProviderConnectionCapabilityRow[];
   notes: string[];
 }
+
+/**
+ * A broker's own statement about one linked account. A null member was not reported, which is never
+ * the same as "no", "none" or zero. Nothing here is Meridian's configuration or authorization.
+ */
+export interface BrokerReportedAccountState {
+  fundAccountId: string;
+  providerId: string;
+  externalAccountId: string;
+  connectionId: string | null;
+  syncedAt: string;
+  /** Null when the last sync retained no account evidence from the broker. */
+  reportedAt: string | null;
+  status: string | null;
+  marginRegime: string | null;
+  tradingBlocked: boolean | null;
+  accountBlocked: boolean | null;
+  transfersBlocked: boolean | null;
+  shortingEnabled: boolean | null;
+  optionsApprovedLevel: number | null;
+  optionsTradingLevel: number | null;
+  restrictions: string[];
+  currency: string | null;
+  cash: number | null;
+  equity: number | null;
+  buyingPower: number | null;
+  /** What is borrowed, read from the broker's loan or debit cash figure. Not buying power. */
+  marginDebit: number | null;
+  maintenanceMargin: number | null;
+  excessLiquidity: number | null;
+  isComplete: boolean;
+  completenessIssues: string[];
+}

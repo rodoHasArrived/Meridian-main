@@ -151,6 +151,7 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionCredentialFinalize = "/api/provider-routing/connections/{connectionId}/credentials/finalize";
     public const string ProviderRoutingConnectionCapabilities = "/api/provider-routing/connection-capabilities";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
+    public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
