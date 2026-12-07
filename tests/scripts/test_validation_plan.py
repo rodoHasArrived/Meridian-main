@@ -393,6 +393,15 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertIn("Final checks (by risk tier): bash scripts/ci.sh (optional); Meridian CI / quality-gate", docs)
         self.assertNotIn("Required final checks", docs)
         self.assertIn("Final checks (by risk tier): bash scripts/ci.sh; Meridian CI", render("scripts/ci.sh"))
+        self.assertIn("Meridian CI / integration-gate [rehearse locally: python3 build/python/cli/buildctl.py "
+                      "integration-env run]", docs)
+
+    def test_integration_gate_names_its_local_rehearsal_without_weakening_it(self):
+        gate = next(c for c in self.recommend("src/a.cs")["requiredFinalChecks"] if c["id"] == "integration-gate")
+        self.assertTrue(gate["required"])
+        self.assertEqual(gate["kind"], "github")
+        self.assertEqual(gate["localRehearsal"],
+                         ["python3", "build/python/cli/buildctl.py", "integration-env", "run"])
 
     def test_cli_base_argument_includes_branch_scope_and_never_runs_checks(self):
         def git(*args):

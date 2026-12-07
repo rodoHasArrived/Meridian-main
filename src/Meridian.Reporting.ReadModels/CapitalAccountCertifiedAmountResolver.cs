@@ -6,7 +6,11 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>The per-investor Partners' Capital amounts of the one certified report run selected for a fund and book.</summary>
 public sealed record CertifiedCapitalAmounts(
     string RunId,
-    IReadOnlyDictionary<string, IReadOnlyList<ReportLedgerAmountBindingDto>> ByInvestor);
+    IReadOnlyDictionary<string, IReadOnlyList<ReportLedgerAmountBindingDto>> ByInvestor)
+{
+    /// <summary>The run's certified cutoff: the date the Partners' Capital amounts describe.</summary>
+    public DateTimeOffset? CutoffUtc { get; init; }
+}
 
 /// <summary>
 /// Selects the newest released certified report run for a fund and book and returns its retained
@@ -75,6 +79,6 @@ public sealed class CapitalAccountCertifiedAmountResolver
             .GroupBy(static amount => amount.StatementRow!.CapitalInvestorId!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(static group => group.Key,
                 static group => (IReadOnlyList<ReportLedgerAmountBindingDto>)group.ToArray(), StringComparer.OrdinalIgnoreCase);
-        return new CertifiedCapitalAmounts(runId, byInvestor);
+        return new CertifiedCapitalAmounts(runId, byInvestor) { CutoffUtc = released[0].AuthoritativeSource!.CutoffUtc };
     }
 }

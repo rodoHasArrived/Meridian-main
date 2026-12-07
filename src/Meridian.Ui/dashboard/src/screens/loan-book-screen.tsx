@@ -28,6 +28,7 @@ import {
 import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import { LoanMaturityView, maturityBucketId } from "@/screens/loan-maturity-view";
 import { LoanIndexFixingSection } from "@/screens/loan-index-fixings";
+import { LoanObligationsPanel } from "@/screens/loan-obligations-panel";
 
 const toneClassName: Record<LoanBookTone, string> = {
   default: "text-foreground",
@@ -253,8 +254,8 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
 }
 
 /**
- * Cash-flow scenarios for one facility over the shared contractual projection routes. The loan is
- * chosen explicitly; nothing is projected until the operator asks.
+ * Due obligations and cash-flow scenarios for one facility. The loan is chosen explicitly; the
+ * obligation view only reads retained records, and nothing is projected until the operator asks.
  */
 function LoanScenarioSection({ loans, loanId, onSelect }: { loans: Array<{ loanId: string; facilityName: string }>; loanId: string; onSelect: (id: string) => void }) {
   const selected = loans.find((loan) => loan.loanId === loanId) ?? null;
@@ -273,12 +274,13 @@ function LoanScenarioSection({ loans, loanId, onSelect }: { loans: Array<{ loanI
   };
   return (
     <div className="mt-4 grid gap-3" aria-label="Loan cash-flow scenarios">
-      <label className="grid max-w-md gap-1 text-xs font-medium text-muted-foreground">Facility for cash-flow scenarios
+      <label className="grid max-w-md gap-1 text-xs font-medium text-muted-foreground">Facility for obligations and cash-flow scenarios
         <Select value={loanId} aria-label="Scenario facility" onChange={(event) => onSelect(event.target.value)}>
           <option value="">Select a facility</option>
           {loans.map((loan) => <option key={loan.loanId} value={loan.loanId} title={loan.loanId}>{optionLabel(loan)}</option>)}
         </Select>
       </label>
+      {selected ? <LoanObligationsPanel key={selected.loanId} loanId={selected.loanId} facilityName={selected.facilityName} /> : null}
       {selected ? <ContractualCashFlowWorkbench subjectKind="Loan" subjectId={selected.loanId} subjectLabel={selected.facilityName} /> : null}
     </div>
   );

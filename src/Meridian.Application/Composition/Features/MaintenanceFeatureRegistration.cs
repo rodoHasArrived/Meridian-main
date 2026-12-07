@@ -3,6 +3,7 @@ using Meridian.Application.Scheduling;
 using Meridian.Application.UI;
 using Meridian.Storage;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,16 @@ internal sealed class MaintenanceFeatureRegistration : IServiceFeatureRegistrati
             return new ArchiveMaintenanceScheduleManager(logger, config.DataRoot, history);
         });
 
+        // Host-side preservation holds and dependency-aware disposal for market-data retention.
+        // Dependency sources are registered by the features that own the dependent records; with
+        // none registered, coverage is incomplete and retention preserves every candidate.
+        services.AddSingleton<IMarketDataPreservationHoldStore>(sp =>
+            new FileMarketDataPreservationHoldStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        services.AddSingleton(sp => new MarketDataDispositionAssessor(
+            sp.GetRequiredService<StorageOptions>(),
+            sp.GetRequiredService<IMarketDataPreservationHoldStore>(),
+            sp.GetServices<IMarketDataDependencySource>()));
+
         services.AddSingleton<ScheduledArchiveMaintenanceService>(sp =>
         {
             var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
@@ -44,7 +55,13 @@ internal sealed class MaintenanceFeatureRegistration : IServiceFeatureRegistrati
             var fileMaint = sp.GetRequiredService<IFileMaintenanceService>();
             var tierMigration = sp.GetRequiredService<ITierMigrationService>();
             var storageOpts = sp.GetRequiredService<StorageOptions>();
-            return new ScheduledArchiveMaintenanceService(logger, schedManager, fileMaint, tierMigration, storageOpts);
+            return new ScheduledArchiveMaintenanceService(
+                logger,
+                schedManager,
+                fileMaint,
+                tierMigration,
+                storageOpts,
+                sp.GetRequiredService<MarketDataDispositionAssessor>());
         });
         services.AddSingleton<IHostedService>(sp =>
             sp.GetRequiredService<ScheduledArchiveMaintenanceService>());

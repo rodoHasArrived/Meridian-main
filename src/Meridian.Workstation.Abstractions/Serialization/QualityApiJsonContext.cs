@@ -14,4 +14,5 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(QualityCompositeDashboardResponse))]
 [JsonSerializable(typeof(QualityGapRemediationRequest))]
 [JsonSerializable(typeof(QualityGapRemediationResponse))]
+[JsonSerializable(typeof(SourceAgreementResponse))]
 internal sealed partial class QualityApiJsonContext : JsonSerializerContext;
