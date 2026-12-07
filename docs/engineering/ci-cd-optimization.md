@@ -49,8 +49,10 @@ coverage.
 CI and Maintenance concurrency separates event types. Scheduled/manual runs are not cancelled by
 ordinary pushes; manual runs have distinct run IDs. This avoids losing scheduled coverage while
 preserving cancellation of superseded PR/push validation. It does not establish additional runner
-capacity or alter release serialization. Meridian CI additionally never cancels a running `main`
-push run (see the November 25 runner-saturation entry below).
+capacity or alter release serialization. Meridian CI and, since 2026-12-07, legacy CI never cancel
+a running `main` push run (see the November 25 runner-saturation entry below). Legacy CI runs only
+`Secret Scan` on a push, about three minutes, and that scan covers only the push's own commits, so
+cancelling it left those commits unscanned until the nightly full-history scan.
 
 Meridian CI retains exactly its four canonical `scripts/ci.sh` lanes and the existing
 `quality-gate` aggregation; the docs and workflow lanes run in one shared job. Its always-reported
