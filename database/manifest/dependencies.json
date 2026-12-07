@@ -22222,6 +22222,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseRepeatDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationRunDetail"
     },
     {
@@ -59733,6 +59745,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationCalibrationSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationCaseComment",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationCaseCommentVisibility"
     },
@@ -59855,6 +59873,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationPayloadEnvelope",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationSchemaVersion"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseRepeatDto"
     },
     {
       "kind": "contract-reference",
@@ -75614,7 +75638,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "31f0cb10cd5670b06222ad47ce7b65ee91b432f49126c3edaa131c04b9b73b2f",
+  "fingerprint": "c162e90b874e1c858f1a47d216e19e1f7e2c0e5aad33b8f14956b7ae768e98ec",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -97886,6 +97910,18 @@
       "label": "Meridian.Contracts.Workstation.ReconciliationRolloutFlags"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseRepeatDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationRootCauseRepeatDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationRootCauseSummaryDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.ReconciliationRunDetail",
       "kind": "contract-type",
@@ -111363,11 +111399,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4605,
-    "contract_set_memberships": 6133,
-    "edges": 12562,
+    "contract_references": 4607,
+    "contract_set_memberships": 6135,
+    "edges": 12566,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6217
+    "nodes": 6219
   }
 }
