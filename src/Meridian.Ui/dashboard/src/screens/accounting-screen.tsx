@@ -84,6 +84,7 @@ import { SecurityRateRepairQueueRegion } from "@/screens/security-master-rate-re
 import { SecurityFactorDriftPanel } from "@/components/meridian/security-factor-drift-panel";
 import { AccountingConfigurationPanel } from "@/screens/accounting-screen.configuration-panel";
 import { ManualJournalEntryWorkbenchPanel } from "@/screens/accounting-screen.manual-journal-panel";
+import { JournalFileImportPanel } from "@/screens/accounting-screen.journal-file-import";
 import { AccountingApprovalsWorkstream } from "@/screens/accounting-screen.approvals-workstream";
 import { AccountingValue } from "@/screens/accounting-screen.accounting-value";
 import { AccountingLoadingPanel } from "./accounting-screen.loading-panel";
@@ -872,7 +873,12 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
       ) : null}
 
       {sectionVisibility.showJournalEntries ? (
-        <ManualJournalEntryWorkbenchPanel key={journalSessionIdentity ?? "no-operator"} view={journalEntries} search={search} />
+        <>
+          <ManualJournalEntryWorkbenchPanel key={journalSessionIdentity ?? "no-operator"} view={journalEntries} search={search} />
+          <JournalFileImportPanel key={`${journalEntries.draft.fundProfileId}:${journalEntries.draft.ledgerBookId ?? ""}`}
+            fundProfileId={journalEntries.draft.fundProfileId} ledgerBookId={journalEntries.draft.ledgerBookId ?? null}
+            entityId={journalEntries.draft.entityId ?? null} />
+        </>
       ) : null}
 
       {sectionVisibility.showCapitalAccounts ? <>

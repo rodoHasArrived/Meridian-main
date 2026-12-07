@@ -101,6 +101,13 @@ public sealed class EtlJobDefinition
     [JsonPropertyName("toDateUtc")]
     public DateTime? ToDateUtc { get; init; }
 
+    /// <summary>
+    /// IANA or Windows time-zone id for partner timestamps that carry no UTC offset. Without it,
+    /// such timestamps are rejected rather than assumed to be UTC.
+    /// </summary>
+    [JsonPropertyName("sourceTimeZoneId")]
+    public string? SourceTimeZoneId { get; init; }
+
     [JsonPropertyName("publishPortablePackage")]
     public bool PublishPortablePackage { get; init; }
 

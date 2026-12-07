@@ -6,7 +6,7 @@ module_id: SRC-RISK
 path: src/Meridian.Risk
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-11-13
+last_reviewed: 2026-12-07
 ---
 
 # src/Meridian.Risk
@@ -248,3 +248,22 @@ Risk changes must be deterministic, explainable, and covered by scenario tests b
 
 - `docs/plans/paper-trading-cockpit-reliability-sprint.md`
 - `docs/source/generated/source-roadmap-traceability.md`
+
+## Hypothetical account stress (`Scenarios/`)
+
+`LinearAccountStressModel` evaluates operator-defined scenarios against retained brokerage
+account snapshots: linear price shocks (uniform or per symbol), a simplified maintenance model
+(Reg T 25%/130%, portfolio margin 12%, cash 0%, or scenario overrides), financing on the reported
+margin loan at assumed simple rates over a horizon, and two closed-form reverse-stress figures
+(the uniform move and the financing rate at which modeled headroom reaches zero). Stressed equity
+is reported equity plus revalued position changes, so cash and the loan stay as reported. Options,
+other-currency and unvalued positions are listed but not revalued, and an unvalued position makes
+modeled headroom unavailable rather than zero. Totals are formed only within one currency.
+
+`MarginStressScenarioService` reads baselines through `IMarginStressBaselineSource` (the host
+adapts the Margin Control Center read), and `MarginStressRunStore` retains runs write-once under
+`risk/margin-stress-runs/`. Each baseline carries a SHA-256 fingerprint of the inputs the model
+reads, so verification can recompute a retained run and report evidence drift. Nothing here
+creates orders, transfers, borrowing, journal entries or certifications; the model id and version
+are retained with every run, and a model change must raise `ModelVersion`.
+

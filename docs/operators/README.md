@@ -37,10 +37,12 @@ Lookup tables and contract shape belong in [Reference](../reference/README.md). 
 | Need | Start here | Notes |
 | --- | --- | --- |
 | First local setup | [Start](../start/README.md) | fastest contributor/operator orientation |
+| What works on this installation, and what to configure next | [Setup Assistant](setup-assistant.md) | goal-based capability readiness, ordered setup steps, deferrals, and drift after upgrades |
 | Product operating scope | [Meridian Design Document](../product/meridian-design-document.md) | stakeholder design context for operator posture |
 | Daily operator controls | [Operator Preflight](preflight-checklist.md) | startup, authenticated checks, expected results, and failure recovery |
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) | credentials, SDK dependencies, capability claims, risks, degradation behavior, evidence, and next actions; source readiness does not confer operator certification |
 | Xero and NetSuite GL evidence | [External GL Providers](./external-gl-providers.md) | credential setup, import boundaries, and controlled export certification |
+| Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
 | Startup, restart, and shutdown control | [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) | states, supervisor commands, database ownership, and receipts |
 | Failed, blocked, or warning operation | [Verified Outcome Recovery](./verified-outcome-recovery.md) | terminal receipt triage, evidence verification, safe retry, and escalation |
 | Historical journal legs missing their currency | [Ledger Currency Backfill](./ledger-currency-backfill.md) | why legs are currency-blind, what the repair may assert, and the survey/affirm workflow |

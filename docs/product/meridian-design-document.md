@@ -2810,6 +2810,13 @@ payments remain unresolved. No synthetic receipt, automatic posting, or bank rel
 **Adoption decision:** choose the supported obligation class, matching/allocation rules, settlement
 finality criteria, and treatment of amendments, reversals, and overpayments.
 
+**Current evidence (read-only):** for the direct-lending loan class, `GET /api/loans/{loanId}/obligations`
+shows each obligation of the latest completed projection run beside the retained receipts covering it
+(oldest-due-first within component and currency), the outstanding remainder, prior-terms expectations
+and receipts not counted (overpayment, currency, duplicate, reversal). It is surfaced in the browser
+loan book and the desktop Direct Lending workspace. It opens no case and posts nothing, so the
+adoption decision above remains open.
+
 #### 25.3.6 Portable Scoped Proof Verification
 
 **Operator outcome:** let an authorized recipient verify the included evidence for a frozen report

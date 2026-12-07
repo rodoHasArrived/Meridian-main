@@ -30,6 +30,7 @@ public static partial class LedgerEndpoints
         MapAutomatedPostingGrantEndpoints(app, jsonOptions);
         MapDisposalTaxEndpoints(app, jsonOptions);
         MapGeneralLedgerExportEndpoint(app);
+        MapJournalFileImportEndpoints(app, jsonOptions);
         MapConsolidationEndpoints(app, jsonOptions);
         MapConsolidationFxEndpoints(app, jsonOptions);
         MapConsolidationTransitionEndpoints(app, jsonOptions);
@@ -43,6 +44,7 @@ public static partial class LedgerEndpoints
         MapPrivateCapitalEndpoints(app, jsonOptions);
         MapPostedPeriodComparisonEndpoints(app, jsonOptions);
         MapExecutionJournalLineageEndpoint(app, jsonOptions);
+        MapBasisReconciliationEndpoint(app, jsonOptions);
         MapCloseSnapshotEndpoints(app);
         MapFiscalYearCloseEndpoints(app, jsonOptions);
         MapBookFxSettlementEndpoints(app, jsonOptions);
@@ -1554,6 +1556,7 @@ public static partial class LedgerEndpoints
             }
 
             workbench = await FundStructureEndpoints.AttachCertifiedCapitalAmountsAsync(workbench, context).ConfigureAwait(false);
+            workbench = PrivateCapitalPerformanceCalculator.Attach(workbench, workbench.CertifiedCapitalAsOf);
             return Results.Json(workbench, jsonOptions);
         })
         .WithName("GetLedgerPrivateCapitalCapitalAccountWorkbench").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)

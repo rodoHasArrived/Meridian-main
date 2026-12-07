@@ -26,6 +26,7 @@ public sealed class CapitalAccountCertifiedAmountResolverTests
         var result = await resolver.ResolveAsync("fund-a", Book, Access, (_, _) => Task.FromResult(true));
 
         result!.RunId.Should().Be("newest");
+        result.CutoffUtc.Should().Be(Cutoff, "performance uses the certified cutoff as the residual value date");
         result.ByInvestor.Keys.Should().BeEquivalentTo(["LP-1", "LP-2"]);
         result.ByInvestor["lp-1"].Select(amount => amount.AmountId).Should().Equal("a", "b");
     }
