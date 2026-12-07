@@ -9982,6 +9982,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AcceptJournalFileImportRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingActionAuditEventDto"
     },
     {
@@ -11986,6 +11992,78 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileAccountMappingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileAmountConventionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileDecimalStyleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportCreatedDraftDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportJournalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportProfileDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileJournalDispositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LateAdjustmentRequestDto"
     },
     {
@@ -12605,6 +12683,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PreviewClosePreparationRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PreviewJournalFileImportRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -30382,6 +30466,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AcceptJournalFileImportRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingActionAuditEventDto"
     },
     {
@@ -32386,6 +32476,78 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileAccountMappingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileAmountConventionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileDecimalStyleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportCreatedDraftDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportJournalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportProfileDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileJournalDispositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LateAdjustmentRequestDto"
     },
     {
@@ -33005,6 +33167,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PreviewClosePreparationRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PreviewJournalFileImportRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -47271,6 +47439,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AcceptJournalFileImportRequestDto",
+      "target": "contract:Meridian.Contracts.Ledger.PreviewJournalFileImportRequestDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingActionAuditEventDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationValidationIssueDto"
     },
@@ -49659,6 +49833,78 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportJournalDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportJournalDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportJournalDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileJournalDispositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportLineDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingTemplateLineSideDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportPreviewDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportPreviewDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportPreviewDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportJournalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportProfileDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileAccountMappingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportProfileDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileAmountConventionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportProfileDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileDecimalStyleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportReceiptDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportCreatedDraftDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.JournalFileImportReceiptDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LateAdjustmentRequestDto",
       "target": "contract:Meridian.Contracts.Ledger.ManualJournalEntryStatusDto"
     },
@@ -50735,6 +50981,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PreviewClosePreparationRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PreviewJournalFileImportRequestDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PreviewJournalFileImportRequestDto",
+      "target": "contract:Meridian.Contracts.Ledger.JournalFileImportProfileDto"
     },
     {
       "kind": "contract-reference",
@@ -76718,7 +76976,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "35251bec5971a4c74a1ed41b0ea9fe41e510daf1f08569e109538fd78a2bf699",
+  "fingerprint": "5d78c5fbb7c9cf95aa4cfd0943a969975df595e7d32ce8c6905b441bcc24c151",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86751,6 +87009,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AcceptJournalFileImportRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AcceptJournalFileImportRequestDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.AccountingActionAuditEventDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingActionAuditEventDto"
@@ -88755,6 +89019,78 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileAccountMappingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileAccountMappingDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileAmountConventionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileAmountConventionDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileDecimalStyleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileDecimalStyleDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportCreatedDraftDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportCreatedDraftDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportCurrencyTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportCurrencyTotalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportIssueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportIssueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportJournalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportJournalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportLineDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportPreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportProfileDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportProfileDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileImportReceiptDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileImportReceiptDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.JournalFileJournalDispositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.JournalFileJournalDispositionDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.LateAdjustmentRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LateAdjustmentRequestDto"
@@ -89376,6 +89712,12 @@
       "id": "contract:Meridian.Contracts.Ledger.PreviewClosePreparationRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.PreviewClosePreparationRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PreviewJournalFileImportRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PreviewJournalFileImportRequestDto"
     },
     {
       "classification": "request",
@@ -113007,11 +113349,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4677,
-    "contract_set_memberships": 6245,
-    "edges": 12746,
+    "contract_references": 4692,
+    "contract_set_memberships": 6273,
+    "edges": 12789,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6307
+    "nodes": 6321
   }
 }
