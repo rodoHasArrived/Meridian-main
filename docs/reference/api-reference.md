@@ -382,18 +382,6 @@ This table is intentionally **path-first** to support API documentation validati
 | `/api/loans/{loanId:guid}/schedules/servicing` | GET | Direct Lending | Previews reset dates (with fixing availability) and PIK capitalization dates in a window of up to 3,660 days. |
 | `/api/security-master/corporate-actions/ingest` | POST | Security Master | Runs provider-backed corporate-action ingest across mastered tickers; requires Security Master mutation permission and returns retained ingest evidence. |
 
-### Journal file import
-
-`POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file for an explicit fund,
-ledger book, legal entity and accounting basis under a `journal-file-profile.v1` profile and returns `journal-file-preview.v1`: per-journal New / Duplicate /
-Correction / Invalid results, issues, per-currency control totals, unmapped accounts, columns not
-imported and a formula-neutralised rejected-rows CSV. It writes nothing.
-`POST /api/ledger/journal-file-import/accept` takes the same request plus the reviewed
-`expectedPreviewFingerprint` (and an optional journal selection). It returns `409` if anything changed,
-and otherwise creates ordinary workbench drafts that still need approval before posting.
-`GET /api/ledger/journal-file-import/profiles/general-ledger-v1` returns the built-in profile for
-re-importing `general-ledger.v1.csv`. See [Journal file import](../operators/journal-file-import.md).
-
 ### General-ledger interchange export
 
 `GET /api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/exports/general-ledger` downloads
@@ -1962,8 +1950,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1292](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1292) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1295](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1295) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1293](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1293) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1296](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1296) |
 
 ### WorkstationEndpoints.OperatorTriage
 
