@@ -207,6 +207,79 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         }
     }
 
+    /// <inheritdoc />
+    public async Task<PaperSessionSettlementAppendStatus> TryAppendSplitAsync(
+        string sessionId,
+        PaperSessionSplitRecord record,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        record.Validate();
+
+        await _appendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var existing = (await LoadSplitsCoreAsync(sessionId, ct).ConfigureAwait(false))
+                .FirstOrDefault(candidate => string.Equals(candidate.Key, record.Key, StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                return existing.Ratio == record.Ratio
+                    ? PaperSessionSettlementAppendStatus.ExistingSame
+                    : PaperSessionSettlementAppendStatus.Conflict;
+            }
+
+            var json = JsonSerializer.Serialize(record, ExecutionJsonContext.Default.PaperSessionSplitRecord);
+            await AppendLineUnderLockAsync(SplitsPath(sessionId), json, ct).ConfigureAwait(false);
+            return PaperSessionSettlementAppendStatus.Added;
+        }
+        finally
+        {
+            _appendLock.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<PaperSessionSplitRecord>> LoadSplitsAsync(string sessionId, CancellationToken ct = default)
+        => LoadSplitsCoreAsync(sessionId, ct);
+
+    private async Task<IReadOnlyList<PaperSessionSplitRecord>> LoadSplitsCoreAsync(string sessionId, CancellationToken ct)
+    {
+        var path = SplitsPath(sessionId);
+        if (!File.Exists(path))
+            return [];
+
+        _pathGuard.EnsurePath(path);
+        var results = new List<PaperSessionSplitRecord>();
+        var lineNumber = 0;
+        await using var fs = File.OpenRead(path);
+        using var reader = new StreamReader(fs, Encoding.UTF8);
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            lineNumber++;
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            PaperSessionSplitRecord? record;
+            try
+            {
+                record = JsonSerializer.Deserialize(line, ExecutionJsonContext.Default.PaperSessionSplitRecord);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException($"Paper session '{sessionId}' has a corrupt split record on line {lineNumber}.", ex);
+            }
+
+            if (record is null)
+                throw new InvalidDataException($"Paper session '{sessionId}' has an empty split record on line {lineNumber}.");
+            record.Validate();
+            results.Add(record);
+        }
+
+        return results;
+    }
+
+    private string SplitsPath(string sessionId) => _pathGuard.ResolvePath(sessionId, "splits.jsonl");
+
     // ------------------------------------------------------------------
     // Read operations
     // ------------------------------------------------------------------

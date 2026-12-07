@@ -1,5 +1,31 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecuritySummaryDto["SecuritySummaryDto"] {
+        +string AssetClass
+        +string Currency
+        +string DisplayName
+        +string PrimaryIdentifier
+        +Guid SecurityId
+        +SecurityStatusDto Status
+        +long Version
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermBinding["SecurityTermBinding"] {
+        +string? DecodeExpression
+        +bool DecodeOnly
+        +IReadOnlyList~SecurityListItemBinding~? Items
+        +string? Key
+        +string Path
+        +SecurityTermRead? Read
+        +string? WriteExpression
+        +bool WriteOnly
+        +string? WriteVia
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermBlocks["SecurityTermBlocks"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermConventionKind["SecurityTermConventionKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermConventions["SecurityTermConventions"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityTermRead["SecurityTermRead"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityTermReader["SecurityTermReader"] {
@@ -482,26 +508,7 @@ classDiagram
         +Guid? OurEntityId
         +string? UpdatedBy
     }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcNettingSetRequest["UpsertOtcNettingSetRequest"] {
-        +Guid? CollateralAgreementId
-        +Guid MasterAgreementId
-        +string Name
-        +Guid? NettingSetId
-        +string? Notes
-        +string? UpdatedBy
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertSecurityAliasRequest["UpsertSecurityAliasRequest"] {
-        +Guid AliasId
-        +string AliasKind
-        +string AliasValue
-        +string CreatedBy
-        +string? Provider
-        +string? Reason
-        +SecurityAliasScope Scope
-        +Guid SecurityId
-        +DateTimeOffset ValidFrom
-        +DateTimeOffset? ValidTo
-    }
+    Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityTermRead
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto

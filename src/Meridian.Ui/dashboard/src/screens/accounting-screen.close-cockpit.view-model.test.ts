@@ -1491,6 +1491,52 @@ describe("accounting-screen close-cockpit view model", () => {
     expect(services.listPackages).toHaveBeenCalledOnce();
   });
 
+  it("reopens a locked period only after the governed record is complete and applies the returned plan", async () => {
+    const lockedPlan = { ...postedClosePeriodPlan, isPeriodLocked: true };
+    const reopenedPlan = { ...postedClosePeriodPlan, isPeriodLocked: false };
+    const reopenClosePeriod = vi.fn(async () => ({ isReopened: true, plan: reopenedPlan, transition: null, closingEntriesGate: null, issues: [] }));
+    const services: AccountingCloseReportPackageServices = {
+      getClosePlan: vi.fn(async () => lockedPlan),
+      createLateAdjustment: vi.fn(async () => lockedPlan), reviewLateAdjustment: vi.fn(async () => lockedPlan),
+      signOffCloseTask: vi.fn(async () => lockedPlan), reviewCloseEvidence: vi.fn(async () => lockedPlan),
+      configureClosePlan: vi.fn(async () => lockedPlan), lockClosePeriod: vi.fn(async () => closePeriodLockResult(lockedPlan, true)),
+      buildPackage: vi.fn(async () => accountingReportPackage), certifyPackage: vi.fn(async () => accountingReportPackage),
+      getExportManifest: vi.fn(async () => accountingReportExportManifest), listPackages: vi.fn(async () => [accountingReportPackage]),
+      reopenClosePeriod
+    };
+    const { result } = renderHook(() => useAccountingCloseReportPackageViewModel(closeWorkflow, services, sharedCloseDecision(closeWorkflow), sharedCloseDecision(closeWorkflow).closeReadiness!.scope));
+
+    await waitFor(() => expect(result.current.lockLabel).toBe("Period locked"));
+    expect(result.current.closePlanLedgerBookId).toBe("book-alpha");
+    expect(result.current.reopen?.disabledReason).toBeNull();
+    act(() => result.current.reopen!.begin());
+    expect(result.current.reopen?.armed).toBe(true);
+    expect(result.current.reopen?.submitDisabledReason).toContain("incident ID");
+    await act(async () => { await result.current.reopen!.submit(); });
+    expect(reopenClosePeriod).not.toHaveBeenCalled();
+
+    act(() => result.current.reopen!.updateDraft({
+      rationale: "Late custodian break", incidentId: "INC-42", justification: "Material NAV impact",
+      approvalReference: "APR-7", impactSummary: "NAV restated by 0.2%", evidenceLinks: "evidence/inc-42\nevidence/apr-7"
+    }));
+    expect(result.current.reopen?.submitDisabledReason).toBeNull();
+    await act(async () => { await result.current.reopen!.submit(); });
+
+    expect(reopenClosePeriod).toHaveBeenCalledWith(expect.objectContaining({
+      workflowId: "workflow-close-1",
+      expectedWorkflowVersion: closePeriodPlan.workflowVersion,
+      rationale: "Late custodian break",
+      incidentId: "INC-42",
+      approvalReference: "APR-7",
+      evidenceLinks: ["evidence/inc-42", "evidence/apr-7"],
+      actionOrigin: "HumanOperator"
+    }));
+    expect(result.current.reopen?.statusTone).toBe("success");
+    expect(result.current.reopen?.armed).toBe(false);
+    expect(result.current.lockLabel).toBe("Period open");
+    expect(result.current.reopen?.disabledReason).toBe("Only a locked close period can be reopened.");
+  });
+
   it("invalidates an armed lock when the route entity changes and requires readiness for the new scope", async () => {
     const decision = sharedCloseDecision(closeWorkflow);
     const initialScope = decision.closeReadiness!.scope;

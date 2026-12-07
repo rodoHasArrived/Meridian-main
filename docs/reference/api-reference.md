@@ -1005,7 +1005,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**504 declarations** from **66 source files**.
+**502 declarations** from **66 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1625,9 +1625,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs](../
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/ledger/period-adjustments/schedule-mark-reversal` | POST | `async (HttpContext context) => …`<br>Body reads: `ReadFromJsonAsync` | `Results.BadRequest`; `Results.NotFound`; `Results.Json`; `Results.Conflict` | `WithName("ScheduleLedgerPeriodEndMarkReversal")` | [L16](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs#L16) |
-| `/api/ledger/period-adjustments/prepare` | POST | `async (HttpContext context) => …`<br>Body reads: `ReadFromJsonAsync` | `Results.BadRequest`; `Results.NotFound`; `Results.Json`; `Results.Conflict` | `WithName("PrepareLedgerPriorPeriodAdjustment")` | [L47](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs#L47) |
-| `/api/ledger/periods/{periodId}/close-snapshot` | GET | `async (Guid periodId, long? periodVersion, HttpContext context) => …` | `Produces<LedgerPeriodCloseSnapshot>()`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status409Conflict)`; `Results.BadRequest`; `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetLedgerPeriodCloseSnapshot")` | [L77](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs#L77) |
+| `/api/ledger/periods/{periodId}/close-snapshot` | GET | `async (Guid periodId, long? periodVersion, HttpContext context) => …` | `Produces<LedgerPeriodCloseSnapshot>()`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status409Conflict)`; `Results.BadRequest`; `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetLedgerPeriodCloseSnapshot")` | [L81](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs#L81) |
 
 ### LedgerEndpoints.Completeness
 
@@ -1969,9 +1967,9 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L770](../../src/Meridian/UiServer.cs#L770) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L804](../../src/Meridian/UiServer.cs#L804) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L858](../../src/Meridian/UiServer.cs#L858) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L879](../../src/Meridian/UiServer.cs#L879) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L772](../../src/Meridian/UiServer.cs#L772) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L806](../../src/Meridian/UiServer.cs#L806) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L860](../../src/Meridian/UiServer.cs#L860) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L881](../../src/Meridian/UiServer.cs#L881) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

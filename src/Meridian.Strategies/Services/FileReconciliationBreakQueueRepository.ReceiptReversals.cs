@@ -9,10 +9,14 @@ public sealed record BookReceiptReversalCommand(
     string BreakId, Guid LedgerBookId, string CommandId, long ExpectedVersion,
     IReadOnlyList<string> ReversalIds, IReadOnlyList<string> EvidenceLinks, DateOnly AsOfDate);
 
-public sealed partial class FileReconciliationBreakQueueRepository
+public partial class ReconciliationBreakQueueRepository
 {
-    public async Task<ReconciliationBreakQueueTransitionResult> ApplyBookReceiptReversalAsync(
+    public Task<ReconciliationBreakQueueTransitionResult> ApplyBookReceiptReversalAsync(
         ReconciliationBreakQueueScope scope, BookReceiptReversalCommand request, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => ApplyBookReceiptReversalOnceAsync(scope, request, ct), ct);
+
+    private async Task<ReconciliationBreakQueueTransitionResult> ApplyBookReceiptReversalOnceAsync(
+        ReconciliationBreakQueueScope scope, BookReceiptReversalCommand request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(request);
@@ -45,7 +49,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, request.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             if (!_items!.TryGetValue(request.BreakId, out var item) || !scope.Owns(item)

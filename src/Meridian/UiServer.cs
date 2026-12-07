@@ -433,6 +433,8 @@ public sealed class UiServer : IAsyncDisposable
             // Daily variation-margin settlement of paper futures; off unless
             // "PaperTrading:FuturesSettlement:Enabled" is true and a mark price source is registered.
             builder.Services.AddPaperFuturesSettlement(builder.Configuration);
+            // Stock splits for open paper positions; off unless "PaperTrading:StockSplits:Enabled" is true.
+            builder.Services.AddPaperStockSplits(builder.Configuration);
             builder.Services.AddSingleton<StrategyLifecycleManager>();
             builder.Services.AddSingleton<ICompliancePolicyEngine, CompliancePolicyEngine>();
             // Durable, tamper-evident compliance audit log — persisted so events survive a restart

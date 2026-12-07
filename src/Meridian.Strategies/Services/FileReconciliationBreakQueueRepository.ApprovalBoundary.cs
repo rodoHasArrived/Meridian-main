@@ -4,7 +4,7 @@ using Meridian.Contracts.Workstation;
 
 namespace Meridian.Strategies.Services;
 
-public sealed partial class FileReconciliationBreakQueueRepository
+public partial class ReconciliationBreakQueueRepository
 {
     private async Task<ReconciliationBreakQueueTransitionResult?> ValidatePreparerApprovalReferenceAsync(
         ReconciliationBreakQueueItem item,

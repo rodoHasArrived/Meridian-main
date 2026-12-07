@@ -40,6 +40,7 @@ public sealed partial class PaperSessionPersistenceService
         public List<OrderState> OrderHistory { get; } = [];
         public List<ExecutionReport> FillHistory { get; } = [];
         public List<PaperSessionSettlementRecord> SettlementHistory { get; } = [];
+        public List<PaperSessionSplitRecord> SplitHistory { get; } = [];
         public List<PaperFinancingCharge> FinancingHistory { get; } = [];
         public Guid? PendingFinancingSourceEventId { get; set; }
         public Dictionary<Guid, string> AppliedFillHashes { get; } = [];
