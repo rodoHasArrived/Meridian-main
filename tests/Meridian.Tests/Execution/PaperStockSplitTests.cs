@@ -162,8 +162,8 @@ public sealed class PaperStockSplitTests : IDisposable
         (await sweep.RunOnceAsync()).Should().Be(1);
 
         // Security Master then amends the split under a new id that supersedes the original.
-        var amendment = Action(Guid.NewGuid(), CorporateActionEventTypes.StockSplit, ExDate, splitRatio: amendedRatio)
-            with { SupersedesCorpActId = SplitActionId };
+        var amended = Action(Guid.NewGuid(), CorporateActionEventTypes.StockSplit, ExDate, splitRatio: amendedRatio);
+        var amendment = amended with { SupersedesCorpActId = SplitActionId };
         securityMaster.GetCorporateActionsAsync(AcmeId, Arg.Any<CancellationToken>()).Returns([original, amendment]);
 
         (await sweep.RunOnceAsync()).Should().Be(0, "an amendment is the same split; a changed ratio is refused, not applied again");
