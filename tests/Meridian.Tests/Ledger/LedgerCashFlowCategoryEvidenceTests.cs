@@ -91,6 +91,81 @@ public sealed class LedgerCashFlowCategoryEvidenceTests
         report.Should().Throw<LedgerValidationException>().WithMessage("*report scope*");
     }
 
+    [Fact]
+    public void ClassifiedActivity_RetainsExactlyTheEvidenceOfGroupingThenClassifying()
+    {
+        // WithClassifiedActivity no longer materializes and validates the intermediate group-only
+        // journal. The retained evidence must be identical to the two-step composition it replaced,
+        // down to tag order, because posted journals are serialized into hash-chained journal logs.
+        var timestamp = CanonicalCashFlowTestData.Start.AddDays(1);
+        var id = Guid.NewGuid();
+        var lines = new LedgerEntry[]
+        {
+            new(Guid.NewGuid(), id, timestamp, LedgerAccounts.CashAccount("a"), 100m, 0m, "sale"),
+            new(Guid.NewGuid(), id, timestamp, LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), "a"), 0m, 90m, "sale"),
+            new(Guid.NewGuid(), id, timestamp, LedgerAccounts.RealizedGain, 0m, 10m, "sale")
+        };
+        var draft = new JournalEntry(id, timestamp, "sale", lines, new JournalEntryMetadata(
+            ActivityType: "Trade",
+            Symbol: "AAPL",
+            Tags: new Dictionary<string, string>
+            {
+                ["strategy.run"] = " run-1 ",
+                ["cash-flow.group.v1." + Guid.NewGuid()] = "stale",
+                ["cash-flow.category.v1." + Guid.NewGuid()] = "Investing",
+                ["venue"] = "SIM"
+            }));
+
+        var actual = LedgerCashFlowAttribution.WithClassifiedActivity(draft, LedgerCashFlowCategory.Investing, " sale ");
+        var expected = GroupThenClassify(draft, " sale ");
+
+        actual.Metadata.Tags!.ToArray().Should().Equal(expected.Metadata.Tags!.ToArray());
+        actual.Metadata.Should().BeEquivalentTo(expected.Metadata);
+        actual.Lines.Should().Equal(expected.Lines);
+        actual.JournalEntryId.Should().Be(expected.JournalEntryId);
+        actual.Timestamp.Should().Be(expected.Timestamp);
+        actual.Description.Should().Be(expected.Description);
+
+        var ledger = new Meridian.Ledger.Ledger();
+        ledger.Post(actual);
+        LedgerFinancialStatementBuilder.BuildForPeriod(ledger, CanonicalCashFlowTestData.Start, timestamp.AddDays(1))
+            .Should().NotBeNull();
+    }
+
+    [Fact]
+    public void ClassifiedActivity_StillRefusesAnUnbalancedOrBlankActivity()
+    {
+        var timestamp = CanonicalCashFlowTestData.Start.AddDays(1);
+        var id = Guid.NewGuid();
+        var draft = new JournalEntry(id, timestamp, "buy",
+            [new(Guid.NewGuid(), id, timestamp, LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), "a"), 100m, 0m, "buy"),
+             new(Guid.NewGuid(), id, timestamp, LedgerAccounts.CashAccount("a"), 0m, 100m, "buy")]);
+
+        var blank = () => LedgerCashFlowAttribution.WithClassifiedActivity(draft, LedgerCashFlowCategory.Investing, " ");
+
+        blank.Should().Throw<LedgerValidationException>().WithMessage("*invalid cash-flow attribution*");
+    }
+
+    /// <summary>The composition WithClassifiedActivity used before it skipped the intermediate journal.</summary>
+    private static JournalEntry GroupThenClassify(JournalEntry draft, string activity)
+    {
+        var grouped = LedgerCashFlowAttribution.WithGroups(draft, Enumerable.Repeat(activity, draft.Lines.Count).ToArray());
+        var tags = grouped.Metadata.Tags!.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in tags.Keys.Where(key => key.StartsWith("cash-flow.category.", StringComparison.OrdinalIgnoreCase)).ToArray())
+            tags.Remove(key);
+        foreach (var line in grouped.Lines)
+        {
+            var lineId = line.EntryId.ToString("D");
+            var group = tags["cash-flow.group.v1." + lineId];
+            tags.Remove("cash-flow.group.v1." + lineId);
+            tags["cash-flow.group.v2." + lineId] = group;
+            tags["cash-flow.category.v1." + lineId] = nameof(LedgerCashFlowCategory.Investing);
+        }
+
+        return new JournalEntry(grouped.JournalEntryId, grouped.Timestamp, grouped.Description, grouped.Lines,
+            grouped.Metadata with { Tags = tags });
+    }
+
     private static JournalEntry Disposal()
     {
         var projection = LedgerTaxLotReliefProjector.Project(new LedgerTaxLotReliefInput(LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")),

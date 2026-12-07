@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:7b2e4787cb598660a200cea42add78fe600da95c5b2895fef365be2f974a7f3f",
+  "signal_digest": "sha256:008c9c78c6e37d69ee2ab858f59fbdbc866450e56661a2bc4c3f3e326328766b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2938,6 +2938,13 @@
     },
     {
       "path": "docs/engineering/repository-quality-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/repository-quality-review-2026-12-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

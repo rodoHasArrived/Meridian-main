@@ -113,12 +113,21 @@ public abstract class HistoricalDataProviderContractTests<TProvider>
     public async Task IsAvailableAsync_DoesNotThrow()
     {
         using var provider = CreateProvider();
-        // IsAvailableAsync should never throw regardless of network state.
-        // The default implementation returns true without I/O.
+        // IsAvailableAsync reports a failure as false, whatever the network state. The one thing
+        // it does propagate is the caller's own cancellation, so a probe still retrying when
+        // this five-second budget runs out (an offline runner) is not a contract violation.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var act = async () => await provider.IsAvailableAsync(cts.Token);
-        await act.Should().NotThrowAsync(
-            "IsAvailableAsync must not propagate exceptions; it must return false on failure");
+        try
+        {
+            await provider.IsAvailableAsync(cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Assert.Fail($"IsAvailableAsync must return false on failure, but it threw {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     // ------------------------------------------------------------------ //

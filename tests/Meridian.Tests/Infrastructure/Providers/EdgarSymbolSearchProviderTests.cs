@@ -244,6 +244,79 @@ public sealed class EdgarSymbolSearchProviderTests
         }
     }
 
+    // ── Caller cancellation ────────────────────────────────────────────────
+
+    /// <summary>
+    /// Creates a provider whose company-tickers request is cancelled by the caller while it is
+    /// in flight: the token is live when the call starts and cancelled inside the handler.
+    /// </summary>
+    private static (EdgarSymbolSearchProvider provider, HttpClient tickersClient, HttpClient subClient)
+        CreateProviderCancelledMidRequest(CancellationTokenSource cts)
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        });
+        var tickersClient = new HttpClient(handler) { BaseAddress = new Uri("https://www.sec.gov/") };
+        var subClient = new HttpClient();
+        return (new EdgarSymbolSearchProvider(httpClient: tickersClient, submissionsClient: subClient),
+            tickersClient, subClient);
+    }
+
+    [Fact]
+    public async Task SearchAsync_WhenCallerCancelsMidRequest_ThrowsInsteadOfReturningNoMatches()
+    {
+        using var cts = new CancellationTokenSource();
+        var (provider, tickersClient, subClient) = CreateProviderCancelledMidRequest(cts);
+        using (provider)
+        using (tickersClient)
+        using (subClient)
+        {
+            var search = () => provider.SearchAsync("AAPL", 10, cts.Token);
+
+            await search.Should().ThrowAsync<OperationCanceledException>();
+        }
+    }
+
+    [Fact]
+    public async Task IsAvailableAsync_WhenCallerCancelsMidRequest_ThrowsInsteadOfReportingUnavailable()
+    {
+        using var cts = new CancellationTokenSource();
+        var (provider, tickersClient, subClient) = CreateProviderCancelledMidRequest(cts);
+        using (provider)
+        using (tickersClient)
+        using (subClient)
+        {
+            var probe = () => provider.IsAvailableAsync(cts.Token);
+
+            await probe.Should().ThrowAsync<OperationCanceledException>();
+        }
+    }
+
+    [Fact]
+    public async Task GetDetailsAsync_WhenCallerCancelsSubmissionFetch_ThrowsInsteadOfReturningBasicDetails()
+    {
+        using var cts = new CancellationTokenSource();
+        using var tickersHandler = new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(SampleCompanyTickers, Encoding.UTF8, "application/json")
+            });
+        using var submissionsHandler = new StubHttpMessageHandler(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        });
+        using var tickersClient = new HttpClient(tickersHandler) { BaseAddress = new Uri("https://www.sec.gov/") };
+        using var subClient = new HttpClient(submissionsHandler);
+        using var provider = new EdgarSymbolSearchProvider(httpClient: tickersClient, submissionsClient: subClient);
+
+        var details = () => provider.GetDetailsAsync(new SymbolId("MSFT"), cts.Token);
+
+        await details.Should().ThrowAsync<OperationCanceledException>();
+    }
+
     // ── GetDetailsAsync ────────────────────────────────────────────────────
 
     [Fact]
