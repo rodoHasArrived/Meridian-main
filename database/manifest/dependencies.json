@@ -1786,6 +1786,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionDto"
     },
     {
@@ -38501,6 +38519,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderComparisonResponse",
       "target": "contract:Meridian.Contracts.Api.ProviderMetricsResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
     },
     {
       "kind": "contract-reference",
@@ -75380,7 +75410,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "feff815a94c0263461c68e893022ac695d74e0731c5b78a4cfee8654e757a0b6",
+  "fingerprint": "16edfd285b036869eefc7dc1c7ed2eb5d6e43264d8a61fa5c203af5d70f9091b",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -77214,6 +77244,24 @@
       "id": "contract:Meridian.Contracts.Api.ProviderComparisonResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderComparisonResponse"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
     },
     {
       "classification": "dto",
@@ -110935,11 +110983,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4598,
-    "contract_set_memberships": 6118,
-    "edges": 12523,
+    "contract_references": 4600,
+    "contract_set_memberships": 6121,
+    "edges": 12528,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6182
+    "nodes": 6185
   }
 }

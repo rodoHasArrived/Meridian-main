@@ -2,7 +2,7 @@
 title: Provider Credential Operations
 status: active
 owner: core-team
-reviewed: 2026-11-22
+reviewed: 2026-12-07
 audience: operators
 ---
 
@@ -341,6 +341,61 @@ Account capabilities are order execution, execution history, balances, positions
 transactions, bank statements, and P&L streams. Routing ignores a relaxing override saved before
 this rule existed and records that in the decision reasons. Enum fields that do not name a defined
 member, including numeric strings, are rejected instead of falling back to a default.
+
+## What a connection is set up to do
+
+One connection can carry several capabilities that are used separately: a brokerage connection may
+serve balances and positions while order execution is not set up, or not allowed. In the browser,
+open **Settings**, select an owned connection in the provider's credential editor, and open **What
+this connection is set up to do**. The same report is at
+`GET /api/provider-routing/connection-capabilities` (requires credential-management permission; it
+lists only the signed-in tenant's connections).
+
+Each row is one capability:
+
+| Status | Meaning |
+| --- | --- |
+| Set up | An enabled binding sends the capability to this connection and nothing in configuration blocks it. |
+| No binding | The connection offers the capability but no enabled binding selects it, so it is never used for it. |
+| Not routed: connection mode | Order execution on a `ReadOnly` or `Research` connection. Routing does not select it. |
+| Needs an account-specific binding | The capability's policy requires a binding for one account and the bindings here are wider, so a request for an account is not routed. |
+| Not routed: not production ready | The capability's policy requires a production-ready connection and this one is not. |
+| Binding skipped | A binding names a capability the connection does not offer. |
+| Connection disabled | Nothing is routed to a disabled connection. |
+
+**Offered because** says where the capability comes from. *Registered by the provider adapter*
+means the provider's code declares it. *Assumed from the connection type* means only the type
+(brokerage, bank, custodian) implies it; nothing has checked that this provider offers it.
+
+The report describes Meridian's configuration. It does not show what the institution has granted
+the account (for example options approval or margin), and it does not show whether the connection
+is reachable; use the route preview and certification for those. A status describes routing. It is
+not the order gateway's own control, and a "Set up" row still applies only to requests inside its
+binding's scope.
+
+**Behaviour change:** a brokerage connection in `ReadOnly` or `Research` mode no longer produces an
+order-execution route, including in route previews and as a failover target. Its balances,
+positions, execution history and reconciliation feed are unaffected. A connection that should take
+orders must be in `Paper` or `Live` mode. Setup from a paper, sandbox, live or production
+environment already selects those modes; a brokerage connection created with no environment is
+`ReadOnly`.
+
+## Custom REST sources and paging
+
+A REST integration manifest states how each endpoint pages. Runs follow cursor paging only: the
+endpoint must declare both where the next cursor is in the response and which query parameter sends
+it back. A run is refused, before any request is sent, when an endpoint declares page-number, offset
+or next-URL paging, or cursor paging with either half missing. Earlier, such an endpoint was read to
+its first page and the result was treated as the whole population.
+
+Runs captured from such an endpoint before this change no longer count as complete source evidence,
+so they cannot be promoted or activated; fetch again after correcting the manifest. Declare `None`
+only when a response is never paged.
+
+Meridian cannot tell how a source really pages. An endpoint that declares cursor paging against a
+source that pages some other way returns no cursor, is read to its first page, and reads as complete.
+Imported OpenAPI definitions and the built-in templates declare cursor paging by default, so check
+the paging declaration against the provider's documentation before relying on a custom REST source.
 
 ## Quick credential validation checklist
 

@@ -96,3 +96,63 @@ export interface ProviderRuntimeCredentialApplicationStatus {
   appliedAt: string | null;
   detail: string;
 }
+
+/** How a connection comes to offer a capability, as the router decides it. */
+export type ProviderCapabilitySupport =
+  | "NotSupported"
+  | "DeclaredByAdapter"
+  | "AssumedFromConnectionType"
+  | "NotRequestedByTemplate"
+  | "RefusedByConnectionMode";
+
+/** Where a capability stands on a connection in Meridian's configuration. */
+export type ProviderCapabilityConfigurationState =
+  | "Configured"
+  | "NotBound"
+  | "BlockedByConnectionMode"
+  | "NeedsAccountScopedBinding"
+  | "NotProductionReady"
+  | "ConnectionDisabled"
+  | "BoundButNotSupported";
+
+export interface ProviderConnectionCapabilityRow {
+  capability: string;
+  support: ProviderCapabilitySupport;
+  state: ProviderCapabilityConfigurationState;
+  reason: string;
+  isAccountCapability: boolean;
+  /** True when using the capability sends an instruction to the institution. */
+  sendsInstructions: boolean;
+  enabledBindingCount: number;
+  accountScopedBindingCount: number;
+  safetyMode: string;
+  requiresExplicitBinding: boolean;
+  requiresProductionReady: boolean;
+  policyIsDefault: boolean;
+}
+
+export interface ProviderConnectionCertificationSummary {
+  status: string;
+  lastRunAt: string | null;
+  expiresAt: string | null;
+  expired: boolean;
+}
+
+/**
+ * What one owned connection is configured to do. Configuration only: it is not evidence of what the
+ * institution permits on the account and says nothing about whether the connection is reachable.
+ */
+export interface ProviderConnectionCapabilityReport {
+  connectionId: string;
+  displayName: string;
+  providerFamilyId: string;
+  connectionType: string;
+  connectionMode: string;
+  enabled: boolean;
+  productionReady: boolean;
+  externalAccountId: string | null;
+  /** Null when no certification was retained. */
+  certification: ProviderConnectionCertificationSummary | null;
+  capabilities: ProviderConnectionCapabilityRow[];
+  notes: string[];
+}

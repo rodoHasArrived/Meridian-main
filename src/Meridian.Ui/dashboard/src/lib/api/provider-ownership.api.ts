@@ -7,6 +7,7 @@ import type {
   CreateOwnedProviderConnectionRequest,
   ProviderCredentialMigrationReceipt,
   ProviderCredentialMigrationRequest,
+  ProviderConnectionCapabilityReport,
   ProviderCredentialStoreStatus,
   ProviderRuntimeCredentialApplicationStatus,
   ProviderRuntimeCredentialBinding
@@ -62,4 +63,9 @@ export function applyProviderRuntimeCredential(connectionId: string, request: Ap
 export function finalizeProviderCredentialMigration(connectionId: string, request: ProviderCredentialMigrationRequest, options: ApiRequestOptions = {}) {
   return apiPostJson<ProviderCredentialMigrationReceipt>(
     connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionCredentialFinalize, connectionId), request, strict(options));
+}
+
+/** Per-capability configuration for every connection the authenticated tenant owns. Read-only. */
+export function getProviderConnectionCapabilities(options: ApiRequestOptions = {}) {
+  return apiGetJson<ProviderConnectionCapabilityReport[]>(UI_API_ROUTES.ProviderRoutingConnectionCapabilities, strict(options));
 }
