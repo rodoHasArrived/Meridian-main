@@ -18,7 +18,7 @@ public sealed record MarginStressRunRecord(MarginStressRunDto Run, IReadOnlyList
 /// </summary>
 public sealed class MarginStressRunStore(string dataRoot)
 {
-    private const int MaxListedRuns = 500;
+    private const int MaxReadRuns = 5000;
     private readonly string _directory = Path.Combine(dataRoot, "risk", "margin-stress-runs");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -59,7 +59,7 @@ public sealed class MarginStressRunStore(string dataRoot)
             return ([], 0);
         var files = new DirectoryInfo(_directory).GetFiles("*.json")
             .OrderByDescending(static file => file.LastWriteTimeUtc)
-            .Take(MaxListedRuns)
+            .Take(MaxReadRuns)
             .ToArray();
         var runs = new List<MarginStressRunRecord>(files.Length);
         var unreadable = 0;
@@ -70,7 +70,7 @@ public sealed class MarginStressRunStore(string dataRoot)
             {
                 await using var stream = file.OpenRead();
                 var record = await JsonSerializer.DeserializeAsync<MarginStressRunRecord>(stream, JsonOptions, ct).ConfigureAwait(false);
-                if (record?.Run is null)
+                if (record?.Run is null || record.Owners is null)
                     unreadable++;
                 else
                     runs.Add(record);

@@ -57,7 +57,7 @@ public static partial class LinearAccountStressModel
     [
         "Hypothetical analysis. Results are not balances, not broker requirements and not predictions of broker action.",
         "Options are not revalued (no delta, gamma or vega); they are held at their reported value and listed as not modeled.",
-        "Positions reported in a currency other than the account's are held at their reported value; no FX rate is assumed. A position row with no currency is taken to be in the account's currency.",
+        "Positions reported in a currency other than the account's are held at their reported value; no FX rate is assumed, so the account's modeled maintenance, headroom and leverage are unavailable. A position row with no currency is taken to be in the account's currency.",
         "A position with quantity but no reported market value is unvalued: its value is unknown, modeled maintenance and headroom are unavailable for that account.",
         "Asset class is not retained on statement position rows; futures and other contracts with multipliers are treated as linear at their reported value.",
         "Broker house requirements, concentration add-ons and borrow availability under stress are not modeled.",
@@ -112,6 +112,9 @@ public static partial class LinearAccountStressModel
     /// <summary>Classifies one baseline position.</summary>
     public static string ClassifyPosition(string symbol, decimal quantity, decimal marketValue, string? positionCurrency, string accountCurrency)
     {
+        // Missing first: an option or foreign row without a value is unknown, not worth zero.
+        if (marketValue == 0m && quantity != 0m)
+            return MarginStressPositionTreatments.Unvalued;
         if (IsOccOptionSymbol(symbol))
             return MarginStressPositionTreatments.OptionNotModeled;
         if (!string.IsNullOrWhiteSpace(positionCurrency) &&
@@ -120,9 +123,7 @@ public static partial class LinearAccountStressModel
             return MarginStressPositionTreatments.ForeignCurrencyNotModeled;
         }
 
-        return marketValue == 0m && quantity != 0m
-            ? MarginStressPositionTreatments.Unvalued
-            : MarginStressPositionTreatments.Linear;
+        return MarginStressPositionTreatments.Linear;
     }
 
     /// <summary>
@@ -181,6 +182,7 @@ public static partial class LinearAccountStressModel
         decimal notModeledValue = 0m;
         var notModeledCount = 0;
         var unvaluedCount = 0;
+        var foreignCount = 0;
         var linearCount = 0;
         var positions = new List<MarginStressPositionResultDto>();
 
@@ -222,6 +224,15 @@ public static partial class LinearAccountStressModel
                     position.Symbol, position.Treatment, value.Value, change,
                     Money(stressed), Money(delta), Money(positionMaintenance)));
             }
+            else if (position.Treatment == MarginStressPositionTreatments.ForeignCurrencyNotModeled)
+            {
+                // Its value is in another currency: it cannot be added to account-currency
+                // maintenance, gross exposure or totals without an FX assumption.
+                foreignCount++;
+                maintenanceBaseline = null;
+                maintenanceStressed = null;
+                positions.Add(new MarginStressPositionResultDto(position.Symbol, position.Treatment, value.Value));
+            }
             else
             {
                 notModeledCount++;
@@ -242,7 +253,13 @@ public static partial class LinearAccountStressModel
 
         if (notModeledCount > 0)
         {
-            warnings.Add($"{notModeledCount} position(s) worth {Money(notModeledValue):0.00} {baseline.Currency} are not revalued and stay at their reported value.");
+            warnings.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{notModeledCount} option position(s) worth {Money(notModeledValue):0.00} {baseline.Currency} are not revalued and stay at their reported value."));
+        }
+
+        if (foreignCount > 0)
+        {
+            warnings.Add($"{foreignCount} position(s) are reported in another currency; they stay at their reported value, and modeled maintenance, headroom and leverage are unavailable without an FX assumption.");
         }
 
         if (unvaluedCount > 0)
@@ -264,7 +281,7 @@ public static partial class LinearAccountStressModel
 
         var coverage = baseline.Positions is null || baseline.Positions.Count == 0
             ? "NoPositions"
-            : notModeledCount + unvaluedCount == 0 ? "Complete" : "Partial";
+            : notModeledCount + unvaluedCount + foreignCount == 0 ? "Complete" : "Partial";
 
         return new MarginStressAccountResultDto(
             ProviderId: baseline.ProviderId,
@@ -275,8 +292,8 @@ public static partial class LinearAccountStressModel
             StressedEquity: Money(stressedEquity)!.Value,
             EquityChange: Money(linearChange)!.Value,
             EquityChangePercent: baselineEquity > 0m ? Percent(linearChange / baselineEquity) : null,
-            BaselineGrossLeverage: unvaluedCount == 0 && baselineEquity > 0m ? Ratio(grossBaseline / baselineEquity) : null,
-            StressedGrossLeverage: unvaluedCount == 0 && stressedEquity > 0m ? Ratio(grossStressed / stressedEquity) : null,
+            BaselineGrossLeverage: unvaluedCount + foreignCount == 0 && baselineEquity > 0m ? Ratio(grossBaseline / baselineEquity) : null,
+            StressedGrossLeverage: unvaluedCount + foreignCount == 0 && stressedEquity > 0m ? Ratio(grossStressed / stressedEquity) : null,
             BaselineModeledMaintenance: Money(maintenanceBaseline),
             StressedModeledMaintenance: Money(maintenanceStressed),
             BaselineModeledHeadroom: Money(headroomBaseline),
@@ -295,7 +312,7 @@ public static partial class LinearAccountStressModel
             UniformPriceChangeToZeroHeadroomPercent: reverse.Change.HasValue ? Percent(reverse.Change.Value) : null,
             MaximumFinancingRatePercentBeforeZeroHeadroom: financing.MaximumRate.HasValue ? Percent(financing.MaximumRate.Value) : null,
             NotModeledMarketValue: Money(notModeledValue)!.Value,
-            NotModeledPositionCount: notModeledCount + unvaluedCount,
+            NotModeledPositionCount: notModeledCount + unvaluedCount + foreignCount,
             Positions: positions,
             Warnings: warnings);
     }

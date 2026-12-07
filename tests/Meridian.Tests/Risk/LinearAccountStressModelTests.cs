@@ -166,7 +166,7 @@ public sealed class LinearAccountStressModelTests
         result.StressedEquity.Should().Be(19_000m);
         result.Coverage.Should().Be("Partial");
         result.NotModeledPositionCount.Should().Be(3);
-        result.NotModeledMarketValue.Should().Be(7_000m);
+        result.NotModeledMarketValue.Should().Be(2_000m, "only the option is in the account currency; the EUR position is never added to USD figures");
         var unvalued = result.Positions.Single(p => p.Symbol == "ZZZ");
         unvalued.BaselineMarketValue.Should().BeNull("an unreported value is unknown, not zero");
         unvalued.StressedMarketValue.Should().BeNull();
@@ -193,6 +193,26 @@ public sealed class LinearAccountStressModelTests
         result.StressedModeledHeadroom.Should().Be(16_250m);
         // Reverse uses only AAPL: 20,000 - 3,000 = 17,000; slope 10,000 - 2,500 = 7,500; m = -2.27 < -1.
         result.ReverseStressStatus.Should().Be("NoBreachBeforePricesReachZero");
+    }
+
+    [Fact]
+    public void Evaluate_ForeignCurrencyPosition_IsNotAddedToAccountCurrencyMaintenanceOrLeverage()
+    {
+        // USD account: 10,000 of a USD stock and a EUR 50,000 position with no FX rate.
+        var baseline = Baseline("RegulationT", equity: 60_000m, cash: 0m, loan: null,
+            Linear("AAPL", 100m, 10_000m),
+            Position("SAP", 100m, 50_000m, "EUR", MarginStressPositionTreatments.ForeignCurrencyNotModeled));
+
+        var result = LinearAccountStressModel.Evaluate(baseline, Scenario("Equity -10%", -10m));
+
+        result.StressedEquity.Should().Be(59_000m);
+        result.StressedModeledMaintenance.Should().BeNull("EUR 50,000 cannot be weighted into a USD requirement");
+        result.StressedModeledHeadroom.Should().BeNull();
+        result.BaselineGrossLeverage.Should().BeNull();
+        result.NotModeledMarketValue.Should().Be(0m);
+        result.Coverage.Should().Be("Partial");
+        result.Positions.Single(p => p.Symbol == "SAP").BaselineMarketValue.Should().Be(50_000m);
+        result.Warnings.Should().Contain(w => w.Contains("another currency"));
     }
 
     [Theory]
@@ -294,6 +314,8 @@ public sealed class LinearAccountStressModelTests
     [InlineData("SAP", "EUR", 10, 1000, MarginStressPositionTreatments.ForeignCurrencyNotModeled)]
     [InlineData("MSFT", "MIXED", 10, 1000, MarginStressPositionTreatments.ForeignCurrencyNotModeled)]
     [InlineData("MSFT", null, 10, 0, MarginStressPositionTreatments.Unvalued)]
+    [InlineData("AAPL  250117C00150000", "USD", -5, 0, MarginStressPositionTreatments.Unvalued)]
+    [InlineData("SAP", "EUR", 10, 0, MarginStressPositionTreatments.Unvalued)]
     [InlineData("MSFT", "usd", 10, 1000, MarginStressPositionTreatments.Linear)]
     public void ClassifyPosition_SeparatesWhatTheLinearModelCanRevalue(string symbol, string? currency, int quantity, int value, string expected)
         => LinearAccountStressModel.ClassifyPosition(symbol, quantity, value, currency, "USD").Should().Be(expected);

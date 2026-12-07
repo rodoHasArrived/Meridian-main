@@ -204,6 +204,24 @@ public sealed class MarginStressScenarioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_PositionRowWithoutAReportedValue_IsValuedAtQuantityTimesPriceNotZero()
+    {
+        // XYZ arrives as two rows: one valued at 10,000, one with 100 x 50 and no reported value.
+        await WriteAccountAsync("ib", "ib-flex", "U1", "USD", AsOf, equity: 15_000m, cash: 0m, loan: null,
+        [
+            Position("U1", "XYZ", 100m, 10_000m, "USD"),
+            new StatementCanonicalRecord(StatementRecordKind.Position, "U1", "XYZ", 100m, 50m, 0m, "position",
+                DateOnly.FromDateTime(AsOf.UtcDateTime), Currency: "USD")
+        ]);
+
+        var run = await CreateService().RunAsync(new MarginStressRunRequestDto([new MarginStressScenarioDto("Equity -10%", -10m)]), "analyst");
+
+        // 10,000 + 100 x 50 = 15,000; a 10% fall loses 1,500.
+        run.Baselines.Single().Positions.Single().MarketValue.Should().Be(15_000m);
+        run.Scenarios.Single().Accounts.Single().EquityChange.Should().Be(-1_500m);
+    }
+
+    [Fact]
     public void BuildBaseline_UsesTheMarginControlAccountAndMarksUnvaluedPositionsAsUnknown()
     {
         var account = new MarginControlAccountDto(

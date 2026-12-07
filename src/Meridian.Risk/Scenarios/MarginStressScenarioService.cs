@@ -21,6 +21,8 @@ public sealed class MarginStressScenarioService(
     public const string AuthorityNote =
         "Hypothetical results from a simplified Meridian model. They are not balances, not broker margin requirements and not forecasts, and nothing here places orders, moves cash or collateral, or changes borrowing.";
 
+    private const int MaxListedRuns = 500;
+
     private static readonly JsonSerializerOptions CompareOptions = new(JsonSerializerDefaults.Web);
 
     /// <summary>Evaluates every requested scenario against one consistent set of baselines.</summary>
@@ -79,6 +81,7 @@ public sealed class MarginStressScenarioService(
         var (runs, _) = await store.ListAsync(ct).ConfigureAwait(false);
         return runs
             .Where(record => IsRunVisible(record, isAccountVisible))
+            .Take(MaxListedRuns)
             .Select(static record => new MarginStressRunSummaryDto(
                 RunId: record.Run.RunId,
                 ExecutedAtUtc: record.Run.ExecutedAtUtc,
@@ -123,8 +126,19 @@ public sealed class MarginStressScenarioService(
         }
 
         var baselineAltered = differences.Count > 0;
-        var recomputed = EvaluateScenarios(run.Baselines, run.Scenarios.Select(static s => s.Scenario).ToArray(), ct);
-        for (var i = 0; i < run.Scenarios.Count; i++)
+        IReadOnlyList<MarginStressScenarioResultDto> recomputed;
+        try
+        {
+            recomputed = EvaluateScenarios(run.Baselines, run.Scenarios.Select(static s => s.Scenario).ToArray(), ct);
+        }
+        catch (ArgumentException ex)
+        {
+            // The retained assumptions no longer pass the current model's validation.
+            differences.Add($"The current model cannot evaluate the retained scenarios: {ex.Message}");
+            recomputed = [];
+        }
+
+        for (var i = 0; i < recomputed.Count; i++)
         {
             var retained = run.Scenarios[i];
             var current = recomputed[i];
@@ -296,7 +310,7 @@ public sealed class MarginStressScenarioService(
 
     private static bool IsRunVisible(MarginStressRunRecord record, Func<MarginStressRunOwner, bool>? isAccountVisible)
         => isAccountVisible is null
-           || (record.Owners.Count > 0 && record.Owners.All(isAccountVisible));
+           || (record.Owners is { Count: > 0 } && record.Owners.All(isAccountVisible));
 
     private static bool SameJson<T>(T left, T right)
         => JsonSerializer.Serialize(left, CompareOptions) == JsonSerializer.Serialize(right, CompareOptions);

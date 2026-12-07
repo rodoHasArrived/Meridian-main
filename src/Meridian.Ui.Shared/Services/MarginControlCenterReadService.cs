@@ -184,7 +184,9 @@ public sealed class MarginControlCenterReadService(
             .Select(group => BuildPositionContribution(
                 group.Key,
                 group.Sum(static record => record.Quantity),
-                group.Sum(static record => record.CashAmount),
+                // A row without a reported value is valued at quantity x price, as the shadow
+                // requirement does; a row with neither stays zero and the stress model treats it as unvalued.
+                group.Sum(static record => record.CashAmount != 0m ? record.CashAmount : record.Quantity * record.Price),
                 ResolvePositionCurrency(group),
                 snapshot.MarginRegime,
                 borrowPositions.FirstOrDefault(position => string.Equals(position.Symbol, group.Key, StringComparison.OrdinalIgnoreCase)),

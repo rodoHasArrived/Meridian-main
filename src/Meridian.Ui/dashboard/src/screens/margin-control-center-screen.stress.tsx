@@ -63,6 +63,9 @@ export function MarginStressPanel() {
   const [runsError, setRunsError] = useState<string | null>(null);
   const [verification, setVerification] = useState<MarginStressRunVerification | null>(null);
   const pending = useRef<AbortController | null>(null);
+  // The latest result request (run or open) and the latest verification win; older replies are dropped.
+  const resultToken = useRef(0);
+  const verifyToken = useRef(0);
 
   const loadRuns = useCallback(async () => {
     try {
@@ -85,39 +88,50 @@ export function MarginStressPanel() {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
+    const token = ++resultToken.current;
+    verifyToken.current++;
     setRunning(true);
     setError(null);
     setVerification(null);
     try {
       const result = await runMarginStress({ scenarios: parsed.scenarios, retain, note: note.trim() || null }, { signal: controller.signal });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || token !== resultToken.current) return;
       setRun(result);
       setSelected(null);
       if (result.retained) void loadRuns();
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "The stress run failed.");
+      if (!controller.signal.aborted && token === resultToken.current) setError(reason instanceof Error ? reason.message : "The stress run failed.");
     } finally {
-      if (!controller.signal.aborted) setRunning(false);
+      if (!controller.signal.aborted && token === resultToken.current) setRunning(false);
     }
   };
 
   const openRun = async (runId: string) => {
+    pending.current?.abort();
+    setRunning(false);
+    const token = ++resultToken.current;
+    verifyToken.current++;
     setError(null);
     setVerification(null);
     try {
-      setRun(await getMarginStressRun(runId));
+      const opened = await getMarginStressRun(runId);
+      if (token !== resultToken.current) return;
+      setRun(opened);
       setSelected(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The retained run could not be opened.");
+      if (token === resultToken.current) setError(reason instanceof Error ? reason.message : "The retained run could not be opened.");
     }
   };
 
   const verifyRun = async (runId: string) => {
+    const token = ++verifyToken.current;
     setError(null);
+    setVerification(null);
     try {
-      setVerification(await verifyMarginStressRun(runId));
+      const result = await verifyMarginStressRun(runId);
+      if (token === verifyToken.current) setVerification(result);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The retained run could not be verified.");
+      if (token === verifyToken.current) setError(reason instanceof Error ? reason.message : "The retained run could not be verified.");
     }
   };
 
@@ -355,7 +369,7 @@ function RetainedRuns({ runs, error, verification, onOpen, onVerify }: {
         <div className="rounded-[2px] border border-border p-3 text-xs" aria-label="Stress run verification">
           <p>
             <Badge variant={verification.reproductionStatus === "Reproduced" ? "success" : "warning"}>{verification.reproductionStatus}</Badge>{" "}
-            Recomputed from its retained baselines with model v{verification.currentModelVersion} (retained with v{verification.retainedModelVersion}).
+            Run <span className="font-mono">{verification.runId}</span> recomputed from its retained baselines with model v{verification.currentModelVersion} (retained with v{verification.retainedModelVersion}).
           </p>
           {verification.differences.length > 0 ? <ul className="mt-1 list-disc pl-5">{verification.differences.map((item) => <li key={item}>{item}</li>)}</ul> : null}
           <ul className="mt-1 list-disc pl-5">
