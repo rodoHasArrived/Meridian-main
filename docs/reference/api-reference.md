@@ -377,6 +377,11 @@ This table is intentionally **path-first** to support API documentation validati
 | `/api/loans/portfolio` | GET | Direct Lending | Reads aggregated direct-lending portfolio posture. |
 | `/api/loans/index-fixings` | POST | Direct Lending | Records or revises a benchmark fixing in a declared unit (insert-only revisions); requires ManageDirectLending, fund-scoped write tenant and mutation rate limiting. |
 | `/api/loans/index-fixings` | GET | Direct Lending | Lists effective fixings, filtered by `index`, `from`, `to`. |
+| `/api/loans/index-fixings/published` | GET | Direct Lending | Compares recorded fixings for `index` with a publisher's (`provider`, optional `series`) over `from`–`to` (at most 366 days); each date is NotRecorded, Agrees, Differs, RecordedNotPublished or PublishedAmbiguous. Reads the publisher; records nothing. Requires ViewDirectLending or ManageDirectLending; 409 when the publisher cannot be read or the series is not an observed rate fixing. |
+| `/api/loans/index-fixings/published/record` | POST | Direct Lending | Records the named dates from the publisher through the index-fixing command. `dates` are written only where nothing is recorded; a differing fixing is superseded only when named in `supersedeDates`; values are re-read from the publisher, never taken from the request. Requires ManageDirectLending and a fund-scoped write tenant. |
+| `/api/reference-rates/sources` | GET | Reference Rates | Lists connected interest-rate and exchange-rate publishers with their series, units, base currency and whether a credential is needed. |
+| `/api/reference-rates/fx/fixings` | GET | Reference Rates | Exchange fixings from `source` for `currencies` over `from`–`to`, as published (units of each currency per one unit of the publisher's base currency). Days without a fixing are absent. |
+| `/api/reference-rates/fx/resolve` | GET | Reference Rates | A `from`→`to` rate for `date` derived only from that date's fixings (direct, reciprocal or cross, derived rates rounded to 10 places) with evidence text; no rate, and the last earlier fixing date, when the publisher did not fix on `date`. |
 | `/api/loans/{loanId:guid}/rate-resets/scheduled` | POST | Direct Lending | Applies a scheduled floating-rate reset from the fixing store; returns 422 when the fixing is missing (fail closed). |
 | `/api/loans/{loanId:guid}/pik/capitalizations` | POST | Direct Lending | Capitalizes accrued PIK interest into principal on a policy date (Dr LoanPrincipal / Cr PikInterestReceivable). |
 | `/api/loans/{loanId:guid}/schedules/servicing` | GET | Direct Lending | Previews reset dates (with fixing availability) and PIK capitalization dates in a window of up to 3,660 days. |
@@ -1950,8 +1955,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1292](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1292) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1295](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1295) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1293](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1293) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1296](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1296) |
 
 ### WorkstationEndpoints.OperatorTriage
 

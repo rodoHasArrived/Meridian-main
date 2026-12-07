@@ -26,7 +26,8 @@ The Reporting export surface can download
 `GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/exports/general-ledger`. The authorized
 download captures one ledger population and returns CSV, XLSX and Parquet journal detail together
 with an agreement/evidence manifest and symbol P&L evidence. Amounts preserve decimal precision;
-the neutral `general-ledger.v1` layout claims no accounting-vendor import compatibility.
+the neutral `general-ledger.v1` layout claims no accounting-vendor import compatibility. Another
+Meridian book can import the CSV as governed drafts through [Journal File Import](./journal-file-import.md).
 The response exposes its snapshot hash for verification. Missing historical lot or approved mark
 evidence remains unavailable in symbol P&L rather than becoming a zero profit.
 
