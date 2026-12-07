@@ -2,7 +2,7 @@ import type { BrokerageHouseholdPortfolio, ReconciliationBreakQueueItem, Trading
 import type { AmountPassportReference } from "@/types/amount-passport";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
-export const INSTRUMENT_DOSSIER_TABS = ["reference", "positions", "ledger", "cases"] as const;
+export const INSTRUMENT_DOSSIER_TABS = ["reference", "positions", "sources", "ledger", "cases"] as const;
 export type InstrumentDossierTab = typeof INSTRUMENT_DOSSIER_TABS[number];
 
 export function readInstrumentDossierTab(value: string | null): InstrumentDossierTab {

@@ -318,6 +318,7 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetRequiredService<ScopedStrategyDesignStore>()));
         services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new AnalyticalClassificationStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new PortfolioWatchConditionStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new DesignerBacktestService(
             ResolveConfigDataRoot(sp),
@@ -1449,6 +1450,7 @@ public static partial class WorkstationServiceCollectionExtensions
                         sp.GetRequiredService<ConfigStore>(), importStore, sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<IFundAccountService>(),
                         sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
+        services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.HoldingsMigrationService>();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(

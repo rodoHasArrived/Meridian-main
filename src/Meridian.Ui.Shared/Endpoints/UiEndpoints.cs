@@ -171,6 +171,7 @@ public static class UiEndpoints
         app.MapExternalGlPostingEndpoints(jsonOptions);
         app.MapOnboardingEndpoints(jsonOptions);
         app.MapPortfolioImportEndpoints();
+        app.MapHoldingsMigrationEndpoints();
 
         app.MapStorageEndpoints(jsonOptions);
         app.MapStorageQualityEndpoints(jsonOptions);
@@ -319,6 +320,7 @@ public static class UiEndpoints
         app.MapStrategyLifecycleEndpoints(jsonOptions);
         app.MapCostAndFillPresetEndpoints(jsonOptions);
         app.MapStatementToleranceProfileEndpoints(jsonOptions);
+        app.MapAnalyticalClassificationEndpoints(jsonOptions);
         app.MapPortfolioWatchConditionEndpoints(jsonOptions);
 
         // Covered-call strategy backtest endpoints (slice 1)

@@ -16,7 +16,7 @@ namespace Meridian.Wpf.ViewModels;
 /// All HTTP communication goes through <see cref="ApiClientService"/> to keep the WPF
 /// layer decoupled from the backend service layer.
 /// </summary>
-public sealed class DirectLendingViewModel : BindableBase
+public sealed partial class DirectLendingViewModel : BindableBase
 {
     private readonly ApiClientService _apiClient;
     private readonly Services.IWorkstationContractualCashFlowApiClient _cashFlowClient;
@@ -520,7 +520,8 @@ public sealed class DirectLendingViewModel : BindableBase
 
     public static string BuildPortfolioStatusText(LoanPortfolioSummaryDto? portfolio)
     {
-        if (portfolio is null) return "Service unavailable — backend not reachable.";
+        if (portfolio is null)
+            return "Service unavailable — backend not reachable.";
         static bool KnownCurrency(CurrencyCode currency) =>
             currency is CurrencyCode.USD or CurrencyCode.EUR or CurrencyCode.GBP or CurrencyCode.JPY;
         var amounts = portfolio.CurrencyTotals?.Select(total =>
@@ -592,6 +593,7 @@ public sealed class DirectLendingViewModel : BindableBase
             SelectedServicing = null;
             Accruals.Clear();
             CashTransactions.Clear();
+            ClearObligations();
             IsDetailLoading = false;
             UpdateLoanInspectors();
             return;
@@ -600,6 +602,8 @@ public sealed class DirectLendingViewModel : BindableBase
         var requestedLoanId = summary.LoanId;
         IsDetailLoading = true;
         AccrualResultVisibility = Visibility.Collapsed;
+        // Read-only and independent of the detail reads; it reports its own failure.
+        _ = LoadObligationsAsync(requestedLoanId);
 
         try
         {
