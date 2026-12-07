@@ -1461,7 +1461,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 providerRegistry is null || journalStore is null
                     ? null
                     : new DailyMarkToMarketService(
-                        new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
+                        CrossCheckedMarkPriceSource.ForRegistry(providerRegistry),
                         new LedgerMarkToMarketCarryingValueSource(
                             journalStore, sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())),
                 positionService,

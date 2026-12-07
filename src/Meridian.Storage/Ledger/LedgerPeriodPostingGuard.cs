@@ -128,6 +128,16 @@ public static class LedgerPeriodPostingGuard
             throw new LedgerValidationException(
                 $"Journal entry '{entry.Entry.JournalEntryId}' adjustment approval requires a governance case id or evidence link.");
         }
+
+        // Maker-checker at the durable boundary: the workbench enforces this too, but any writer
+        // that names its preparer is held to it here, whichever service it came through.
+        if (entry.PostingCommand?.PreparedBy is { } preparedBy
+            && !string.IsNullOrWhiteSpace(preparedBy)
+            && string.Equals(preparedBy.Trim(), approval.ApprovedBy.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new LedgerValidationException(
+                $"Journal entry '{entry.Entry.JournalEntryId}' adjustment was approved by its own preparer '{preparedBy.Trim()}'; an independent approver is required.");
+        }
     }
 
     private static void ValidateTreasuryLedgerMetadata(LedgerJournalEntryWrite entry, LedgerAccountingPeriod period)
