@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
+import { pluralizeCount } from "@/lib/format";
 import {
   acceptJournalFileImport, getGeneralLedgerImportProfile, previewJournalFileImport,
   type JournalFileImportCurrencyTotal, type JournalFileImportJournal, type JournalFileImportPreview, type JournalFileImportPreviewRequest,
@@ -152,6 +153,12 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, entityId: 
   };
 
   const newCount = preview?.journals.filter((journal) => journal.disposition === "New").length ?? 0;
+  const previewDisabledReason = !ledgerBookId ? "Select a ledger book first."
+    : !entityId.trim() ? "Enter the legal entity." : !file ? "Choose a journal file."
+      : !profileText.trim() ? "Paste or load an import profile." : null;
+  const acceptDisabledReason = !preview ? "Preview the file first."
+    : receipt !== null ? "These drafts were already created. Preview again to import more."
+      : newCount === 0 ? "No journal in this preview is new." : null;
   const rejectedCount = preview?.journals.filter((journal) => journal.disposition === "Invalid").length ?? 0;
   const rejectedHref = preview && (rejectedCount > 0 || preview.fileIssues.length > 0)
     ? `data:text/csv;charset=utf-8,${encodeURIComponent(preview.rejectedRowsCsv)}` : null;
@@ -184,11 +191,11 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, entityId: 
           </select>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={loadTemplate}>Use the Meridian general-ledger.v1 profile</Button>
-            <Button type="button" variant="outline" disabled={!file || !ledgerBookId || !entityId.trim() || !profileText.trim()} onClick={runPreview}>
+            <Button type="button" variant="outline" disabled={previewDisabledReason !== null} disabledReason={previewDisabledReason} onClick={runPreview}>
               {busy === "preview" ? "Previewing…" : "Preview import"}
             </Button>
-            <Button type="button" disabled={!preview || newCount === 0 || receipt !== null} onClick={accept}>
-              {busy === "accept" ? "Creating drafts…" : `Create ${newCount} ${newCount === 1 ? "draft" : "drafts"}`}
+            <Button type="button" disabled={acceptDisabledReason !== null} disabledReason={acceptDisabledReason} onClick={accept}>
+              {busy === "accept" ? "Creating drafts…" : newCount > 0 ? `Create ${pluralizeCount(newCount, "draft")}` : "Create drafts"}
             </Button>
           </div>
         </fieldset>
