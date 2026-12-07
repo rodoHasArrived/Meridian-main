@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Services;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.Platform.Performance;
+using Meridian.Ui.Services;
 using Meridian.Wpf.ViewModels;
 
 namespace Meridian.Wpf.ViewModels;
@@ -43,7 +46,7 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
     private string _p50Ms = "—";
     private string _p95Ms = "—";
     private string _p99Ms = "—";
-    private string _diagnosticOutput = string.Empty;
+    private string _diagnosticOutput = "Run a diagnostic check to see output here.";
     private string _runtimeVersion = string.Empty;
     private string _osVersion = string.Empty;
     private string _workingDirectory = string.Empty;
@@ -58,6 +61,19 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
     private RelayCommand? _runQuickCheckCommand;
     private RelayCommand? _runFullDiagnosticsCommand;
     private RelayCommand? _openLogsFolderCommand;
+    private readonly Func<DiagnosticBundleRequest, string, CancellationToken, Task<DiagnosticBundleExportOutcome>> _exportBundle;
+    private readonly string _bundleSaveDirectory;
+    private bool _bundleIncludeLogs = true;
+    private bool _bundleIncludeConfiguration = true;
+    private bool _bundleIncludeMetrics = true;
+    private bool _bundleIncludeEnvironment = true;
+    private int _bundleLogDays = 3;
+    private bool _isExportingBundle;
+    private string _bundleExportStatus = "No bundle exported in this session. Secrets, tokens, account identifiers, and connection strings are always redacted by the host.";
+    private string? _lastSavedBundlePath;
+    private DiagnosticBundleExportOutcome? _lastBundleOutcome;
+    private AsyncRelayCommand? _exportBundleCommand;
+    private RelayCommand? _openBundleFolderCommand;
 
     /// <summary>
     /// Single source of truth for the application version shown in the UI — read from the
@@ -237,11 +253,110 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
         private set => SetProperty(ref _providerStatus, value);
     }
 
+    // ── Diagnostic bundle export ────────────────────────────────────────────
+
+    /// <summary>Smallest and largest log window the host accepts for a bundle.</summary>
+    public const int MinBundleLogDays = 1;
+    public const int MaxBundleLogDays = 30;
+
+    public bool BundleIncludeLogs
+    {
+        get => _bundleIncludeLogs;
+        set => SetProperty(ref _bundleIncludeLogs, value);
+    }
+
+    public bool BundleIncludeConfiguration
+    {
+        get => _bundleIncludeConfiguration;
+        set => SetProperty(ref _bundleIncludeConfiguration, value);
+    }
+
+    public bool BundleIncludeMetrics
+    {
+        get => _bundleIncludeMetrics;
+        set => SetProperty(ref _bundleIncludeMetrics, value);
+    }
+
+    public bool BundleIncludeEnvironment
+    {
+        get => _bundleIncludeEnvironment;
+        set => SetProperty(ref _bundleIncludeEnvironment, value);
+    }
+
+    /// <summary>Days of logs to include; clamped to the range the host accepts.</summary>
+    public int BundleLogDays
+    {
+        get => _bundleLogDays;
+        set => SetProperty(ref _bundleLogDays, Math.Clamp(value, MinBundleLogDays, MaxBundleLogDays));
+    }
+
+    public bool IsExportingBundle
+    {
+        get => _isExportingBundle;
+        private set
+        {
+            if (SetProperty(ref _isExportingBundle, value))
+            {
+                OnPropertyChanged(nameof(CanExportBundle));
+                _exportBundleCommand?.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool CanExportBundle => !IsExportingBundle;
+
+    /// <summary>Outcome of the latest export, including which stage failed.</summary>
+    public string BundleExportStatus
+    {
+        get => _bundleExportStatus;
+        private set => SetProperty(ref _bundleExportStatus, value);
+    }
+
+    /// <summary>Local path of the last bundle saved in this session.</summary>
+    public string? LastSavedBundlePath
+    {
+        get => _lastSavedBundlePath;
+        private set
+        {
+            if (SetProperty(ref _lastSavedBundlePath, value))
+            {
+                OnPropertyChanged(nameof(HasSavedBundle));
+                _openBundleFolderCommand?.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool HasSavedBundle => !string.IsNullOrWhiteSpace(LastSavedBundlePath);
+
+    /// <summary>Full outcome of the latest export, for callers that notify the operator.</summary>
+    public DiagnosticBundleExportOutcome? LastBundleOutcome
+    {
+        get => _lastBundleOutcome;
+        private set => SetProperty(ref _lastBundleOutcome, value);
+    }
+
+    /// <summary>Folder bundles are saved into.</summary>
+    public string BundleSaveDirectory => _bundleSaveDirectory;
+
+    /// <summary>Generates a redacted bundle on the host, downloads it, and saves it locally.</summary>
+    public IAsyncRelayCommand ExportBundleCommand
+        => _exportBundleCommand ??= new AsyncRelayCommand(ExportBundleAsync, () => !IsExportingBundle);
+
+    /// <summary>Opens the folder holding the last saved bundle.</summary>
+    public ICommand OpenBundleFolderCommand
+        => _openBundleFolderCommand ??= new RelayCommand(OpenBundleFolder, () => HasSavedBundle);
+
     public DiagnosticsPageViewModel(
         IConnectivityProbeService? connectivityProbe = null,
         ICoLocationProfileActivator? coLocationProfileActivator = null,
-        ProviderLatencyService? latencyService = null)
+        ProviderLatencyService? latencyService = null,
+        Func<DiagnosticBundleRequest, string, CancellationToken, Task<DiagnosticBundleExportOutcome>>? exportBundle = null,
+        string? bundleSaveDirectory = null)
     {
+        _exportBundle = exportBundle ?? DiagnosticBundleApiClient.Default.ExportAsync;
+        _bundleSaveDirectory = string.IsNullOrWhiteSpace(bundleSaveDirectory)
+            ? DiagnosticBundleApiClient.DefaultSaveDirectory
+            : bundleSaveDirectory;
         _connectivityProbe = connectivityProbe;
         _coLocationProfileActivator = coLocationProfileActivator;
         _latencyService = latencyService;
@@ -577,6 +692,91 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
         catch (Exception ex)
         {
             DiagnosticOutput = $"Could not open logs folder: {ex.Message}";
+        }
+    }
+
+    internal async Task ExportBundleAsync()
+    {
+        if (IsExportingBundle)
+            return;
+
+        IsExportingBundle = true;
+        BundleExportStatus = "Generating a redacted diagnostic bundle on the Meridian host…";
+        try
+        {
+            var request = new DiagnosticBundleRequest(
+                IncludeLogs: BundleIncludeLogs,
+                IncludeConfiguration: BundleIncludeConfiguration,
+                IncludeMetrics: BundleIncludeMetrics,
+                IncludeEnvironmentVariables: BundleIncludeEnvironment,
+                LogDays: BundleLogDays);
+            var outcome = await _exportBundle(request, _bundleSaveDirectory, CancellationToken.None).ConfigureAwait(true);
+            LastBundleOutcome = outcome;
+            BundleExportStatus = outcome.Message;
+            if (outcome.Success)
+            {
+                LastSavedBundlePath = outcome.SavedPath;
+            }
+
+            DiagnosticOutput = FormatBundleReport(outcome);
+        }
+        catch (Exception ex)
+        {
+            LastBundleOutcome = DiagnosticBundleExportOutcome.Failed(DiagnosticBundleExportStage.Generate, ex.Message, null);
+            BundleExportStatus = $"Diagnostic bundle export failed: {ex.Message}";
+        }
+        finally
+        {
+            IsExportingBundle = false;
+        }
+    }
+
+    internal static string FormatBundleReport(DiagnosticBundleExportOutcome outcome)
+    {
+        var report = new StringBuilder();
+        report.AppendLine("=== DIAGNOSTIC BUNDLE ===");
+        report.AppendLine(outcome.Success ? "Status:    Saved" : $"Status:    Stopped at {outcome.Stage}");
+        if (outcome.Receipt is { } receipt)
+        {
+            report.AppendLine($"Bundle:    {receipt.BundleId}");
+            if (receipt.GeneratedAtUtc is { } generatedAt)
+                report.AppendLine($"Generated: {generatedAt:yyyy-MM-dd HH:mm:ss} UTC");
+            report.AppendLine($"Size:      {receipt.SizeBytes:N0} bytes");
+            report.AppendLine($"Redaction: {(receipt.RedactionApplied ? "applied by host" : "not reported by host")}");
+        }
+
+        if (outcome.SavedPath is { } savedPath)
+            report.AppendLine($"Saved to:  {savedPath}");
+
+        report.AppendLine();
+        report.AppendLine(outcome.Message);
+        if (outcome.FilesIncluded.Count > 0)
+        {
+            report.AppendLine();
+            report.AppendLine("Files included:");
+            foreach (var file in outcome.FilesIncluded)
+                report.AppendLine($"  {file}");
+        }
+
+        return report.ToString();
+    }
+
+    private void OpenBundleFolder()
+    {
+        var folder = Path.GetDirectoryName(LastSavedBundlePath);
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            BundleExportStatus = "The folder of the last saved bundle no longer exists.";
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            BundleExportStatus = $"Could not open bundle folder: {ex.Message}";
         }
     }
 

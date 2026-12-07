@@ -1,3 +1,4 @@
+import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
   AssetPostedJournalReceipt,
@@ -708,7 +709,7 @@ export interface PrivateCapitalActivityProjection {
   validationIssues: AccountingConfigurationValidationIssue[];
 }
 
-export interface CapitalAccountWorkbenchInvestorAccount {
+export interface CapitalAccountWorkbenchInvestorAccount extends CapitalAccountPerformanceFields {
   accountKey: string;
   capitalAccountId: string;
   investorId?: string | null;
@@ -834,7 +835,7 @@ export interface CapitalAccountWorkbenchAuditDrillThrough {
   relatedIds: string[];
 }
 
-export interface CapitalAccountWorkbench {
+export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerformanceFields {
   fundProfileId: string;
   ledgerBookId?: string | null;
   projectedAtUtc: string;
