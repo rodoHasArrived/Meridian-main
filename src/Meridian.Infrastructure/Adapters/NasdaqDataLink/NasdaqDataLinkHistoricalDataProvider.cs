@@ -8,6 +8,7 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Meridian.Infrastructure.Http;
+using Meridian.Infrastructure.Resilience;
 using Meridian.Infrastructure.Utilities;
 using Serilog;
 
@@ -185,6 +186,14 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
         }
 
         return url.Substring(0, valueStart) + "REDACTED" + url.Substring(valueEnd);
+    }
+
+    protected override Task<HttpHandleResult> HandleHttpResponseAsync(
+        HttpResponseMessage response, string symbol, string dataType, CancellationToken ct)
+    {
+        if (CorporateActionFetchResult.IsPartialResponse(response))
+            throw InvalidDataset(symbol, "incomplete HTTP response");
+        return base.HandleHttpResponseAsync(response, symbol, dataType, ct);
     }
 
     private List<AdjustedHistoricalBar> ParseDatasetResponse(
