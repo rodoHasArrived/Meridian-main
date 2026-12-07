@@ -1,11 +1,11 @@
 {
-  "total_files": 1082,
+  "total_files": 1083,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:44f54896c6c7b6cdc602a28075c78756c76f59d77e2cf3e7b0df8904c15332a5",
+  "signal_digest": "sha256:43122a9412b1a835ceb7c178cf03f1613edfa6841ee560f0e79469d85f781904",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4331,6 +4331,13 @@
     },
     {
       "path": "docs/reference/reconciliation-break-taxonomy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/statement-transaction-lineage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
