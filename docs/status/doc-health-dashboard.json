@@ -1,11 +1,11 @@
 {
-  "total_files": 1077,
+  "total_files": 1079,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:9cf7f9cc55a4152095d5279a93cd57a60872fbf21c783fb8291867c21d809165",
+  "signal_digest": "sha256:e14fa67b8d3fae30d2c2542a88c967cd48c392c6489fab009d9536186672e917",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3610,6 +3610,13 @@
     },
     {
       "path": "docs/operators/intercompany-entity-controls.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/journal-file-import.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
