@@ -49,6 +49,7 @@ export * from "./types/workstation-4";
 export * from "./types/treasury-cash";
 export * from "./types/workstation-5";
 export * from "./types/workstation-6";
+export * from "./types/private-capital-performance";
 export * from "./types/workstation-7";
 export * from "./types/workstation-8";
 export * from "./types/workstation-corporate-actions";

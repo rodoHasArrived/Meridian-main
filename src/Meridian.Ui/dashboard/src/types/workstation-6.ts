@@ -1,3 +1,4 @@
+import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
   AssetPostedJournalReceipt,
@@ -708,7 +709,7 @@ export interface PrivateCapitalActivityProjection {
   validationIssues: AccountingConfigurationValidationIssue[];
 }
 
-export interface CapitalAccountWorkbenchInvestorAccount {
+export interface CapitalAccountWorkbenchInvestorAccount extends CapitalAccountPerformanceFields {
   accountKey: string;
   capitalAccountId: string;
   investorId?: string | null;
@@ -744,64 +745,6 @@ export interface CapitalAccountWorkbenchInvestorAccount {
   paymentIntentEvidence?: PrivateCapitalPaymentIntentEvidence | null;
   /** Retained Partners' Capital amounts from the certified run; set only for callers who may open proof. */
   certifiedCapitalAmounts?: ReportLedgerAmountBinding[] | null;
-  /** Since-inception paid-in, DPI/RVPI/TVPI and net money-weighted return; residual only from the certified closing row. */
-  performance?: PrivateCapitalPerformance | null;
-}
-
-/** One labeled return figure from the shared return kernel (W10-PERF-001). */
-export interface PerformanceReturnFigure {
-  convention: string;
-  status: string;
-  currency: string;
-  periodStart: string;
-  periodEnd: string;
-  value?: number | null;
-  annualizedValue?: number | null;
-  subPeriodCount: number;
-  candidateRates: number[];
-  source: string;
-  reasons: string[];
-}
-
-export interface PrivateCapitalPerformanceFlow {
-  date: string;
-  kind: "PaidIn" | "Distribution" | string;
-  amount: number;
-  fundEventType: string;
-  subledgerEntryId: string;
-  capitalAccountId: string;
-  isPosted: boolean;
-}
-
-export interface PrivateCapitalPerformanceExclusion {
-  subledgerEntryId: string;
-  fundEventType: string;
-  effectiveDate: string;
-  grossAmount: number;
-  reason: string;
-}
-
-/** Since-inception private-capital performance for one investor account or the fund's LPs in one currency. */
-export interface PrivateCapitalPerformance {
-  scope: "Investor" | "Fund" | string;
-  capitalAccountId?: string | null;
-  investorId?: string | null;
-  currency: string;
-  inceptionDate?: string | null;
-  asOf?: string | null;
-  paidIn: number;
-  distributed: number;
-  /** Null when no released certified closing capital exists: missing, never zero. */
-  residualValue?: number | null;
-  residualValueSource?: string | null;
-  dpi?: number | null;
-  rvpi?: number | null;
-  tvpi?: number | null;
-  netReturn?: PerformanceReturnFigure | null;
-  status: "Reported" | "ProForma" | "ReviewRequired" | string;
-  reasons: string[];
-  flows: PrivateCapitalPerformanceFlow[];
-  excludedEntries: PrivateCapitalPerformanceExclusion[];
 }
 
 export interface CapitalAccountWorkbenchAllocationRule {
@@ -892,7 +835,7 @@ export interface CapitalAccountWorkbenchAuditDrillThrough {
   relatedIds: string[];
 }
 
-export interface CapitalAccountWorkbench {
+export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerformanceFields {
   fundProfileId: string;
   ledgerBookId?: string | null;
   projectedAtUtc: string;
@@ -917,10 +860,6 @@ export interface CapitalAccountWorkbench {
   plannedCapabilities: string[];
   /** The released certified run backing certifiedCapitalAmounts; absent when none or ambiguous. */
   certifiedCapitalRunId?: string | null;
-  /** Cutoff date of the certified run; the date residual values describe. */
-  certifiedCapitalAsOf?: string | null;
-  /** LP-level performance per currency across the investor accounts shown. */
-  fundPerformance?: PrivateCapitalPerformance[] | null;
 }
 
 export interface ManualJournalEntryWorkbench {
