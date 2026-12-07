@@ -19780,6 +19780,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FeatureCapabilityUnrecognizedOverrideDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto"
     },
     {
@@ -56883,6 +56889,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FeatureCapabilitySettingsResponse",
+      "target": "contract:Meridian.Contracts.Workstation.FeatureCapabilityUnrecognizedOverrideDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto",
       "target": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionRowDto"
     },
@@ -76706,7 +76718,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "872b4ca870985bb947e23efbfc6fb415048a7bcf8f9b3e2d857f31f6490713d6",
+  "fingerprint": "35251bec5971a4c74a1ed41b0ea9fe41e510daf1f08569e109538fd78a2bf699",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -96537,6 +96549,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FeatureCapabilityUnrecognizedOverrideDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FeatureCapabilityUnrecognizedOverrideDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto"
@@ -112989,11 +113007,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4676,
-    "contract_set_memberships": 6244,
-    "edges": 12744,
+    "contract_references": 4677,
+    "contract_set_memberships": 6245,
+    "edges": 12746,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6306
+    "nodes": 6307
   }
 }
