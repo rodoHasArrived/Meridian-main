@@ -72,7 +72,7 @@ artifact just because it was generated.
 
 | CI workflow | Required local equivalent |
 | --- | --- |
-| `Meridian CI` (`.github/workflows/meridian-ci.yml`) | `bash scripts/ci.sh`; its `.NET`, browser, docs, and workflow lanes also have `--lane` selectors. The hosted integration companion runs service-backed tests; see [CI ownership](../engineering/ci-cd-optimization.md) |
+| `Meridian CI` (`.github/workflows/meridian-ci.yml`) | `bash scripts/ci.sh`; its `.NET`, browser, docs, and workflow lanes also have `--lane` selectors. The hosted integration companion runs service-backed tests; see [CI ownership](../engineering/ci-cd-optimization.md) and rehearse it locally with `python3 build/python/cli/buildctl.py integration-env run` ([guide](local-integration-gate.md)) |
 | Legacy `CI` (`.github/workflows/ci.yml`) | Secret Scan and nightly/manual coverage; use the [workflow guide](../../.github/workflows/README.md) for their inputs |
 | `Windows Desktop Build` | WPF restore/build/test commands in [Engineering → Desktop slices](../engineering/README.md#desktop-slices) |
 | `Golden Path Validation` | pilot-acceptance test + dashboard generation commands in `.github/workflows/README.md` |
