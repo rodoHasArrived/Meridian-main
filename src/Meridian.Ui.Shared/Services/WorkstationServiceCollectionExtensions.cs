@@ -333,6 +333,11 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetRequiredService<ScopedStrategyDesignStore>()));
+        services.TryAddSingleton(sp => new StrategyRevisionAssessmentService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<StrategyVersionDiffService>(),
+            sp.GetService<IPromotionRecordStore>(),
+            sp.GetService<StrategyLiveAuthorizationService>()));
         services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new AnalyticalClassificationStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new PortfolioWatchConditionStore(ResolveConfigDataRoot(sp)));

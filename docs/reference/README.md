@@ -87,6 +87,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Lifecycle Control Plane](lifecycle-control-plane.md) | Service supervision, local PostgreSQL lifecycle, readiness, and shutdown contract. |
 | [Appsettings Schema Reference](appsettings-schema.md) | `appsettings.sample.json` and schema quick map for high-impact runtime sections. |
 | [Export Preflight Rules](export-preflight-rules.md) | Export validation rule engine, rule IDs, and reuse pattern. |
+| [Security Master Exchange Package](security-master-exchange.md) | Versioned instrument reference-data package: importable section, identifier crosswalk, omission codes, CSV renderings and migration reconciliation. |
 | [Accounting Configuration](accounting-configuration.md) | Browser-first accounting setup DTOs, local API routes, non-posting preview behavior, and action audit seam. |
 | [Governed Accounting Reporting](accounting-report-packs.md) | Certified point-in-time runs, maker-checker lifecycle, immutable artifacts, schedules, grants, delivery jobs, and provider receipt contracts. |
 | [Ledger Journal Store](ledger-journal-store.md) | Postgres journal-entry, accounting-period, migration, and DI contract. |

@@ -564,7 +564,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             return;
         }
 
-        var accruedAmount = RoundMoney(position.ParAmount * annualRate * fraction);
+        var accruedAmount = RoundMoney(position.ParAmount * annualRate * fraction, security.Currency);
         if (accruedAmount <= 0m)
         {
             return;
@@ -607,7 +607,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             couponDate >= request.PeriodStart &&
             couponDate < request.PeriodEnd)
         {
-            var couponAmount = RoundMoney(position.ParAmount * annualRate / terms.PaymentFrequencyPerYear!.Value);
+            var couponAmount = RoundMoney(position.ParAmount * annualRate / terms.PaymentFrequencyPerYear!.Value, security.Currency);
             if (couponAmount > 0m)
             {
                 var couponSnapshot = CreateSnapshot(request, security, position, priorFactor: null, currentFactor: terms.CurrentFactor);
@@ -1019,7 +1019,12 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         return (RateUnitNormalizer.Normalize(assetClass, field, couponRate, terms.CouponRateUnit), field);
     }
 
-    private static decimal RoundMoney(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+    /// <summary>
+    /// Rounds an expected accrual or coupon to the security currency's minor unit, so a JPY coupon
+    /// is expected in whole yen (as the custodian pays it) rather than to a cent that can never
+    /// settle and would raise a spurious reconciliation break.
+    /// </summary>
+    private static decimal RoundMoney(decimal value, string? currency) => LedgerCurrencyRounding.RoundCurrency(value, currency ?? string.Empty);
 
     private static DateOnly Min(DateOnly left, DateOnly right) => left <= right ? left : right;
 
