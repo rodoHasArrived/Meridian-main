@@ -523,6 +523,11 @@ public static class UiApiRoutes
     public const string SecurityMasterCashFlowSource = "/api/security-master/{securityId:guid}/cashflow-source";
     public const string SecurityMasterCashFlowProjections = "/api/security-master/{securityId:guid}/cashflow-projections";
     public const string SecurityMasterCashFlowProjectionPreview = "/api/security-master/{securityId:guid}/cashflow-projections/preview";
+    // Financial arrangement builder: hypothetical, template-bounded contracts calculated by the shared engine (never persisted or posted)
+    public const string FinancialArrangementTemplates = "/api/financial-arrangements/templates";
+    public const string FinancialArrangementPreview = "/api/financial-arrangements/preview";
+    public const string FinancialArrangementComparison = "/api/financial-arrangements/compare";
+    public const string FinancialArrangementAmendmentPreview = "/api/financial-arrangements/amendments/preview";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
     public const string SecurityMasterCashFlowProjectionRunCompare = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}/compare/{otherRunId:guid}";
