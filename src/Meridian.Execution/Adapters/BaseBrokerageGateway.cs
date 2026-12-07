@@ -177,6 +177,11 @@ public abstract class BaseBrokerageGateway : IBrokerageGateway, IExecutionGatewa
                 ? BrokerHealthStatus.Healthy($"Account {account.AccountId} active")
                 : BrokerHealthStatus.Unhealthy($"Account status: {account.Status}");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled check has not found the broker unhealthy.
+            throw;
+        }
         catch (Exception ex)
         {
             return BrokerHealthStatus.Unhealthy(ex.Message);

@@ -28,7 +28,9 @@ internal sealed partial class SimulatedPortfolio
     private readonly List<CashFlowEntry> _cashFlows = [];
     private decimal _prevEquity;
     private readonly List<LedgerIntegrityBreak> _ledgerIntegrityBreaks = [];
-    private readonly Dictionary<(string Account, string Symbol), IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>?> _positionInputs = new();
+    // Each open position's market inputs since it opened. Every history is owned by one key and
+    // appended in place, so a fill costs only its own inputs rather than the position's whole history.
+    private readonly Dictionary<(string Account, string Symbol), Meridian.Contracts.Operations.MarketDataInputEvidenceHistory?> _positionInputs = new();
 
     public bool FailOnLedgerIntegrityBreak { get; init; }
     public IReadOnlyList<LedgerIntegrityBreak> LedgerIntegrityBreaks => _ledgerIntegrityBreaks.AsReadOnly();
@@ -36,21 +38,6 @@ internal sealed partial class SimulatedPortfolio
     internal Func<string, DateTimeOffset, IReadOnlyList<JournalEvidenceReference>>? MarketDataEvidence { get; set; }
     internal Func<string, Guid?>? SecurityIdentity { get; set; }
     internal Func<string, DateTimeOffset, IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>>? MarketDataInputEvidence { get; set; }
-
-    // Rebuilding the aggregate views walks every account, every position, and every lot. The
-    // engine reads them through IBacktestContext.PortfolioValue / .Positions, so a strategy that
-    // checks its own equity once per bar previously paid a full rebuild per bar.
-    //
-    // Correctness rests on the mutating surface being closed: UpdateLastPrice, ProcessFill,
-    // ApplyAssetEvent, and AccrueDailyInterest are the only members that change the state these
-    // views derive from, and _lastPrices is handed out as IReadOnlyDictionary so callers cannot
-    // mutate it behind the cache. Each of those four bumps _stateVersion; a missed bump would
-    // serve a stale equity, so any new mutating member must bump it too.
-    private int _stateVersion;
-    private IReadOnlyDictionary<string, Position>? _cachedPositions;
-    private int _cachedPositionsVersion = -1;
-    private IReadOnlyDictionary<string, FinancialAccountSnapshot>? _cachedAccountSnapshots;
-    private int _cachedAccountSnapshotsVersion = -1;
 
     public decimal Cash => _accounts.Values.Sum(static account => account.Cash);
     public decimal MarginBalance => _accounts.Values.Sum(static account => account.MarginBalance);
@@ -148,7 +135,9 @@ internal sealed partial class SimulatedPortfolio
     public void UpdateLastPrice(string symbol, decimal price)
     {
         _lastPrices[symbol] = price;
-        _stateVersion++;
+        _priceVersion++;
+        if (_cachedPositionsCore is not null)
+            _repricedSinceCachedPositions.Add(symbol);
     }
 
     // ── Order fill processing ────────────────────────────────────────────────
@@ -364,7 +353,7 @@ internal sealed partial class SimulatedPortfolio
                 var to = (account.Account.AccountId.ToUpperInvariant(), targetSymbol.ToUpperInvariant());
                 if (_positionInputs.Remove(from, out var prior))
                     _positionInputs[to] = !_positionInputs.TryGetValue(to, out var target) ? prior
-                        : prior is null || target is null ? null : prior.Concat(target).Distinct().ToArray();
+                        : prior is null || target is null ? null : MergeInputs(prior, target);
             }
 
             decimal totalCashImpact = 0m;
@@ -538,7 +527,26 @@ internal sealed partial class SimulatedPortfolio
         return snapshot;
     }
 
-    public decimal ComputeCurrentEquity() => BuildAccountSnapshots().Values.Sum(snapshot => snapshot.Equity);
+    /// <summary>
+    /// Returns total equity across all accounts. Computed from account state with the same
+    /// per-account formula and the same summation order as the account snapshots, so it equals
+    /// <c>GetAccountSnapshots().Values.Sum(s =&gt; s.Equity)</c> exactly, without copying every
+    /// position, open lot and closed lot on each call.
+    /// </summary>
+    public decimal ComputeCurrentEquity()
+    {
+        if (_cachedEquityVersion == _stateVersion && _cachedEquityPriceVersion == _priceVersion)
+            return _cachedEquity;
+
+        var equity = 0m;
+        foreach (var account in _accounts.Values)
+            equity += ComputeAccountValuation(account).Equity;
+
+        _cachedEquity = equity;
+        _cachedEquityVersion = _stateVersion;
+        _cachedEquityPriceVersion = _priceVersion;
+        return equity;
+    }
 
     public IReadOnlyDictionary<string, Position> GetCurrentPositions() => BuildAggregatePositions();
 
@@ -1364,9 +1372,20 @@ internal sealed partial class SimulatedPortfolio
         if (currentInputs is null || currentInputs.Count == 0)
             currentInputs = [new(EvidenceIssue: "The current fill has no assessed market-input coverage.")];
         var sourceKey = (accountId.ToUpperInvariant(), symbol.ToUpperInvariant());
-        if (!_positionInputs.TryGetValue(sourceKey, out var priorInputs) || priorInputs is null)
-            priorInputs = [new(EvidenceIssue: "The opening position has no retained market-input coverage.")];
-        var retainedInputs = existingQty == 0 ? currentInputs : priorInputs.Concat(currentInputs).Distinct().ToArray();
+        Meridian.Contracts.Operations.MarketDataInputEvidenceHistory retainedInputs;
+        if (existingQty == 0)
+        {
+            retainedInputs = new(currentInputs);
+        }
+        else
+        {
+            // The prior history is exclusively this position's, so it is extended in place. A
+            // failure after this point already ends the run with the portfolio partly updated.
+            if (!_positionInputs.TryGetValue(sourceKey, out var priorInputs) || priorInputs is null)
+                priorInputs = new([new(EvidenceIssue: "The opening position has no retained market-input coverage.")]);
+            priorInputs.Append(currentInputs);
+            retainedInputs = priorInputs;
+        }
         var inputTags = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Create(currentInputs);
         var retainedTags = new Dictionary<string, string>(fillMetadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
         foreach (var tag in inputTags)
@@ -1437,8 +1456,9 @@ internal sealed partial class SimulatedPortfolio
         if (remaining == 0)
             _positionInputs.Remove(sourceKey);
         else
-            _positionInputs[sourceKey] = existingQty == 0 || Math.Sign(existingQty) != Math.Sign(remaining)
-                ? currentInputs : retainedInputs;
+            _positionInputs[sourceKey] = existingQty == 0 ? retainedInputs
+                : Math.Sign(existingQty) != Math.Sign(remaining) ? new(currentInputs)
+                : retainedInputs;
 
         JournalEntryMetadata PositionMetadata(SecurityTradePosting posting, string activity)
         {
@@ -1446,7 +1466,7 @@ internal sealed partial class SimulatedPortfolio
             if (posting.Kind is SecurityTradePostingKind.CloseLong or SecurityTradePostingKind.CoverShort)
             {
                 var tags = new Dictionary<string, string>(metadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
-                foreach (var tag in Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Create(retainedInputs))
+                foreach (var tag in retainedInputs.ToTags())
                     tags[tag.Key] = tag.Value;
                 tags["marketData.coverage"] = "conservative-position-history";
                 metadata = metadata with { Tags = tags };
@@ -1498,136 +1518,6 @@ internal sealed partial class SimulatedPortfolio
             throw new InvalidOperationException($"Account '{normalizedAccountId}' is not a brokerage account.");
 
         return account;
-    }
-
-    private IReadOnlyDictionary<string, Position> BuildAggregatePositions()
-    {
-        if (_cachedPositions is not null && _cachedPositionsVersion == _stateVersion)
-            return _cachedPositions;
-
-        // Wrapped before caching: the cached instance is handed to every later reader and to
-        // TakeSnapshot, so a caller that casts the returned view to IDictionary and mutates it
-        // would otherwise corrupt subsequent reads. Rebuilding per call used to make that
-        // harmless; caching does not, so the immutability has to be real.
-        var built = new ReadOnlyDictionary<string, Position>(BuildAggregatePositionsCore());
-        _cachedPositions = built;
-        _cachedPositionsVersion = _stateVersion;
-        return built;
-    }
-
-    private Dictionary<string, Position> BuildAggregatePositionsCore()
-    {
-        var grouped = new Dictionary<string, List<Position>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var account in _accounts.Values)
-        {
-            foreach (var position in BuildPositions(account).Values)
-            {
-                if (!grouped.TryGetValue(position.Symbol, out var list))
-                {
-                    list = [];
-                    grouped[position.Symbol] = list;
-                }
-
-                list.Add(position);
-            }
-        }
-
-        var result = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (symbol, positions) in grouped)
-        {
-            var totalQty = positions.Sum(static position => position.Quantity);
-            if (totalQty == 0)
-                continue;
-
-            var totalCost = positions.Sum(position => Math.Abs(position.Quantity) * position.AverageCostBasis);
-            var avgCost = positions.Sum(position => Math.Abs(position.Quantity)) == 0
-                ? 0m
-                : totalCost / positions.Sum(position => Math.Abs(position.Quantity));
-            var unrealised = positions.Sum(static position => position.UnrealizedPnl);
-            var realised = positions.Sum(static position => position.RealizedPnl);
-            var openLots = positions.SelectMany(p => p.OpenLots ?? []).ToList();
-            result[symbol] = new Position(symbol, totalQty, avgCost, unrealised, realised,
-                openLots.Count > 0 ? openLots : null);
-        }
-
-        return result;
-    }
-
-    private IReadOnlyDictionary<string, FinancialAccountSnapshot> BuildAccountSnapshots()
-    {
-        if (_cachedAccountSnapshots is not null && _cachedAccountSnapshotsVersion == _stateVersion)
-            return _cachedAccountSnapshots;
-
-        var built = new ReadOnlyDictionary<string, FinancialAccountSnapshot>(BuildAccountSnapshotsCore());
-        _cachedAccountSnapshots = built;
-        _cachedAccountSnapshotsVersion = _stateVersion;
-        return built;
-    }
-
-    private Dictionary<string, FinancialAccountSnapshot> BuildAccountSnapshotsCore()
-    {
-        return _accounts.Values.ToDictionary(
-            account => account.Account.AccountId,
-            account =>
-            {
-                var positions = BuildPositions(account);
-                var longMv = positions.Values.Where(position => position.Quantity > 0)
-                    .Sum(position => Money(position.Symbol, position.Quantity, _lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var shortMv = positions.Values.Where(position => position.Quantity < 0)
-                    .Sum(position => Money(position.Symbol, position.Quantity, _lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var receivable = account.DividendEntitlements.Values.Sum(static entitlement => entitlement.Amount);
-                var equity = account.Cash + longMv + shortMv + receivable;
-                var openLots = account.Lots.Values
-                    .Concat(account.ShortLots.Values)
-                    .SelectMany(static lots => lots)
-                    .ToList();
-                return new FinancialAccountSnapshot(
-                    account.Account.AccountId,
-                    account.Account.DisplayName,
-                    account.Account.Kind,
-                    account.Account.Institution,
-                    account.Cash,
-                    account.MarginBalance,
-                    longMv,
-                    shortMv,
-                    equity,
-                    positions,
-                    account.Rules,
-                    openLots,
-                    account.ClosedLots.ToList())
-                {
-                    FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
-                    DividendReceivable = receivable
-                };
-            },
-            StringComparer.OrdinalIgnoreCase);
-    }
-
-    private IReadOnlyDictionary<string, Position> BuildPositions(AccountState account)
-    {
-        var result = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (symbol, qty) in account.Positions)
-        {
-            if (qty == 0)
-                continue;
-
-            var avgCost = account.AvgCost.GetValueOrDefault(symbol, 0m);
-            var lastPrice = _lastPrices.GetValueOrDefault(symbol, avgCost);
-            var realised = account.RealizedPnl.GetValueOrDefault(symbol, 0m);
-            IReadOnlyList<OpenLot> openLots;
-            if (qty < 0 && account.ShortLots.TryGetValue(symbol, out var shortLots))
-                openLots = shortLots.ToList();
-            else if (account.Lots.TryGetValue(symbol, out var lots))
-                openLots = lots.ToList();
-            else
-                openLots = Array.Empty<OpenLot>();
-            var unrealised = openLots.Count > 0
-                ? openLots.Sum(lot => lot.UnrealizedPnl(lastPrice))
-                : Money(symbol, qty, lastPrice - avgCost);
-            result[symbol] = new Position(symbol, qty, avgCost, unrealised, realised, openLots);
-        }
-
-        return result;
     }
 
     private static decimal ComputeAvgCost(AccountState account, string symbol)
@@ -1895,7 +1785,7 @@ internal sealed partial class SimulatedPortfolio
         public decimal MarginBalance { get; set; }
         public Dictionary<string, LinkedList<OpenLot>> Lots { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, LinkedList<OpenLot>> ShortLots { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public List<ClosedLot> ClosedLots { get; } = [];
+        public AppendOnlyHistory<ClosedLot> ClosedLots { get; } = new();
         public Dictionary<string, long> Positions { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> AvgCost { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> RealizedPnl { get; } = new(StringComparer.OrdinalIgnoreCase);
