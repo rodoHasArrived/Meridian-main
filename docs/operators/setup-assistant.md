@@ -55,6 +55,23 @@ A database **connection** and its **schema** are separate prerequisites. A confi
 connection string is configuration; only the host's startup migration receipt proves the
 database was reachable and the schema migrated.
 
+## Provider and brokerage connections
+
+When the configured market-data source or brokerage gateway is a real provider, the assistant
+reads the same evidence as **Provider Connections** (`/api/providers/readiness`):
+
+| Provider evidence | Prerequisite shown as |
+| --- | --- |
+| No stored credentials, or only some of them | Not configured |
+| Credentials rejected, or the last connection test failed | Rejected by host |
+| Connected but degraded (failover active, high degradation score) | Degraded |
+| Verified by a connection test **and** currently connected | Verified |
+| Credentials stored but never tested, a stale test, or no evidence | Configured, not verified |
+
+A verified connection never establishes entitlement to every feed, exchange, or instrument the
+provider offers, and a verified brokerage connection never grants trading authority or widens
+account scope. Live trading stays **Governed separately** whatever the connection shows.
+
 ## Where things are configured
 
 Every step names the setting behind it and who owns it:
@@ -80,6 +97,32 @@ Every step names the setting behind it and who owns it:
   stops being ready, it is flagged as no longer ready with the date it was last verified, so you
   can tell a regression from something that was never set up.
 
+## Upgrade and recovery readiness
+
+Before installing a new Meridian version, choose **Assess upgrade readiness**. The assessment
+runs only when you ask for it, because it opens a read-only connection to each configured
+database. It reports:
+
+| Check | What it reads | Blocks an upgrade when |
+| --- | --- | --- |
+| Host configuration file | Whether `appsettings.json` loads | The file cannot be read |
+| Data directory space | Free space on the drive holding `DataRoot` | Less than 2 GiB is free (the host's own failing threshold) |
+| *Store* database schema | The store's migration ledger compared with the scripts this version ships | The database records migrations this version does not ship (it was migrated by a newer version), an applied script was edited and the host would refuse it, or an unapplied script sorts below an applied ordinal |
+| Database backup | Nothing — Meridian keeps no backup records | Never; always shown as *Not established* while any database is configured |
+| Data directory backup | Nothing — Meridian keeps no backup records | Never; always shown as *Not established* |
+
+Pending migrations are shown as **Needs attention**, with the script names: the host applies them
+at its next start, so back the database up first. A store whose ledger cannot be read
+(unreachable server, rejected credentials, missing permissions, a timeout) is shown as
+**Not established** with the reason, never as passed; connection details are not echoed.
+
+The overall result is one of **Do not upgrade yet**, **Attention before upgrading**, or
+**No blockers · recovery unconfirmed**. There is no "ready" result: Meridian cannot confirm
+that your backups exist or restore, so recovery is always yours to confirm. The assessment
+never runs an upgrade, a migration, a backup, or a restore. The Windows installer keeps the data
+directory in place and keeps the previous application version for rollback, but rolling the
+application back does not roll a database back.
+
 ## What the Setup Assistant never does
 
 - It does not create, migrate, or reset databases. Migrations run only through the host's
@@ -96,3 +139,4 @@ Every step names the setting behind it and who owns it:
 | GET | `/api/workstation/setup-assistant` | Evaluate readiness for the signed-in operator (read-only). |
 | POST | `/api/workstation/setup-assistant/recheck` | Evaluate and record verified capabilities for drift detection. |
 | PUT | `/api/workstation/setup-assistant/progress` | Update goal, added capabilities, or deferrals. Unknown ids are rejected with 400. |
+| GET | `/api/workstation/setup-assistant/upgrade-readiness` | Read-only upgrade and recovery assessment. Opens read-only database connections; never migrates. |

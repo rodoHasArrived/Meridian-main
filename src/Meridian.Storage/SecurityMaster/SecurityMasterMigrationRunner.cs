@@ -44,6 +44,9 @@ public sealed class SecurityMasterMigrationRunner
 
     public Task EnsureMigratedAsync(CancellationToken ct = default) => _runner.EnsureMigratedAsync(ct);
 
+    /// <summary>Read-only comparison of bundled scripts with the applied ledger. Never migrates.</summary>
+    public Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default) => _runner.InspectAsync(ct);
+
     public Task ResetSchemaAsync(CancellationToken ct = default) => _runner.ResetSchemaAsync(ct);
 
     /// <summary>The apply gates of every Security Master migration that has one (062 and 068).</summary>

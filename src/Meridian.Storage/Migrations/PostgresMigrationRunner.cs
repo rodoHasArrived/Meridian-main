@@ -120,6 +120,134 @@ public sealed class PostgresMigrationRunner
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Compares the bundled scripts with the migration ledger without changing anything: no schema
+    /// or ledger is created, no lock is taken, no script runs, and the reads execute inside a
+    /// <c>read only</c> transaction that is rolled back. Use it to explain what the next host start
+    /// (or an upgrade) would apply; the governed migration path remains <see cref="EnsureMigratedAsync"/>.
+    /// </summary>
+    public async Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default)
+    {
+        var scripts = GetMigrationScripts();
+        var bundled = new List<(string FileName, string Checksum, int Ordinal)>(scripts.Count);
+        foreach (var script in scripts)
+        {
+            var sql = await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false);
+            bundled.Add((script.FileName, Sha256Digest.ComputeUtf8(sql), script.Ordinal));
+        }
+
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using (var readOnly = connection.CreateCommand())
+            {
+                readOnly.Transaction = transaction;
+                readOnly.CommandText = "set transaction read only;";
+                await readOnly.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            bool ledgerExists;
+            await using (var exists = connection.CreateCommand())
+            {
+                exists.Transaction = transaction;
+                exists.CommandText =
+                    "select exists(select 1 from information_schema.tables where table_schema = @schema and table_name = @table);";
+                // Unquoted identifiers fold to lower case in PostgreSQL; quoted schemas keep their case.
+                exists.Parameters.AddWithValue("schema", _options.QuoteSchemaInScripts ? _options.Schema : _options.Schema.ToLowerInvariant());
+                exists.Parameters.AddWithValue("table", _options.LedgerTableName.ToLowerInvariant());
+                ledgerExists = (bool)(await exists.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+            }
+
+            var applied = new Dictionary<string, string?>(StringComparer.Ordinal);
+            if (ledgerExists)
+            {
+                await using var read = connection.CreateCommand();
+                read.Transaction = transaction;
+                read.CommandText = $"select {_options.LedgerKeyColumn}, checksum from {LedgerTable};";
+                await using var reader = await read.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    applied[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+                }
+            }
+
+            return CompareWithLedger(bundled, applied, ledgerExists);
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Pure comparison behind <see cref="InspectAsync"/>, using the same rules as
+    /// <see cref="EnsureMigratedAsync"/>: a null recorded checksum is adopted rather than treated as
+    /// drift, repeatable scripts under <see cref="MigrationDriftPolicy.Reapply"/> are expected to
+    /// change, and ordinal-tracked sets refuse an unapplied script below the highest applied one.
+    /// </summary>
+    internal PostgresMigrationInspection CompareWithLedger(
+        IReadOnlyList<(string FileName, string Checksum, int Ordinal)> bundled,
+        IReadOnlyDictionary<string, string?> applied,
+        bool ledgerExists)
+    {
+        var pending = new List<string>();
+        var changed = new List<string>();
+        foreach (var script in bundled)
+        {
+            if (!applied.TryGetValue(script.FileName, out var recorded))
+            {
+                pending.Add(script.FileName);
+                continue;
+            }
+
+            var repeatable = _options.DriftPolicy == MigrationDriftPolicy.Reapply
+                && _options.RepeatableMigrationFileNames.Contains(script.FileName);
+            if (!repeatable && recorded is not null && !string.Equals(recorded, script.Checksum, StringComparison.Ordinal))
+            {
+                changed.Add(script.FileName);
+            }
+        }
+
+        var bundledNames = bundled.Select(static script => script.FileName).ToHashSet(StringComparer.Ordinal);
+        var unknown = applied.Keys
+            .Where(name => !bundledNames.Contains(name))
+            .OrderBy(static name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        string? ordinalRefusal = null;
+        if (_options.TrackOrdinals)
+        {
+            var appliedOrdinals = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var name in applied.Keys)
+            {
+                var separator = name.IndexOf('_');
+                var prefix = separator > 0 ? name[..separator] : name;
+                if (int.TryParse(prefix, NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal))
+                {
+                    appliedOrdinals[name] = ordinal;
+                }
+            }
+
+            ordinalRefusal = FindUnappliedScriptBelowHighestApplied(
+                bundled.Select(static script => (script.FileName, script.Ordinal)).ToList(),
+                appliedOrdinals,
+                _options.DisplayName);
+        }
+
+        return new PostgresMigrationInspection(
+            _options.DisplayName,
+            _options.Schema,
+            ledgerExists,
+            bundled.Count,
+            applied.Count,
+            pending,
+            changed,
+            ChangedScriptsBlockStartup: changed.Count > 0 && _options.DriftPolicy == MigrationDriftPolicy.Throw,
+            unknown,
+            ordinalRefusal);
+    }
+
     private string RenderedSchema
         => _options.QuoteSchemaInScripts ? QuoteIdentifier(_options.Schema) : _options.Schema;
 

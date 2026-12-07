@@ -4,6 +4,7 @@ using System.Text.Json;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
 using Meridian.Storage.Archival;
 using Microsoft.Extensions.DependencyInjection;
@@ -190,6 +191,14 @@ public sealed class SetupAssistantService
                 string.IsNullOrWhiteSpace(brokerageConfiguration.Gateway) ? "paper" : brokerageConfiguration.Gateway.Trim(),
                 brokerageConfiguration.LiveExecutionEnabled);
 
+        var providers = await ReadProviderEvidenceAsync(ct).ConfigureAwait(false);
+        var marketDataProvider = marketDataSource is null || marketDataSource.Equals("synthetic", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : FindProvider(providers, marketDataSource);
+        var brokerageProvider = brokerage is null || brokerage.Gateway.Equals("paper", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : FindProvider(providers, brokerage.Gateway);
+
         ct.ThrowIfCancellationRequested();
         var environment = DescribeEnvironment(persistence, marketDataSource);
 
@@ -200,7 +209,46 @@ public sealed class SetupAssistantService
             persistence.ConfiguredDomains,
             schemas,
             marketDataSource,
-            brokerage);
+            brokerage,
+            marketDataProvider,
+            brokerageProvider);
+    }
+
+    /// <summary>
+    /// Reads the host's provider readiness read model. Any failure or timeout yields no evidence,
+    /// which the planner reports as "configured but not verified", never as verified.
+    /// </summary>
+    private async Task<IReadOnlyList<SetupProviderEvidence>> ReadProviderEvidenceAsync(CancellationToken ct)
+    {
+        var readiness = _services.GetService<ProviderReadinessService>();
+        if (readiness is null)
+            return [];
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_readinessTimeout);
+        try
+        {
+            var summary = await readiness.GetReadinessAsync(timeout.Token).ConfigureAwait(false);
+            return summary.Providers
+                .Select(row => new SetupProviderEvidence(
+                    ProviderCredentialCatalog.NormalizeProviderId(row.ProviderId),
+                    row.DisplayName,
+                    row.Status,
+                    row.CredentialState,
+                    row.VerificationState,
+                    row.LastVerifiedAt))
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
+
+    internal static SetupProviderEvidence? FindProvider(IReadOnlyList<SetupProviderEvidence> providers, string configuredId)
+    {
+        var id = ProviderCredentialCatalog.NormalizeProviderId(configuredId);
+        return providers.FirstOrDefault(provider => provider.ProviderId.Equals(id, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<(IReadOnlyDictionary<string, SetupLifecycleCheckEvidence>? Checks, string? Reason)> ReadLifecycleChecksAsync(CancellationToken ct)

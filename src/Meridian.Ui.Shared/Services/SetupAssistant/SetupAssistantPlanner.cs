@@ -1,3 +1,5 @@
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Workstation;
 
@@ -13,6 +15,19 @@ public sealed record SetupSchemaEvidence(bool LedgerReady, bool FundAccountsRead
 public sealed record SetupBrokerageEvidence(string Gateway, bool LiveExecutionEnabled);
 
 /// <summary>
+/// Connection evidence for one provider, taken from the host's provider readiness read model
+/// (<c>/api/providers/readiness</c>). It records credentials and connection tests only; it never
+/// carries secrets, and it says nothing about which feeds, instruments, or accounts are entitled.
+/// </summary>
+public sealed record SetupProviderEvidence(
+    string ProviderId,
+    string DisplayName,
+    ProviderReadinessStatusDto Status,
+    ProviderCredentialStateDto CredentialState,
+    ProviderVerificationStateDto VerificationState,
+    DateTimeOffset? LastVerifiedAt);
+
+/// <summary>
 /// Facts gathered from the host's authoritative services. The planner never reads configuration
 /// or environment itself, so every readiness result is traceable to one of these facts.
 /// A <see langword="null"/> member means the evidence could not be gathered and must never be
@@ -25,7 +40,9 @@ public sealed record SetupAssistantEvidence(
     IReadOnlyCollection<string> PersistenceConfiguredDomains,
     SetupSchemaEvidence? Schemas,
     string? MarketDataSource,
-    SetupBrokerageEvidence? Brokerage);
+    SetupBrokerageEvidence? Brokerage,
+    SetupProviderEvidence? MarketDataProvider = null,
+    SetupProviderEvidence? BrokerageProvider = null);
 
 /// <summary>Personal, secret-free setup progress for one operator.</summary>
 public sealed record SetupAssistantProgress(
@@ -407,10 +424,70 @@ public static class SetupAssistantPlanner
                     "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: false, ProviderDocumentation));
         }
 
+        var remediation = Remediate("Test the connection from Provider Connections and review which feeds it is entitled to.",
+            "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: false, ProviderDocumentation);
+        return FromProviderEvidence(evidence.MarketDataProvider, $"Market data source '{source}'", remediation,
+            "A verified connection does not establish entitlement to every feed, exchange, or instrument the provider offers; entitlement shows only when data arrives.");
+    }
+
+    /// <summary>
+    /// Maps provider readiness evidence onto a prerequisite. Only a connection the host verified
+    /// and currently sees as ready satisfies it; credentials alone, a stale test, or no evidence
+    /// stay "configured but not verified". Entitlement and authority are never inferred.
+    /// </summary>
+    internal static (SetupPrerequisiteStatus, string, SetupRemediationDto?) FromProviderEvidence(
+        SetupProviderEvidence? provider,
+        string subject,
+        SetupRemediationDto remediation,
+        string scopeCaveat)
+    {
+        if (provider is null)
+        {
+            return (SetupPrerequisiteStatus.ConfiguredUnverified,
+                $"{subject} is configured, but the host has no connection evidence for it yet. Run a connection test to verify it. {scopeCaveat}",
+                remediation);
+        }
+
+        var name = provider.DisplayName;
+        if (provider.CredentialState is ProviderCredentialStateDto.Missing)
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                $"{subject} is selected, but {name} has no stored credentials.", remediation);
+        }
+
+        if (provider.CredentialState is ProviderCredentialStateDto.Partial)
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                $"{subject} is selected, but only some of the credentials {name} needs are stored.", remediation);
+        }
+
+        if (provider.CredentialState is ProviderCredentialStateDto.Invalid
+            || provider.VerificationState is ProviderVerificationStateDto.Failed
+            || provider.Status is ProviderReadinessStatusDto.Blocked)
+        {
+            return (SetupPrerequisiteStatus.Invalid,
+                $"{name} rejected its stored credentials or its last connection test failed.", remediation);
+        }
+
+        if (provider.Status is ProviderReadinessStatusDto.Degraded)
+        {
+            return (SetupPrerequisiteStatus.Degraded,
+                $"{name} is connected but degraded (failover active or a high degradation score). {scopeCaveat}", remediation);
+        }
+
+        if (provider.VerificationState is ProviderVerificationStateDto.Verified or ProviderVerificationStateDto.NotRequired
+            && provider.Status is ProviderReadinessStatusDto.Ready)
+        {
+            var when = provider.LastVerifiedAt is { } at ? $" (last verified {at:yyyy-MM-dd HH:mm} UTC)" : string.Empty;
+            return (SetupPrerequisiteStatus.Satisfied,
+                $"{name} connection is verified by the host{when}. {scopeCaveat}", null);
+        }
+
         return (SetupPrerequisiteStatus.ConfiguredUnverified,
-            $"Market data source '{source}' is configured. Run a connection test to verify it; a successful login does not establish entitlement to every feed the provider offers.",
-            Remediate("Test the connection from Provider Connections and review which feeds it is entitled to.",
-                "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: false, ProviderDocumentation));
+            provider.VerificationState is ProviderVerificationStateDto.Stale
+                ? $"{name} was verified before, but that test is stale. Test the connection again. {scopeCaveat}"
+                : $"{name} has credentials, but the host has not verified a live connection. {scopeCaveat}",
+            remediation);
     }
 
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateBrokerageGateway(SetupAssistantEvidence evidence)
@@ -420,12 +497,17 @@ public static class SetupAssistantPlanner
             return (SetupPrerequisiteStatus.Unverified, "This host does not report its brokerage gateway configuration.", null);
         }
 
-        return evidence.Brokerage.Gateway.Equals("paper", StringComparison.OrdinalIgnoreCase)
-            ? (SetupPrerequisiteStatus.Satisfied, "The paper gateway is selected; orders are simulated and never sent to a broker.", null)
-            : (SetupPrerequisiteStatus.ConfiguredUnverified,
-                $"Brokerage gateway '{evidence.Brokerage.Gateway}' is configured. Verify the connection from Provider Connections; connectivity does not grant trading authority.",
-                Remediate("Verify the brokerage connection and its account scope.", "Open Provider Connections", "/settings/providers",
-                    ["Execution:Brokerage:Gateway"], requiresRestart: true, ProviderDocumentation));
+        if (evidence.Brokerage.Gateway.Equals("paper", StringComparison.OrdinalIgnoreCase))
+        {
+            return (SetupPrerequisiteStatus.Satisfied, "The paper gateway is selected; orders are simulated and never sent to a broker.", null);
+        }
+
+        return FromProviderEvidence(
+            evidence.BrokerageProvider,
+            $"Brokerage gateway '{evidence.Brokerage.Gateway}'",
+            Remediate("Verify the brokerage connection and its account scope.", "Open Provider Connections", "/settings/providers",
+                ["Execution:Brokerage:Gateway"], requiresRestart: true, ProviderDocumentation),
+            "A verified connection does not grant trading authority or widen account scope; live orders stay governed by promotion and approval.");
     }
 
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateLiveAuthority(SetupAssistantEvidence evidence)

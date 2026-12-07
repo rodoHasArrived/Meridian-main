@@ -23,6 +23,15 @@ public static class SetupAssistantEndpoints
             .Produces<SetupAssistantPlanDto>(200)
             .RequireAuthenticatedSessionOrScopedLocalOperatorRead();
 
+        // Read-only, but it opens database connections, so the browser calls it only when the
+        // operator asks for an assessment rather than on every page load.
+        app.MapGet(UiApiRoutes.SetupAssistantUpgradeReadiness, async (SetupUpgradeReadinessService service, CancellationToken ct) =>
+                Results.Ok(await service.AssessAsync(ct).ConfigureAwait(false)))
+            .WithTags("Setup assistant")
+            .WithName("GetSetupAssistantUpgradeReadiness")
+            .Produces<SetupUpgradeReadinessDto>(200)
+            .RequireAuthenticatedSessionOrScopedLocalOperatorRead();
+
         app.MapPost(UiApiRoutes.SetupAssistantRecheck, async (HttpContext context, SetupAssistantService service, CancellationToken ct) =>
                 Results.Ok(await service.RecheckAsync(CurrentUser(context), ct).ConfigureAwait(false)))
             .WithTags("Setup assistant")
