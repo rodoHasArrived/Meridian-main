@@ -581,6 +581,9 @@ public static partial class WorkstationServiceCollectionExtensions
             sp => Path.Combine(ResolveWorkstationDataDirectory(sp), "three-way-reconciliation"));
         services.TryAddSingleton(sp => new MarginCertificationStore(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<MarginControlCenterReadService>();
+        services.TryAddSingleton(sp => new Meridian.Risk.Scenarios.MarginStressRunStore(ResolveWorkstationDataDirectory(sp)));
+        services.TryAddSingleton<Meridian.Risk.Scenarios.IMarginStressBaselineSource, MarginControlStressBaselineSource>();
+        services.TryAddSingleton<Meridian.Risk.Scenarios.MarginStressScenarioService>();
         // Reconcile statement runs against Meridian's own retained account records (positions + cash +
         // journal-projected ledger transactions) instead of the fail-closed empty book. Replace (not
         // TryAdd) so this wins over the EmptyInternalReconciliationPopulationProvider that
