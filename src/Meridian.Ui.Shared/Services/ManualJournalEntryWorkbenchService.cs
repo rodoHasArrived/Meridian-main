@@ -1190,6 +1190,8 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             LedgerBookId: ledgerBookId)
         {
             Actor = RequireText(request.Actor, nameof(request.Actor)),
+            // Lets the store hold approver != preparer itself, not only this service.
+            PreparedBy = string.IsNullOrWhiteSpace(draft.PreparedBy) ? null : draft.PreparedBy.Trim(),
             IntercompanyFx = draft.IntercompanyFx,
             ThreeWayFeeCorrection = draft.ThreeWayFeeCorrection,
             Provenance = string.IsNullOrWhiteSpace(draft.DataProvenanceToken) ? Meridian.Contracts.Operations.DataProvenance.Real

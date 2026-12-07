@@ -26,6 +26,7 @@ namespace Meridian.Execution.Serialization;
 [JsonSerializable(typeof(PaperSessionFillRecord))]
 [JsonSerializable(typeof(PaperSessionFillAppliedRecord))]
 [JsonSerializable(typeof(PaperSessionSettlementRecord))]
+[JsonSerializable(typeof(PaperSessionSplitRecord))]
 [JsonSerializable(typeof(PaperSessionJournalBatch))]
 [JsonSerializable(typeof(PaperSessionJournalReceipt))]
 [JsonSerializable(typeof(OrderState))]

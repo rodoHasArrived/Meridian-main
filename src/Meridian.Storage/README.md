@@ -1743,6 +1743,11 @@ decimal places) before an append opens its transaction, so an entry that only ba
 in-memory tolerance is refused with a validation error naming the journal and the residual. Candidate
 journals, Asset Operations economic state, projection events, and balance snapshots are not accepted
 as alternate accounting facts.
+`LedgerChartEnforcement` then checks that every line posts to an account a chart vouches for (a
+bound `ChartAccount` or a `StandardChartOfAccounts` registration). `MERIDIAN_LEDGER_CHART_ENFORCEMENT`
+selects `Report` (default: log a warning), `Enforce` (refuse the append) or `Off`. The posting guard
+also refuses an approved adjustment whose `PostingCommand.PreparedBy` matches its approver
+(case-insensitive), so maker-checker holds at the store for writers that record a preparer.
 Retained journal aggregates are sealed at the posting transaction's deferred boundary. Parent and
 leg inserts share a transaction-scoped per-entry lock, and initial legs require a short-lived open
 marker owned by the parent transaction. A racing or later child therefore fails closed even from a

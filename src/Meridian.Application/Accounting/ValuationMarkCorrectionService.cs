@@ -169,7 +169,11 @@ public sealed class ValuationMarkCorrectionService
                 continue;
             }
 
-            if (!string.Equals(quote.EvidenceReference, mark.EvidenceReference, StringComparison.Ordinal))
+            // The cross-check verdict is appended to retained references; compare only the source record.
+            if (!string.Equals(
+                    CrossCheckedMarkPriceSource.SourceRecordReference(quote.EvidenceReference),
+                    CrossCheckedMarkPriceSource.SourceRecordReference(mark.EvidenceReference),
+                    StringComparison.Ordinal))
             {
                 findings.Add(Finding(draft, mark, ValuationMarkCorrectionKind.SourceChanged, quote,
                     "The price and observation date are unchanged, but the source record differs from the one retained at valuation."));

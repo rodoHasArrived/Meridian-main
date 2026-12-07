@@ -224,6 +224,45 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_CorporateActionLifecycleStates["CorporateActionLifecycleStates"] {
     }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto["CorporateActionLotPlanLineDto"] {
+        +Guid BookPositionId
+        +string FunctionalCurrency
+        +IReadOnlyList~string~ Issues
+        +decimal OpenFunctionalCostBasis
+        +decimal OpenQuantity
+        +string PredecessorLotId
+        +Guid PredecessorTaxLotRecordId
+        +long PredecessorVersion
+        +IReadOnlyList~CorporateActionLotPlanSuccessorDto~ Successors
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto["CorporateActionLotPlanProposalDto"] {
+        +string ActionType
+        +Guid CaseId
+        +Guid CorporateActionId
+        +DateOnly ExDate
+        +DateOnly HoldingsAsOf
+        +Guid LedgerBookId
+        +IReadOnlyList~CorporateActionLotPlanLineDto~ Lines
+        +decimal? Ratio
+        +IReadOnlyList~string~ ReviewNotes
+        +int SchemaVersion
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto["CorporateActionLotPlanProposalResultDto"] {
+        +Guid CaseId
+        +string Outcome
+        +CorporateActionLotPlanProposalDto? Plan
+        +string? PlanHashSha256
+        +string? Reason
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto["CorporateActionLotPlanSuccessorDto"] {
+        +decimal? BasisAllocationPercent
+        +decimal? FunctionalCostBasis
+        +string ProposedLotId
+        +decimal? Quantity
+        +string Role
+        +Guid SecurityId
+    }
     class Meridian_Contracts_SecurityMaster_CorporateActionNotFoundException["CorporateActionNotFoundException"] {
         +Guid ResourceId
         +string ResourceType
@@ -418,34 +457,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity["DataQualityRuleSeverity"] {
     }
-    class Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto["DataQualityRuleViolationDto"] {
-        +DataQualityRuleCategory Category
-        +DateTimeOffset DetectedAt
-        +string? FieldPath
-        +string Message
-        +string RuleId
-        +string RuleName
-        +Guid SecurityId
-        +DataQualityRuleSeverity Severity
-    }
-    class Meridian_Contracts_SecurityMaster_DataVendorDataType["DataVendorDataType"] {
-    }
-    class Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto["DataVendorEntitlementDto"] {
-        +string? AccountId
-        +decimal? AumThresholdUsd
-        +string? ClientId
-        +string? ContactEmail
-        +string? ContractReference
-        +DateTimeOffset CreatedAt
-        +string CreatedBy
-        +DataVendorDataType DataType
-        +int? DefaultMaxDaysStale
-        +DateTimeOffset EffectiveFrom
-        +DateTimeOffset? EffectiveTo
-        +Guid EntitlementId
-    }
-    class Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus["DataVendorEntitlementStatus"] {
-    }
     Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionProcessingCaseDto
     Meridian_Contracts_SecurityMaster_CorporateActionConflictDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictCandidateDto
     Meridian_Contracts_SecurityMaster_CorporateActionConflictMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictDto
@@ -471,6 +482,9 @@ classDiagram
     Meridian_Contracts_SecurityMaster_CorporateActionEvidenceMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionEvidenceDto
     Meridian_Contracts_SecurityMaster_CorporateActionEvidenceMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionProcessingCaseDto
     Meridian_Contracts_SecurityMaster_CorporateActionIdempotencyConflictException --> Meridian_Contracts_SecurityMaster_CorporateActionOperationException
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto
     Meridian_Contracts_SecurityMaster_CorporateActionNotFoundException --> Meridian_Contracts_SecurityMaster_CorporateActionOperationException
     Meridian_Contracts_SecurityMaster_CorporateActionPayloadFieldDescriptor --> Meridian_Contracts_SecurityMaster_CorporateActionPayloadValueType
     Meridian_Contracts_SecurityMaster_CorporateActionPayloadSchemaDescriptor --> Meridian_Contracts_SecurityMaster_CorporateActionPayloadFieldDescriptor
@@ -498,7 +512,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_CorporateActionTypeDescriptor --> Meridian_Contracts_SecurityMaster_CorporateActionLedgerPostingKind
     Meridian_Contracts_SecurityMaster_CorporateActionValidationException --> Meridian_Contracts_SecurityMaster_CorporateActionOperationException
     Meridian_Contracts_SecurityMaster_CorporateActionVersionConflictException --> Meridian_Contracts_SecurityMaster_CorporateActionOperationException
-    Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleCategory
-    Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity
-    Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
-    Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus

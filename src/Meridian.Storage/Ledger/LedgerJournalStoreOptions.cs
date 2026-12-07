@@ -31,4 +31,10 @@ public sealed class LedgerJournalStoreOptions
     /// caller. The store compares it while holding the same transaction/row lock as the append.
     /// </summary>
     public bool RequireExpectedVersion { get; set; }
+
+    /// <summary>
+    /// Chart-of-accounts check on every append. Report (the default) logs lines no chart vouches
+    /// for and accepts the journal; Enforce refuses it. Set from MERIDIAN_LEDGER_CHART_ENFORCEMENT.
+    /// </summary>
+    public LedgerChartEnforcementMode ChartEnforcement { get; set; } = LedgerChartEnforcementMode.Report;
 }

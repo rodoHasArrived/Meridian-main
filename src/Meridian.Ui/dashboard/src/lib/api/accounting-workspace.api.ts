@@ -1,6 +1,6 @@
 // Accounting workspace, manual journal, valuation, production readiness, accounting-system export,
 // ledger close, and accounting configuration endpoints. Re-exported through @/lib/api.
-import type { AccountingMigrationRunArtifactList, AccountingMigrationRunKind, AccountingMigrationRunWorkerPlanList, AccountingProductionCertificationProfile, AccountingProductionCertificationProfileUpsertRequest, AccountingProductionReadiness, AccountingProductionReadinessRequest, AccountingTenantAdministrationProfile, AccountingTenantAdministrationProfileUpsertRequest, AccountingSystemExportPackageRequest, AccountingSystemImportDetail, AccountingSystemImportRequest, AccountingSystemMappingProfileUpsertRequest, AccountingSystemProvider, AccountingSystemReconciliationSummary, AccountingReportPackageBundle, AccountingReportPackageRequest, CertifyAccountingReportPackageRequest, CertifyAccountingSystemExportPackageRequest, ReportExportArtifactManifest, ClosePeriodPlan, ClosePeriodLockResult, CreateLateAdjustmentRequest, LockClosePeriodRequest, ReviewCloseEvidenceRequest, ReviewLateAdjustmentRequest, UpsertClosePeriodPlanConfigurationRequest, ExternalGlExportPackage, ExternalGlExportPackageManifest, ExternalGlMappingProfile, DailyValuationBatchLifecycleRequest, DailyValuationBatchLifecycleResult, DailyValuationScheduleWorkItem, DailyValuationScheduledBatchResult, FinancialRecordExplorerDto, FinancialRecordExplorerId, FinancialRecordExplorerSavedViewDto, FinancialRecordExplorerSavedViewSaveRequestDto, FinancialRecordExplorerSelectedRecordDto, AccountingWorkspaceResponse, SignOffCloseTaskRequest, AttachManualJournalEntryEvidenceRequest, JournalEntryLifecycleActionRequest, JournalEntryLifecycleActionResult, ManualJournalEntryDraft, ManualJournalEntryWorkbench, CapitalAccountWorkbench, PrivateCapitalActivityProjection, PrivateCapitalCapitalAccountSubledger, PrivateCapitalFundEventCommandCenter, PrivateCapitalFundEventLedgerRecord, PrivateCapitalReportOutput, SaveManualJournalEntryDraftRequest, SubmitManualJournalEntryApprovalRequest, ValidateManualJournalEntryDraftRequest } from "@/types";
+import type { AccountingMigrationRunArtifactList, AccountingMigrationRunKind, AccountingMigrationRunWorkerPlanList, AccountingProductionCertificationProfile, AccountingProductionCertificationProfileUpsertRequest, AccountingProductionReadiness, AccountingProductionReadinessRequest, AccountingTenantAdministrationProfile, AccountingTenantAdministrationProfileUpsertRequest, AccountingSystemExportPackageRequest, AccountingSystemImportDetail, AccountingSystemImportRequest, AccountingSystemMappingProfileUpsertRequest, AccountingSystemProvider, AccountingSystemReconciliationSummary, AccountingReportPackageBundle, AccountingReportPackageRequest, CertifyAccountingReportPackageRequest, CertifyAccountingSystemExportPackageRequest, ReportExportArtifactManifest, ClosePeriodPlan, ClosePeriodLockResult, ClosePeriodReopenResult, CreateLateAdjustmentRequest, LockClosePeriodRequest, ManualJournalEntryStatus, PeriodAdjustmentIntakeResult, PeriodEndMarkReversalSchedule, PreparePeriodAdjustmentRequest, ReopenClosePeriodRequest, ReviewCloseEvidenceRequest, ReviewLateAdjustmentRequest, UpsertClosePeriodPlanConfigurationRequest, ExternalGlExportPackage, ExternalGlExportPackageManifest, ExternalGlMappingProfile, DailyValuationBatchLifecycleRequest, DailyValuationBatchLifecycleResult, DailyValuationScheduleWorkItem, DailyValuationScheduledBatchResult, FinancialRecordExplorerDto, FinancialRecordExplorerId, FinancialRecordExplorerSavedViewDto, FinancialRecordExplorerSavedViewSaveRequestDto, FinancialRecordExplorerSelectedRecordDto, AccountingWorkspaceResponse, SignOffCloseTaskRequest, AttachManualJournalEntryEvidenceRequest, JournalEntryLifecycleActionRequest, JournalEntryLifecycleActionResult, ManualJournalEntryDraft, ManualJournalEntryWorkbench, CapitalAccountWorkbench, PrivateCapitalActivityProjection, PrivateCapitalCapitalAccountSubledger, PrivateCapitalFundEventCommandCenter, PrivateCapitalFundEventLedgerRecord, PrivateCapitalReportOutput, SaveManualJournalEntryDraftRequest, SubmitManualJournalEntryApprovalRequest, ValidateManualJournalEntryDraftRequest } from "@/types";
 import { ACCOUNTING_SYSTEM_API_ENDPOINTS, WORKSTATION_API_ENDPOINTS, workstationFinancialRecordExplorerEndpoint, type ExplorerFilterSelection, workstationFinancialRecordExplorerRecordEndpoint, workstationFinancialRecordExplorerSavedViewsEndpoint } from "@/lib/workstation-endpoints";
 import { getJson, postJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
@@ -569,6 +569,86 @@ export function lockLedgerCloseManagementPeriod(
   options: ApiRequestOptions = {}
 ) {
   return postJson<ClosePeriodLockResult>(WORKSTATION_API_ENDPOINTS.closeManagementPeriodLock, request, options);
+}
+
+export async function reopenLedgerCloseManagementPeriod(
+  request: ReopenClosePeriodRequest,
+  options: ApiRequestOptions = {}
+): Promise<ClosePeriodReopenResult> {
+  const result = await postJson<ClosePeriodReopenResult>(WORKSTATION_API_ENDPOINTS.closeManagementPeriodReopen, request, options);
+  return { ...result, issues: result?.issues ?? [] };
+}
+
+// The period-adjustment handlers serialize through a source-generated context without a naming
+// policy, so their responses arrive PascalCase. Read either casing so a later switch to camelCase
+// on the server does not break the panel.
+type WireRecord = Record<string, unknown>;
+function wireField(record: unknown, name: string): unknown {
+  if (!record || typeof record !== "object") return undefined;
+  const source = record as WireRecord;
+  return source[name] ?? source[name.charAt(0).toUpperCase() + name.slice(1)];
+}
+function wireText(record: unknown, name: string): string | null {
+  const value = wireField(record, name);
+  return typeof value === "string" ? value : typeof value === "number" ? String(value) : null;
+}
+function wireList(record: unknown, name: string): unknown[] {
+  const value = wireField(record, name);
+  return Array.isArray(value) ? value : [];
+}
+
+export function normalizePeriodAdjustmentIntakeResult(raw: unknown): PeriodAdjustmentIntakeResult {
+  return {
+    created: wireList(raw, "created").map((draft) => ({
+      journalEntryId: wireText(draft, "journalEntryId") ?? "",
+      status: (wireText(draft, "status") ?? "Draft") as ManualJournalEntryStatus,
+      accountingDate: wireText(draft, "accountingDate") ?? "",
+      periodId: wireText(draft, "periodId"),
+      currency: wireText(draft, "currency"),
+      memo: wireText(draft, "memo")
+    })),
+    skipped: wireList(raw, "skipped").map((skip) => ({
+      journalEntryId: wireText(skip, "journalEntryId") ?? "",
+      idempotencyKey: wireText(skip, "idempotencyKey") ?? "",
+      reason: wireText(skip, "reason") ?? "",
+      disposition: (wireField(skip, "disposition") as number | string | null | undefined) ?? null,
+      existingStatus: wireText(skip, "existingStatus") as ManualJournalEntryStatus | null
+    }))
+  };
+}
+
+export function normalizePeriodEndMarkReversalSchedule(raw: unknown): PeriodEndMarkReversalSchedule {
+  return {
+    scheduleId: wireText(raw, "scheduleId") ?? "",
+    kind: wireText(raw, "kind"),
+    periodId: wireText(raw, "periodId") ?? "",
+    dueDate: wireText(raw, "dueDate") ?? "",
+    state: wireText(raw, "state"),
+    scheduledForUtc: wireText(raw, "scheduledForUtc"),
+    lastSummary: wireText(raw, "lastSummary"),
+    blockers: wireList(raw, "blockers").filter((item): item is string => typeof item === "string"),
+    journalEntryIds: wireList(raw, "journalEntryIds").filter((item): item is string => typeof item === "string")
+  };
+}
+
+export async function preparePeriodAdjustment(
+  request: PreparePeriodAdjustmentRequest,
+  options: ApiRequestOptions = {}
+): Promise<PeriodAdjustmentIntakeResult> {
+  const raw = await postJson<unknown>(WORKSTATION_API_ENDPOINTS.periodAdjustmentPrepare, { ...request, reversePeriodEndMark: false }, options);
+  return normalizePeriodAdjustmentIntakeResult(raw);
+}
+
+export async function schedulePeriodEndMarkReversal(
+  request: PreparePeriodAdjustmentRequest,
+  options: ApiRequestOptions = {}
+): Promise<PeriodEndMarkReversalSchedule> {
+  const raw = await postJson<unknown>(
+    WORKSTATION_API_ENDPOINTS.periodAdjustmentScheduleMarkReversal,
+    { ...request, reversePeriodEndMark: true },
+    options
+  );
+  return normalizePeriodEndMarkReversalSchedule(raw);
 }
 
 export function buildLedgerAccountingReportPackage(

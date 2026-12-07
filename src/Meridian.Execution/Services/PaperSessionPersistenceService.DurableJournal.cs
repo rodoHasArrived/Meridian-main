@@ -12,7 +12,8 @@ public sealed partial class PaperSessionPersistenceService
 
     private static (PaperTradingPortfolio Portfolio, PaperSessionJournalProjection Journal) ProjectDurableSession(
         PaperSession session, IReadOnlyList<PaperSessionFillRecord> fills,
-        IReadOnlyList<PaperSessionSettlementRecord> settlements, IReadOnlyList<PaperFinancingCharge> charges)
+        IReadOnlyList<PaperSessionSettlementRecord> settlements, IReadOnlyList<PaperFinancingCharge> charges,
+        IReadOnlyList<PaperSessionSplitRecord>? splits = null)
     {
         var journal = new PaperSessionJournalProjection(session.SessionId,
             session.FinancialAccountId ?? PaperTradingPortfolio.DefaultAccountId,
@@ -23,7 +24,7 @@ public sealed partial class PaperSessionPersistenceService
         journal.CaptureOpening(session.InitialCash, session.CreatedAt);
         ReplayInto(portfolio, fills.Select(static fill => fill.Fill).ToArray(), settlements,
             fills.ToDictionary(static fill => fill.FillId, static fill => (fill.AccountingEvidenceVersion, fill.FinancialAccountId)),
-            charges, journal);
+            charges, journal, splits);
         return (portfolio, journal);
     }
 
@@ -58,7 +59,8 @@ public sealed partial class PaperSessionPersistenceService
         var retained = ReadReceipts(session.SessionId,
             await _store.LoadJournalBatchesAsync(session.SessionId, ct).ConfigureAwait(false));
         var charges = retained.Values.Select(static receipt => receipt.Batch.Financing).OfType<PaperFinancingCharge>().ToArray();
-        var (portfolio, journal) = ProjectDurableSession(session, fills, settlements, charges);
+        var splits = await LoadValidatedSplitsAsync(session.SessionId, ct).ConfigureAwait(false);
+        var (portfolio, journal) = ProjectDurableSession(session, fills, settlements, charges, splits);
 
         // Check every retained entry against its accepted source before repairing a missing batch.
         // Opening capital and acknowledged fills cannot be missing: those sources were published
@@ -87,6 +89,7 @@ public sealed partial class PaperSessionPersistenceService
             AddPublishedDurableFill(session, fill);
         session.SettlementHistory.AddRange(settlements);
         session.FinancingHistory.AddRange(charges);
+        session.SplitHistory.AddRange(splits);
         var orders = await _store.LoadOrderHistoryAsync(session.SessionId, ct).ConfigureAwait(false);
         session.OrderHistory.AddRange(orders.Select(CloneOrderState));
         return session;
@@ -152,7 +155,7 @@ public sealed partial class PaperSessionPersistenceService
             throw new InvalidDataException($"Paper-session fill '{fill.FillId:D}' has a conflicting durable claim.");
 
         var (portfolio, journal) = ProjectDurableSession(session, [.. session.DurableFills, fill],
-            session.SettlementHistory, session.FinancingHistory);
+            session.SettlementHistory, session.FinancingHistory, session.SplitHistory);
         var batch = journal.Batches.Single(candidate => candidate.Purpose == PaperSessionJournalPurpose.Fill && candidate.SourceId == sourceId);
         ValidateReceipts(journal.Batches, session.DurableReceipts);
         var receipt = await AppendVerifiedBatchAsync(batch, CancellationToken.None).ConfigureAwait(false);
@@ -169,7 +172,7 @@ public sealed partial class PaperSessionPersistenceService
         if (settlement.AccountId != PaperTradingPortfolio.DefaultAccountId)
             throw new InvalidDataException("The settlement belongs to a different portfolio account.");
         var (portfolio, journal) = ProjectDurableSession(session, session.DurableFills,
-            [.. session.SettlementHistory, settlement], session.FinancingHistory);
+            [.. session.SettlementHistory, settlement], session.FinancingHistory, session.SplitHistory);
         var batch = journal.Batches.Single(candidate => candidate.Purpose == PaperSessionJournalPurpose.Settlement
             && candidate.SourceId == settlement.Key);
         EnsureDurableEffectCanProceed(session, batch.BatchId);
@@ -191,10 +194,39 @@ public sealed partial class PaperSessionPersistenceService
         return true;
     }
 
+    private async Task<bool> RecordDurableSplitAsync(PaperSession session, PaperSessionSplitRecord split, CancellationToken ct)
+    {
+        // Posted journal effects never change. A fill of this symbol stamped on or after the ex-date
+        // was posted at the pre-split quantity, so applying the split behind it would rewrite it.
+        if (session.DurableFills.Any(fill => fill.Fill.Timestamp >= split.EffectiveAt
+                && string.Equals(fill.Fill.Symbol, split.Symbol, StringComparison.OrdinalIgnoreCase)))
+            throw new NotSupportedException(
+                $"Split '{split.Key}' arrived after {split.Symbol} fills on or after its ex-date were posted; adjust this session manually.");
+
+        var (portfolio, journal) = ProjectDurableSession(session, session.DurableFills,
+            session.SettlementHistory, session.FinancingHistory, [.. session.SplitHistory, split]);
+        EnsureDurableEffectCanProceed(session);
+        ValidateReceipts(journal.Batches, session.DurableReceipts);
+        if (journal.Batches.Count != session.DurableReceipts.Count)
+            throw new InvalidDataException("A stock split must not create or remove journal effects.");
+
+        ct.ThrowIfCancellationRequested();
+        var status = await _store!.TryAppendSplitAsync(session.SessionId, split, CancellationToken.None).ConfigureAwait(false);
+        if (status == PaperSessionSettlementAppendStatus.Conflict)
+            throw new InvalidDataException($"Split '{split.Key}' is already recorded with a different ratio.");
+        lock (session.SyncRoot)
+        {
+            session.SplitHistory.Add(split);
+            session.Portfolio = portfolio;
+            session.DurableLedger = journal.Ledger;
+        }
+        return true;
+    }
+
     private async Task<bool> RecordDurableFinancingAsync(PaperSession session, PaperFinancingCharge charge, CancellationToken ct)
     {
         var (portfolio, journal) = ProjectDurableSession(session, session.DurableFills,
-            session.SettlementHistory, [.. session.FinancingHistory, charge]);
+            session.SettlementHistory, [.. session.FinancingHistory, charge], session.SplitHistory);
         var batch = journal.Batches.Single(candidate => candidate.Purpose == PaperSessionJournalPurpose.Financing
             && candidate.SourceId == charge.SourceEventId.ToString("D"));
         EnsureDurableEffectCanProceed(session, batch.BatchId);
@@ -237,7 +269,7 @@ public sealed partial class PaperSessionPersistenceService
 
     private async Task<(PaperTradingPortfolio Portfolio, PaperSessionJournalProjection Journal,
         IReadOnlyList<PaperSessionFillRecord> Fills, IReadOnlyList<PaperSessionSettlementRecord> Settlements,
-        IReadOnlyList<PaperFinancingCharge> Charges)> ReadVerifiedDurableProjectionAsync(PaperSession session, CancellationToken ct)
+        IReadOnlyList<PaperFinancingCharge> Charges, IReadOnlyList<PaperSessionSplitRecord> Splits)> ReadVerifiedDurableProjectionAsync(PaperSession session, CancellationToken ct)
     {
         EnsureDurableEffectCanProceed(session);
         var fills = await _store!.LoadFillRecordsAsync(session.SessionId, ct).ConfigureAwait(false);
@@ -252,11 +284,12 @@ public sealed partial class PaperSessionPersistenceService
         if (session.DurableReceipts.Keys.Any(id => !retained.ContainsKey(id)))
             throw new InvalidDataException("A published paper-session journal receipt is missing.");
         var charges = retained.Values.Select(static receipt => receipt.Batch.Financing).OfType<PaperFinancingCharge>().ToArray();
-        var (portfolio, journal) = ProjectDurableSession(session, fills, settlements, charges);
+        var splits = await LoadValidatedSplitsAsync(session.SessionId, ct).ConfigureAwait(false);
+        var (portfolio, journal) = ProjectDurableSession(session, fills, settlements, charges, splits);
         ValidateReceipts(journal.Batches, retained);
         if (journal.Batches.Count != retained.Count)
             throw new InvalidDataException("The selected paper session's journal is incomplete.");
-        return (portfolio, journal, fills, settlements, charges);
+        return (portfolio, journal, fills, settlements, charges, splits);
     }
 
     /// <summary>Compares the independently replayed portfolio to the verified journal at a single cutoff.</summary>
@@ -281,7 +314,8 @@ public sealed partial class PaperSessionPersistenceService
             var (portfolio, cutoffJournal) = ProjectDurableSession(session,
                 verified.Fills.Where(fill => fill.Fill.Timestamp <= cutoff).ToArray(),
                 verified.Settlements.Where(settlement => settlement.SettledAt <= cutoff).ToArray(),
-                verified.Charges.Where(charge => charge.OccurredAt <= cutoff).ToArray());
+                verified.Charges.Where(charge => charge.OccurredAt <= cutoff).ToArray(),
+                verified.Splits.Where(split => split.EffectiveAt <= cutoff).ToArray());
             var journalCash = verified.Journal.Ledger.GetBalanceAsOf(LedgerAccounts.Cash, cutoff);
             var breaks = portfolio.CheckLedgerIntegrity().ToList();
             if (journalCash != portfolio.Cash)
