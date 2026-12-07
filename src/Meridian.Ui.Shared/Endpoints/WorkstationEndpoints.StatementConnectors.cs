@@ -572,6 +572,12 @@ public static partial class WorkstationEndpoints
                     "Statement fetch schedule requires an exact ledger period start and end.");
             }
 
+            // A schedule naming an unknown tolerance profile would fail on every run; refuse it when saved.
+            if (await DescribeUnknownToleranceProfileAsync(context, request.ToleranceProfileId).ConfigureAwait(false) is { } toleranceProblem)
+            {
+                return MissingDataUploadPayload("toleranceProfileId", toleranceProblem);
+            }
+
             var sourceKind = string.IsNullOrWhiteSpace(request.SourceKind)
                 ? "broker"
                 : request.SourceKind.Trim();
@@ -881,6 +887,33 @@ public static partial class WorkstationEndpoints
             dto.LastAcceptedFingerprint,
             IsBuiltIn: false,
             dto.Notes);
+
+    /// <summary>
+    /// Why a schedule's tolerance profile cannot be used, or null when it resolves (or when this host has
+    /// no profile catalog to check against). A blank id means the default profile.
+    /// </summary>
+    private static async Task<string?> DescribeUnknownToleranceProfileAsync(HttpContext context, string? toleranceProfileId)
+    {
+        var provider = context.RequestServices.GetService<Meridian.FinancialOperations.Reconciliation.IStatementToleranceProfileProvider>();
+        if (provider is null || string.IsNullOrWhiteSpace(toleranceProfileId))
+        {
+            return null;
+        }
+
+        try
+        {
+            await provider.GetProfileAsync(toleranceProfileId.Trim(), context.RequestAborted).ConfigureAwait(false);
+            return null;
+        }
+        catch (KeyNotFoundException)
+        {
+            return $"Tolerance profile '{toleranceProfileId.Trim()}' does not exist. Choose an existing profile or create it under Settings → Operations first.";
+        }
+        catch (Meridian.FinancialOperations.Reconciliation.StatementToleranceProfileException ex)
+        {
+            return ex.Message;
+        }
+    }
 
     private static StatementFetchScheduleDto ToScheduleDto(StatementFetchSchedule schedule)
         => new(

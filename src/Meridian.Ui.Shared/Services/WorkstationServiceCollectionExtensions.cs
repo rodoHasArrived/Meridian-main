@@ -642,14 +642,14 @@ public static partial class WorkstationServiceCollectionExtensions
             FileReconciliationFxRateProvider.Load(
                 sp.GetRequiredService<StorageOptions>().RootPath,
                 sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(FileReconciliationFxRateProvider).FullName!))));
-        // Resolve the run's selected tolerance profile from the operator-maintained profile table
-        // (reconciliation/tolerance-profiles.json) instead of only the built-in default, so a run
-        // configured with a registered non-default profile is matched with that profile's thresholds; an
-        // unknown id fails closed at the workflow rather than silently applying the default.
+        // Resolve the run's selected tolerance profile from the governed, versioned profile store
+        // (reconciliation/tolerance-profile-store.json, seeded once from the older hand-edited
+        // tolerance-profiles.json), so a run configured with a registered non-default profile is matched
+        // with that profile's current version and a saved revision applies without a restart; an unknown
+        // id fails closed at the workflow rather than silently applying the default.
+        services.TryAddSingleton(sp => new StatementToleranceProfileStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(sp =>
-            FileStatementToleranceProfileProvider.Load(
-                sp.GetRequiredService<StorageOptions>().RootPath,
-                sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(FileStatementToleranceProfileProvider).FullName!))));
+            sp.GetRequiredService<StatementToleranceProfileStore>()));
         services.TryAddSingleton<FundAccountCloseReadinessService>();
 
         services.TryAddSingleton<ICashSyncOrchestrationService, CashSyncOrchestrationService>();
