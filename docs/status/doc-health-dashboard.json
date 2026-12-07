@@ -1,11 +1,11 @@
 {
-  "total_files": 1079,
+  "total_files": 1083,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:e14fa67b8d3fae30d2c2542a88c967cd48c392c6489fab009d9536186672e917",
+  "signal_digest": "sha256:b8b32e8bfcc6ddf6731a51f541b2e63aedd552311f07c5a0dc9e73f422c1a5a5",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2090,6 +2090,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/local-integration-gate.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/mockups/web-ui/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3742,6 +3749,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/setup-assistant.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/shadow-mode-onboarding.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4239,6 +4253,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/holdings-snapshot-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/interactive-brokers-api-compatibility.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4310,6 +4331,13 @@
     },
     {
       "path": "docs/reference/reconciliation-break-taxonomy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/statement-transaction-lineage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

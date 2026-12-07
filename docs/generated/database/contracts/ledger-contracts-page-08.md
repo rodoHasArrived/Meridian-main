@@ -2,11 +2,144 @@
 
 # `ledger-contracts` data objects - page 8 of 8
 
-Objects 561-604 of 604. References crossing pages remain available in the dependency manifest.
+Objects 561-617 of 617. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalFundEventCommandCenterSupportPackageDto["PrivateCapitalFundEventCommandCenterSupportPackageDto"] {
+        +int EvidenceLinkCount
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Label
+        +string PackageId
+        +IReadOnlyList~string~ RequiredActions
+        +string? Route
+        +string Status
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalFundEventDto["PrivateCapitalFundEventDto"] {
+        +string? ApprovalId
+        +string CapitalAccountId
+        +string Currency
+        +DateOnly EffectiveDate
+        +ManualJournalEntryTypeDto EntryType
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundEventId
+        +string FundEventType
+        +decimal GrossAmount
+        +string? InvestorId
+        +bool IsPosted
+        +Guid JournalEntryId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerReadinessDto["PrivateCapitalFundEventLedgerReadinessDto"] {
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto["PrivateCapitalFundEventLedgerRecordDto"] {
+        +string ActivityRoute
+        +string? ApprovalId
+        +string? ApprovalRoute
+        +ManualJournalEntryStatusDto ApprovalState
+        +decimal CapitalAccountEndingNetActivity
+        +string CapitalAccountId
+        +decimal CapitalAccountOpeningNetActivity
+        +IReadOnlyList~PrivateCapitalCapitalAccountSubledgerEntryDto~ CapitalAccountSubledgerEntries
+        +int CapitalAccountSubledgerEntryCount
+        +string Currency
+        +DateOnly EffectiveDate
+        +IReadOnlyList~PrivateCapitalEvidenceCategoryDto~ EvidenceCategories
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalLedgerImpactDto["PrivateCapitalLedgerImpactDto"] {
+        +ManualJournalEntryStatusDto ApprovalState
+        +string CapitalAccountId
+        +string Currency
+        +DateOnly EffectiveDate
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundEventId
+        +string FundEventType
+        +decimal Imbalance
+        +string? InvestorId
+        +bool IsBalanced
+        +bool IsPostingReady
+        +Guid JournalEntryId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalLedgerLineImpactDto["PrivateCapitalLedgerLineImpactDto"] {
+        +string AccountPath
+        +decimal Amount
+        +string Currency
+        +string? EntityId
+        +string? EvidenceLink
+        +string LineId
+        +string? SecurityDisplayName
+        +Guid? SecurityId
+        +AccountingTemplateLineSideDto Side
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalNoticeSummaryDto["PrivateCapitalNoticeSummaryDto"] {
+        +string CallId
+        +string CommitmentId
+        +string DeliveryState
+        +string GovernanceState
+        +string InvestorId
+        +string? PackageId
+        +string Route
+        +string RunId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto["PrivateCapitalPaymentIntentEvidenceDto"] {
+        +decimal Amount
+        +int CashEvidenceLinkCount
+        +IReadOnlyList~string~ CashEvidenceLinks
+        +string Currency
+        +PaymentIntentCashDirectionDto Direction
+        +DateOnly EffectiveDate
+        +string? EvidenceRoute
+        +bool IsReady
+        +string? PaymentIntentId
+        +IReadOnlyList~string~ RequiredEvidence
+        +string? SettlementReference
+        +PrivateCapitalPaymentIntentEvidenceStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceStatusDto["PrivateCapitalPaymentIntentEvidenceStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto["PrivateCapitalPerformanceDto"] {
+        +DateOnly? AsOf
+        +string? CapitalAccountId
+        +string Currency
+        +decimal Distributed
+        +decimal? Dpi
+        +IReadOnlyList~PrivateCapitalPerformanceExclusionDto~ ExcludedEntries
+        +IReadOnlyList~PrivateCapitalPerformanceFlowDto~ Flows
+        +DateOnly? InceptionDate
+        +string? InvestorId
+        +PerformanceReturnFigureDto? NetReturn
+        +decimal PaidIn
+        +IReadOnlyList~string~ Reasons
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto["PrivateCapitalPerformanceExclusionDto"] {
+        +DateOnly EffectiveDate
+        +string FundEventType
+        +decimal GrossAmount
+        +string Reason
+        +string SubledgerEntryId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto["PrivateCapitalPerformanceFlowDto"] {
+        +decimal Amount
+        +string CapitalAccountId
+        +DateOnly Date
+        +string FundEventType
+        +bool IsPosted
+        +string Kind
+        +string SubledgerEntryId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto["PrivateCapitalPostingAuthorityDto"] {
+        +decimal Amount
+        +string? BankLineId
+        +string? BankTransactionHash
+        +string CallId
+        +string CommitmentId
+        +int CommitmentRevision
+        +DateOnly EffectiveDate
+        +string? FundingReceiptId
+        +string Kind
+        +string PlanHash
+        +PrivateCapitalScopeDto Scope
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto["PrivateCapitalPostingReceiptDto"] {
         +decimal Amount
         +string? BankLineId
@@ -442,11 +575,22 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalFundEventDto
+    Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerReadinessDto
+    Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalLedgerImpactDto
+    Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto
+    Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalReportOutputDto
+    Meridian_Contracts_Ledger_PrivateCapitalLedgerImpactDto --> Meridian_Contracts_Ledger_PrivateCapitalLedgerLineImpactDto
+    Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceStatusDto
+    Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto
+    Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto
+    Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterHoldingDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterMovementDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceMovementDto
+    Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalNoticeSummaryDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto

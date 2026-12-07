@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 3 of 8
 
-Objects 161-240 of 604. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 617. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -177,14 +177,14 @@ classDiagram
         +int AuditDrillThroughCount
         +IReadOnlyList~CapitalAccountWorkbenchAuditDrillThroughDto~ AuditDrillThroughs
         +string? CapitalAccountId
+        +DateOnly? CertifiedCapitalAsOf
         +string? CertifiedCapitalRunId
         +string Currency
         +int FundEventCount
+        +IReadOnlyList~PrivateCapitalPerformanceDto~ FundPerformance
         +string FundProfileId
         +int InvestorAccountCount
         +IReadOnlyList~CapitalAccountWorkbenchInvestorAccountDto~ InvestorAccounts
-        +string? InvestorId
-        +Guid? LedgerBookId
     }
     class Meridian_Contracts_Ledger_CapitalAccountWorkbenchInvestorAccountDto["CapitalAccountWorkbenchInvestorAccountDto"] {
         +string AccountKey
