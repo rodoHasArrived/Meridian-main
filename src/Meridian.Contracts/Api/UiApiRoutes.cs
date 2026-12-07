@@ -149,7 +149,9 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionCredentialMigrate = "/api/provider-routing/connections/{connectionId}/credentials/migrate";
     public const string ProviderRoutingConnectionCredentialRollback = "/api/provider-routing/connections/{connectionId}/credentials/rollback";
     public const string ProviderRoutingConnectionCredentialFinalize = "/api/provider-routing/connections/{connectionId}/credentials/finalize";
+    public const string ProviderRoutingConnectionCapabilities = "/api/provider-routing/connection-capabilities";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
+    public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -1107,6 +1109,9 @@ public static class UiApiRoutes
     public const string LedgerPrivateCapitalReportOutput = "/api/ledger/private-capital/report-output";
     public const string LedgerPrivateCapitalCapitalAccountWorkbench = "/api/ledger/private-capital/capital-account-workbench";
     public const string LedgerPrivateCapitalUnitRegisterPreview = "/api/ledger/private-capital/unit-register/preview";
+    public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
+    public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
+    public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
     public const string LedgerManualJournalEntryDrafts = "/api/ledger/journal-entry-workbench/drafts";
     public const string LedgerManualJournalEntryValidate = "/api/ledger/journal-entry-workbench/validate";
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";

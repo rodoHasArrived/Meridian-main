@@ -8,6 +8,7 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Meridian.Infrastructure.Http;
+using Meridian.Infrastructure.Resilience;
 using Meridian.Infrastructure.Utilities;
 using Serilog;
 
@@ -93,6 +94,11 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
             using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
+        }
         catch
         {
             return false;
@@ -117,6 +123,7 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
     {
         ThrowIfDisposed();
         ValidateSymbol(symbol);
+        ct.ThrowIfCancellationRequested();
 
         var normalizedSymbol = NormalizeSymbol(symbol);
         var url = BuildRequestUrl(normalizedSymbol, from, to);
@@ -126,6 +133,7 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
         try
         {
             var json = await ExecuteGetAndReadAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             if (json is null)
             {
                 Log.Warning("Nasdaq Data Link: Symbol {Symbol} not found", symbol);
@@ -133,13 +141,12 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
             }
             var result = DeserializeResponse<QuandlDatasetResponse>(json, symbol);
 
-            if (result?.Dataset?.Data is null)
-            {
-                Log.Warning("No data returned from Nasdaq Data Link for {Symbol}", symbol);
-                return Array.Empty<AdjustedHistoricalBar>();
-            }
+            var dataset = result?.Dataset;
+            if (dataset?.Data is null)
+                throw InvalidDataset(symbol, "missing dataset or observations");
 
-            var bars = ParseDatasetResponse(result.Dataset, symbol, from, to);
+            var bars = ParseDatasetResponse(dataset, symbol, normalizedSymbol, from, to, ct);
+            ct.ThrowIfCancellationRequested();
 
             Log.Information("Fetched {Count} bars for {Symbol} from Nasdaq Data Link", bars.Count, symbol);
             return bars.OrderBy(b => b.SessionDate).ToList();
@@ -189,125 +196,153 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
         return url.Substring(0, valueStart) + "REDACTED" + url.Substring(valueEnd);
     }
 
-    private List<AdjustedHistoricalBar> ParseDatasetResponse(QuandlDataset dataset, string symbol, DateOnly? from, DateOnly? to)
+    protected override Task<HttpHandleResult> HandleHttpResponseAsync(
+        HttpResponseMessage response, string symbol, string dataType, CancellationToken ct)
     {
-        var columns = dataset.ColumnNames ?? Array.Empty<string>();
-        var columnIndex = BuildColumnIndex(columns);
-        var bars = new List<AdjustedHistoricalBar>();
+        if (CorporateActionFetchResult.IsPartialResponse(response))
+            throw InvalidDataset(symbol, "incomplete HTTP response");
+        return base.HandleHttpResponseAsync(response, symbol, dataType, ct);
+    }
 
+    private List<AdjustedHistoricalBar> ParseDatasetResponse(
+        QuandlDataset dataset, string symbol, string providerSymbol,
+        DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        // A valid JSON envelope is not sufficient: Nasdaq's dataset identity
+        // must agree with the requested database and provider-specific symbol.
+        if (!string.Equals(dataset.DatabaseCode, _database, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(dataset.DatasetCode, providerSymbol, StringComparison.OrdinalIgnoreCase))
+            throw InvalidDataset(symbol, "dataset identity does not match the request");
+        if (!string.Equals(dataset.Frequency, "daily", StringComparison.OrdinalIgnoreCase))
+            throw InvalidDataset(symbol, "missing or unsupported dataset frequency");
+
+        var names = dataset.ColumnNames ?? [];
+        var columns = BuildColumnIndex(names, symbol);
+        string[] rawPrices = ["Open", "High", "Low", "Close"];
+        string[] adjustedPrices = ["Adj. Open", "Adj. High", "Adj. Low", "Adj. Close"];
+        if (!columns.ContainsKey("Date")
+            || (!rawPrices.All(columns.ContainsKey) && !adjustedPrices.All(columns.ContainsKey)))
+            throw InvalidDataset(symbol, "missing required daily price columns");
+
+        var bars = new List<AdjustedHistoricalBar>();
+        var sessions = new HashSet<DateOnly>();
         foreach (var row in dataset.Data!)
         {
-            var bar = ParseRow(row, columnIndex, symbol);
-            if (bar is not null)
-            {
-                // Apply date filter
-                if (from.HasValue && bar.SessionDate < from.Value)
-                    continue;
-                if (to.HasValue && bar.SessionDate > to.Value)
-                    continue;
+            ct.ThrowIfCancellationRequested();
+            if (row is null || row.Length != names.Length)
+                throw InvalidDataset(symbol, "observation does not match the declared columns");
+            if (!TryGetValue(row, columns, "Date", out var dateText)
+                || !ProviderDateParsing.TryParseProviderDate(dateText, out var date))
+                throw InvalidDataset(symbol, "invalid daily session date");
 
-                bars.Add(bar);
-            }
+            // Do not demand valid prices from observations outside the requested range.
+            if (from.HasValue && date < from.Value)
+                continue;
+            if (to.HasValue && date > to.Value)
+                continue;
+            if (!sessions.Add(date))
+                throw InvalidDataset(symbol, "duplicate daily session date");
+            bars.Add(ParseRow(row, columns, symbol, date));
         }
 
         return bars;
     }
 
-    private static Dictionary<string, int> BuildColumnIndex(string[] columns)
+    private Dictionary<string, int> BuildColumnIndex(string[] names, string symbol)
     {
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < columns.Length; i++)
+        for (var i = 0; i < names.Length; i++)
         {
-            index[columns[i]] = i;
+            var name = names[i]?.Trim();
+            if (string.IsNullOrWhiteSpace(name) || !index.TryAdd(name, i))
+                throw InvalidDataset(symbol, "duplicate or unnamed dataset column");
         }
         return index;
     }
 
-    private AdjustedHistoricalBar? ParseRow(JsonElement[] row, Dictionary<string, int> columns, string symbol)
+    private AdjustedHistoricalBar ParseRow(
+        JsonElement[] row, Dictionary<string, int> columns, string symbol, DateOnly date)
     {
-        try
+        var open = GetDecimalValue(row, columns, "Open");
+        var high = GetDecimalValue(row, columns, "High");
+        var low = GetDecimalValue(row, columns, "Low");
+        var close = GetDecimalValue(row, columns, "Close");
+        var volume = GetLongValue(row, columns, "Volume");
+        var adjOpen = GetDecimalValue(row, columns, "Adj. Open");
+        var adjHigh = GetDecimalValue(row, columns, "Adj. High");
+        var adjLow = GetDecimalValue(row, columns, "Adj. Low");
+        var adjClose = GetDecimalValue(row, columns, "Adj. Close");
+        var adjVolume = GetLongValue(row, columns, "Adj. Volume");
+
+        var rawComplete = open.HasValue && high.HasValue && low.HasValue && close.HasValue;
+        var adjustedComplete = adjOpen.HasValue && adjHigh.HasValue && adjLow.HasValue && adjClose.HasValue;
+        if (!rawComplete && !adjustedComplete)
+            throw InvalidDataset(symbol, "no complete OHLC price set");
+        if ((adjOpen.HasValue || adjHigh.HasValue || adjLow.HasValue || adjClose.HasValue)
+            && !adjustedComplete)
+            throw InvalidDataset(symbol, "partial adjusted OHLC price set");
+        if (adjVolume is < 0)
+            throw InvalidDataset(symbol, "invalid adjusted volume");
+
+        if (!rawComplete)
         {
-            // Standard WIKI columns: Date, Open, High, Low, Close, Volume, Ex-Dividend, Split Ratio, Adj. Open, Adj. High, Adj. Low, Adj. Close, Adj. Volume
-            if (!TryGetValue(row, columns, "Date", out string? dateStr) || !ProviderDateParsing.TryParseProviderDate(dateStr, out var date))
-                return null;
-
-            var open = GetDecimalValue(row, columns, "Open");
-            var high = GetDecimalValue(row, columns, "High");
-            var low = GetDecimalValue(row, columns, "Low");
-            var close = GetDecimalValue(row, columns, "Close");
-            var volume = GetLongValue(row, columns, "Volume");
-            var adjOpen = GetDecimalValue(row, columns, "Adj. Open");
-            var adjHigh = GetDecimalValue(row, columns, "Adj. High");
-            var adjLow = GetDecimalValue(row, columns, "Adj. Low");
-            var adjClose = GetDecimalValue(row, columns, "Adj. Close");
-            var adjVolume = GetLongValue(row, columns, "Adj. Volume");
-
-            if (open is null || high is null || low is null || close is null)
-            {
-                if (adjOpen is null || adjHigh is null || adjLow is null || adjClose is null)
-                {
-                    throw new DataProviderException(
-                        $"Nasdaq Data Link returned no complete OHLC price set for {symbol} on {date}.",
-                        provider: Name, symbol: symbol);
-                }
-
-                // Select the complete alternative set atomically. Combining individual
-                // ordinary and adjusted fields can fabricate a candle in mixed bases.
-                open = adjOpen;
-                high = adjHigh;
-                low = adjLow;
-                close = adjClose;
-                volume = adjVolume;
-            }
-
-            if (!IsValidOhlc(open.Value, high.Value, low.Value, close.Value))
-                return null;
-
-            var dividend = GetDecimalValue(row, columns, "Ex-Dividend");
-            var splitRatio = GetDecimalValue(row, columns, "Split Ratio");
-
-            return new AdjustedHistoricalBar(
-                Symbol: symbol.ToUpperInvariant(),
-                SessionDate: date,
-                Open: open.Value,
-                High: high.Value,
-                Low: low.Value,
-                Close: close.Value,
-                Volume: volume ?? 0,
-                Source: Name,
-                SequenceNumber: date.DayNumber,
-                AdjustedOpen: adjOpen,
-                AdjustedHigh: adjHigh,
-                AdjustedLow: adjLow,
-                AdjustedClose: adjClose,
-                AdjustedVolume: adjVolume,
-                SplitFactor: splitRatio != 1m ? splitRatio : null,
-                DividendAmount: dividend > 0 ? dividend : null,
-                // This adapter accepts arbitrary databases. Column names alone cannot
-                // establish the dataset's adjustment methodology or raw availability.
-                PriceBasis: HistoricalPriceBasis.Unknown,
-                AdjustedPriceBasis: HistoricalPriceBasis.Unknown
-            );
+            // Select the complete alternative price set atomically; never borrow
+            // individual raw components to construct an adjusted candle.
+            open = adjOpen;
+            high = adjHigh;
+            low = adjLow;
+            close = adjClose;
+            volume = adjVolume ?? volume;
         }
-        catch (DataProviderException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Log.Debug(ex, "Failed to parse row for {Symbol}", symbol);
-            return null;
-        }
+
+        if (volume is null || volume < 0)
+            throw InvalidDataset(symbol, "missing or invalid daily volume");
+        if (!IsValidOhlc(open!.Value, high!.Value, low!.Value, close!.Value)
+            || low > high || open < low || open > high || close < low || close > high)
+            throw InvalidDataset(symbol, "inconsistent daily prices");
+        if (adjustedComplete
+            && (!IsValidOhlc(adjOpen!.Value, adjHigh!.Value, adjLow!.Value, adjClose!.Value)
+                || adjLow > adjHigh || adjOpen < adjLow || adjOpen > adjHigh
+                || adjClose < adjLow || adjClose > adjHigh))
+            throw InvalidDataset(symbol, "inconsistent adjusted daily prices");
+
+        var dividend = GetDecimalValue(row, columns, "Ex-Dividend");
+        var splitRatio = GetDecimalValue(row, columns, "Split Ratio");
+        if (splitRatio is <= 0 || dividend is < 0)
+            throw InvalidDataset(symbol, "invalid corporate-action values");
+
+        return new AdjustedHistoricalBar(
+            Symbol: symbol.ToUpperInvariant(),
+            SessionDate: date,
+            Open: open.Value,
+            High: high.Value,
+            Low: low.Value,
+            Close: close.Value,
+            Volume: volume.Value,
+            Source: Name,
+            SequenceNumber: date.DayNumber,
+            AdjustedOpen: adjOpen,
+            AdjustedHigh: adjHigh,
+            AdjustedLow: adjLow,
+            AdjustedClose: adjClose,
+            AdjustedVolume: adjVolume,
+            SplitFactor: splitRatio != 1m ? splitRatio : null,
+            DividendAmount: dividend > 0 ? dividend : null,
+            // Arbitrary datasets cannot establish raw or adjusted price meaning
+            // from column names alone.
+            PriceBasis: HistoricalPriceBasis.Unknown,
+            AdjustedPriceBasis: HistoricalPriceBasis.Unknown);
     }
 
     private static bool TryGetValue(JsonElement[] row, Dictionary<string, int> columns, string column, out string? value)
     {
         value = null;
-        if (!columns.TryGetValue(column, out var index) || index >= row.Length)
+        if (!columns.TryGetValue(column, out var index) || index >= row.Length
+            || row[index].ValueKind != JsonValueKind.String)
             return false;
 
         value = row[index].GetString();
-        return value is not null;
+        return !string.IsNullOrWhiteSpace(value);
     }
 
     private static decimal? GetDecimalValue(JsonElement[] row, Dictionary<string, int> columns, string column)
@@ -316,12 +351,13 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
             return null;
 
         var element = row[index];
-        return element.ValueKind switch
-        {
-            JsonValueKind.Number => element.GetDecimal(),
-            JsonValueKind.String when decimal.TryParse(element.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var v) => v,
-            _ => null
-        };
+        decimal value;
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetDecimal(out value))
+            return value;
+        if (element.ValueKind == JsonValueKind.String
+            && decimal.TryParse(element.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            return value;
+        return null;
     }
 
     private static long? GetLongValue(JsonElement[] row, Dictionary<string, int> columns, string column)
@@ -330,14 +366,17 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
             return null;
 
         var element = row[index];
-        return element.ValueKind switch
-        {
-            JsonValueKind.Number => element.GetInt64(),
-            JsonValueKind.String when long.TryParse(element.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var v) => v,
-            _ => null
-        };
+        long value;
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out value))
+            return value;
+        if (element.ValueKind == JsonValueKind.String
+            && long.TryParse(element.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            return value;
+        return null;
     }
 
+    private DataProviderException InvalidDataset(string symbol, string reason)
+        => new($"Nasdaq Data Link historical response rejected: {reason}.", provider: Name, symbol: symbol);
 
     private sealed class QuandlDatasetResponse
     {

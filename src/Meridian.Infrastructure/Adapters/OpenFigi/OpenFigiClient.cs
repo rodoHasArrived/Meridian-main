@@ -77,6 +77,11 @@ public sealed class OpenFigiClient : IDisposable
             var results = await LookupByTickerAsync("AAPL", ct: ct).ConfigureAwait(false);
             return results.Count > 0;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
+        }
         catch
         {
             return false;
