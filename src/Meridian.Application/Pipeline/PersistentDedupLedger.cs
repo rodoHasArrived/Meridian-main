@@ -818,20 +818,33 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             _ => type.ToString()
         };
 
+    // data-pipeline-008: identity v2. The instant is keyed in UTC ticks, so one print reported with
+    // two offsets is one identity; the price drops trailing-zero scale, so 100.5 and 100.50 are one
+    // identity; and the provider sequence is part of the key, so two genuine prints that share a
+    // timestamp, price, size, side and venue are not suppressed as duplicates of each other.
+    private static ReadOnlySpan<byte> TradeIdentityVersion => "v2|"u8;
+
     private static int WriteTradeIdentity(Contracts.Domain.Models.Trade trade, Span<byte> buffer)
     {
         var pos = 0;
-        pos += WriteInt64Utf8(trade.Timestamp.Ticks, buffer[pos..]);
+        TradeIdentityVersion.CopyTo(buffer);
+        pos += TradeIdentityVersion.Length;
+        pos += WriteInt64Utf8(trade.Timestamp.UtcTicks, buffer[pos..]);
         buffer[pos++] = (byte)'|';
-        pos += WriteDecimalUtf8(trade.Price, buffer[pos..]);
+        pos += WriteDecimalUtf8(NormalizeScale(trade.Price), buffer[pos..]);
         buffer[pos++] = (byte)'|';
         pos += WriteInt64Utf8(trade.Size, buffer[pos..]);
         buffer[pos++] = (byte)'|';
         pos += WriteAggressorUtf8(trade.Aggressor, buffer[pos..]);
         buffer[pos++] = (byte)'|';
         pos += WriteStringUtf8(trade.Venue, buffer[pos..]);
+        buffer[pos++] = (byte)'|';
+        pos += WriteInt64Utf8(trade.SequenceNumber, buffer[pos..]);
         return pos;
     }
+
+    // Dividing by one at the maximum decimal scale yields the value at its smallest exact scale.
+    private static decimal NormalizeScale(decimal value) => value / 1.0000000000000000000000000000m;
 
     private static int WriteQuoteIdentity(Contracts.Domain.Models.BboQuotePayload quote, Span<byte> buffer)
     {
