@@ -27,37 +27,11 @@ public sealed class LedgerDatabaseFactAttribute : FactAttribute
             return;
         }
 
-        if (!LedgerDockerAvailability.IsDockerAvailable())
+        if (!DockerAvailability.IsDockerAvailable())
         {
             Skip = "Ledger PostgreSQL tests are skipped because Docker is unavailable. " +
                    $"Start Docker, set {ConnectionStringVariable} to an external Postgres instance, " +
                    $"or set {DisableDockerVariable}=true to suppress this suite explicitly.";
-        }
-    }
-}
-
-file static class LedgerDockerAvailability
-{
-    public static bool IsDockerAvailable()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var pipe = new System.IO.Pipes.NamedPipeClientStream(
-                    ".",
-                    "docker_engine",
-                    System.IO.Pipes.PipeDirection.InOut,
-                    System.IO.Pipes.PipeOptions.Asynchronous);
-                pipe.Connect(250);
-                return pipe.IsConnected;
-            }
-
-            return File.Exists("/var/run/docker.sock");
-        }
-        catch
-        {
-            return false;
         }
     }
 }

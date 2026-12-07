@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Meridian.Core.Logging;
 using Serilog;
 using Meridian.Contracts.Integrity;
@@ -44,9 +43,7 @@ public sealed class StorageChecksumService
     {
         ArgumentNullException.ThrowIfNull(stream, nameof(stream));
 
-        using var sha256 = SHA256.Create();
-        var hash = await sha256.ComputeHashAsync(stream, ct).ConfigureAwait(false);
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        return await Sha256Digest.ComputeAsync(stream, ct).ConfigureAwait(false);
     }
 
     /// <summary>
