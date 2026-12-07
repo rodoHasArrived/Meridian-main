@@ -105,18 +105,16 @@ The legacy `DedupKeyBenchmarks` simulation is historical only; use
 
 ---
 
-## Ledger Per-Account Reads (2026-12-07)
+## Ledger Running Balance and Report Pack (2026-12-07)
 
-**Scope:** `Ledger.GetEntries(account[, from, to])` and `Ledger.GetRunningBalance`, which back
-report-pack line provenance (`LedgerReportPackBuilder` calls `GetEntries` once per descendant
-account of every statement row), day-end backtest ledger integrity (`GetEntries` per currency cash
-account per day) and the run-ledger running-balance endpoint. Both scanned the whole journal and
-every line on every call, so a report pack was `O(rows × journal lines)`.
+**Scope:** `Ledger.GetRunningBalance`, behind the run-ledger running-balance endpoint, and the
+end-to-end `LedgerReportPackBuilder.Build`, whose line provenance calls `GetEntries` once per
+descendant account of every statement row. Builds on the `GetEntries` index above.
 
-**Fix:** `Ledger` keeps a per-account line index in journal order (posting timestamp, then posting
-order, then line order), maintained on `Post` alongside the existing balance snapshots. Range reads
-binary-search the journal timestamp. Results are copies; the output and ordering are pinned to the
-old journal-scan definition by `LedgerAccountLineIndexTests`.
+**Fix:** `GetRunningBalance` scanned every line of every journal. Each balance snapshot now also
+holds its journal, so the running balance reads the account's own snapshots by binary search on
+the range, netting one journal's lines into one point as before. `LedgerAccountLineIndexTests`
+pins both reads to the old journal-scan output over randomized books.
 
 ```bash
 dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- --filter "*LedgerAccountRead*" --memory
@@ -126,22 +124,20 @@ dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- --filter "*Led
 100 securities (2·N two-line journals), every 50th back-dated a day. 4-vCPU Xeon 2.3 GHz Linux
 container, .NET 10, Release, in-process toolchain, 2 warmup + 10 iterations, warm.
 
-| Benchmark | N | Before | After | Allocated before → after |
+| Benchmark | N | `main` | With the `GetEntries` index | Plus the running-balance change |
 |---|---|---|---|---|
-| `GetEntries` for every account (as-of midpoint) | 10,000 | 72.3 ms | 0.069 ms | 32.3 MB → 0.16 MB |
-| `GetEntries` for every account (as-of midpoint) | 50,000 | 304.5 ms | 0.61 ms | 160.4 MB → 0.79 MB |
-| `GetRunningBalance`, one security | 10,000 | 1.17 ms | 0.007 ms | 639 KB → 14 KB |
-| `GetRunningBalance`, one security | 50,000 | 5.22 ms | 0.029 ms | 3.2 MB → 60 KB |
-| `LedgerReportPackBuilder.Build` | 10,000 | 472 ms | 198 ms | 343 MB → 216 MB |
-| `LedgerReportPackBuilder.Build` | 50,000 | 2,526 ms | 978 ms | 1.69 GB → 1.06 GB |
+| `GetRunningBalance`, one security | 10,000 | 1.17 ms, 639 KB | unchanged | 7.1 µs, 14 KB |
+| `GetRunningBalance`, one security | 50,000 | 5.22 ms, 3.2 MB | unchanged | 31 µs, 60 KB |
+| `LedgerReportPackBuilder.Build` | 10,000 | 472 ms, 343 MB | 192–198 ms, 216 MB | unchanged |
+| `LedgerReportPackBuilder.Build` | 50,000 | 2,526 ms, 1.69 GB | 0.98–1.17 s, 1.06 GB | unchanged |
 
-Development-container numbers with 10–20% run-to-run spread on the slower rows; ratios, not absolute
-times, are the evidence. Cost: one 24-byte index entry per posted line and an append (or a
-binary-searched insert for a back-dated post) per line on `Post`.
+The report-pack gain comes entirely from the `GetEntries` index; it is listed here because this
+is its first end-to-end measurement. Development-container numbers with 5–20% run-to-run spread;
+compare ratios, not absolute times. Cost: one more reference (8 bytes) per balance snapshot.
 
-**Still open:** the remaining report-pack time is dominated by work proportional to its output
-(per-row provenance evidence links and the serialized provenance artifact list every supporting
-ledger entry id), plus statement building. Not changed here.
+**Still open:** the remaining report-pack time scales with its output. Per-row provenance builds an
+evidence link for every supporting ledger entry, and the provenance artifact lists every entry id.
+Statement building is the other part. Neither is changed here.
 
 ---
 

@@ -4,8 +4,9 @@ using Meridian.Ledger;
 namespace Meridian.Benchmarks;
 
 /// <summary>
-/// Benchmarks the per-account ledger reads that statement provenance, run drilldowns and
-/// day-end ledger integrity checks issue against a posted journal history.
+/// Benchmarks the account running balance behind the run-ledger drilldown endpoint and the governed
+/// report pack, whose line provenance reads every statement row's accounts, against a posted
+/// journal history. <c>LedgerAccountEntriesBenchmarks</c> covers <c>GetEntries</c> on its own.
 /// </summary>
 /// <remarks>
 /// The synthetic book is deterministic (seed 42): <see cref="JournalCount"/> trade journals over
@@ -19,10 +20,8 @@ public class LedgerAccountReadBenchmarks
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 14, 30, 0, TimeSpan.Zero);
 
     private Meridian.Ledger.Ledger _ledger = null!;
-    private LedgerAccount[] _accounts = null!;
     private LedgerAccount _symbolAccount = null!;
     private LedgerReportPackRequest _request = null!;
-    private DateTimeOffset _midpoint;
 
     [Params(10_000, 50_000)]
     public int JournalCount;
@@ -60,23 +59,11 @@ public class LedgerAccountReadBenchmarks
             ]);
         }
 
-        _accounts = _ledger.Accounts.ToArray();
         _symbolAccount = symbols[0];
-        _midpoint = Start.AddMinutes(JournalCount / 2);
         var periodEnd = Start.AddMinutes(JournalCount + 1);
         _request = new LedgerReportPackRequest(
             "bench-pack", "fund-bench", "bench-period", Start.AddDays(-2), periodEnd, periodEnd,
             "USD", "benchmark", new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
-    }
-
-    /// <summary>Lines of every posted account, the access pattern of line provenance.</summary>
-    [Benchmark(Baseline = true)]
-    public int GetEntries_EveryAccount()
-    {
-        var total = 0;
-        foreach (var account in _accounts)
-            total += _ledger.GetEntries(account, null, _midpoint).Count;
-        return total;
     }
 
     /// <summary>One security account's running balance, the run-ledger drilldown endpoint.</summary>

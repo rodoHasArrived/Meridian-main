@@ -6,8 +6,8 @@ namespace Meridian.Tests.Ledger;
 
 /// <summary>
 /// Per-account reads (<see cref="Meridian.Ledger.Ledger.GetEntries(LedgerAccount, DateTimeOffset?, DateTimeOffset?)"/>
-/// and <see cref="Meridian.Ledger.Ledger.GetRunningBalance"/>) are served from an account line index.
-/// These tests pin them to the journal-scan definition they replaced: every line of the account, in
+/// and <see cref="Meridian.Ledger.Ledger.GetRunningBalance"/>) are served from the account's balance
+/// snapshots instead of a journal scan. These tests pin them to the journal-scan definition they replaced: every line of the account, in
 /// journal order (posting timestamp, then posting order, then line order), filtered by journal timestamp.
 /// </summary>
 public sealed class LedgerAccountLineIndexTests
@@ -104,7 +104,7 @@ public sealed class LedgerAccountLineIndexTests
 
         var first = (List<LedgerEntry>)ledger.GetEntries(Cash);
         first.Clear();
-        ledger.GetEntries(Cash).Should().ContainSingle("callers receive a copy, not the account index");
+        ledger.GetEntries(Cash).Should().ContainSingle("callers receive a copy, not the account's snapshots");
     }
 
     [Fact]
