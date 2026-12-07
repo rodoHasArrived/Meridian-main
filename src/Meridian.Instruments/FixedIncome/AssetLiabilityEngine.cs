@@ -4,6 +4,7 @@ using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.SecurityMaster.Schedules;
 
 namespace Meridian.Instruments.FixedIncome;
 
@@ -288,12 +289,13 @@ public static class AssetLiabilityEngine
         var bucketStart = start;
         DateOnly? firstShortfall = null;
         decimal? largest = null;
-        var index = 0;
+        // Anchored grid from the analysis start, rolled by the shared schedule kernel so month-end
+        // clamping never accumulates; each bucket ends the day before the next grid date.
+        var tenor = ScheduleTenor.Months(inputs.Frequency switch { AlmBucketFrequency.Quarterly => 3, AlmBucketFrequency.Annual => 12, _ => 1 });
+        using var grid = ScheduleGenerator.RollDates(start, tenor, ScheduleAnchorMode.Anchored).Skip(1).GetEnumerator();
         while (bucketStart <= inputs.HorizonEnd)
         {
-            index++;
-            var months = inputs.Frequency switch { AlmBucketFrequency.Quarterly => 3, AlmBucketFrequency.Annual => 12, _ => 1 };
-            var end = start.AddMonths(months * index).AddDays(-1);
+            var end = grid.MoveNext() ? grid.Current.AddDays(-1) : inputs.HorizonEnd;
             if (end > inputs.HorizonEnd)
                 end = inputs.HorizonEnd;
             var first = buckets.Count == 0;

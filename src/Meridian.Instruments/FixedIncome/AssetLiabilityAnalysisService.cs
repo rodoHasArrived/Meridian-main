@@ -35,7 +35,7 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         if (profileErrors.Count > 0)
             throw new ArgumentException(string.Join(" ", profileErrors), nameof(request));
         var asOfDate = DateOnly.FromDateTime(request.Context.AsOf.UtcDateTime);
-        var pillars = request.SteepeningPillars ?? [new(asOfDate.AddYears(2), -25m), new(asOfDate.AddYears(10), 25m)];
+        var pillars = request.SteepeningPillars ?? BondPortfolioRiskService.DefaultSteepeningPillars(asOfDate);
         if (pillars.Count > 50 || pillars.Any(p => p is null || p.ShiftBps is < -1000m or > 1000m))
             throw new ArgumentException("At most 50 steepening pillars within ±1000bp are supported.", nameof(request));
 
