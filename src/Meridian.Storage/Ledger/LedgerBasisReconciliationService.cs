@@ -1,8 +1,7 @@
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
-using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Storage.Ledger;
 
 /// <summary>
 /// Reconciles two retained ledger books of one reporting entity for an operator who owns both.

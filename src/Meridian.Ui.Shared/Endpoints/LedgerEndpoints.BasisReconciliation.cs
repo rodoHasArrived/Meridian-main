@@ -2,7 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Identity.Auth;
-using Meridian.Ui.Shared.Services;
+using Meridian.Storage.Ledger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;

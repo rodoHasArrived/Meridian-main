@@ -8,7 +8,6 @@ using Meridian.Entities.FundStructure;
 using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Meridian.Ui.Shared.Services;
 using NSubstitute;
 
 namespace Meridian.Tests.Storage;

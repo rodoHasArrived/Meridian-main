@@ -108,8 +108,8 @@ accounting-policy id and version, periods, close status and postings.
   accounting stamps a book-scoped source event, so the execution fill is the identity both books share.
 - **Period isolation.** Periods are per book. Closing or reopening one book's period does not lock,
   version or otherwise change another book's period.
-- **Cross-basis reconciliation.** `LedgerBasisReconciliation` (Storage) and
-  `LedgerBasisReconciliationService` (`GET /api/ledger/books/{ledgerBookId}/basis-reconciliation?comparisonBookId=&asOf=`)
+- **Cross-basis reconciliation.** `LedgerBasisReconciliation` and `LedgerBasisReconciliationService` (both in
+  `Meridian.Storage.Ledger`, served at `GET /api/ledger/books/{ledgerBookId}/basis-reconciliation?comparisonBookId=&asOf=`)
   compare two books of one entity at a cutoff. They are read-only and require the same fund profile,
   fund-structure node and functional currency; books of different entities are a consolidation
   question and different currencies would need a translation policy, so both return `Incompatible`
