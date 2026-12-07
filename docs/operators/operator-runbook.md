@@ -456,9 +456,18 @@ data from the provider.
    intervals. Estimated missed events depend on the expected event rate. An empty response means
    the running host retained no matching interval. A restart or retention limit can remove older evidence. A failed read leaves coverage unresolved.
    Inspecting or retrying the evidence read never schedules a backfill.
-3. `GET /api/quality/comparison/{symbol}` to compare across providers for an affected symbol and
-   establish whether the fault is provider-specific. The symbol segment is required; the route
-   does not exist without it.
+3. Open the affected instrument's dossier (`/records/instrument/{securityId}?tab=sources`) and read
+   **Source agreement** for the UTC date and event type (trades or quotes) to establish whether the
+   fault is provider-specific. It lists each provider's observations and every recorded difference
+   with the relative difference and the tolerance it was judged against. The status separates
+   *No observations*, *Single source*, *Not compared* (providers recorded data but no observations
+   were compared), *Within tolerance* and *Disagreement recorded*; agreement between sources is not
+   proof that a value is correct, and no provider is ranked. The query stays in the link
+   (`sourceDate`, `sourceEvent`, `sourceSymbol`), the desktop Data quality page shows the same read
+   model, and scripts can call `GET /api/quality/source-agreement/{symbol}?date=yyyy-MM-dd&eventType=Trade|Quote`.
+   The evidence is held in memory by the running host for the comparison retention period and is
+   cleared on restart. The older `GET /api/quality/comparison/{symbol}` remains for compatibility;
+   its recommended provider, completeness score and zero latency are heuristics, not evidence.
 4. Trigger a gap-fill backfill if the cause was an outage.
 5. If the discrepancies are expected for the instrument (for example illiquid preferreds), widen
    that asset class's band under Data → data-quality watch → **Cross-provider tolerances** rather

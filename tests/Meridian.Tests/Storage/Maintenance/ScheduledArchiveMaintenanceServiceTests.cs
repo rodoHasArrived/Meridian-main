@@ -360,6 +360,31 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     }
 
     [Fact]
+    public async Task ExecuteMaintenanceAsync_RetentionEnforcement_NeverExpiresFinancialRecordsSharingTheDataRoot()
+    {
+        // data-pipeline-011: these stores share the data root and the .jsonl extension with
+        // market data, and the probe on 11-28 showed retention deleting every one of them.
+        var protectedRecords = new[]
+        {
+            WriteAgedFile("execution/sessions/s-1/fills.jsonl", daysOld: 400),
+            WriteAgedFile("execution/sessions/s-1/ledger.jsonl", daysOld: 400),
+            WriteAgedFile("strategies/promotions/promotion-history.jsonl", daysOld: 400),
+            WriteAgedFile("workstation/reconciliation-break-queue-audit.jsonl", daysOld: 400),
+            WriteAgedFile("portfolios/p-1/snapshots.jsonl", daysOld: 400),
+            WriteAgedFile("_audit/dropped_events.jsonl", daysOld: 400),
+        };
+        var expiredMarketData = WriteAgedFile("SPY/Trade/2025-01-02.jsonl", daysOld: 400);
+        var sut = CreateSut();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement, ct: cts.Token);
+
+        protectedRecords.Should().OnlyContain(path => File.Exists(path), "retention is for market data only");
+        File.Exists(expiredMarketData).Should().BeFalse();
+        execution.Result!.FilesProcessed.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ExecuteMaintenanceAsync_RetentionEnforcementDryRun_ReportsWithoutDeleting()
     {
         var expiredJsonl = WriteAgedFile("ticks/expired.jsonl", daysOld: 400);

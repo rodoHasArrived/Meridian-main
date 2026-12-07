@@ -721,6 +721,8 @@ export const DIAGNOSTICS_API_ENDPOINTS = {
   selftest: UI_API_ROUTES.DiagnosticsSelftest,
   storage: UI_API_ROUTES.DiagnosticsStorage,
   bundle: UI_API_ROUTES.DiagnosticsBundle,
+  bundles: UI_API_ROUTES.DiagnosticsBundles,
+  bundleDownload: UI_API_ROUTES.DiagnosticsBundleDownload,
   metrics: UI_API_ROUTES.DiagnosticsMetrics,
   validate: UI_API_ROUTES.DiagnosticsValidate,
   validateCredentials: UI_API_ROUTES.DiagnosticsValidateCredentials,
@@ -728,6 +730,10 @@ export const DIAGNOSTICS_API_ENDPOINTS = {
   validateConfig: UI_API_ROUTES.DiagnosticsValidateConfig,
   coordination: UI_API_ROUTES.DiagnosticsCoordination
 } as const;
+
+export function diagnosticsBundleDownloadEndpoint(bundleId: string): string {
+  return routeWithParam(DIAGNOSTICS_API_ENDPOINTS.bundleDownload, "bundleId", bundleId);
+}
 
 export const PACKAGING_API_ENDPOINTS = {
   create: "/api/packaging/create",

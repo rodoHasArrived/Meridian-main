@@ -1090,7 +1090,30 @@ public sealed record ReconciliationCalibrationSummaryDto(
     public bool BreakCountAlertTriggered => ActiveBreakCount >= BreakCountAlertThreshold;
     public bool AutoMatchRateAlertTriggered => AutoMatchRate < AutoMatchRateAlertThreshold;
     public bool T0ClosureRateAlertTriggered => T0ClosureRate < T0ClosureRateAlertThreshold;
+
+    /// <summary>
+    /// Case counts per governed root-cause code, most cases first, with the counterparties and source
+    /// systems that recur under each code (reconciliation-005). Cases with no root cause yet are
+    /// grouped under <c>Unassigned</c>.
+    /// </summary>
+    public IReadOnlyList<ReconciliationRootCauseSummaryDto> RootCauses { get; init; } = [];
 }
+
+/// <summary>
+/// Root-cause reporting row. Counts only: break variances can be quantities or currencies, so they are
+/// not summed here. <paramref name="RecurringLineageCount"/> counts differences that produced more
+/// than one case under this code.
+/// </summary>
+public sealed record ReconciliationRootCauseSummaryDto(
+    string RootCauseCode,
+    int CaseCount,
+    int ActiveCaseCount,
+    int RecurringLineageCount,
+    IReadOnlyList<ReconciliationRootCauseRepeatDto> RepeatCounterparties,
+    IReadOnlyList<ReconciliationRootCauseRepeatDto> RepeatSourceSystems);
+
+/// <summary>A counterparty or source system with two or more cases under one root cause.</summary>
+public sealed record ReconciliationRootCauseRepeatDto(string Key, int CaseCount);
 
 /// <summary>
 /// Request to move a break into active review and assign an operator.
