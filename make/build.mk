@@ -6,7 +6,7 @@
         build build-quick build-web-workstation run run-backfill run-selftest \
         lint format format-check \
         watch watch-build \
-        install-hooks setup-dev \
+        install-hooks hooks-status uninstall-hooks push-readiness setup-dev \
         clean \
         benchmark bench-quick bench-filter bench-velocity \
         publish publish-linux publish-windows publish-macos \
@@ -65,8 +65,17 @@ watch-build: ## Watch for changes and rebuild
 	@echo "$(BLUE)Watching for changes... (Ctrl+C to stop)$(NC)"
 	dotnet watch build --project $(PROJECT)
 
-install-hooks: ## Enable the tracked pre-commit hook (including linked worktrees)
-	@./scripts/dev/install-git-hooks.sh
+install-hooks: ## Enable the tracked hooks; refuses to replace other hooks (FORCE=1 to override)
+	@./scripts/dev/install-git-hooks.sh $(if $(FORCE),--force,)
+
+hooks-status: ## Report whether the tracked hooks are active (read-only)
+	@./scripts/dev/install-git-hooks.sh --check
+
+uninstall-hooks: ## Remove Meridian's core.hooksPath and restore any previous value
+	@./scripts/dev/install-git-hooks.sh --uninstall
+
+push-readiness: ## Predict pre-push hook results and publication readiness (read-only; BASE=origin/main)
+	@$(BUILDCTL) push-readiness --base $(or $(BASE),origin/main)
 
 setup-dev: install-hooks setup-config ## Full local dev setup (hooks, config, restore, build)
 	@echo "$(BLUE)Setting up development environment...$(NC)"

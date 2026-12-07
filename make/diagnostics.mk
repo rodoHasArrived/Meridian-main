@@ -11,6 +11,7 @@
         build-graph fingerprint \
         env-capture env-diff impact bisect \
         metrics history \
+        dev-db-up dev-db-down dev-db-status fixtures defects \
         health status app-metrics version
 
 doctor: ## Run environment health check (PROFILE selects workflow prerequisites)
@@ -138,3 +139,22 @@ version: ## Show version information
 	@echo "Meridian v1.6.2"
 	@dotnet --version 2>/dev/null && echo ".NET SDK: $$(dotnet --version)" || echo ".NET SDK: Not installed"
 	@docker --version 2>/dev/null || echo "Docker: Not installed"
+
+# ---------------------------------------------------------------------------
+# Local development tools (docs/development/local-dev-tools.md)
+# ---------------------------------------------------------------------------
+
+dev-db-up: ## Start the isolated loopback PostgreSQL test cluster (no Docker)
+	@$(BUILDCTL) dev-db up
+
+dev-db-down: ## Stop the isolated PostgreSQL test cluster and keep its data
+	@$(BUILDCTL) dev-db down
+
+dev-db-status: ## Show isolated PostgreSQL test clusters (password redacted)
+	@$(BUILDCTL) dev-db status --all
+
+fixtures: ## Search synthetic fixture sets: make fixtures Q="accrual 30/360"
+	@$(BUILDCTL) fixtures $(Q)
+
+defects: ## List pinned KnownDefect tests: make defects Q=SCH-DEF-007
+	@$(BUILDCTL) defects $(Q)
