@@ -1111,6 +1111,9 @@ public static class UiApiRoutes
     public const string LedgerPrivateCapitalReportOutput = "/api/ledger/private-capital/report-output";
     public const string LedgerPrivateCapitalCapitalAccountWorkbench = "/api/ledger/private-capital/capital-account-workbench";
     public const string LedgerPrivateCapitalUnitRegisterPreview = "/api/ledger/private-capital/unit-register/preview";
+    public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
+    public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
+    public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
     public const string LedgerManualJournalEntryDrafts = "/api/ledger/journal-entry-workbench/drafts";
     public const string LedgerManualJournalEntryValidate = "/api/ledger/journal-entry-workbench/validate";
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";
