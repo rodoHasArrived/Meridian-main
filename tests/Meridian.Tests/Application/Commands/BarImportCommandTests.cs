@@ -4,6 +4,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Config;
 using Meridian.Platform.Results;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Services;
 using Xunit;
 
@@ -92,6 +93,43 @@ public sealed class BarImportCommandTests : IDisposable
 
         result.Error.Should().Be(ErrorCode.ValidationFailed);
         Directory.Exists(Path.Combine(_root, "data")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PreviewThenAppend_AddsOnlyNewSessions()
+    {
+        var first = Path.Combine(_root, "jan.csv");
+        await File.WriteAllTextAsync(first, "date,close,volume\n2024-01-03,10,900\n2024-01-04,10.5,800\n");
+        var command = CreateCommand();
+        (await command.ExecuteAsync(
+            ["--import-bars-csv", first, "--import-bars-symbol", "XYZ", "--import-bars-price-basis", "raw"])).Success.Should().BeTrue();
+
+        var extension = Path.Combine(_root, "jan-ext.csv");
+        await File.WriteAllTextAsync(extension, "date,close,volume\n2024-01-04,10.5,800\n2024-01-05,10.7,700\n");
+        var plain = await CommandTestConsole.CaptureErrorAsync(() => command.ExecuteAsync(
+            ["--import-bars-csv", extension, "--import-bars-symbol", "XYZ", "--import-bars-price-basis", "raw"]));
+        plain.Error.Should().Be(ErrorCode.ValidationFailed, "a plain import still refuses a symbol that already has bars");
+
+        var plan = await HistoricalBarIncrementalImport.PlanAsync(
+            extension, Path.Combine(_root, "data"), "XYZ", priceBasis: HistoricalPriceBasis.Raw);
+        (await command.ExecuteAsync(
+            ["--import-bars-csv", extension, "--import-bars-symbol", "XYZ", "--import-bars-price-basis", "raw", "--import-bars-preview"]))
+            .Success.Should().BeTrue();
+        var missingHash = await CommandTestConsole.CaptureErrorAsync(() => command.ExecuteAsync(
+            ["--import-bars-csv", extension, "--import-bars-symbol", "XYZ", "--import-bars-price-basis", "raw", "--import-bars-append"]));
+        missingHash.Error.Should().Be(ErrorCode.RequiredFieldMissing);
+
+        var appended = await command.ExecuteAsync(
+            ["--import-bars-csv", extension, "--import-bars-symbol", "XYZ", "--import-bars-price-basis", "raw",
+             "--import-bars-append", "--import-bars-plan-hash", plan.PlanHash]);
+
+        appended.Success.Should().BeTrue();
+        plan.NewSessions.Should().Be(1);
+        Directory.EnumerateFiles(Path.Combine(_root, "data", "XYZ"), "*.jsonl", SearchOption.AllDirectories).Should().HaveCount(2);
+        var stale = await CommandTestConsole.CaptureErrorAsync(() => command.ExecuteAsync(
+            ["--import-bars-csv", extension, "--import-bars-symbol", "XYZ", "--import-bars-price-basis", "raw",
+             "--import-bars-append", "--import-bars-plan-hash", plan.PlanHash]));
+        stale.Error.Should().Be(ErrorCode.ValidationFailed, "the store changed, so the earlier preview no longer authorises anything");
     }
 
     [Theory]

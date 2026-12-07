@@ -96,7 +96,27 @@ dotnet run --project src/Meridian/Meridian.csproj -- --import-bars-csv ./pcg-pa.
 ```
 
 Declare `--import-bars-price-basis raw` only for unadjusted prices; the default is `unknown`, which
-raw-price corporate-action replay will not accept.
+raw-price corporate-action replay will not accept. A `PriceBasis` column in the file (as written by
+Meridian's analysis export) is adopted when no basis is declared, and a declaration that disagrees
+with it rejects the file. A `symbol`/`ticker` column naming more than one symbol rejects the file.
+
+A plain import refuses a symbol that already has bars. To extend a stored series with a newer
+vendor download, preview and then append:
+
+```bash
+dotnet run --project src/Meridian/Meridian.csproj -- --import-bars-csv ./pcg-pa-feb.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw --import-bars-preview
+dotnet run --project src/Meridian/Meridian.csproj -- --import-bars-csv ./pcg-pa-feb.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw --import-bars-append --import-bars-plan-hash <plan hash>
+```
+
+The preview classifies each session as new, identical (skipped) or revised, and lists revisions
+with the stored and incoming values. Stored bars are never rewritten. An import with revisions is
+blocked unless `--import-bars-new-sessions-only` is given; the revisions are then kept in the
+receipt as unapplied. An adjusted series whose revisions all share one close ratio was re-based by
+the source, and appending is refused. A different price basis than the stored series is refused.
+The plan hash binds the file's bytes, the stored series and the options, so a changed file or
+store needs a new preview. Each append retains a receipt (`meridian.historical-bar-import/v1`) under
+`{DataRoot}/_import-receipts/historical-bars/{SYMBOL}/`. A retry after an interrupted append finds
+the written sessions identical and writes nothing.
 
 For ETL local-file workflows, use the `--etl-source-kind` and `--etl-source-path` arguments exposed
 by `src/Meridian.Application/Commands/EtlCommands.cs`.

@@ -1,0 +1,190 @@
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.Calendars;
+using Meridian.Contracts.FixedIncome;
+using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Instruments.FixedIncome;
+using Meridian.Storage.FixedIncome;
+using NSubstitute;
+
+namespace Meridian.Tests.FixedIncome;
+
+/// <summary>
+/// End-to-end ALM workflow over the real bond model: accepted synthetic holdings, a retained discount
+/// curve, a supplied liability profile, a funding ladder, economic valuation, retention, history and
+/// comparison. Holdings authority is only read.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-alm-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, recursive: true);
+    }
+
+    [Fact]
+    public async Task SyntheticBondPortfolio_AgainstSuppliedLiabilities_LaddersValuesRetainsAndCompares()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("synthetic-obligations", "Synthetic scheduled obligations", "v1", "synthetic fixture", [],
+        [
+            new("y1", new DateOnly(2027, 1, 1), "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment"),
+            new("y2", new DateOnly(2028, 1, 1), "USD", 900m, AlmLiabilityBasis.Contractual, "Scheduled payment")
+        ]);
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "synthetic settled statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2028, 1, 1), AlmBucketFrequency.Annual)
+        { RunId = "alm-run-1" };
+
+        var result = await service.AnalyzeAsync(f.Scope, request);
+
+        result.MethodologyVersion.Should().Be(AssetLiabilityEngine.MethodologyVersion);
+        result.HoldingsContentHash.Should().Be(f.HoldingsHash);
+        result.LiabilityDiscount!.CurveVersionId.Should().Be(f.VersionId);
+        result.LiabilityDiscount.CurveContentSha256.Should().Be(f.CurveHash);
+        var asset = result.Assets.Should().ContainSingle().Which;
+        asset.PresentValue!.Value.Should().BeApproximately(825m, 0.000001m);
+        asset.IsCurveDiscounted.Should().BeTrue();
+        // 5% annual coupon on 800 current face, then 800 principal at maturity.
+        asset.CashFlows.GroupBy(c => c.PaymentDate).Select(g => (g.Key, g.Sum(c => c.Total))).Should().Equal(
+            (new DateOnly(2027, 1, 1), 40m), (new DateOnly(2028, 1, 1), 840m));
+
+        // Hand-worked: 40 × 0.95 + 900 × 0.90 = 848 on the retained pillars.
+        var usd = result.EconomicPositions.Single(p => p.Currency == "USD");
+        usd.LiabilityValue.Should().Be(848m);
+        usd.Surplus.Should().Be(825m - 848m);
+        usd.Scenarios.Should().OnlyContain(s => s.Surplus != null);
+
+        var ladder = result.Ladders.Single();
+        ladder.Buckets.Select(b => b.ClosingLiquidity).Should().Equal(0m, 0m, -60m);
+        ladder.FirstShortfallBucketEnd.Should().Be(new DateOnly(2028, 1, 1));
+        result.Immunization.Single(c => c.Condition == "Present-value coverage").Status.Should().Be(AlmCheckStatus.NotMet);
+
+        // Authoritative holdings were only read.
+        f.Holdings.ReceivedCalls().Should().OnlyContain(call => call.GetMethodInfo().Name == nameof(IAccountBondHoldingsSource.GetHoldingsAsync));
+
+        // Retain, revise the liability projection and compare: the first run is not rewritten.
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability", result.RunId, new AssetLiabilityAnalysisSnapshotDto(request, result));
+        var revisedRequest = request with
+        {
+            Liabilities = profile with { Version = "v2", Flows = [profile.Flows[0], profile.Flows[1] with { Amount = 1_000m }] },
+            RunId = "alm-run-2"
+        };
+        var revised = await service.AnalyzeAsync(f.Scope, revisedRequest);
+        await store.RetainAsync(f.Scope, "asset-liability", revised.RunId, new AssetLiabilityAnalysisSnapshotDto(revisedRequest, revised));
+        await store.RetainAsync(f.Scope, "risk", "unrelated", new { Unrelated = true });
+
+        var history = await store.ListAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability");
+        history.Select(h => h.Id).Should().BeEquivalentTo(["alm-run-1", "alm-run-2"]);
+        var reopened = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", "alm-run-1");
+        reopened!.Result.EconomicPositions.Single().LiabilityValue.Should().Be(848m);
+        var comparison = AssetLiabilityRunHistory.Compare(reopened.Result, revised);
+        comparison.LiabilityProfileChanged.Should().BeTrue();
+        comparison.HoldingsChanged.Should().BeFalse();
+        comparison.Currencies.Single().SurplusChange.Should().Be(-90m, "the revised final payment adds 100 × 0.90 of liability value");
+        AssetLiabilityRunHistory.Summarize(reopened.Result).Currencies.Single().FirstShortfallBucketEnd.Should().Be(new DateOnly(2028, 1, 1));
+    }
+
+    [Fact]
+    public async Task CurveRecordedAfterTheKnowledgeCutoff_IsRefusedRatherThanUsed()
+    {
+        var f = Fixture.Create(curveRecordedLater: true);
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("p", "Synthetic", "v1", "synthetic", [],
+            [new("y1", new DateOnly(2027, 1, 1), "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var result = await service.AnalyzeAsync(f.Scope, new AssetLiabilityAnalysisRequest(f.Context, profile,
+            [new("USD", 0m, "statement")], new AlmLiabilityDiscountDto(f.LiabilityCurveId, f.LiabilityVersionId), new DateOnly(2027, 6, 30)));
+
+        result.LiabilityDiscount.Should().BeNull();
+        result.Issues.Should().Contain(i => i.Contains("after the knowledge cutoff", StringComparison.Ordinal));
+        result.EconomicPositions.Single().LiabilityValue.Should().BeNull();
+        result.IsComplete.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AmbiguousDiscountSelection_IsRejected()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("p", "Synthetic", "v1", "synthetic", [],
+            [new("y1", new DateOnly(2027, 1, 1), "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var act = () => service.AnalyzeAsync(f.Scope, new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId, 0.03m, "USD", "also flat"), new DateOnly(2027, 6, 30)));
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*exactly one*");
+    }
+
+    private sealed record Fixture(AccountCashForecastScopeDto Scope, BondCalculationContext Context, IAccountBondHoldingsSource Holdings,
+        IBondWorkflowService Bonds, IBondReferenceService Reference, ISecurityCurveStore Curves, Guid CurveId, Guid VersionId,
+        string CurveHash, string HoldingsHash, Guid LiabilityCurveId, Guid LiabilityVersionId)
+    {
+        public static Fixture Create(bool curveRecordedLater = false)
+        {
+            var account = Guid.NewGuid();
+            var securityId = Guid.NewGuid();
+            var batch = Guid.NewGuid();
+            var asOf = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var date = new DateOnly(2026, 1, 1);
+            var maturity = new DateOnly(2028, 1, 1);
+            var hash = Sha256Digest.ComputeUtf8("Synthetic accepted 0.8 factor holding for ALM");
+            var scope = new AccountCashForecastScopeDto("synthetic-tenant", "synthetic-company", account.ToString("D"), Guid.NewGuid().ToString("D"), "USD");
+            var security = new SecurityDetailDto(securityId, "Bond", SecurityStatusDto.Active, "Synthetic fixed bond", "USD",
+                JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new
+                {
+                    assetClassTermsVersion = 2,
+                    issueDate = "2026-01-01",
+                    maturity = "2028-01-01",
+                    couponType = "Fixed",
+                    couponRate = 5m,
+                    dayCount = "30/360",
+                    par = 100m,
+                    paymentFrequency = "Annual",
+                    isCallable = false,
+                    currentFactor = 0.8m,
+                    factorDate = "2026-01-01",
+                    scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Percent", couponCashBasis = "Level" }
+                }), [], [], 9, asOf, null);
+            var securities = Substitute.For<ISecurityMasterQueryService>();
+            securities.GetRecordedByIdAsOfAsync(securityId, asOf, Arg.Any<CancellationToken>()).Returns(security);
+            var curveId = Guid.NewGuid();
+            var versionId = Guid.NewGuid();
+            var definition = new SecurityCurveDefinitionDto(curveId, "USD-SYNTHETIC-ALM", SecurityCurveKind.Discount,
+                "USD", null, null, "ACT/365", SecurityCurveInterpolation.Linear, "synthetic", null, "operator", asOf);
+            SecurityCurvePointDto[] points = [new(date, 1m), new(date.AddYears(1), 0.95m), new(maturity, 0.9m)];
+            var curveHash = SecurityCurveRules.ContentSha256(date, points);
+            var curve = new SecurityCurveVersionDto(versionId, curveId, definition.CurveKey, 1, date, asOf, asOf,
+                "synthetic", "operator", points, curveHash);
+            var curves = Substitute.For<ISecurityCurveStore>();
+            curves.GetDefinitionAsync(curveId, Arg.Any<CancellationToken>()).Returns(definition);
+            curves.GetVersionByIdAsync(curveId, versionId, Arg.Any<CancellationToken>()).Returns(curve);
+            var liabilityCurveId = Guid.NewGuid();
+            var liabilityVersionId = Guid.NewGuid();
+            curves.GetDefinitionAsync(liabilityCurveId, Arg.Any<CancellationToken>()).Returns(definition with { CurveId = liabilityCurveId });
+            curves.GetVersionByIdAsync(liabilityCurveId, liabilityVersionId, Arg.Any<CancellationToken>()).Returns(curve with
+            {
+                CurveId = liabilityCurveId,
+                CurveVersionId = liabilityVersionId,
+                RecordedAt = curveRecordedLater ? asOf.AddDays(1) : asOf
+            });
+            var context = new BondCalculationContext(asOf, date, asOf, 9, [new("Discount", curveId, versionId)]);
+            var bonds = new BondWorkflowService(securities, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), curves);
+            var holdings = Substitute.For<IAccountBondHoldingsSource>();
+            var snapshot = new AccountBondHoldingsSnapshotDto(account, date, batch, hash, "synthetic-reviewed-statement",
+                [new(Guid.NewGuid(), batch, account, date, "SYNTHETIC", "CUSIP", 1000m, 825m, "USD", "Synthetic fixed bond", "Bond", false,
+                    SecurityId: securityId, Bond: new(1000m, 800m, 0.8m, 1m, BondHoldingQuoteBasis.PercentOfCurrentFace,
+                        103.125m, false, 0m, InvoiceBasis: BondHoldingInvoiceBasis.Nominal))]);
+            holdings.GetHoldingsAsync(account, date, asOf, Arg.Any<CancellationToken>()).Returns(snapshot);
+            var reference = Substitute.For<IBondReferenceService>();
+            reference.GetReferenceAsOfAsync(securityId, date, Arg.Any<CancellationToken>()).Returns(new BondReferenceDto(securityId,
+                "Synthetic fixed bond", "USD", "Synthetic issuer", null, "SYNTHETIC",
+                new(securityId, BondLifecycleStat.Active, date, null, maturity, false, 9), null, 9));
+            return new(scope, context, holdings, bonds, reference, curves, curveId, versionId, curveHash, hash, liabilityCurveId, liabilityVersionId);
+        }
+    }
+}

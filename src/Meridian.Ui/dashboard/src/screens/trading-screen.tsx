@@ -4,6 +4,7 @@ import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workben
 import { Activity, AlertTriangle, Cable, CandlestickChart, CheckCircle, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React, { type ReactNode } from "react";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
+import { BrokerOrderTermsPanel } from "./trading-screen.broker-order-terms";
 import { ExecutionJournalSection } from "./trading-screen.execution-quality";
 import { StrategyInterventionPreviewPanel } from "./trading-screen.intervention-preview.view";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
@@ -836,6 +837,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               orderTicket={orderTicket}
               preview={<>
                 <OrderPreviewPanel preview={orderTicket.preview} />
+                <BrokerOrderTermsPanel orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
                   preview={orderTicket.serverPreview} error={orderTicket.serverPreviewError}
                   loading={orderTicket.serverPreviewLoading} expired={orderTicket.serverPreviewExpired}

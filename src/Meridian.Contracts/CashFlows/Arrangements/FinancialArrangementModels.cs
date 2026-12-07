@@ -1,0 +1,286 @@
+using System.Text.Json.Serialization;
+using Meridian.Contracts.SecurityMaster;
+
+namespace Meridian.Contracts.CashFlows.Arrangements;
+
+/// <summary>
+/// The unit a definition states its rates, spreads, floors, caps, fixings and percentage fees in.
+/// It is required whenever any rate is present: a bare <c>5</c> is never read as either 5% or 500%.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementRateUnit>))]
+public enum ArrangementRateUnit { Fraction, Percent, BasisPoints }
+
+/// <summary>How principal is returned. Each kind maps onto an existing engine amortization.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementRepaymentKind>))]
+public enum ArrangementRepaymentKind { Bullet, EqualPrincipal, LevelPayment, InterestOnlyThenEqualPrincipal, ExplicitSchedule }
+
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementFeeKind>))]
+public enum ArrangementFeeKind
+{
+    /// <summary>Charged once on the start date.</summary>
+    Upfront,
+    /// <summary>A fixed charge on every interest payment date.</summary>
+    PeriodicFixed,
+    /// <summary>Charged once on the final payment date.</summary>
+    Exit,
+    /// <summary>Charged on undrawn commitment. Representable but not calculable: the builder has no drawdown model.</summary>
+    Commitment
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementFeeBasis>))]
+public enum ArrangementFeeBasis { FixedAmount, PercentOfOriginalPrincipal }
+
+/// <summary>Lender receives contractual cash; borrower pays it. Signs on every line follow this.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementPerspective>))]
+public enum ArrangementPerspective { Lender, Borrower }
+
+/// <summary>
+/// What a floor or cap bounds. The shared engine bounds the all-in rate (reference plus spread);
+/// a floor on the reference rate alone is a different contract and is refused, not approximated.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementFloorCapBasis>))]
+public enum ArrangementFloorCapBasis { AllInRate, ReferenceRate }
+
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementDiagnosticSeverity>))]
+public enum ArrangementDiagnosticSeverity { Info, Warning, Unsupported, Error }
+
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementSupportLevel>))]
+public enum ArrangementSupportLevel { Supported, Partial, Unsupported, NotApplicable }
+
+[JsonConverter(typeof(JsonStringEnumConverter<ArrangementCashFlowComponent>))]
+public enum ArrangementCashFlowComponent { Interest, CapitalizedInterest, Principal, Fee }
+
+/// <summary>
+/// A portable, versioned, hypothetical financial arrangement built from a supported template. It is
+/// a structured economic description only: not a legal agreement, not a Security Master record, and
+/// never a source of transaction or posting authority.
+/// </summary>
+/// <remarks>
+/// <para><c>TemplateId</c>: One of <see cref="FinancialArrangementTemplates"/>.</para>
+/// <para><c>PaymentMonths</c>: Interest cadence in months; zero is a single period from start to maturity.</para>
+/// <para><c>RateUnit</c>: Unit of every rate-like number in the definition; required when any is present.</para>
+/// <para><c>FixedRate</c>: Fixed contractual rate in <paramref name="RateUnit"/>; fixed templates only.</para>
+/// <para><c>RateRevisions</c>: Effective-dated contractual rate revisions (amendments) in <paramref name="RateUnit"/>.</para>
+/// </remarks>
+public sealed record FinancialArrangementDefinition(
+    string TemplateId,
+    string Name,
+    string Currency,
+    DateOnly StartDate,
+    DateOnly MaturityDate,
+    decimal Principal,
+    int PaymentMonths,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<DayCountConvention>))] DayCountConvention DayCount,
+    ArrangementRateUnit? RateUnit,
+    ArrangementRepaymentTerms Repayment,
+    decimal? FixedRate = null,
+    ArrangementFloatingRateTerms? Floating = null,
+    IReadOnlyList<ArrangementFee>? Fees = null,
+    IReadOnlyList<ArrangementCallProvision>? Calls = null,
+    IReadOnlyList<ArrangementRateRevision>? RateRevisions = null,
+    ScheduleConventionTerms? Conventions = null,
+    ArrangementPerspective Perspective = ArrangementPerspective.Lender,
+    int SchemaVersion = FinancialArrangementVersions.Schema);
+
+/// <remarks>
+/// <para><c>Spread</c>: Contractual spread over the reference rate in the definition's rate unit.</para>
+/// <para><c>Fixings</c>: Observed reference-rate fixings, each with its provenance.</para>
+/// </remarks>
+public sealed record ArrangementFloatingRateTerms(
+    string IndexName,
+    decimal Spread,
+    decimal? Floor = null,
+    decimal? Cap = null,
+    ArrangementFloorCapBasis FloorCapBasis = ArrangementFloorCapBasis.AllInRate,
+    IReadOnlyList<ArrangementRateFixing>? Fixings = null);
+
+/// <summary>An observed reference-rate fixing. <paramref name="Source"/> is required provenance.</summary>
+public sealed record ArrangementRateFixing(DateOnly ResetDate, decimal Rate, string Source);
+
+/// <remarks>
+/// <para><c>InterestOnlyPeriods</c>: Leading periods with no principal; required for <see cref="ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal"/>.</para>
+/// <para><c>Schedule</c>: Explicit principal repayments; any residual is a balloon at maturity.</para>
+/// </remarks>
+public sealed record ArrangementRepaymentTerms(
+    ArrangementRepaymentKind Kind,
+    int? InterestOnlyPeriods = null,
+    IReadOnlyList<StructuredPrincipalScheduleEntry>? Schedule = null);
+
+/// <remarks>
+/// <para><c>Amount</c>: A currency amount for <see cref="ArrangementFeeBasis.FixedAmount"/>; a rate in the definition's unit for <see cref="ArrangementFeeBasis.PercentOfOriginalPrincipal"/>.</para>
+/// </remarks>
+public sealed record ArrangementFee(string FeeId, ArrangementFeeKind Kind, ArrangementFeeBasis Basis, decimal Amount);
+
+/// <summary>
+/// An issuer call exercisable on each coupon payment date from <paramref name="FirstCallDate"/>
+/// (Bermudan), at a clean price in percent of par. A call right is retained and its eligible dates
+/// reported; it is never assumed exercised.
+/// </summary>
+public sealed record ArrangementCallProvision(DateOnly FirstCallDate, decimal CleanPricePercentOfPar);
+
+/// <summary>A contractual rate revision effective from <paramref name="EffectiveDate"/>.</summary>
+public sealed record ArrangementRateRevision(DateOnly EffectiveDate, decimal Rate, string Reason);
+
+public sealed record ArrangementDiagnostic(string Code, ArrangementDiagnosticSeverity Severity, string Field, string Message);
+
+public sealed record ArrangementCapability(string Capability, ArrangementSupportLevel Level, string Reason);
+
+/// <summary>A supported template: which components it accepts and what downstream it does and does not support.</summary>
+public sealed record FinancialArrangementTemplateDescriptor(
+    string TemplateId,
+    string Title,
+    string Description,
+    bool FloatingRate,
+    IReadOnlyList<ArrangementRepaymentKind> Repayments,
+    IReadOnlyList<ArrangementFeeKind> CalculableFees,
+    bool AllowsCalls,
+    IReadOnlyList<string> Limitations);
+
+/// <summary>
+/// One contractual amount by component. <paramref name="Amount"/> is signed for the perspective
+/// (lender positive, borrower negative). Capitalized interest adds to principal and is not cash.
+/// </summary>
+public sealed record ArrangementCashFlowLine(
+    DateOnly Date,
+    ArrangementCashFlowComponent Component,
+    string ComponentId,
+    decimal Amount,
+    DateOnly? AccrualStart,
+    DateOnly? AccrualEnd,
+    decimal? OpeningBalance,
+    decimal? ClosingBalance,
+    string RateBasis);
+
+/// <summary>Unsigned totals for the perspective's contractual cash from the as-of date.</summary>
+public sealed record ArrangementCashFlowTotals(
+    decimal Interest,
+    decimal CapitalizedInterest,
+    decimal Principal,
+    decimal Fees,
+    decimal TotalPayments,
+    decimal FinalBalance,
+    decimal? WeightedAverageLifeYears,
+    DateOnly? FirstPaymentDate,
+    DateOnly? LastPaymentDate);
+
+/// <summary>
+/// A calculated hypothetical arrangement. Nothing here is persisted, posted or executed:
+/// <see cref="IsHypothetical"/> is always true and <see cref="IsPostable"/> and
+/// <see cref="GrantsTransactionAuthority"/> are always false.
+/// </summary>
+public sealed record FinancialArrangementPreview(
+    FinancialArrangementDefinition Definition,
+    string DefinitionHash,
+    DateOnly AsOfDate,
+    IReadOnlyList<ArrangementDiagnostic> Diagnostics,
+    IReadOnlyList<ArrangementCapability> Capabilities,
+    IReadOnlyList<ArrangementCashFlowLine> CashFlows,
+    ArrangementCashFlowTotals? Totals,
+    ContractualCashFlowContract? Contract,
+    ContractualCashFlowResult? EngineResult,
+    IReadOnlyList<string> Assumptions)
+{
+    public bool IsHypothetical => true;
+    public bool IsPostable => false;
+    public bool GrantsTransactionAuthority => false;
+    public bool IsValid => Diagnostics.All(d => d.Severity is not (ArrangementDiagnosticSeverity.Error or ArrangementDiagnosticSeverity.Unsupported));
+    public bool IsCalculated => IsValid && EngineResult is { IsCalculated: true };
+}
+
+/// <remarks>
+/// <para><c>AsOfDate</c>: Lines on or after this date are shown; defaults to the start date (full life).</para>
+/// <para><c>CurvePins</c>: Governed forward curves for resets after the as-of date; keyed by the floating index name.</para>
+/// </remarks>
+public sealed record FinancialArrangementPreviewRequest(
+    FinancialArrangementDefinition Definition,
+    DateOnly? AsOfDate = null,
+    DateTimeOffset? KnowledgeCutoff = null,
+    StructuredCashFlowScenario RateScenario = StructuredCashFlowScenario.Base,
+    IReadOnlyList<CashFlowCurvePin>? CurvePins = null);
+
+/// <remarks>
+/// <para><c>DiscountRate</c>: Optional single annual-compounded analytical discount rate in <paramref name="DiscountRateUnit"/>.</para>
+/// </remarks>
+public sealed record FinancialArrangementComparisonRequest(
+    IReadOnlyList<FinancialArrangementDefinition> Alternatives,
+    DateOnly? AsOfDate = null,
+    DateTimeOffset? KnowledgeCutoff = null,
+    decimal? DiscountRate = null,
+    ArrangementRateUnit? DiscountRateUnit = null,
+    StructuredCashFlowScenario RateScenario = StructuredCashFlowScenario.Base,
+    IReadOnlyList<CashFlowCurvePin>? CurvePins = null);
+
+/// <remarks>
+/// <para><c>EffectiveAnnualCost</c>: The annual-compounded rate (Act/365F) equating net proceeds on the start date (principal less start-date fees) with the later contractual payments. Only for a full-life view.</para>
+/// </remarks>
+public sealed record ArrangementComparisonRow(
+    string Name,
+    string TemplateId,
+    string DefinitionHash,
+    bool Calculated,
+    ArrangementCashFlowTotals? Totals,
+    decimal? PresentValue,
+    decimal? EffectiveAnnualCost,
+    decimal? TotalPaymentsDelta,
+    decimal? InterestDelta,
+    decimal? FeesDelta,
+    decimal? PresentValueDelta,
+    IReadOnlyList<ArrangementDiagnostic> Diagnostics,
+    IReadOnlyList<CashFlowCalculationBlocker> Blockers);
+
+public sealed record FinancialArrangementComparison(
+    string? Currency,
+    ArrangementPerspective? Perspective,
+    DateOnly? AsOfDate,
+    decimal? DiscountRateFraction,
+    string Methodology,
+    IReadOnlyList<ArrangementComparisonRow> Rows,
+    IReadOnlyList<ArrangementDiagnostic> Diagnostics)
+{
+    public bool IsHypothetical => true;
+    public bool IsFairValue => false;
+}
+
+/// <summary>An effective-dated amendment. It is previewed, never applied to any record.</summary>
+/// <remarks>
+/// <para><c>NewRate</c>: New fixed rate in the original definition's rate unit.</para>
+/// </remarks>
+public sealed record ArrangementAmendment(
+    DateOnly EffectiveDate,
+    string Reason,
+    decimal? NewRate = null,
+    DateOnly? NewMaturityDate = null);
+
+public sealed record FinancialArrangementAmendmentRequest(
+    FinancialArrangementDefinition Original,
+    ArrangementAmendment Amendment,
+    DateTimeOffset? KnowledgeCutoff = null);
+
+public sealed record ArrangementCashDelta(DateOnly Date, ArrangementCashFlowComponent Component, decimal Original, decimal Amended)
+{
+    public decimal Delta => Amended - Original;
+}
+
+/// <summary>
+/// The original revision stays inspectable and unchanged; the amended revision is a new definition.
+/// <see cref="HistoryPreserved"/> proves every line before the effective date is identical.
+/// Amendments never adjust accounting: <see cref="AccountingImpact"/> states that explicitly.
+/// </summary>
+public sealed record FinancialArrangementAmendmentPreview(
+    FinancialArrangementPreview Original,
+    FinancialArrangementPreview? Amended,
+    ArrangementAmendment Amendment,
+    bool HistoryPreserved,
+    IReadOnlyList<ArrangementCashDelta> Deltas,
+    IReadOnlyList<ArrangementDiagnostic> Diagnostics,
+    string AccountingImpact)
+{
+    public bool IsHypothetical => true;
+    public bool IsApplied => false;
+}
+
+public static class FinancialArrangementVersions
+{
+    public const int Schema = 1;
+    public const string Builder = "financial-arrangement-builder-v1";
+}

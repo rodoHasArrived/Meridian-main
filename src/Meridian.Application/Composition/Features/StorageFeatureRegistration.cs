@@ -112,6 +112,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<Meridian.Contracts.CashFlows.IBondExerciseNoticeStore>(sp => sp.GetRequiredService<FileBondExerciseNoticeStore>());
         services.TryAddSingleton<Meridian.Contracts.CashFlows.IExerciseNoticeVerifier>(sp => sp.GetRequiredService<FileBondExerciseNoticeStore>());
         services.TryAddScoped<Meridian.Contracts.CashFlows.IContractualCashFlowPreviewService, ContractualCashFlowPreviewService>();
+        services.TryAddScoped<Meridian.Application.SecurityMaster.CashFlow.IFinancialArrangementWorkbenchService, Meridian.Application.SecurityMaster.CashFlow.FinancialArrangementWorkbenchService>();
         // Review B1: read-only shadow comparison of the legacy and contractual cash-flow engines.
         services.TryAddScoped<Meridian.Application.SecurityMaster.CashFlow.CashFlowEngineShadowComparer>();
         services.TryAddSingleton<Meridian.Contracts.CashFlows.IContractualCashFlowRunStore, FileContractualCashFlowRunStore>();
@@ -284,6 +285,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.AddSingleton<Meridian.Ledger.IPrivateCapitalStore, PostgresPrivateCapitalStore>();
             services.AddSingleton<IAccountingConfigurationStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
             services.AddSingleton<IAccountingActionAuditStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
+            services.AddSingleton<IAccountingConfigurationRevisionStore>(sp => sp.GetRequiredService<PostgresAccountingConfigurationStore>());
             services.AddSingleton<PostgresFundProfileTenancyRegistry>();
             services.AddSingleton<IFundProfileTenancyRegistry>(sp => sp.GetRequiredService<PostgresFundProfileTenancyRegistry>());
             services.AddSingleton<LedgerMigrationRunner>();
@@ -492,6 +494,9 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
                 (SecurityMasterService)sp.GetRequiredService<ISecurityMasterService>(),
                 sp.GetService<Meridian.Application.SecurityMaster.Validation.ISecurityValidationService>()));
             services.AddSingleton<SecurityMasterImportPlanner>();
+            services.AddSingleton<SecurityMasterExchangeExporter>();
+            services.AddSingleton<SecurityMasterExchangeReconciler>();
+            services.AddSingleton<SecurityMasterExchangeReviewer>();
             // ADR-034 bitemporal term reads.
             services.AddSingleton<SecurityMasterValidTimeQuery>();
             services.AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader>(
