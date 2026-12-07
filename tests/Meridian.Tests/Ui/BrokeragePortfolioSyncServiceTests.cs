@@ -1798,6 +1798,130 @@ public sealed class BrokeragePortfolioSyncServiceTests
         }
     }
 
+    // The broker's statement about the account travels with the retained view, and is listed only for
+    // fund accounts the caller is authorized to see.
+    [Fact]
+    public async Task ReportedAccountState_IsRetainedWithTheView_AndListedOnlyForAuthorizedAccounts()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+            var time = new FixedTimeProvider(now);
+            var (service, services) = CreateService(root, new AccountStatePortfolioAdapter(now.AddMinutes(-1)),
+                new SequencedCashActivityAdapter("alpaca"), includeSecurityLookup: false, timeProvider: time);
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var visible = Guid.NewGuid();
+            var hidden = Guid.NewGuid();
+            foreach (var (id, external) in new[] { (visible, "PA-VISIBLE"), (hidden, "PA-HIDDEN") })
+            {
+                await accounts.CreateAccountAsync(new CreateAccountRequest(id, AccountTypeDto.Brokerage,
+                    external, "Test brokerage", "USD", now.AddDays(-1), "tests"));
+                await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+            }
+
+            var view = await service.GetViewAsync(visible);
+            var listed = await service.GetReportedAccountStatesAsync(
+                (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(id => id == visible).ToHashSet()));
+            var none = await service.GetReportedAccountStatesAsync(
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()));
+
+            var state = view!.AccountState!;
+            state.ExternalAccountId.Should().Be("PA-VISIBLE");
+            state.ReportedAt.Should().Be(now.AddMinutes(-1));
+            state.Status.Should().Be("active");
+            state.MarginRegime.Should().Be("RegulationT");
+            state.ShortingEnabled.Should().BeFalse("the broker said short selling is not enabled");
+            state.TradingBlocked.Should().BeFalse();
+            state.OptionsTradingLevel.Should().Be(1);
+            state.Restrictions.Should().Equal("pattern_day_trader");
+            state.Cash.Should().Be(-12_500m);
+            state.BuyingPower.Should().Be(400_000m);
+            state.MarginDebit.Should().Be(12_500m, "the debit cash balance is what is borrowed; buying power is not");
+            listed.Should().ContainSingle().Which.Should().BeEquivalentTo(state);
+            none.Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // A failed read keeps the last good balance; the broker's account statement stays with it, dated
+    // by when the broker was actually read, so the two never disagree.
+    [Fact]
+    public async Task ReportedAccountState_AfterAFailedPortfolioRead_IsCarriedWithTheBalanceItBelongsTo()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+            var time = new FixedTimeProvider(now);
+            var adapter = new AccountStatePortfolioAdapter(now.AddMinutes(-1));
+            var (service, services) = CreateService(root, adapter, new SequencedCashActivityAdapter("alpaca"),
+                includeSecurityLookup: false, timeProvider: time);
+            await using var provider = services;
+            var accountId = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+                accountId, AccountTypeDto.Brokerage, "PA-1", "Test brokerage", "USD", now.AddDays(-1), "tests"));
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-1", "tests");
+            await service.RunSyncAsync(accountId, request);
+
+            time.UtcNow = now.AddHours(2);
+            adapter.Fail = true;
+            await service.RunSyncAsync(accountId, request);
+            var view = await service.GetViewAsync(accountId);
+            var state = await service.GetReportedAccountStateAsync(accountId);
+
+            view!.Balance!.Cash.Should().Be(-12_500m, "the last good balance is carried forward");
+            state.Should().NotBeNull();
+            state!.ReportedAt.Should().Be(now.AddMinutes(-1), "the broker was last read before the failure");
+            state.MarginDebit.Should().Be(12_500m);
+            state.Cash.Should().Be(view.Balance.Cash);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ReportedAccountState_ForAnAccountNeverSynced_IsNoObservation()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var (service, services) = CreateService(root, new AccountStatePortfolioAdapter(DateTimeOffset.UtcNow),
+                new SequencedCashActivityAdapter("alpaca"), includeSecurityLookup: false);
+            await using var provider = services;
+
+            (await service.GetReportedAccountStateAsync(Guid.NewGuid())).Should().BeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class AccountStatePortfolioAdapter(DateTimeOffset asOf) : IBrokeragePortfolioSync
+    {
+        public string ProviderId => "alpaca";
+        public bool Fail { get; set; }
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Fail ? Task.FromException<BrokeragePortfolioSnapshotDto>(new InvalidOperationException("Broker unavailable.")) : Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                BuildExternalAccount(ProviderId, externalAccountId),
+                new BrokerageBalanceSnapshotDto(-12_500m, 250_000m, 400_000m, "USD", MarginBalance: 12_500m),
+                [],
+                asOf,
+                AccountSnapshot: new BrokerageAccountSnapshotDto(ProviderId, externalAccountId, asOf, "USD", "active",
+                    BrokerageMarginRegime.RegulationT, Cash: -12_500m, Equity: 250_000m, BuyingPower: 400_000m,
+                    MaintenanceMargin: 60_000m, MarginLoan: 12_500m, TradingBlocked: false, ShortingEnabled: false,
+                    OptionsApprovedLevel: 2, OptionsTradingLevel: 1, Restrictions: ["pattern_day_trader"]),
+                IsComplete: true));
+    }
+
     private static (BrokeragePortfolioSyncService Service, ServiceProvider Provider) CreateService(
         string root,
         IBrokeragePortfolioSync portfolioAdapter,

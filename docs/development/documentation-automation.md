@@ -477,7 +477,7 @@ All generated files include an "auto-generated" notice and should not be edited 
 
 ## Canonical Workflow Inventory Source Of Truth
 
-Use `docs/generated/workflows-overview.md` as the authoritative GitHub Actions inventory. It is generated from `.github/workflows/*.yml` and `.github/workflows/*.yaml` files on disk. Do not hard-code explicit numeric workflow totals in docs under `README.md`, `archive/docs/developer/`, or `docs/development/`.
+Use `docs/generated/workflows-overview.md` as the authoritative GitHub Actions inventory. It is generated from `.github/workflows/*.yml` and `.github/workflows/*.yaml` files on disk. Do not hard-code explicit numeric workflow totals in docs under `README.md` or `docs/development/`.
 
 Workflow command governance uses separate generated artifacts:
 

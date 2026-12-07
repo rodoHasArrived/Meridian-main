@@ -41,7 +41,7 @@ export function Name({ value, onChange, className = "", style = {}, ...rest }) {
 
 4. **Specimen** — add it to the domain's `<domain>.card.html` or create a focused `*.card.html` with an `@dsCard` first-line comment. Run `python scripts/sync_catalog.py --write`; never hand-maintain the gallery list.
 5. **Rules:** tokens via `var(--token, #hex-fallback)` — no bare hex (`raw-hex` gate) · radii ≤ 8px · graphite = primary action, terracotta = brand/scenario signal, blue = focus/selection, semantics use redundant labels and alpha washes · data conditions (`guidelines/STATES_AND_ANTIPATTERNS.md`) · keyboard + ARIA (`guidelines/ACCESSIBILITY.md`).
-6. **Compile and document:** add the module path to `scripts/bundle_extensions.json`, run `node scripts/compile_bundle_extensions.mjs`, then `python scripts/generate_inventory.py --write`. Add the behavior to `CHANGELOG.md` and `docs/UPGRADING.md` only when consumers must act.
+6. **Compile and document:** add the module path to `scripts/bundle_extensions.json`, run `python scripts/compile_bundle_extensions.py`, then `python scripts/generate_inventory.py --write`. Add the behavior to `CHANGELOG.md` and `docs/UPGRADING.md` only when consumers must act.
 
 ## Add or change a token
 
@@ -70,7 +70,7 @@ First: is it an **archetype** — the reference composition for a *kind* of scre
 3. Generate runtime and catalogs:
 
 ```bash
-node scripts/compile_bundle_extensions.mjs
+python scripts/compile_bundle_extensions.py
 python scripts/sync_catalog.py --write
 python scripts/generate_inventory.py --write
 ```
