@@ -21,7 +21,7 @@ public sealed partial class SecurityMasterService
 
     private static void EnsureClassificationTextIsUnambiguous(string? assetClass, JsonElement? assetSpecificTerms)
     {
-        if (!string.Equals(SecurityAssetClassCatalog.Canonicalize(assetClass ?? string.Empty), "OtherSecurity", StringComparison.OrdinalIgnoreCase)
+        if (!string.Equals(SecurityAssetClassCatalog.Canonicalize(assetClass ?? string.Empty), SecurityAssetClassNames.OtherSecurity, StringComparison.OrdinalIgnoreCase)
             || assetSpecificTerms is not { ValueKind: JsonValueKind.Object } terms)
         {
             return;

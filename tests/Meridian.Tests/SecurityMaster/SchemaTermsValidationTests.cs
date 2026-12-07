@@ -451,10 +451,11 @@ public sealed class SchemaTermsValidationTests
     }
 
     [Fact]
-    public void HandWrittenWarning_DoesNotSuppressASchemaError()
+    public void HandWrittenWarning_NeverReplacesTheBlockingShapeError()
     {
-        // StructuredCredit's schedule-backing rule warns on the same field the schema rule rejects
-        // for type; the warning stays and the blocking error is kept.
+        // StructuredCredit's schedule-backing rule warns on the same field whose shape is invalid.
+        // The shape error is the one authoritative diagnostic: it must survive composition and stay
+        // blocking, so a malformed schedule can never be reported only as a warning.
         Registry.TryGetValidator("StructuredCredit", out var validator).Should().BeTrue();
 
         var issues = validator.Validate(Context("StructuredCredit", new Dictionary<string, object?>
@@ -467,10 +468,9 @@ public sealed class SchemaTermsValidationTests
             ["factorScheduleEntries"] = "not-an-array"
         }));
 
-        issues.Should().Contain(static i => i.Code == "SM_STRUCTURED_CREDIT_FACTOR_ENTRIES_MISSING" && i.Severity == SecurityValidationSeverityDto.Warning);
-        issues.Should().Contain(static i => i.Code == SchemaTermsAssetClassValidator.TypeCode
-                                            && i.Severity == SecurityValidationSeverityDto.Error
-                                            && i.AffectedFields.Contains("assetSpecificTerms.factorScheduleEntries"));
+        var onField = issues.Where(static i => i.AffectedFields.Contains("assetSpecificTerms.factorScheduleEntries")).ToArray();
+        onField.Should().Contain(static i => i.Severity == SecurityValidationSeverityDto.Error);
+        onField.Should().NotContain(static i => i.Severity == SecurityValidationSeverityDto.Warning);
     }
 
     [Fact]
