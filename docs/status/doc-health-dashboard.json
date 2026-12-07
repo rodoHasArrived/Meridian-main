@@ -1,11 +1,11 @@
 {
-  "total_files": 1080,
+  "total_files": 1088,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:43cccc9c187f385cff0bd8b70f4a93c6d6a8542a55e5c600a8e27878c5ebdd8e",
+  "signal_digest": "sha256:3d9ef2e9edb97e7e9a1e0c3fb435ed06245543e2d6dd1bf0815e6f50878fecfb",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1279,6 +1279,13 @@
     },
     {
       "path": "docs/adr/036-intercompany-amendment-and-renewal-workflow.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/adr/037-local-first-personal-workspace-authority.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2706,6 +2713,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/financial-numerical-contracts.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/financial-value-pattern.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3623,6 +3637,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/journal-file-import.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/ledger-currency-backfill.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3693,6 +3714,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/reference-rate-sources.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/runbook-template.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3736,6 +3764,13 @@
     },
     {
       "path": "docs/operators/service-level-objectives.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/setup-assistant.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3918,6 +3953,20 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-broker-order-terms.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-reference-rates.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4239,6 +4288,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/holdings-snapshot-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/interactive-brokers-api-compatibility.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4316,7 +4372,7 @@
       "stale": false
     },
     {
-      "path": "docs/reference/security-master-exchange.md",
+      "path": "docs/reference/statement-transaction-lineage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

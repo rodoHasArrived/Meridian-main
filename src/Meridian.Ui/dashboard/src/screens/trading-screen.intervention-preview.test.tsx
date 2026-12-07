@@ -3,6 +3,7 @@ import { buildStrategyInterventionPreview } from "@/test/strategy-intervention-p
 import { buildSuccessfulVerifiedOperationOutcome } from "@/test/verified-operation-outcome";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import {
+  APPROVAL_QUEUE_NOT_READ,
   buildInterventionPreviewDisplay,
   interventionConfirmBlock,
   interventionPreviewFailureText,
@@ -99,6 +100,68 @@ describe("intervention preview display", () => {
     await expect(readStrategyInterventionPreview("strat 1", "pause")).rejects.toThrow("Strategy is not registered.");
     fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
     await expect(readStrategyInterventionPreview("strat 1", "pause")).rejects.toThrow("could not read");
+  });
+});
+
+const heldQueue = {
+  state: "observed" as const, count: 3, awaitingDecisionCount: 2, approvedNotSentCount: 1, beingSentCount: 0, withheldCount: 1, otherRunCount: 0,
+  orders: [
+    { clientOrderId: "client-1", symbol: "MSFT", side: "Buy", type: "Limit", quantity: 100, limitPrice: 414.2,
+      status: "PendingApproval", reason: "Order notional above the review band", parkedAt: "2026-11-20T15:10:00Z" },
+    { clientOrderId: null, symbol: "AAPL", side: "Sell", type: "Market", quantity: 25, limitPrice: null,
+      status: "Approved", reason: "Order notional above the review band", parkedAt: "2026-11-20T15:12:00Z" }
+  ],
+  detail: "3 order(s) of this run are held for risk approval."
+};
+
+describe("orders waiting for risk approval", () => {
+  it("lists the run's held orders with their approval state, apart from the order book", () => {
+    const display = buildInterventionPreviewDisplay(buildStrategyInterventionPreview({ approvalQueue: heldQueue }));
+
+    expect(display.heldOrders.detail).toBe("3 order(s) of this run are held for risk approval.");
+    expect(display.heldOrders.splitText).toBe("2 waiting for a decision, 1 approved and not yet sent.");
+    expect(display.heldOrders.withheldText).toBe("1 held order(s) are not shown because your access does not cover their account.");
+    expect(display.heldOrders.rows).toEqual([
+      { rowId: "held-1", symbol: "MSFT", side: "Buy", type: "Limit", quantityText: "100", limitText: "414.20",
+        status: "Waiting for a decision", reason: "Order notional above the review band" },
+      { rowId: "held-2", symbol: "AAPL", side: "Sell", type: "Market", quantityText: "25", limitText: VALUE_STATE_LABELS.notApplicable,
+        status: "Approved, not yet sent", reason: "Order notional above the review band" }
+    ]);
+    expect(display.orders.rows).toHaveLength(1);
+  });
+
+  it("says when an order is already being sent and cannot be withdrawn", () => {
+    const display = buildInterventionPreviewDisplay(buildStrategyInterventionPreview({
+      approvalQueue: { ...heldQueue, awaitingDecisionCount: 1, approvedNotSentCount: 1, beingSentCount: 1,
+        orders: [{ ...heldQueue.orders[1], status: "BeingSent" }] }
+    }));
+
+    expect(display.heldOrders.splitText).toBe("1 waiting for a decision, 1 approved and not yet sent, 1 being sent now and past withdrawing.");
+    expect(display.heldOrders.rows[0].status).toBe("Being sent now");
+  });
+
+  it("reads an unread or missing queue as unknown, with no rows and no zero", () => {
+    const unread = buildInterventionPreviewDisplay(buildStrategyInterventionPreview({
+      approvalQueue: { ...heldQueue, state: "unavailable", count: null, awaitingDecisionCount: null, approvedNotSentCount: null,
+        beingSentCount: null, withheldCount: null, detail: "The approval queue is not active, so orders waiting for risk approval could not be read." }
+    }));
+    const missing = buildInterventionPreviewDisplay(buildStrategyInterventionPreview({ approvalQueue: undefined }));
+
+    expect(unread.heldOrders).toEqual({
+      detail: "The approval queue is not active, so orders waiting for risk approval could not be read.",
+      splitText: null, rows: [], withheldText: null
+    });
+    expect(missing.heldOrders).toEqual({ detail: APPROVAL_QUEUE_NOT_READ, splitText: null, rows: [], withheldText: null });
+  });
+
+  it("renders the held orders in their own table in the confirmation", () => {
+    render(<StrategyInterventionPreviewPanel load={{ status: "loaded", preview: buildStrategyInterventionPreview({ approvalQueue: heldQueue }) }} />);
+
+    const table = screen.getByRole("table", { name: "Orders of this run waiting for risk approval" });
+    expect(within(table).getByText("Waiting for a decision")).toBeInTheDocument();
+    expect(within(table).getByText("Approved, not yet sent")).toBeInTheDocument();
+    expect(screen.getByText("2 waiting for a decision, 1 approved and not yet sent.")).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Open orders for this run" })).queryByText("Waiting for a decision")).not.toBeInTheDocument();
   });
 });
 

@@ -801,12 +801,16 @@ public sealed partial class AccountingConfigurationService
             // the component is genuinely absent from the journal rather than posted as nothing.
             generatedLines = rule.GeneratedPostings
                 .Where(line => !IsZeroLotMutationComponent(line, rule.Formulas, request.LotMutationComponents))
-                .Select(line => line with
+                .Select(line =>
                 {
-                    Amount = ResolveFormulaAmount(line.AmountFormulaId, line.Amount, rule.Formulas, request.EventAmount,
-                        request.LotMutationComponents),
-                    Currency = string.IsNullOrWhiteSpace(line.Currency) ? NormalizeCurrency(request.Currency) : line.Currency.Trim().ToUpperInvariant(),
-                    Dimensions = MergeDimensions(rule.Scope, eventDimensions, line.Dimensions)
+                    var lineCurrency = string.IsNullOrWhiteSpace(line.Currency) ? NormalizeCurrency(request.Currency) : line.Currency.Trim().ToUpperInvariant();
+                    return line with
+                    {
+                        Amount = ResolveFormulaAmount(line.AmountFormulaId, line.Amount, rule.Formulas, request.EventAmount,
+                            request.LotMutationComponents, lineCurrency),
+                        Currency = lineCurrency,
+                        Dimensions = MergeDimensions(rule.Scope, eventDimensions, line.Dimensions)
+                    };
                 })
                 .ToArray();
         }
@@ -835,7 +839,8 @@ public sealed partial class AccountingConfigurationService
         decimal fallbackAmount,
         IReadOnlyList<AccountingRuleFormulaDto> formulas,
         decimal eventAmount,
-        IReadOnlyDictionary<string, decimal>? lotMutationComponents = null)
+        IReadOnlyDictionary<string, decimal>? lotMutationComponents = null,
+        string? lineCurrency = null)
     {
         var formula = formulas.FirstOrDefault(item => string.Equals(item.FormulaId, formulaId, StringComparison.OrdinalIgnoreCase));
         if (formula is null)
@@ -846,7 +851,12 @@ public sealed partial class AccountingConfigurationService
         return formula.Kind switch
         {
             AccountingRuleFormulaKindDto.SourceAmount => eventAmount,
-            AccountingRuleFormulaKindDto.PercentageOfSourceAmount => Math.Round(eventAmount * formula.Value, 2, MidpointRounding.AwayFromZero),
+            // A generated posting amount is rounded to its line currency's minor unit (whole yen,
+            // fils for KWD). Without a line currency (an allocation weight, not money) the
+            // historical two-decimal rounding is kept.
+            AccountingRuleFormulaKindDto.PercentageOfSourceAmount => lineCurrency is null
+                ? Math.Round(eventAmount * formula.Value, 2, MidpointRounding.AwayFromZero)
+                : LedgerCurrencyRounding.RoundCurrency(eventAmount * formula.Value, lineCurrency),
             AccountingRuleFormulaKindDto.FixedAmount => formula.Value,
             AccountingRuleFormulaKindDto.AllocationResidual => fallbackAmount == 0m ? eventAmount : fallbackAmount,
             // The component is the governed lot instruction's figure or nothing; the event amount is
@@ -914,7 +924,9 @@ public sealed partial class AccountingConfigurationService
             var allocation = allocations[index];
             var amount = index == allocations.Count - 1
                 ? sourceLine.Amount - allocatedAmount
-                : Math.Round(sourceLine.Amount * allocation.Weight / totalWeight, 2, MidpointRounding.AwayFromZero);
+                // Each allocated slice is rounded to the line currency's minor unit; the last slice
+                // takes the residual so the slices sum exactly to the source line.
+                : LedgerCurrencyRounding.RoundCurrency(sourceLine.Amount * allocation.Weight / totalWeight, sourceLine.Currency);
             allocatedAmount += amount;
 
             allocatedLines.Add(sourceLine with

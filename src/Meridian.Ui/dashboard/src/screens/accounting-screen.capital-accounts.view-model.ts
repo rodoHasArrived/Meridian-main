@@ -30,8 +30,9 @@ import type {
 } from "./accounting-screen.view-model";
 import type {
   CapitalAccountWorkbench,
+  PrivateCapitalPerformance,
 } from "@/types";
-import { formatCount, formatCurrencyWithCode } from "@/lib/format";
+import { formatCount, formatCurrencyWithCode, formatDecimal, formatRatioAsPercent } from "@/lib/format";
 import { formatMoney } from "@/components/accounting/money";
 import {
   proveRollforward,
@@ -92,6 +93,8 @@ export interface CapitalAccountWorkbenchInvestorAccountProofRowViewModel
   rollforward: CapitalAccountRollforwardViewModel;
   /** Certified Partners' Capital figures that open a Number Passport, in statement order. */
   certifiedAmounts: CapitalAccountCertifiedAmountViewModel[];
+  /** Since-inception performance for this account; null when the server did not return it. */
+  performance: CapitalAccountPerformanceViewModel | null;
 }
 
 /** One retained Partners' Capital figure from the released certified run, with its server-issued passport. */
@@ -120,9 +123,81 @@ export function buildCertifiedCapitalAmounts(
   }
 }
 
+/** One since-inception performance read (investor or fund LPs), with every missing figure stated, never shown as zero. */
+export interface CapitalAccountPerformanceViewModel {
+  id: string;
+  scopeLabel: string;
+  statusLabel: string;
+  statusTone: "success" | "warning" | "danger";
+  paidInLabel: string;
+  distributedLabel: string;
+  residualLabel: string;
+  dpiLabel: string;
+  rvpiLabel: string;
+  tvpiLabel: string;
+  netIrrLabel: string;
+  periodLabel: string;
+  reasons: string[];
+  exportValue: string;
+}
+
+const PERFORMANCE_STATUS_LABEL: Record<string, string> = {
+  Reported: "Reported",
+  ProForma: "Pro-forma",
+  ReviewRequired: "Review required"
+};
+const NOT_CERTIFIED = "Not certified";
+
+function formatMultiple(value: number | null | undefined, missing: string): string {
+  return typeof value === "number" && Number.isFinite(value) ? `${formatDecimal(value, 2)}x` : missing;
+}
+
+/** Maps server-computed performance onto display labels; no figure is recomputed in the browser. */
+export function buildCapitalAccountPerformance(
+  performance: PrivateCapitalPerformance | null | undefined
+): CapitalAccountPerformanceViewModel | null {
+  if (!performance) {
+    return null;
+  }
+
+  const currency = performance.currency;
+  const residualMissing = performance.residualValue === null || performance.residualValue === undefined;
+  const irr = performance.netReturn?.annualizedValue;
+  const netIrrLabel = typeof irr === "number" && Number.isFinite(irr)
+    ? `${formatRatioAsPercent(irr, { maximumFractionDigits: 2, signed: true })} a year`
+    : residualMissing ? NOT_CERTIFIED : PERFORMANCE_STATUS_LABEL[performance.netReturn?.status ?? ""] ?? "Not available";
+  const statusLabel = PERFORMANCE_STATUS_LABEL[performance.status] ?? performance.status;
+  const view: CapitalAccountPerformanceViewModel = {
+    id: `${performance.scope}:${performance.capitalAccountId ?? "fund"}:${performance.investorId ?? ""}:${currency}`,
+    scopeLabel: performance.scope === "Fund" ? `All investors / ${currency}` : `${performance.investorId ?? performance.capitalAccountId ?? "Investor"} / ${currency}`,
+    statusLabel,
+    statusTone: performance.status === "Reported" ? "success" : performance.status === "ProForma" ? "warning" : "danger",
+    paidInLabel: formatCurrencyWithCode(performance.paidIn, currency),
+    distributedLabel: formatCurrencyWithCode(performance.distributed, currency),
+    residualLabel: residualMissing ? NOT_CERTIFIED : formatCurrencyWithCode(performance.residualValue as number, currency),
+    dpiLabel: formatMultiple(performance.dpi, "No paid-in capital"),
+    rvpiLabel: formatMultiple(performance.rvpi, residualMissing ? NOT_CERTIFIED : "No paid-in capital"),
+    tvpiLabel: formatMultiple(performance.tvpi, residualMissing ? NOT_CERTIFIED : "No paid-in capital"),
+    netIrrLabel,
+    periodLabel: performance.inceptionDate && performance.asOf
+      ? `${performance.inceptionDate} to ${performance.asOf}`
+      : performance.asOf ? `As of ${performance.asOf}` : "No dated capital flows",
+    reasons: [...performance.reasons, ...(performance.netReturn?.reasons ?? [])],
+    exportValue: ""
+  };
+  view.exportValue = [
+    `Status ${view.statusLabel}`, `Paid-in ${view.paidInLabel}`, `Distributed ${view.distributedLabel}`,
+    `Residual ${view.residualLabel}`, `DPI ${view.dpiLabel}`, `RVPI ${view.rvpiLabel}`, `TVPI ${view.tvpiLabel}`,
+    `Net IRR ${view.netIrrLabel}`, view.periodLabel
+  ].join(" | ");
+  return view;
+}
+
 /** The Capital Account Workbench view model with a numeric rollforward on every investor row. */
 export interface CapitalAccountWorkbenchProofViewModel extends Omit<CapitalAccountWorkbenchViewModel, "investorAccounts"> {
   investorAccounts: CapitalAccountWorkbenchInvestorAccountProofRowViewModel[];
+  /** LP-level performance per currency; empty until the server returns it. */
+  fundPerformance: CapitalAccountPerformanceViewModel[];
 }
 
 const defaultCapitalAccountWorkbenchServices: CapitalAccountWorkbenchServices = {
@@ -217,6 +292,7 @@ function buildCapitalAccountWorkbenchView(workbench: CapitalAccountWorkbench | n
         { id: "audit-drill-throughs", label: "Audit drill-throughs", value: "0", detail: "No drill-through targets loaded", tone: "default" }
       ],
       investorAccounts: [],
+      fundPerformance: [],
       allocationRules: [],
       statementLineage: [],
       auditDrillThroughs: [],
@@ -287,6 +363,9 @@ function buildCapitalAccountWorkbenchView(workbench: CapitalAccountWorkbench | n
       }
     ],
     investorAccounts,
+    fundPerformance: (workbench.fundPerformance ?? [])
+      .map(buildCapitalAccountPerformance)
+      .filter((item): item is CapitalAccountPerformanceViewModel => item !== null),
     allocationRules: workbench.allocationRules.map(buildCapitalAccountAllocationRuleRow),
     statementLineage: workbench.statementLineage.map(buildCapitalAccountStatementLineageRow),
     auditDrillThroughs: workbench.auditDrillThroughs.map(buildCapitalAccountAuditDrillThroughRow),
@@ -403,6 +482,7 @@ function buildCapitalAccountInvestorAccountRow(
     title: `${formatCapitalAccountPartyLabel(account.investorId)} capital account`,
     rollforward: buildCapitalAccountRollforward(account),
     certifiedAmounts: buildCertifiedCapitalAmounts(account.certifiedCapitalAmounts),
+    performance: buildCapitalAccountPerformance(account.performance),
     subtitle: `${formatCapitalAccountPartyLabel(account.investorId)} / ${account.currency}`,
     statusLabel: paymentEvidence.tone === "success" ? account.readinessLabel || account.readiness : "Cash support review",
     statusTone: paymentEvidence.tone === "success" ? capitalAccountReadinessTone(account.readiness) : "warning",

@@ -497,7 +497,7 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
     }
 
     public Task<DataQualityProviderComparisonPresentation> GetProviderComparisonAsync(string symbol, CancellationToken ct = default)
-        => _presentationService.GetProviderComparisonAsync(symbol, ct);
+        => _presentationService.GetProviderComparisonAsync(symbol, ct: ct);
 
     public TrendStatistics ComputeTrendStatistics()
     {
