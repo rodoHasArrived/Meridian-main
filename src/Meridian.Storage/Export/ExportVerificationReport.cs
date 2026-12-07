@@ -46,6 +46,11 @@ public sealed class ExportVerifier
             var json = await File.ReadAllTextAsync(manifestPath, ct);
             manifest = JsonDocument.Parse(json);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled read is not an unparseable manifest.
+            throw;
+        }
         catch (Exception ex)
         {
             return ExportVerificationResult.Failure(
@@ -190,6 +195,11 @@ public sealed class ExportVerifier
             // For binary formats we trust the manifest record count (return -1
             // to signal that the count could not be independently verified).
             return -1;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled count must not surface as a record count mismatch.
+            throw;
         }
         catch
         {
