@@ -916,6 +916,15 @@ public static class UiApiRoutes
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
 
+    /// <summary>Which installation this host is: stable identity, declared environment classification, version.</summary>
+    public const string WorkstationHostIdentity = "/api/workstation/host-identity";
+
+    /// <summary>The signed-in operator's personal workspace items changed after a watermark (<c>?since=</c>).</summary>
+    public const string WorkstationOperatorWorkspace = "/api/workstation/operator/workspace";
+
+    /// <summary>Revision-checked, idempotent change to one personal workspace item.</summary>
+    public const string WorkstationOperatorWorkspaceItem = "/api/workstation/operator/workspace/items/{itemId}";
+
     /// <summary>
     /// The entities, funds and fund accounts the calling operator may scope to (P4): read-only, open
     /// to any authenticated workstation operator, filtered to the caller's own scoped grants.
@@ -1146,6 +1155,9 @@ public static class UiApiRoutes
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";
     public const string LedgerManualJournalEntryEvidence = "/api/ledger/journal-entry-workbench/evidence";
     public const string LedgerManualJournalEntryLifecycleAction = "/api/ledger/journal-entry-workbench/lifecycle-action";
+    public const string LedgerJournalFileImportPreview = "/api/ledger/journal-file-import/preview";
+    public const string LedgerJournalFileImportAccept = "/api/ledger/journal-file-import/accept";
+    public const string LedgerJournalFileImportGeneralLedgerProfile = "/api/ledger/journal-file-import/profiles/general-ledger-v1";
     public const string LedgerJournalAutomationDividendIntake = "/api/ledger/journal-automation/dividend-intake";
     public const string LedgerOpenLotBackfillExceptions = "/api/ledger/books/{ledgerBookId:guid}/open-lots/backfill/exceptions";
     public const string LedgerOpenLotBackfillSurvey = "/api/ledger/books/{ledgerBookId:guid}/open-lots/backfill/survey";

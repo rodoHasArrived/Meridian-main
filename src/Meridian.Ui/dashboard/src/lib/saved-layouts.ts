@@ -21,6 +21,11 @@ import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
 
 export const SAVED_LAYOUTS_SCREEN = "operator-layout";
 export const SAVED_LAYOUTS_STORAGE_KEY = "meridian.workstation.layouts.v1";
+/**
+ * Ids the operator deliberately removed (delete, or replacing a same-named layout). Host sync deletes
+ * only these: a layout that merely fell off the local limit is not a deletion.
+ */
+export const LAYOUT_DELETIONS_STORAGE_KEY = "meridian.workstation.layouts.deleted.v1";
 export const MAX_SAVED_LAYOUTS = 40;
 export const MAX_LAYOUT_NAME_LENGTH = 80;
 export const MAX_LAYOUT_DESCRIPTION_LENGTH = 200;
@@ -149,7 +154,37 @@ function normalizeRoute(value: unknown): string {
   ) {
     return "";
   }
-  return trimmed;
+  return stripSensitiveQuery(trimmed);
+}
+
+// Query parameters that could carry a credential. Layouts are personal workspace state that may
+// sync to the host and other devices, so these never enter a saved layout.
+const SENSITIVE_QUERY_PARAM = /(token|secret|password|passwd|api[-_]?key|credential|session|auth)/i;
+
+function stripSensitiveQuery(route: string): string {
+  const queryStart = route.indexOf("?");
+  if (queryStart < 0) {
+    return route;
+  }
+  const hashStart = route.indexOf("#", queryStart);
+  const path = route.slice(0, queryStart);
+  const query = route.slice(queryStart + 1, hashStart < 0 ? undefined : hashStart);
+  const hash = hashStart < 0 ? "" : route.slice(hashStart);
+  const params = new URLSearchParams(query);
+  const kept = new URLSearchParams();
+  let removed = false;
+  params.forEach((value, key) => {
+    if (SENSITIVE_QUERY_PARAM.test(key)) {
+      removed = true;
+    } else {
+      kept.append(key, value);
+    }
+  });
+  if (!removed) {
+    return route;
+  }
+  const rebuilt = kept.toString();
+  return `${path}${rebuilt ? `?${rebuilt}` : ""}${hash}`;
 }
 
 function normalizeScope(value: unknown): AppShellOperatingScopeInput {
@@ -251,9 +286,13 @@ export function upsertUserLayout(
 ): SavedLayout[] {
   const existing = readUserLayouts(storage);
   const normalizedName = layout.name.trim().toLowerCase();
+  const replaced = existing.filter(
+    (entry) => entry.id !== layout.id && entry.name.trim().toLowerCase() === normalizedName
+  );
   const remaining = existing.filter(
     (entry) => entry.id !== layout.id && entry.name.trim().toLowerCase() !== normalizedName
   );
+  recordLayoutDeletions(replaced.map((entry) => entry.id), storage);
   const next = [layout, ...remaining].slice(0, MAX_SAVED_LAYOUTS);
   writeUserLayouts(next, storage);
   return next;
@@ -265,7 +304,48 @@ export function removeUserLayout(
 ): SavedLayout[] {
   const next = readUserLayouts(storage).filter((entry) => entry.id !== id);
   writeUserLayouts(next, storage);
+  recordLayoutDeletions([id], storage);
   return next;
+}
+
+/** Ids deliberately removed on this browser and not yet handed to host sync. */
+export function readLayoutDeletions(storage: Storage | null = getLocalStorage()): string[] {
+  try {
+    const parsed: unknown = JSON.parse(storage?.getItem(LAYOUT_DELETIONS_STORAGE_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordLayoutDeletions(ids: string[], storage: Storage | null): void {
+  if (ids.length === 0) {
+    return;
+  }
+  try {
+    const next = [...new Set([...readLayoutDeletions(storage), ...ids])].slice(-200);
+    storage?.setItem(LAYOUT_DELETIONS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Best effort: without the record, sync keeps the host copy rather than deleting it.
+  }
+}
+
+/** Forget deletions host sync has taken over (only the given ids; later deletions are kept). */
+export function clearLayoutDeletions(ids: string[], storage: Storage | null = getLocalStorage()): void {
+  if (ids.length === 0) {
+    return;
+  }
+  try {
+    const consumed = new Set(ids);
+    const next = readLayoutDeletions(storage).filter((id) => !consumed.has(id));
+    if (next.length === 0) {
+      storage?.removeItem(LAYOUT_DELETIONS_STORAGE_KEY);
+    } else {
+      storage?.setItem(LAYOUT_DELETIONS_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Best effort.
+  }
 }
 
 /** Build a restorable user layout; reject an empty name or an unpersistable state. */

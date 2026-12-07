@@ -1950,8 +1950,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1292](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1292) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1295](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1295) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1293](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1293) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1296](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1296) |
 
 ### WorkstationEndpoints.OperatorTriage
 
