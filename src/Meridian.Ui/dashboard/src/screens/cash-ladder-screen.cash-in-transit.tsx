@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PanelReload } from "@/components/ui/panel-reload";
-import { getCashTransferTrace } from "@/lib/api/cash-transfers.api";
+import { getCashTransferTrace, raiseCashTransferCases } from "@/lib/api/cash-transfers.api";
 import { formatCurrency, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
   CashTransferAccountCoverage,
@@ -46,6 +46,10 @@ export function CashInTransitPanel() {
   const [asOf, setAsOf] = useState("");
   const [applied, setApplied] = useState("");
   const pendingRead = useRef<AbortController | null>(null);
+  // What became of each transfer the operator raised, keyed by transfer; cleared when the trace reloads.
+  const [raised, setRaised] = useState<Record<string, string>>({});
+  const [raising, setRaising] = useState<string | null>(null);
+  const [raiseError, setRaiseError] = useState<string | null>(null);
 
   const load = useCallback(async (asOfDate: string) => {
     pendingRead.current?.abort();
@@ -55,7 +59,11 @@ export function CashInTransitPanel() {
     setError(null);
     try {
       const response = await getCashTransferTrace({ asOf: asOfDate || undefined }, { signal: controller.signal });
-      if (!controller.signal.aborted && pendingRead.current === controller) setData(response ?? null);
+      if (!controller.signal.aborted && pendingRead.current === controller) {
+        setData(response ?? null);
+        setRaised({});
+        setRaiseError(null);
+      }
     } catch (reason) {
       if (!controller.signal.aborted && pendingRead.current === controller) {
         setError(reason instanceof Error ? reason.message : "Transfers between accounts could not be loaded.");
@@ -69,6 +77,27 @@ export function CashInTransitPanel() {
     void load(applied);
     return () => pendingRead.current?.abort();
   }, [load, applied]);
+
+  const raise = useCallback(async (item: CashTransferTraceItem, asOfDate: string, windowDays: number) => {
+    setRaising(item.transferKey);
+    setRaiseError(null);
+    try {
+      const result = await raiseCashTransferCases({ asOfDate, transferKeys: [item.transferKey], windowDays });
+      const outcome = result.cases.find((entry) => entry.transferKey === item.transferKey);
+      setRaised((current) => ({
+        ...current,
+        [item.transferKey]: outcome?.outcome === "Created"
+          ? "Case raised"
+          : outcome?.outcome === "AlreadyRaised"
+            ? "Case already raised"
+            : `Not raised: ${outcome?.reason ?? "the server gave no reason."}`
+      }));
+    } catch (reason) {
+      setRaiseError(reason instanceof Error ? reason.message : "The case could not be raised.");
+    } finally {
+      setRaising(null);
+    }
+  }, []);
 
   const showFund = new Set((data?.positions ?? []).map((position) => position.fundId)).size > 1;
   const unobserved = (data?.accounts ?? []).filter((account) => !account.observedThrough);
@@ -158,10 +187,18 @@ export function CashInTransitPanel() {
               />
             </div>
 
+            {raiseError ? (
+              <div className="rounded-[2px] border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
+                The case was not raised. {raiseError}
+              </div>
+            ) : null}
+            <p className="text-xs text-muted-foreground">
+              Raising a case adds the transfer to the reconciliation queue for review. It posts and adjusts nothing.
+            </p>
             <div className="overflow-x-auto">
               <TableWorkbench<CashTransferTraceItem>
                 workbenchId="cash-transfer-items"
-                sourceKey={JSON.stringify(data.transfers.map(item => [item.transferKey, item.status]))}
+                sourceKey={JSON.stringify(data.transfers.map(item => [item.transferKey, item.status, raised[item.transferKey] ?? "", raising === item.transferKey]))}
                 rows={data.transfers}
                 columns={[
                   { id: "status", label: "Status", exportValue: item => STATUS_LABELS[item.status] ?? item.status, render: item => <Badge variant={STATUS_VARIANTS[item.status] ?? "outline"}>{STATUS_LABELS[item.status] ?? item.status}</Badge> },
@@ -174,6 +211,28 @@ export function CashInTransitPanel() {
                   { id: "days", label: "Days between", exportValue: item => item.daysBetweenLegs ?? null, render: item => <>{item.daysBetweenLegs ?? VALUE_STATE_LABELS.unavailable}</> },
                   { id: "references", label: "References", exportValue: item => item.referenceAgrees ?? null, render: item => <>{item.referenceAgrees == null ? "Not on both sides" : item.referenceAgrees ? "Agree" : "Differ"}</> },
                   { id: "note", label: "What this means", exportValue: item => item.note, render: item => <>{item.note}</> },
+                  {
+                    id: "case",
+                    label: "Reconciliation case",
+                    exportValue: item => raised[item.transferKey] ?? null,
+                    render: item => item.status === "Completed"
+                      ? <>Nothing to raise</>
+                      : raised[item.transferKey]
+                        ? <>{raised[item.transferKey]}</>
+                        : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={raising !== null}
+                            disabledReason="Another case is being raised."
+                            aria-label={`Raise a reconciliation case for the ${money(item.amount, item.currency)} transfer ${item.outflow ? `from ${item.outflow.accountName}` : `into ${item.inflow?.accountName ?? "an account"}`}`}
+                            onClick={() => void raise(item, data.asOfDate, data.windowDays)}
+                          >
+                            Raise case
+                          </Button>
+                        )
+                  },
                   { id: "sent-reference", label: "Sent reference", defaultHidden: true, exportValue: item => item.outflow?.reference ?? null, render: item => <>{item.outflow?.reference ?? VALUE_STATE_LABELS.unavailable}</> },
                   { id: "received-reference", label: "Received reference", defaultHidden: true, exportValue: item => item.inflow?.reference ?? null, render: item => <>{item.inflow?.reference ?? VALUE_STATE_LABELS.unavailable}</> },
                   { id: "evidence", label: "Evidence", defaultHidden: true, exportValue: item => evidence(item), render: item => <>{evidence(item)}</> }

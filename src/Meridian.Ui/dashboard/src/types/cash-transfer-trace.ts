@@ -84,3 +84,26 @@ export interface CashTransferTrace {
   authorityNote: string;
   nextAction: string;
 }
+
+/** Mirrors Meridian.Contracts.Workstation.CashTransferCaseOutcome. */
+export type CashTransferCaseOutcome = "Created" | "AlreadyRaised" | "NotRaised";
+
+/** Names the traced transfers to raise as reconciliation cases; the server reads amounts from its own evidence. */
+export interface CashTransferCaseRequest {
+  asOfDate: string;
+  transferKeys: string[];
+  windowDays?: number | null;
+  lookbackDays?: number | null;
+}
+
+export interface CashTransferCaseResultItem {
+  transferKey: string;
+  outcome: CashTransferCaseOutcome;
+  breakId?: string | null;
+  reason?: string | null;
+}
+
+export interface CashTransferCaseResult {
+  asOfDate: string;
+  cases: CashTransferCaseResultItem[];
+}

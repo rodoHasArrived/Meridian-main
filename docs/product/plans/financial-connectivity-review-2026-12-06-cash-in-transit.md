@@ -48,10 +48,10 @@ Consequence: a wire sent on the last day of a period and credited on the first d
 |---|---|---|---|---|
 | 1 | Trace transfers between a fund's own accounts; state cash in transit per currency at a date | Treasury, accounting · reconciliation | verified | Read-only pairing over retained evidence. Cost: exact-amount matching misses fee-netted wires. **Implemented.** |
 | 2 | Resolve a servicer row to a loan only when its references agree on one | Lender operations · direct lending | verified | Intersect the references; refuse otherwise. Cost: borrower-only files for multi-facility borrowers now need a facility or symbol column. **Implemented.** |
-| 3 | Keep servicer import history and row hashes across restarts | Lender operations · direct lending | verified | Persist batches through the existing servicer report batch store. Needs a storage decision. |
-| 4 | Match on the servicer's own loan number | Lender operations · direct lending | verified | Record the number on the loan and add it to the reference set from item 2. |
-| 5 | Type live-sync broker cash with the same subtypes statements use | Treasury · brokerage sync | verified: sync history keeps the raw provider code | Lets the trace run without a statement import. Cost: one mapping per broker. |
-| 6 | Hand an ambiguous or one-sided transfer to the reconciliation break queue | Operations · reconciliation | hypothesis | An operator-initiated case with the two legs attached. Needs a break category decision. |
+| 3 | Keep servicer import history and row hashes across restarts; apply each row once | Lender operations · direct lending | verified | A file-backed history beside the workstation data, with an attempt retained before each servicing command. **Implemented.** |
+| 4 | Match on the servicer's own loan number | Lender operations · direct lending | verified | The first imported row to carry a number establishes it; later rows must agree with it. **Implemented** as a retained register, not a loan field. |
+| 5 | Type live-sync broker cash with the same subtypes statements use | Treasury · brokerage sync | verified: sync history keeps the raw provider code | Lets the trace run without a statement import. Cost: one mapping per broker. **Implemented** for canonical subtype names and Alpaca codes. |
+| 6 | Hand an ambiguous or one-sided transfer to the reconciliation break queue | Operations · reconciliation | hypothesis | An operator-initiated case with the two legs attached. **Implemented**; the category mapping below is a decision for the owner to confirm. |
 | 7 | Cash in transit as a close-readiness advisory | Controller · close governance | hypothesis | Warn when a period end has unresolved transfers. Policy decision. |
 | 8 | Desktop view of the transfer trace | Desktop operator · WPF | verified: the endpoint is shared | A read-only view over the same contract; needs a Windows test run. |
 | 9 | Pair fee-netted transfers with an explicit fee leg | Treasury · reconciliation | hypothesis | Requires a rule for which side bears the fee and a tolerance owner. |
@@ -77,8 +77,8 @@ Consequence: a wire sent on the last day of a period and credited on the first d
 |---|---|---|
 | Now | 1 | A new outcome no existing path produced, built on evidence already retained, read-only. |
 | Now | 2 | A row applied to the wrong loan changes that loan's servicing balances. Small and independent. |
-| Next | 3, 4 | Same service as item 2; item 3 is the larger remaining integrity gap. |
-| Next | 5, 6 | Complete the transfer workflow: more accounts traceable, and a governed route for exceptions. |
+| Now (second batch) | 3, 4 | Same service as item 2; item 3 was the larger remaining integrity gap. |
+| Now (second batch) | 5, 6 | Complete the transfer workflow: more accounts traceable, and a governed route for exceptions. |
 | Next | 13, 14, 15 | Make declared capability match what runs. 14 waits for #3962. |
 | Next | 19, then 20 | Carried; unblocked once #3949 and #3954 land. |
 | Later | 9, 10, 11, 21, 22, 23 | Each needs a policy or a new retained field. |
@@ -112,6 +112,30 @@ A row resolves only when every reference that matches a loan agrees on exactly o
 
 A row that resolves on its other references while naming a security symbol no loan carries now gets a warning (`servicer-statement.security-symbol-unrecognised`); it is not refused, because the earlier behaviour accepted it and servicer files can carry their own identifiers. **Not verified:** whether the loan list includes matured loans. If it does, a borrower-only row for a borrower with one live and one matured loan is now refused as ambiguous.
 
+### Second batch: servicer history, live-sync cash, and cases
+
+**Servicer statements.** While making the history durable, reading the apply path showed a second defect: `ApplyAsync` applied any row named explicitly, including one already applied and a position row. Both are fixed together.
+
+- Batches, apply attempts and servicer loan numbers are retained through `IServicerStatementBatchStore`; the host registers `FileServicerStatementBatchStore`.
+- Imports and applies run one at a time, so "check the row is new, then import it" and "check the row is ready, then apply it" are each one step.
+- An attempt is retained before the servicing command is sent and completed when the outcome is known. An attempt with no outcome blocks the row. A refused command is a definite outcome and leaves the row ready.
+- A history that cannot be read is an error on every call.
+- The first imported row to carry a servicer loan number establishes it for the loan its other references identify. The number then takes part in identification like any other reference. Numbers are listed and removed at `/api/loans/servicer-statements/loan-numbers`.
+
+**Live-sync cash.** `BrokerCashTransferTypes` recognises a synced row as a transfer only by canonical subtype name or a documented provider code, never by sign. The endpoint reads each account's retained sync history for its current link.
+
+**Cases.** `POST /api/workstation/reconciliation/cash-transfers/cases` follows the repository's rule that a source workflow publishes its own cases: the request names transfers by key, the server traces again, and `CashTransferCaseFactory` builds each case from the server's evidence.
+
+| Transfer status | Case category | Variance |
+|---|---|---|
+| In transit | Timing mismatch | Minus the amount: balances at the date are short |
+| Received before sent | Timing mismatch | Plus the amount: balances at the date are long |
+| Several possible matches | Partial match | The observed leg, signed |
+| Waiting for the other statement | Missing external statement coverage | The observed leg, signed |
+| Other side not in these accounts | Missing cash coverage | The observed leg, signed |
+
+A side that was not observed is recorded as not observed, not as zero. A timing case is identified by its as-of date as well as the transfer; the others by the transfer alone.
+
 ## Scenarios used
 
 | Scenario | Expected | Evidence |
@@ -144,6 +168,8 @@ A row that resolves on its other references while naming a security symbol no lo
 - Every request reads all retained statement evidence, as the financing-cost read does. There is no date-bounded index yet.
 - The trace uses everything retained today. It is not a reconstruction of what was known at the as-of date.
 - Nothing is converted, posted or adjusted, and no break is created.
-- Broker cash seen only through live sync is not read (item 5).
+- Live-sync broker cash is typed for canonical subtype names and Alpaca codes only. Interactive Brokers live sync returns no cash transactions; its transfers still need a Flex statement.
 - There is no desktop view yet (item 8).
-- Servicer import history is still held in memory (item 3).
+- A servicer row whose apply outcome was not recorded stays blocked. There is no in-app action to release it.
+- Servicer statement history is one file for the host, as the service was one in-memory store before. It is not partitioned by tenant.
+- The transfer case categories reuse existing queue categories. Whether an open in-transit case should hold up a period close is not decided here; it follows whatever the queue already does for that category.

@@ -7,7 +7,7 @@ import { CashInTransitPanel } from "@/screens/cash-ladder-screen.cash-in-transit
 import { renderWithRouter } from "@/test/render";
 import type { CashTransferLeg, CashTransferTrace } from "@/types/cash-transfer-trace";
 
-vi.mock("@/lib/api/cash-transfers.api", () => ({ getCashTransferTrace: vi.fn() }));
+vi.mock("@/lib/api/cash-transfers.api", () => ({ getCashTransferTrace: vi.fn(), raiseCashTransferCases: vi.fn() }));
 
 function leg(accountName: string, bookingDate: string, amount: number, declaredTransfer: boolean): CashTransferLeg {
   return {
@@ -47,6 +47,42 @@ describe("CashInTransitPanel", () => {
   beforeEach(() => {
     vi.mocked(api.getCashTransferTrace).mockReset();
     vi.mocked(api.getCashTransferTrace).mockResolvedValue(trace);
+    vi.mocked(api.raiseCashTransferCases).mockReset();
+  });
+
+  it("raises a case for a chosen transfer by key and date, and offers none for a completed one", async () => {
+    vi.mocked(api.raiseCashTransferCases).mockResolvedValue({ asOfDate: "2026-06-30", cases: [{ transferKey: "t1", outcome: "Created", breakId: "cash-transfer-1" }] });
+    renderWithRouter(<CashInTransitPanel />);
+    const transfers = await screen.findByRole("table", { name: "Transfers between accounts" });
+    const completed = within(transfers).getAllByRole("row").find((row) => row.textContent?.includes("Both sides reported"));
+    expect(completed).toHaveTextContent("Nothing to raise");
+    expect(within(completed!).queryByRole("button", { name: /Raise a reconciliation case/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Raise a reconciliation case for the $250,000.00 transfer from Operating bank" }));
+
+    // Only the key, the date and the window are sent; the server reads the amounts itself.
+    expect(vi.mocked(api.raiseCashTransferCases)).toHaveBeenCalledWith({ asOfDate: "2026-06-30", transferKeys: ["t1"], windowDays: 5 });
+    const inTransit = await waitFor(() => {
+      const row = within(screen.getByRole("table", { name: "Transfers between accounts" })).getAllByRole("row").find((candidate) => candidate.textContent?.includes("In transit"));
+      expect(row).toHaveTextContent("Case raised");
+      return row!;
+    });
+    expect(within(inTransit).queryByRole("button", { name: /Raise a reconciliation case/ })).not.toBeInTheDocument();
+  });
+
+  it("says why a case was not raised, and reports a failed request without marking the transfer", async () => {
+    vi.mocked(api.raiseCashTransferCases)
+      .mockResolvedValueOnce({ asOfDate: "2026-06-30", cases: [{ transferKey: "t2", outcome: "NotRaised", reason: "The accounting period is hard-closed." }] })
+      .mockRejectedValueOnce(new Error("You do not have permission to raise cases."));
+    renderWithRouter(<CashInTransitPanel />);
+    await screen.findByRole("table", { name: "Transfers between accounts" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Raise a reconciliation case for the $20,000.00 transfer into Prime broker" }));
+    expect(await screen.findByText("Not raised: The accounting period is hard-closed.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Raise a reconciliation case for the €40,000.00 transfer from Prime broker" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The case was not raised. You do not have permission to raise cases.");
+    expect(screen.getByRole("button", { name: "Raise a reconciliation case for the €40,000.00 transfer from Prime broker" })).toBeInTheDocument();
   });
 
   it("states cash in transit per currency and never adds currencies or one-sided amounts into it", async () => {

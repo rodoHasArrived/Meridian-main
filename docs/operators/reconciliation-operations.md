@@ -229,9 +229,9 @@ Use it at a period end. A wire sent on the last day and credited on the first da
 period is in neither account's closing balance, so adding the balances understates the fund's cash
 by that amount.
 
-1. Import broker activity statements (Alpaca activity or IB Flex) for the brokerage accounts.
+1. Sync the brokerage accounts, or import their activity statements (Alpaca activity or IB Flex).
    Broker deposits, withdrawals, cash transfers, ACATS cash and cash journals are the movements the
-   trace starts from.
+   trace starts from. A broker event retained by both a sync and a statement is counted once.
 2. Keep bank lines current for the bank accounts (bank feed, Plaid sync, upload or a bank statement
    import).
 3. Set **As of** to the period end and choose **Apply date**. With no date the position is stated
@@ -264,6 +264,25 @@ How to read it:
   reconciliation decision. The trace uses everything retained today, including statements that
   arrived after the as-of date.
 
+- **Live sync types.** A synced broker row is a transfer only when its type is a cash deposit,
+  withdrawal, transfer, ACATS cash or cash journal (Alpaca codes `CSD`, `CSW`, `TRANS`, `ACATC`,
+  `JNL`, `JNLC`). Interest, dividends, fees and any row naming a security are never transfers.
+
+To work a transfer that is not **Both sides reported**, choose **Raise case** on its row. That adds
+it to the reconciliation queue, where it is assigned, reviewed and resolved like any other case:
+
+| Row status | Case category |
+|---|---|
+| In transit, Received before sent | Timing mismatch, for the as-of date shown |
+| Several possible matches | Partial match |
+| Waiting for the other statement | Missing external statement coverage |
+| Other side not in these accounts | Missing cash coverage |
+
+Raising a case posts and adjusts nothing. Choosing **Raise case** again for the same transfer finds
+the existing case. An in-transit case belongs to its as-of date; the same wire viewed at an earlier
+period end is a separate case. The queue can refuse a case, for example in a hard-closed period;
+the row then says why.
+
 ```powershell
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/cash-transfers?asOf=2026-06-30&windowDays=5" -WebSession $operatorSession
 ```
@@ -272,6 +291,36 @@ Expected result: one row per traced transfer, one position per fund and currency
 row per account the caller's tenant owns. `asOf` must be `yyyy-MM-dd`, `windowDays` 1 to 30 and
 `lookbackDays` 1 to 366 (default 60); anything else returns `400`. Accounts and evidence of a fund
 the caller does not own are never read or returned.
+
+## Servicer Statements: Imported Once, Applied Once
+
+Servicer statement batches, the outcome of every attempt to apply a row, and servicer loan numbers
+are kept in `direct-lending/servicer-statement-batches.json` under the workstation data directory.
+They survive a restart.
+
+- **A file is imported once.** A row already imported is refused as a duplicate, including after a
+  restart.
+- **A row is applied once.** Only a row that is ready to apply, with no validation errors, can be
+  applied. Naming an applied row again does nothing and says so.
+- **Outcome not recorded.** Meridian records that it is about to apply a row before it sends the
+  servicing command. If the host stops in between, the row shows *Applying this row was started and
+  no outcome was recorded* and is never applied again automatically. Check the loan's servicing
+  history. If the payment is there, nothing more is needed. If it is not, book it through loan
+  servicing directly; there is no in-app action yet to release the row.
+- **History that cannot be read is an error.** If the file is damaged, servicer imports and applies
+  fail until it is repaired or restored. They do not start from an empty history.
+- **Servicer loan numbers.** The first imported row that carries a `servicerLoanNumber` and
+  identifies its loan by another reference establishes that number for the loan, for that servicer.
+  Later rows may be identified by the number alone. A number that disagrees with a row's other
+  references refuses the row.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers" -WebSession $operatorSession
+Invoke-RestMethod -Method Delete "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers?servicer=Northwind%20Servicer&number=SVC-000123" -WebSession $operatorSession
+```
+
+Expected result: the list shows each number with the batch and row that established it. Remove a
+number established for the wrong loan; the next imported row that carries it establishes it again.
 
 ## Mandatory Checks
 
