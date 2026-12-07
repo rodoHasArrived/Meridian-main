@@ -158,6 +158,7 @@ public static class ProviderCapabilityDescriptorCatalog
     [
         new("Core", "Shared provider primitives and orchestration, not a vendor adapter family."),
         new("Failover", "Composite streaming orchestration over catalogued providers, not an independent provider family."),
+        new("NasdaqTrader", "Reference-data Security Master ingest from the public symbol directories; no market-data provider capability."),
         new("Plaid", "Runtime financial-connectivity adapters implement Plaid-specific Contracts ports, not market-data provider capabilities."),
         new("Templates", "Copy-only provider and brokerage scaffolds are not runtime registrations."),
         new("TradeStation", "Mapper-only brokerage assets; no concrete shared-contract runtime adapter exists."),

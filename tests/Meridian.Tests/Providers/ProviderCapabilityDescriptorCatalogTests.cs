@@ -65,6 +65,7 @@ public sealed class ProviderCapabilityDescriptorCatalogTests
         {
             ["Core"] = "Shared provider primitives",
             ["Failover"] = "Composite streaming orchestration",
+            ["NasdaqTrader"] = "Reference-data Security Master ingest",
             ["Plaid"] = "Plaid-specific Contracts ports",
             ["Templates"] = "scaffolds",
             ["TradeStation"] = "Mapper-only",
