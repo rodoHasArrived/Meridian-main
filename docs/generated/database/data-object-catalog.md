@@ -4,7 +4,7 @@
 
 This is a source inventory of public DTOs and related contract objects. Database-to-contract links are explicit module associations; they do not assert one-to-one structural equivalence.
 
-- Public contract objects: 4469
+- Public contract objects: 4509
 - Namespaces: 64
 
 ## Classifications
@@ -12,23 +12,23 @@ This is a source inventory of public DTOs and related contract objects. Database
 | Classification | Count |
 | --- | ---: |
 | `catalog` | 14 |
-| `class` | 442 |
+| `class` | 443 |
 | `configuration` | 21 |
-| `dto` | 2093 |
-| `enum` | 571 |
+| `dto` | 2120 |
+| `enum` | 578 |
 | `event` | 7 |
 | `payload` | 64 |
 | `record` | 599 |
 | `record_struct` | 10 |
-| `request` | 271 |
+| `request` | 272 |
 | `response` | 99 |
-| `result` | 65 |
-| `service_contract` | 204 |
+| `result` | 66 |
+| `service_contract` | 207 |
 | `struct` | 9 |
 
 ## Database-adjacent diagrams
 
-- [`ledger-contracts`](contracts/ledger-contracts.md): 617 objects; mapped schemas: `ledger`.
+- [`ledger-contracts`](contracts/ledger-contracts.md): 633 objects; mapped schemas: `ledger`.
 - [`security-master-contracts`](contracts/security-master-contracts.md): 642 objects; mapped schemas: `security_master`.
 - [`direct-lending-contracts`](contracts/direct-lending-contracts.md): 140 objects; mapped schemas: `security_master`.
 - [`asset-operations-contracts`](contracts/asset-operations-contracts.md): 154 objects; mapped schemas: `asset_operations`.
