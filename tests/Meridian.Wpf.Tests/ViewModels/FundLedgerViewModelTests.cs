@@ -525,7 +525,7 @@ public sealed class FundLedgerViewModelTests
                 viewModel.ReconciliationDetailSignoffText.Should().Contain("close approval blocked");
                 viewModel.ReconciliationAuditRows.Should().Contain(row =>
                     row.Title == "Break closed" &&
-                    row.Description == "Reviewed custodian statement and matched ledger adjustment.");
+                    row.Description == "Reviewed custodian statement and matched ledger adjustment. Evidence: journal:JE-1042");
                 viewModel.ReconciliationActionFeedbackText.Should().StartWith("Break resolved and audit note captured.");
                 viewModel.ReconciliationActionFeedbackText.Should().Contain("completed with warnings");
                 viewModel.ReconciliationActionFeedbackText.Should().Contain("supporting-evidence-stale");
