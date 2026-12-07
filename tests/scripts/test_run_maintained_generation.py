@@ -182,7 +182,7 @@ class MaintainedGenerationTests(unittest.TestCase):
         sys.modules[spec.name] = validator
         self.addCleanup(sys.modules.pop, spec.name, None)
         spec.loader.exec_module(validator)
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             root = Path(directory)
             (root / "docs/status").mkdir(parents=True)
             (root / "docs/guide.md").write_text("```json\n{}\n```\n", encoding="utf-8")
