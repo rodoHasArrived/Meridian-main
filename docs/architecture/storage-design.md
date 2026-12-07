@@ -78,7 +78,9 @@ The storage layer currently delivers:
 - 4 date partition granularities (None, Daily, Hourly, Monthly)
 - Multi-dimensional `PartitionStrategy` (primary + secondary + tertiary dimensions)
 - 5 compression codecs (None, LZ4, Gzip, Zstd, Brotli)
-- Time-based retention (`RetentionDays`) and capacity-based retention (`MaxTotalBytes`)
+- Time-based retention (`RetentionDays`) and capacity-based retention (`MaxTotalBytes`), scoped to market
+  data by `MarketDataRetentionScope`: system directories (leading `_` or `.`) and record stores such as
+  `execution/`, `ledger/`, `strategies/`, `portfolios/`, `reconciliation/` and `workstation/` are never swept
 - 3 built-in storage profiles: **Research**, **LowLatency**, **Archival** (via `StorageProfilePresets`)
 - Tiered storage with hot/warm/cold/archive tiers (`TieringOptions` + `TierMigrationService`)
 - Per-source, per-symbol, and per-event-type quota management (`QuotaOptions`)

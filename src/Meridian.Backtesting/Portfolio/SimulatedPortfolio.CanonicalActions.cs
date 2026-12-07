@@ -109,4 +109,14 @@ internal sealed partial class SimulatedPortfolio
     }
 
     private static DateTimeOffset At(DateOnly date) => new(date, TimeOnly.MinValue, TimeSpan.Zero);
+
+    // Joins a renamed position's retained market inputs onto the history already held under its new symbol.
+    private static Meridian.Contracts.Operations.MarketDataInputEvidenceHistory MergeInputs(
+        Meridian.Contracts.Operations.MarketDataInputEvidenceHistory prior,
+        Meridian.Contracts.Operations.MarketDataInputEvidenceHistory target)
+    {
+        // The caller has removed prior from the map, so extending it in place shares nothing.
+        prior.Append(target.Items);
+        return prior;
+    }
 }

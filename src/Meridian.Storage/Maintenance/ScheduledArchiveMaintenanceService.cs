@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -1152,6 +1153,9 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         var allFiles = Directory.EnumerateFiles(_storageOptions.RootPath, "*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
                        f.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
+            // Retention enforcement is for market data; fills, ledgers and audit trails share the
+            // root and the extension but must never expire on this schedule (data-pipeline-011).
+            .Where(f => MarketDataRetentionScope.IsEligible(_storageOptions.RootPath, f))
             .Select(f => new FileInfo(f))
             .Where(f => f.LastWriteTimeUtc < cutoffDate);
 
