@@ -1,18 +1,21 @@
 # Meridian
 
 <p align="center">
-  <img src="docs/images/readme/meridian-banner.svg" alt="Meridian: develop strategies, govern orders and execution, and deliver financial results with evidence" width="100%">
+  <img src="Meridian%20Design%20System/assets/brand/meridian-lockup.svg" alt="Meridian lockup: the Datum and Field mark with the Meridian wordmark" width="560">
+  <br>
+  <strong>Develop strategies, govern orders and execution, and deliver financial results with evidence.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/meridian-ci.yml"><img src="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/meridian-ci.yml/badge.svg?branch=main" alt="Meridian CI"></a>
   <a href="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/codeql.yml"><img src="https://github.com/rodoHasArrived/Meridian-main/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL"></a>
-  <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&amp;logoColor=white" alt=".NET 10">
-  <img src="https://img.shields.io/badge/F%23-domain%20libraries-378BBA?logo=fsharp&amp;logoColor=white" alt="F#">
-  <img src="https://img.shields.io/badge/React-TypeScript-3178C6?logo=typescript&amp;logoColor=white" alt="React and TypeScript">
-  <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-0078D4?logo=windows&amp;logoColor=white" alt="Windows 11 x64">
-  <img src="https://img.shields.io/badge/status-active%20delivery%2C%20not%20production--certified-orange" alt="Status">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/.NET-10-29323A?logo=dotnet&amp;logoColor=white" alt=".NET 10">
+  <img src="https://img.shields.io/badge/F%23-domain%20libraries-29323A?logo=fsharp&amp;logoColor=white" alt="F#">
+  <img src="https://img.shields.io/badge/React-TypeScript-29323A?logo=typescript&amp;logoColor=white" alt="React and TypeScript">
+  <a href="Meridian%20Design%20System/README.md"><img src="https://img.shields.io/badge/design%20system-Programmed%20Institutionalism-C56343" alt="Design system"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-29323A?logo=windows&amp;logoColor=white" alt="Windows 11 x64">
+  <img src="https://img.shields.io/badge/status-active%20delivery%2C%20not%20production--certified-986717" alt="Status">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2E7655" alt="MIT license"></a>
 </p>
 
 Meridian is a .NET 10 operational-finance and trading platform in active delivery. Its objectives
@@ -109,6 +112,7 @@ behind it, so a reported figure can be traced back to the order, the broker conf
 source file, and the approval that produced it.
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","primaryColor":"#F8F7F3","primaryBorderColor":"#D2CDC3","primaryTextColor":"#20252B","lineColor":"#AAA49A","clusterBkg":"#F2F0EB","clusterBorder":"#D2CDC3"}}}%%
 flowchart LR
     subgraph Inputs["Evidence in"]
         P["Market data providers<br/>streaming + backfill"]
@@ -147,6 +151,13 @@ flowchart LR
     RC -.-> EV
     C -.-> EV
     RP -.-> EV
+
+    classDef plate fill:#F8F7F3,stroke:#D2CDC3,color:#20252B
+    classDef chrome fill:#29323A,stroke:#29323A,color:#F1EFEA
+    classDef signal fill:#FCFBF8,stroke:#C56343,stroke-width:2px,color:#20252B
+    class P,B,F,S,BT,PR,O,R,X,L,RC,C plate
+    class RP chrome
+    class EV signal
 ```
 
 ## Architecture
@@ -156,6 +167,7 @@ through one API and shared read models, so the browser and WPF workstations neve
 state.
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","primaryColor":"#F8F7F3","primaryBorderColor":"#D2CDC3","primaryTextColor":"#20252B","lineColor":"#AAA49A","clusterBkg":"#F2F0EB","clusterBorder":"#D2CDC3"}}}%%
 flowchart TB
     subgraph Clients["Operator clients (co-equal)"]
         WEB["Browser workstation<br/>src/Meridian.Ui/dashboard<br/>React + TypeScript"]
@@ -193,6 +205,13 @@ flowchart TB
     APP --> PROV & STO
     FIN --> PG
     GOV --> PG
+
+    classDef plate fill:#F8F7F3,stroke:#D2CDC3,color:#20252B
+    classDef chrome fill:#29323A,stroke:#29323A,color:#F1EFEA
+    classDef signal fill:#FCFBF8,stroke:#C56343,stroke-width:2px,color:#20252B
+    class WEB,WPF,MCP chrome
+    class APP,STR,EXE,FIN,GOV,DOM,PROV,STO,PG plate
+    class API,RM signal
 ```
 
 Generated, more detailed views are maintained under [docs/diagrams](docs/diagrams/README.md):
@@ -202,6 +221,34 @@ the C4 [context](docs/diagrams/architecture/c4/c4-level1-context.svg),
 [project dependency graph](docs/diagrams/architecture/platform/project-dependencies.svg),
 [provider architecture](docs/diagrams/architecture/platform/provider-architecture.svg), and the
 [UI navigation map](docs/diagrams/ui-navigation-map.svg).
+
+## Design System
+
+Both workstations share one visual language, **Programmed Institutionalism**, shipped as the
+[Meridian Design System](Meridian%20Design%20System/README.md) package and mirrored in the WPF
+styles (`src/Meridian.Wpf/Styles/*.xaml`). It is built for long, dense operator sessions where
+trust in each number matters more than decoration.
+
+<p align="center">
+  <img src="docs/images/readme/meridian-design-language.svg" alt="Meridian design language: paper, rail, plate, and well surfaces, graphite chrome, a single terracotta signal, blue focus, desaturated status trios, environment modes, and IBM Plex Sans and Mono type" width="100%">
+</p>
+
+| Choice | Why it matters to an operator |
+| --- | --- |
+| **Paper canvas, plate panels, hairline rules, flat surfaces** | Structure comes from rules, not shadows or rounding, so dense tables stay calm and scannable |
+| **Graphite chrome and one primary action per screen** | The next safe step is always obvious |
+| **One terracotta signal per composition** | Identity and emphasis never compete with status; terracotta is never an error, loss, or button color |
+| **Blue for focus and selection only** | The system's feedback is consistent across every brand skin |
+| **Desaturated status trios** (dim text, 1px border, 10% fill) | Blocked, action, review, and success read clearly without alarm-colored fills |
+| **Always-visible Live / Paper / Fixture modes** | Real money is never confused with simulated or replayed data |
+| **IBM Plex Sans for interface, IBM Plex Mono (tabular, slashed zero) for every number** | Figures align in columns and `0` is never mistaken for `O` |
+| **Material dark mode** | Low-glare night use with the same hierarchy, no glow or gradients |
+
+Start with [Visual Foundations](Meridian%20Design%20System/VISUAL_FOUNDATIONS.md), the
+[brand guidelines](Meridian%20Design%20System/BRAND_GUIDELINES.md),
+[content fundamentals](Meridian%20Design%20System/CONTENT_FUNDAMENTALS.md),
+[iconography](Meridian%20Design%20System/ICONOGRAPHY.md), and [patterns](Meridian%20Design%20System/PATTERNS.md).
+New UI work uses the tokens in `Meridian Design System/tokens/` rather than raw values.
 
 ## Screenshot Tour
 
@@ -294,6 +341,7 @@ Rendered from the [roadmap registry](docs/roadmap/README.md) snapshot of 2026-11
 whenever these figures drift.
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#7A6B52","pie4":"#986717","pie5":"#AAA49A","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
 pie showData title Roadmap items by status
     "Done" : 17
     "Accepted" : 15
