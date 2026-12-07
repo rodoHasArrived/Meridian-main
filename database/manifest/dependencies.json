@@ -2362,6 +2362,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementDisagreementResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementProviderResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementStatuses"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.QuoteDataResponse"
     },
     {
@@ -39177,6 +39207,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementDisagreementResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementProviderResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.QuoteDataResponse",
       "target": "contract:Meridian.Contracts.Api.SessionStatsDto"
     },
@@ -75818,7 +75866,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "e4c9154361b68fec78d50820e1157620df0a9d74f52760fcff15ea56e28aeb53",
+  "fingerprint": "e89610f778c352ae165ebfe34da387071f1dfb789a072e62c0800f8f4dd042fb",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -78228,6 +78276,36 @@
       "id": "contract:Meridian.Contracts.Api.Quality.QualityTopErrorSymbolResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.Quality.QualityTopErrorSymbolResponse"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementDisagreementResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementDisagreementResponse"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementProviderResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementProviderResponse"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementResponse"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementStatuses",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementStatuses"
     },
     {
       "classification": "response",
@@ -111699,11 +111777,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4617,
-    "contract_set_memberships": 6155,
-    "edges": 12596,
+    "contract_references": 4620,
+    "contract_set_memberships": 6160,
+    "edges": 12604,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6239
+    "nodes": 6244
   }
 }
