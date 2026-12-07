@@ -20,28 +20,17 @@ on:
       - 'src/Meridian.Domain/**'
       - 'Directory.*.props'
       - 'global.json'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/pipeline-benchmark.yml'
-      - 'benchmarks/**'
-      - 'build/config/testing/pipeline-benchmark-profile.json'
-      - 'build/scripts/ci/benchmark-pipeline.py'
-      - 'build/scripts/validate_budget.py'
-      - 'src/Meridian.Application/Pipeline/**'
-      - 'src/Meridian.Storage/Archival/**'
-      - 'src/Meridian.Core/Serialization/**'
-      - 'src/Meridian.Contracts/**'
-      - 'src/Meridian.Domain/**'
-      - 'Directory.*.props'
-      - 'global.json'
+  # Main is validated nightly rather than on every merge: a burst of merges otherwise
+  # starts and cancels this workflow on each push, holding shared runners for no result.
+  schedule:
+    - cron: "29 4 * * *"
 
 permissions:
   contents: read
 
 # A newer push to a pull request supersedes the benchmark of its previous head, which can
-# otherwise hold a runner for the whole job on a commit nobody will merge. Main pushes and
-# manual dispatches still run to completion.
+# otherwise hold a runner for the whole job on a commit nobody will merge. Nightly and
+# manual runs still run to completion.
 concurrency:
   group: pipeline-benchmark-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

@@ -5,6 +5,7 @@ import { FormGrid } from "@/components/ui/form";
 import type { ConsolidationFxRate, ConsolidationFxRateSet, EntityOperationScope, FxRateKind } from "@/types/entity-operations";
 import { entityOperationEndpoints as endpoints } from "@/lib/api/entity-operations.api";
 import { MutationFeedback, newIdentity, OperationField, today, useEntityMutation } from "./accounting-screen.entity-operations.shared";
+import { resolveReferenceFxRate } from "@/lib/api/reference-rates.api";
 
 export const fxRateKinds: FxRateKind[] = ["Closing", "TransactionDate", "Historical", "PeriodAverage"];
 function newQuote(currency: string): ConsolidationFxRate {
@@ -18,6 +19,25 @@ export function FxRateSetEditor({ scope, previous, onSaved, onCancel }: { scope:
   const [sourceEvidence, setSourceEvidence] = useState(previous?.sourceEvidence ?? "");
   const [rates, setRates] = useState<ConsolidationFxRate[]>(() => previous?.rates.map((rate) => ({ ...rate })) ?? [newQuote(scope.book.baseCurrency)]);
   const mutation = useEntityMutation();
+  const [lookups, setLookups] = useState<Record<string, { busy: boolean; message: string; tone: "info" | "warning" }>>({});
+  // Fills one quote from the ECB's published fixing of the quote's own date. The operator still
+  // approves the set; the evidence names the fixing, its derivation and the response digest.
+  async function fillFromReference(index: number) {
+    const quote = rates[index];
+    setLookups((current) => ({ ...current, [quote.rateId]: { busy: true, message: "", tone: "info" } }));
+    try {
+      const result = await resolveReferenceFxRate({ source: "ecb", from: quote.fromCurrency, to: quote.toCurrency, date: quote.rateDate });
+      if (result.status === "Resolved" && result.rateText && result.evidence) {
+        update(index, { rate: result.rateText, sourceEvidence: result.evidence });
+        setLookups((current) => ({ ...current, [quote.rateId]: { busy: false, message: result.message, tone: "info" } }));
+      } else {
+        setLookups((current) => ({ ...current, [quote.rateId]: { busy: false, message: `${result.message} The quote was not changed.`, tone: "warning" } }));
+      }
+    } catch (failure) {
+      setLookups((current) => ({ ...current, [quote.rateId]: { busy: false, tone: "warning",
+        message: `${failure instanceof Error ? failure.message : "The reference rate could not be read."} The quote was not changed.` } }));
+    }
+  }
   function update(index: number, change: Partial<ConsolidationFxRate>) { setRates((current) => current.map((rate, row) => row === index ? { ...rate, ...change } : rate)); }
   async function approve(event: FormEvent) {
     event.preventDefault();
@@ -42,7 +62,15 @@ export function FxRateSetEditor({ scope, previous, onSaved, onCancel }: { scope:
         <OperationField label={`Quote ${index + 1} evidence`} value={rate.sourceEvidence} onChange={(value) => update(index, { sourceEvidence: value })} required />
         {rate.kind === "PeriodAverage" ? <><OperationField label={`Quote ${index + 1} averaging period start`} value={rate.periodStart ?? ""} onChange={(value) => update(index, { periodStart: value || null })} type="date" required />
           <OperationField label={`Quote ${index + 1} averaging period end`} value={rate.periodEnd ?? ""} onChange={(value) => update(index, { periodEnd: value || null })} type="date" required /></> : null}
-      </FormGrid><Checkbox className="mt-3" checked={rate.allowInverse} onCheckedChange={(checked) => update(index, { allowInverse: checked })} label={`Allow explicit inversion of quote ${index + 1}`} />
+      </FormGrid>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline"
+            disabled={lookups[rate.rateId]?.busy === true || !/^[A-Z]{3}$/.test(rate.fromCurrency) || !/^[A-Z]{3}$/.test(rate.toCurrency) || !rate.rateDate}
+            disabledReason="Enter both currencies and the quote date first."
+            onClick={() => void fillFromReference(index)}>Fill quote {index + 1} from the ECB reference rate</Button>
+          {lookups[rate.rateId]?.message ? <span role="status" className={lookups[rate.rateId].tone === "warning" ? "text-xs text-warning" : "text-xs text-muted-foreground"}>{lookups[rate.rateId].message}</span> : null}
+        </div>
+        <Checkbox className="mt-3" checked={rate.allowInverse} onCheckedChange={(checked) => update(index, { allowInverse: checked })} label={`Allow explicit inversion of quote ${index + 1}`} />
         <Button className="mt-3" type="button" size="sm" variant="outline" disabled={rates.length === 1} disabledReason="A rate set must retain at least one quote." onClick={() => setRates((current) => current.filter((_, row) => row !== index))}>Remove quote {index + 1}</Button>
       </fieldset>)}
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => setRates((current) => [...current, newQuote(scope.book.baseCurrency)])}>Add FX quote</Button>

@@ -672,36 +672,6 @@ other validation codes are `400`. A host without the preset store answers `503`.
 declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
 list them.
 
-### Portfolio analytical classifications (`/api/portfolio/classifications*`)
-
-User-defined sleeves, research themes or issuer groups that partition the caller's authorized
-cross-strategy exposure. Source:
-[`AnalyticalClassificationEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/AnalyticalClassificationEndpoints.cs)
-and [`AnalyticalClassificationStore`](../../src/Meridian.Strategies/Services/AnalyticalClassificationStore.cs).
-A classification never changes instrument identity, asset class, accounting treatment, valuation,
-risk limits, collateral eligibility or restrictions; grouped totals equal `/api/portfolio/exposure`
-for the same caller. Every route requires `ViewTrades`.
-
-| Method | Route | Description | Who may change |
-|--------|-------|-------------|----------------|
-| GET | `/api/portfolio/classifications` | Shared classifications plus the caller's personal ones, with revision history, limits and reserved names | — |
-| POST | `/api/portfolio/classifications` | Create at revision 1 (`name`, `description`, `scope` `personal`\|`shared`, `buckets`, `assignments`); `201` | Owner; `shared` needs `ModifyConfig` |
-| PUT | `/api/portfolio/classifications/{schemeId}` | Add a revision (`expectedRevision`, content) | Owner, or `ModifyConfig` for shared |
-| POST | `/api/portfolio/classifications/{schemeId}/restore` | Copy `fromRevision` forward as a new revision (`expectedRevision`, `fromRevision`) | Same |
-| POST | `/api/portfolio/classifications/{schemeId}/archive` | Hide from the catalog; revisions are retained (`expectedRevision`) | Same |
-| POST | `/api/portfolio/classifications/{schemeId}/preview` | Before/after grouping, held symbols that change bucket, and what the preview cannot establish. Saves nothing | — |
-| GET | `/api/portfolio/classifications/{schemeId}/exposure` | Authorized exposure grouped by the current revision, with the revision used, an `Unclassified` bucket and assigned symbols with no readable exposure | — |
-
-Failures return `{ code, error, problems }`: `unknown_classification` and `unknown_revision` are
-`404` (another user's personal classification is reported as unknown), `not_permitted` is `403`,
-`stale_revision`, `duplicate_name` and `unsupported_schema` are `409`, and `invalid_classification`
-(with every problem listed) and other validation codes are `400`. Names that read as an
-authoritative classification (for example `Asset class`, `Issuer`, `Collateral eligibility`) are
-refused. The store file carries `schemaVersion`; a file from a newer schema is refused and left
-untouched, and stored fields this host does not recognize are kept on save and reported in
-`compatibilityNotes`. The browser Portfolio overview renders this as **Exposure by your
-classifications**.
-
 ### Risk (`/api/risk/*`)
 
 | Method | Route | Description |
@@ -1035,7 +1005,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**511 declarations** from **67 source files**.
+**513 declarations** from **68 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1267,19 +1237,20 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs](../../src/Merid
 | `/api/execution/orders/cancel-all` | POST | `async (HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("CancelAllOrders")` | [L385](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L385) |
 | `/api/execution/health` | GET | `(HttpContext context) => …` | `Produces<ExecutionGatewayHealth>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionHealth")` | [L444](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L444) |
 | `/api/execution/capabilities` | GET | `(HttpContext context) => …` | `Produces<OrderGatewayCapabilities>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionCapabilities")` | [L464](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L464) |
-| `/api/execution/controls` | GET | `(HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionControls")` | [L479](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L479) |
-| `/api/execution/controls/circuit-breaker` | POST | `async (UpdateExecutionCircuitBreakerRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionCircuitBreaker")` | [L493](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L493) |
-| `/api/execution/controls/position-limits/default` | POST | `async (UpdateExecutionDefaultPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionDefaultPositionLimit")` | [L608](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L608) |
-| `/api/execution/controls/position-limits/{symbol}` | POST | `async (string symbol, UpdateExecutionSymbolPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionSymbolPositionLimit")` | [L639](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L639) |
-| `/api/execution/controls/manual-overrides` | POST | `async (CreateExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<ExecutionManualOverride>(201)`; `Produces(403)`; `Produces(429)`; `Produces(400)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json`; `Results.BadRequest` | `WithName("CreateExecutionManualOverride")` | [L670](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L670) |
-| `/api/execution/controls/manual-overrides/{overrideId}/clear` | POST | `async (string overrideId, ClearExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces(403)`; `Produces(429)`; `Produces(404)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ClearExecutionManualOverride")` | [L716](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L716) |
-| `/api/execution/accounts` | GET | `(HttpContext context) => …` | `Produces<IReadOnlyList<ExecutionAccountDetailSnapshot>>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionAccounts")` | [L769](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L769) |
-| `/api/execution/accounts/{accountId}` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionAccountDetailSnapshot>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountById")` | [L789](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L789) |
-| `/api/execution/accounts/{accountId}/positions` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionPosition[]>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountPositions")` | [L811](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L811) |
-| `/api/execution/portfolio/aggregate` | GET | `(HttpContext context) => …` | `Produces<MultiAccountPortfolioSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionPortfolioAggregate")` | [L835](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L835) |
-| `/api/execution/positions/actions/close` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("ClosePositionByKey")` | [L855](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L855) |
-| `/api/execution/positions/actions/upsize` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("UpsizePositionByKey")` | [L863](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L863) |
-| `/api/execution/positions/{symbol}/close` | POST | `(string symbol, Guid? fundAccountId, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(429)`; `Produces(503)` | `WithName("ClosePosition")` | [L871](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L871) |
+| `/api/execution/order-terms` | GET | `(HttpContext context) => …` | `Produces<ExecutionOrderTermsDto>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionOrderTerms")` | [L476](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L476) |
+| `/api/execution/controls` | GET | `(HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionControls")` | [L492](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L492) |
+| `/api/execution/controls/circuit-breaker` | POST | `async (UpdateExecutionCircuitBreakerRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionCircuitBreaker")` | [L506](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L506) |
+| `/api/execution/controls/position-limits/default` | POST | `async (UpdateExecutionDefaultPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionDefaultPositionLimit")` | [L621](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L621) |
+| `/api/execution/controls/position-limits/{symbol}` | POST | `async (string symbol, UpdateExecutionSymbolPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionSymbolPositionLimit")` | [L652](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L652) |
+| `/api/execution/controls/manual-overrides` | POST | `async (CreateExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<ExecutionManualOverride>(201)`; `Produces(403)`; `Produces(429)`; `Produces(400)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json`; `Results.BadRequest` | `WithName("CreateExecutionManualOverride")` | [L683](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L683) |
+| `/api/execution/controls/manual-overrides/{overrideId}/clear` | POST | `async (string overrideId, ClearExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces(403)`; `Produces(429)`; `Produces(404)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ClearExecutionManualOverride")` | [L729](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L729) |
+| `/api/execution/accounts` | GET | `(HttpContext context) => …` | `Produces<IReadOnlyList<ExecutionAccountDetailSnapshot>>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionAccounts")` | [L782](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L782) |
+| `/api/execution/accounts/{accountId}` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionAccountDetailSnapshot>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountById")` | [L802](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L802) |
+| `/api/execution/accounts/{accountId}/positions` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionPosition[]>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountPositions")` | [L824](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L824) |
+| `/api/execution/portfolio/aggregate` | GET | `(HttpContext context) => …` | `Produces<MultiAccountPortfolioSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionPortfolioAggregate")` | [L848](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L848) |
+| `/api/execution/positions/actions/close` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("ClosePositionByKey")` | [L868](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L868) |
+| `/api/execution/positions/actions/upsize` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("UpsizePositionByKey")` | [L876](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L876) |
+| `/api/execution/positions/{symbol}/close` | POST | `(string symbol, Guid? fundAccountId, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(429)`; `Produces(503)` | `WithName("ClosePosition")` | [L884](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L884) |
 
 ### ExecutionEndpoints.PaperSessionReconciliation
 
@@ -1665,6 +1636,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs](..
 | `/api/ledger/intercompany/proposals/{proposalId}/counterpart-candidates` | GET | `async (Guid proposalId, Guid targetBookId, HttpContext context) => …` | `Results.Json`; `Results.Conflict` | — | [L256](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L256) |
 | `/api/ledger/intercompany/proposals/{proposalId}/link` | POST | `async (Guid proposalId, LinkIntercompanyCounterpartRequest request, HttpContext context) => …` | `Results.Unauthorized`; `Results.Json`; `Results.Conflict` | — | [L279](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L279) |
 
+### LedgerEndpoints.BasisReconciliation
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/basis-reconciliation` | GET | `async (Guid ledgerBookId, Guid? comparisonBookId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerBasisReconciliationDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json`; `Results.NotFound` | `WithName("GetLedgerBasisReconciliation")` | [L23](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs#L23) |
+
 ### LedgerEndpoints.CloseSnapshots
 
 Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs)
@@ -1943,11 +1922,11 @@ Source: [src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs](../../s
 | --- | --- | --- | --- | --- | --- |
 | `/api/strategies/status` | GET | `(HttpContext context) => …` | `Produces<StrategyStatusDto[]>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetAllStrategyStatuses")` | [L32](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L32) |
 | `/api/strategies/{strategyId}/status` | GET | `(string strategyId, HttpContext context) => …` | `Produces<StrategyStatusDto>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetStrategyStatus")` | [L46](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L46) |
-| `/api/strategies/{strategyId}/intervention-preview` | GET | `async (string strategyId, string? action, HttpContext context) => …` | `Produces<StrategyInterventionPreviewDto>(200)`; `Produces(400)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("PreviewStrategyIntervention")` | [L68](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L68) |
-| `/api/strategies/{strategyId}/resume` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)` | `WithName("ResumeStrategy")` | [L126](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L126) |
-| `/api/strategies/{strategyId}/pause` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)`; `Produces(404)`; `Produces(503)` | `WithName("PauseStrategy")` | [L224](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L224) |
-| `/api/strategies/{strategyId}/stop` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)`; `Produces(404)`; `Produces(503)` | `WithName("StopStrategy")` | [L303](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L303) |
-| `/api/strategies/{strategyId}/reconcile` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)`; `Produces(404)`; `Produces(503)` | `WithName("ReconcileStrategyLifecycle")` | [L382](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L382) |
+| `/api/strategies/{strategyId}/intervention-preview` | GET | `async (string strategyId, string? action, HttpContext context) => …` | `Produces<StrategyInterventionPreviewDto>(200)`; `Produces(400)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("PreviewStrategyIntervention")` | [L69](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L69) |
+| `/api/strategies/{strategyId}/resume` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)` | `WithName("ResumeStrategy")` | [L159](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L159) |
+| `/api/strategies/{strategyId}/pause` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)`; `Produces(404)`; `Produces(503)` | `WithName("PauseStrategy")` | [L257](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L257) |
+| `/api/strategies/{strategyId}/stop` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)`; `Produces(404)`; `Produces(503)` | `WithName("StopStrategy")` | [L336](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L336) |
+| `/api/strategies/{strategyId}/reconcile` | POST | `async (string strategyId, HttpContext context) => …` | `Produces<VerifiedOperationOutcome>(200)`; `Produces<VerifiedOperationOutcome>(409)`; `Produces<VerifiedOperationOutcome>(423)`; `Produces<VerifiedOperationOutcome>(404)`; `Produces<VerifiedOperationOutcome>(500)`; `Produces<VerifiedOperationOutcome>(503)`; `Produces(404)`; `Produces(503)` | `WithName("ReconcileStrategyLifecycle")` | [L415](../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L415) |
 
 ### SymbolMappingEndpoints.Rollout
 
@@ -1972,8 +1951,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1290](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1290) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1293](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1293) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1319](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1319) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1322](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1322) |
 
 ### WorkstationEndpoints.OperatorTriage
 

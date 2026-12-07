@@ -41,7 +41,10 @@ public enum StrategyBuilderEvidenceKind
     CostSensitivity,
 
     /// <summary>A parameter sweep, kept for how many variants were tried and which was chosen.</summary>
-    Sweep
+    Sweep,
+
+    /// <summary>The same backtest run once per stored data source and compared.</summary>
+    SourceAgreement
 }
 
 /// <summary>What a retained backtest found.</summary>
@@ -127,6 +130,76 @@ public sealed record StrategyBuilderSweepEvidence(
     StrategyBuilderSelectionEvidence? Selection,
     double? WorstRetention);
 
+/// <summary>One source's run in a retained source comparison.</summary>
+/// <param name="Source">The source, as recorded on the stored bars.</param>
+/// <param name="Status">Whether the run happened.</param>
+/// <param name="NetPnl">Net result on this source's bars alone; null unless the run happened.</param>
+/// <param name="TotalReturn">Total return as a fraction; null unless the run happened.</param>
+/// <param name="Entries">Trades the rules opened; null unless the run happened.</param>
+/// <param name="ClosedTrades">Of those, trades that closed; null unless the run happened.</param>
+/// <param name="RuleContribution">What the trade rules added over the rules-off baseline; null when no baseline was run.</param>
+public sealed record StrategyBuilderSourceRunEvidence(
+    string Source,
+    StrategyBuilderProviderRunStatus Status,
+    decimal? NetPnl = null,
+    decimal? TotalReturn = null,
+    int? Entries = null,
+    int? ClosedTrades = null,
+    decimal? RuleContribution = null);
+
+/// <summary>Two sources' runs set against each other in a retained source comparison. Differences are the second less the first.</summary>
+/// <param name="First">The first source.</param>
+/// <param name="Second">The second source.</param>
+/// <param name="Agreement">How far the two runs agree.</param>
+/// <param name="SharedEntries">Trades both runs entered.</param>
+/// <param name="OnlyInFirst">Trades only the first run entered.</param>
+/// <param name="OnlyInSecond">Trades only the second run entered.</param>
+/// <param name="ExitDifferences">Shared trades that exited on a different day or for a different reason.</param>
+/// <param name="NetPnlDifference">The second run's net result less the first's.</param>
+/// <param name="TotalReturnDifference">The second run's total return less the first's, as a fraction.</param>
+/// <param name="NetPnlSignDiffers">True when one run made money and the other lost it.</param>
+/// <param name="RuleContributionSignDiffers">True when the rules added value on one source and cost it on the other; null when either run has no baseline.</param>
+/// <param name="SharedDays">Days both sources have a bar for, summed over the instruments.</param>
+/// <param name="DisputedDays">Of those, days the closes differ by more than the tolerance.</param>
+/// <param name="DaysOnlyInFirst">Days only the first source has a bar for, summed over the instruments.</param>
+/// <param name="DaysOnlyInSecond">Days only the second source has a bar for, summed over the instruments.</param>
+/// <param name="LargestDifferenceBasisPoints">The widest difference between closes on a shared day, across the instruments; null when no day is shared.</param>
+public sealed record StrategyBuilderSourcePairEvidence(
+    string First,
+    string Second,
+    StrategyBuilderProviderAgreement Agreement,
+    int SharedEntries,
+    int OnlyInFirst,
+    int OnlyInSecond,
+    int ExitDifferences,
+    decimal NetPnlDifference,
+    decimal TotalReturnDifference,
+    bool NetPnlSignDiffers,
+    bool? RuleContributionSignDiffers,
+    int SharedDays,
+    int DisputedDays,
+    int DaysOnlyInFirst,
+    int DaysOnlyInSecond,
+    decimal? LargestDifferenceBasisPoints);
+
+/// <summary>
+/// What a retained source comparison found: the counts and signs of the study, without its
+/// per-trade and per-instrument lists.
+/// </summary>
+/// <param name="PriceToleranceBasisPoints">The tolerance closes were compared at.</param>
+/// <param name="Sources">One row per source, by name. Fewer than two that ran means there was nothing to compare.</param>
+/// <param name="Comparisons">Every pair of sources that ran, set against each other.</param>
+public sealed record StrategyBuilderSourceEvidence(
+    decimal PriceToleranceBasisPoints,
+    IReadOnlyList<StrategyBuilderSourceRunEvidence> Sources,
+    IReadOnlyList<StrategyBuilderSourcePairEvidence> Comparisons,
+    IReadOnlyList<string>? StoredSources = null)
+{
+    /// <summary>Stored sources the comparison did not include, for example because the request named a subset.</summary>
+    public IReadOnlyList<string> UncomparedSources() =>
+        [.. (StoredSources ?? []).Where(stored => !Sources.Any(source => string.Equals(source.Source, stored, StringComparison.Ordinal)))];
+}
+
 /// <summary>
 /// Research the server ran on a saved definition and kept. A record is written once and never
 /// changed: it holds the definition exactly as it was evaluated, so the revision stays readable
@@ -147,6 +220,7 @@ public sealed record StrategyBuilderSweepEvidence(
 /// <param name="WalkForward">Result of a walk-forward study.</param>
 /// <param name="CostSensitivity">Result of a cost study.</param>
 /// <param name="Sweep">Result of a parameter sweep.</param>
+/// <param name="SourceAgreement">Result of a source comparison.</param>
 public sealed record StrategyBuilderEvidenceRecord(
     string EvidenceId,
     string DefinitionId,
@@ -162,7 +236,8 @@ public sealed record StrategyBuilderEvidenceRecord(
     StrategyBuilderBacktestEvidence? Backtest = null,
     StrategyBuilderWalkForwardEvidence? WalkForward = null,
     StrategyBuilderCostEvidence? CostSensitivity = null,
-    StrategyBuilderSweepEvidence? Sweep = null);
+    StrategyBuilderSweepEvidence? Sweep = null,
+    StrategyBuilderSourceEvidence? SourceAgreement = null);
 
 /// <summary>Outcome of running a retained backtest again.</summary>
 public enum StrategyBuilderReproductionOutcome
@@ -343,6 +418,8 @@ public sealed record StrategyBuilderResearchFile(
 /// <param name="AnchoredTraining">True to start every walk-forward training period on the first day.</param>
 /// <param name="SlippageBasisPoints">Levels for a cost study; the default ladder when omitted.</param>
 /// <param name="Note">The researcher's conclusion, kept with the record.</param>
+/// <param name="PriceToleranceBasisPoints">For a source comparison, how far two closes may differ before the day counts as disputed; the study's default when omitted.</param>
+/// <param name="Sources">For a source comparison, the sources to compare; every stored source when omitted.</param>
 public sealed record StrategyBuilderRecordEvidenceRequest(
     StrategyBuilderEvidenceKind Kind,
     string? ExpectedRevision,
@@ -355,7 +432,9 @@ public sealed record StrategyBuilderRecordEvidenceRequest(
     int StepDays = 0,
     bool AnchoredTraining = false,
     IReadOnlyList<decimal>? SlippageBasisPoints = null,
-    string? Note = null);
+    string? Note = null,
+    decimal? PriceToleranceBasisPoints = null,
+    IReadOnlyList<string>? Sources = null);
 
 /// <summary>How a request to record evidence, a thesis or a re-run ended.</summary>
 public enum StrategyBuilderEvidenceStatus
