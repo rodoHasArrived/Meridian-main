@@ -431,7 +431,8 @@ public sealed class ScriptRunnerTests
         worker.CallCount.Should().Be(1);
 
         worker.Release.TrySetResult();
-        (await first).Success.Should().BeTrue();
+        var firstResult = await first;
+        firstResult.Success.Should().BeTrue("{0}", Describe(firstResult));
         worker.MaximumActive.Should().Be(1);
     }
 
@@ -791,14 +792,18 @@ public sealed class ScriptRunnerTests
         var runner = BuildRunner();
 
         var first = await runner.RunAsync("var x = 41;", NoParams);
+        first.Success.Should().BeTrue("{0}", Describe(first));
 
         var second = await runner.ContinueWithAsync(continuationSource, first.Checkpoint!, NoParams);
 
         second.Success.Should().BeFalse();
+        // flaky-fix-004: in CI this collection has come back empty with Success=false, meaning a
+        // non-Completed worker outcome. Describe names it so the next occurrence is diagnosable.
         second.CompilationErrors.Should().ContainSingle(d =>
             d.Message.Contains(blockedMarker, StringComparison.Ordinal) &&
-            d.Message.Contains("disabled in safe mode", StringComparison.OrdinalIgnoreCase));
-        second.RuntimeError.Should().BeNull();
+            d.Message.Contains("disabled in safe mode", StringComparison.OrdinalIgnoreCase),
+            "{0}", Describe(second));
+        second.RuntimeError.Should().BeNull("{0}", Describe(second));
         second.Checkpoint.Should().BeSameAs(first.Checkpoint);
     }
 

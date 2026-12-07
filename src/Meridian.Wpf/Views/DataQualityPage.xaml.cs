@@ -90,7 +90,7 @@ public partial class DataQualityPage : Page
         if (sender is Button button && button.Tag is string symbol)
         {
             var comparison = await _viewModel.GetProviderComparisonAsync(symbol);
-            ShowProviderComparisonInspector(comparison.Symbol, comparison.Providers);
+            ShowProviderComparisonInspector(comparison);
         }
     }
 
@@ -105,7 +105,7 @@ public partial class DataQualityPage : Page
         }
 
         var comparison = await _viewModel.GetProviderComparisonAsync(selected.Symbol);
-        ShowProviderComparisonInspector(comparison.Symbol, comparison.Providers);
+        ShowProviderComparisonInspector(comparison);
     }
 
     private void SymbolFilter_TextChanged(object sender, TextChangedEventArgs e)
@@ -344,15 +344,22 @@ public partial class DataQualityPage : Page
         WorkspaceInteractionPanel.Visibility = Visibility.Visible;
     }
 
-    private void ShowProviderComparisonInspector(string symbol, IReadOnlyList<DataQualityProviderComparisonItem> providers)
+    private void ShowProviderComparisonInspector(DataQualityProviderComparisonPresentation comparison)
     {
         _interactionMode = InteractionMode.ShowComparison;
-        var lines = providers.Select(p => $"{p.Name}: {p.CompletenessText}, {p.LatencyText}, {p.FreshnessText}, {p.Status}").ToArray();
-        InteractionTitleText.Text = $"Provider comparison · {symbol}";
-        InteractionBodyText.Text = "Comparison details are shown inline so operators can keep context while reviewing symbols.";
+        var lines = comparison.Providers
+            .Select(p => $"{p.Name}: {p.ObservationsText}, {p.ObservedRangeText}, {p.IntervalsText}, last {p.FreshnessText}")
+            .Concat(comparison.Disagreements.Select(d =>
+                $"{d.ObservedAtText} · {d.Field} · {d.ValuesText} · difference {d.DifferenceText} · {d.ToleranceText} · {d.Severity}"))
+            .ToArray();
+        InteractionTitleText.Text = $"Source agreement · {comparison.Symbol} · {comparison.StatusText}";
+        InteractionBodyText.Text = string.Join(
+            Environment.NewLine,
+            new[] { comparison.ScopeText, comparison.ExplanationText, comparison.MethodText }
+                .Where(text => !string.IsNullOrWhiteSpace(text)));
         InteractionItemsList.ItemsSource = lines;
         InteractionInputBox.Visibility = Visibility.Collapsed;
-        InteractionItemsList.Visibility = Visibility.Visible;
+        InteractionItemsList.Visibility = lines.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         InteractionPrimaryActionButton.Content = "Close";
         InteractionSecondaryActionButton.Content = "Dismiss";
         WorkspaceInteractionPanel.Visibility = Visibility.Visible;

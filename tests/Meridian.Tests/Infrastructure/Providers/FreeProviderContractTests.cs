@@ -78,8 +78,8 @@ public sealed class TwelveDataProviderContractTests : HistoricalDataProviderCont
 
 /// <summary>
 /// Applies the shared contract suite to <see cref="NasdaqDataLinkHistoricalDataProvider"/>.
-/// IsAvailableAsync makes a real HTTP call but catches all exceptions and returns false,
-/// so the contract's NotThrow assertion holds even in offline environments.
+/// IsAvailableAsync makes a real HTTP call and returns false on any failure; the contract
+/// accepts the test's own five-second cancellation, so it holds in offline environments.
 /// </summary>
 public sealed class NasdaqDataLinkProviderContractTests : HistoricalDataProviderContractTests<NasdaqDataLinkHistoricalDataProvider>
 {

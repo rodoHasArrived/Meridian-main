@@ -136,6 +136,65 @@ public sealed class ReportingRunReviewTests
     }
 
     [Fact]
+    public async Task ApprovedRun_ProjectsBoundReviewEvidenceThatReadsBackAfterApproval()
+    {
+        var current = CertifiedRun(Run("current", 1, GovernedReportingState.InReview), "1");
+        var coordinator = Substitute.For<IReportingGovernanceEndpointCoordinator>();
+        coordinator.GetAsync("current", Caller, Arg.Any<CancellationToken>()).Returns(current);
+        coordinator.GetSeriesHistoryAsync("series", Caller, Arg.Any<CancellationToken>())
+            .Returns(new ReportingGovernanceSeriesHistory("series", [current], []));
+        var runs = Substitute.For<IReportingRunStore>();
+        runs.GetManifest("tenant", "current").Returns(Manifest(current, "1"));
+        var service = new ReportingRunReviewService(runs, new MemoryArtifacts());
+        var review = (await service.PrepareAsync(coordinator, "current", Caller)).Review;
+        var receipt = await service.VerifyAndRetainAsync(coordinator, "current", current.Version, review.ReviewId, Caller);
+
+        // The approval endpoint appends the receipt as the note's last line; approving moves the version on.
+        var checker = new ReportingAuthorityScope("checker", "tenant", "org", "company", [], ReportingCommandOrigin.HumanOperator, "approve");
+        var approved = current with
+        {
+            GovernanceState = GovernedReportingState.Approved,
+            Version = current.Version + 1,
+            Approval = new ReportingApprovalReceipt(checker, Now, $"Coupon change reviewed.\nSecond line.\n{receipt}")
+        };
+        var projected = ReportingGovernanceApiProjector.ProjectRun(approved).Approval!;
+        projected.OperatorNote.Should().Be("Coupon change reviewed.\nSecond line.");
+        projected.ReviewEvidence.Should().Be(new Meridian.Contracts.Reporting.ReportingGovernanceReviewEvidenceDto(
+            review.ReviewId, current.Version, review.MaterialityOutcome, "NotConfigured"));
+        projected.DecisionNote.Should().Be(approved.Approval!.DecisionNote);
+
+        coordinator.GetAsync("current", Caller, Arg.Any<CancellationToken>()).Returns(approved);
+        var reopened = await service.ReadAsync(coordinator, "current", projected.ReviewEvidence!.ReviewId, Caller);
+        reopened.Should().BeEquivalentTo(review);
+    }
+
+    [Theory]
+    [InlineData("Approved without review.")]
+    [InlineData("review-evidence:{id};run:current;version:3;materiality:NotAssessed;policy:NotConfigured")]
+    [InlineData("Note\nreview-evidence:{id};run:other;version:3;materiality:NotAssessed;policy:NotConfigured")]
+    [InlineData("Note\nreview-evidence:ABC;run:current;version:3;materiality:NotAssessed;policy:NotConfigured")]
+    [InlineData("Note\nreview-evidence:{id};run:current;version:0;materiality:NotAssessed;policy:NotConfigured")]
+    [InlineData("Note\nreview-evidence:{id};run:current;version:3;materiality:NotAssessed")]
+    [InlineData("review-evidence:{id};run:current;version:3;materiality:NotAssessed;policy:NotConfigured\nOperator typed after it")]
+    public void ReviewEvidenceReceipt_LeavesNotesUnboundUnlessTheLastLineIsThisRunsCanonicalReceipt(string template)
+    {
+        var note = template.Replace("{id}", new string('a', 64), StringComparison.Ordinal);
+        ReportingReviewEvidenceReceipt.TryParse(note, "current", out var evidence, out var operatorNote).Should().BeFalse();
+        evidence.Should().BeNull();
+        operatorNote.Should().Be(note);
+    }
+
+    [Fact]
+    public void ReviewEvidenceReceipt_RoundTripsTheFormatTheApprovalEndpointWrites()
+    {
+        var id = new string('b', 64);
+        var note = "Checked.\r\n" + ReportingReviewEvidenceReceipt.Format(id, "current", 4, "WithinTolerance", "policy@2");
+        ReportingReviewEvidenceReceipt.TryParse(note, "current", out var evidence, out var operatorNote).Should().BeTrue();
+        evidence.Should().Be(new Meridian.Contracts.Reporting.ReportingGovernanceReviewEvidenceDto(id, 4, "WithinTolerance", "policy@2"));
+        operatorNote.Should().Be("Checked.");
+    }
+
+    [Fact]
     public async Task Service_RejectsCrossScopeManifestBeforeCreatingReviewEvidence()
     {
         var current = CertifiedRun(Run("current", 1, GovernedReportingState.InReview), "1");

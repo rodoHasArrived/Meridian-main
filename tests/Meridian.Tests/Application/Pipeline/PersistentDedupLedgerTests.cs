@@ -161,11 +161,32 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
             .Should().BeFalse("the next window is a distinct event despite the constant 0 sequence");
     }
 
+    [Fact]
+    public async Task IsDuplicateAsync_UnsequencedFallbackEvents_KeyOnTimestampNotAConstantSequence()
+    {
+        // data-pipeline-006: every unsequenced event outside the typed identities used to key on
+        // "seq:0", so the second distinct event for a (source, symbol, type) was dropped as a
+        // duplicate for the rest of the TTL window.
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _firstLedger.InitializeAsync();
+
+        var at = new DateTimeOffset(2024, 1, 3, 14, 30, 0, TimeSpan.Zero);
+        var first = MarketEvent.ResyncRequested(at, "AAPL", "gap detected", "TEST");
+        var replayed = MarketEvent.ResyncRequested(at, "AAPL", "gap detected", "TEST");
+        var later = MarketEvent.ResyncRequested(at.AddSeconds(5), "AAPL", "gap detected", "TEST");
+
+        (await _firstLedger.IsDuplicateAsync(first, CancellationToken.None)).Should().BeFalse();
+        (await _firstLedger.IsDuplicateAsync(replayed, CancellationToken.None))
+            .Should().BeTrue("a replay of the same unsequenced event is still suppressed");
+        (await _firstLedger.IsDuplicateAsync(later, CancellationToken.None))
+            .Should().BeFalse("a later unsequenced event is a distinct event, not a duplicate");
+    }
+
     [Theory]
     [InlineData("en-US")]
     [InlineData("fr-FR")]
     [InlineData("tr-TR")]
-    public void ComputeKeyForBenchmark_TradeAndQuote_PreserveLegacySha256Identity(string cultureName)
+    public void ComputeKeyForBenchmark_TradeAndQuote_PinTheirSha256Identity(string cultureName)
     {
         _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
         var previousCulture = CultureInfo.CurrentCulture;
@@ -173,14 +194,16 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
             var timestamp = new DateTimeOffset(2024, 1, 3, 14, 30, 0, TimeSpan.FromHours(2));
-            // Independently computed legacy SHA-256 vectors cover every hex digit and
-            // all 16 retained bytes. The long UTF-8 venue also exercises the pooled buffer.
+            // Independently computed SHA-256 vectors cover every hex digit and all 16 retained
+            // bytes. The long UTF-8 venue also exercises the pooled buffer. The trade vector is
+            // identity v2 (data-pipeline-008): "v2|{UTC ticks}|{price}|{size}|{side}|{venue}|{seq}".
+            // The quote identity is unchanged.
             var venue = string.Concat(Enumerable.Repeat("市場", 128));
             var trade = new Trade(timestamp, "AAPL", 100.25m, 107,
                 AggressorSide.Buy, 42, "TEST", venue);
             var tradeEvent = MarketEvent.Trade(timestamp, "AAPL", trade, "TEST", 42);
             _firstLedger.ComputeKeyForBenchmark(tradeEvent).Should().Be(
-                "TEST:AAPL:Trade:5605e6849fa1c641313682a0d62478b0");
+                "TEST:AAPL:Trade:9b2e52c7500d0b36f5a1d59643ba2ac6");
 
             var quote = new BboQuotePayload(timestamp, "AAPL", 100.25m, 133,
                 100.50m, 150, 100.375m, 0.25m, 43, "TEST", "XNAS");
@@ -193,6 +216,43 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
             CultureInfo.CurrentCulture = previousCulture;
         }
     }
+
+    [Fact]
+    public void ComputeKeyForBenchmark_SameInstantReportedWithDifferentOffsets_IsOneTradeIdentity()
+    {
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        var utc = new DateTimeOffset(2024, 1, 3, 12, 30, 0, TimeSpan.Zero);
+        var newYork = utc.ToOffset(TimeSpan.FromHours(-5));
+
+        _firstLedger.ComputeKeyForBenchmark(TradeAt(newYork, 100.25m, 42))
+            .Should().Be(_firstLedger.ComputeKeyForBenchmark(TradeAt(utc, 100.25m, 42)));
+    }
+
+    [Fact]
+    public void ComputeKeyForBenchmark_PriceWithTrailingZeroScale_IsOneTradeIdentity()
+    {
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        var timestamp = new DateTimeOffset(2024, 1, 3, 12, 30, 0, TimeSpan.Zero);
+
+        _firstLedger.ComputeKeyForBenchmark(TradeAt(timestamp, 100.50m, 42))
+            .Should().Be(_firstLedger.ComputeKeyForBenchmark(TradeAt(timestamp, 100.5m, 42)));
+    }
+
+    [Fact]
+    public void ComputeKeyForBenchmark_IdenticalPrintsWithDifferentSequences_AreDistinctTrades()
+    {
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        var timestamp = new DateTimeOffset(2024, 1, 3, 12, 30, 0, TimeSpan.Zero);
+
+        _firstLedger.ComputeKeyForBenchmark(TradeAt(timestamp, 100.25m, 43))
+            .Should().NotBe(_firstLedger.ComputeKeyForBenchmark(TradeAt(timestamp, 100.25m, 42)),
+                "two genuine prints that share every other field are told apart by the provider sequence");
+    }
+
+    private static MarketEvent TradeAt(DateTimeOffset timestamp, decimal price, long sequence)
+        => MarketEvent.Trade(timestamp, "AAPL",
+            new Trade(timestamp, "AAPL", price, 100, AggressorSide.Buy, sequence, "TEST", "XNAS"),
+            "TEST", sequence);
 
     [Fact]
     public async Task Appends_SupersededLinesReachThreshold_CompactsToOneLinePerIdentityAndKeepsDurability()
