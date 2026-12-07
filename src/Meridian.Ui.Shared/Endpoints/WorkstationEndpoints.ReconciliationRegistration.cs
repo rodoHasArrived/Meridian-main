@@ -558,6 +558,15 @@ public static partial class WorkstationEndpoints
                 return EndpointHelpers.Forbidden();
             }
 
+            // A Resolved status claims the books carry the correction, so a break whose adjusting
+            // journal is still unposted is held here exactly as the casework Resolve and SignOff
+            // actions hold it. Dismissing makes no such claim and is not held.
+            if (request.Status == ReconciliationBreakQueueStatus.Resolved &&
+                await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+            {
+                return ApiProblemDetails.Conflict(context, adjustmentBlocker);
+            }
+
             try
             {
                 var transition = await ResolveBreakAsync(
@@ -589,6 +598,7 @@ public static partial class WorkstationEndpoints
         .Produces(401)
         .Produces(403)
         .Produces(404)
+        .ProducesProblem(StatusCodes.Status409Conflict)
         .Produces(503);
 
 
