@@ -180,10 +180,11 @@ docs and workflow lanes share one job: each lane is still its own `scripts/ci.sh
 artifact (`meridian-ci-docs-*`, `meridian-ci-workflows-*`), the workflow lane runs even when the
 docs lane fails, and `quality-gate` reports both lanes and the shared job's result.
 
-Pushes to `main` never cancel a running Meridian CI run. GitHub keeps only the newest pending run
-per concurrency group, so **the newest commit on `main` gets a completed `quality-gate`**, and a
+Pushes to `main` never cancel a running Meridian CI or legacy `CI` (`Secret Scan`) run. GitHub
+keeps only the newest pending run per concurrency group, so **the newest commit on `main` gets a completed `quality-gate`**, and a
 merge that lands while a run is in progress is covered by the next run rather than its own. Pull
-request and merge-group runs still cancel superseded work.
+request and merge-group runs still cancel superseded work. A `main` run listed as cancelled is a
+pending run that a newer merge replaced before it started; it used no runner time.
 
 CodeQL, legacy CI's `Secret Scan`, Windows Desktop Build and Roadmap Source Docs skip draft pull
 requests and run on `ready_for_review`. A draft cannot merge, so the required `Secret Scan` and
@@ -511,7 +512,7 @@ python3 build/scripts/docs/generate-workflow-manifest.py
 - Manual screenshot-capture workflows never push commits directly; any repository write is proposed
   through a reviewed `peter-evans/create-pull-request` PR (for the web capture when `create_pr: true`, and for the
   desktop capture only when dispatched with `commit: true`).
-- PR and branch validation cancels superseded runs. CI/Maintenance schedule and manual groups are separate and retain their coverage runs; release serialization remains independent.
+- PR and merge-group validation cancels superseded runs; `main` push runs finish. CI/Maintenance schedule and manual groups are separate and retain their coverage runs; release serialization remains independent.
 - Build/test workflows use explicit restore, build, and test phases; the CI .NET lane aggregates per-project test results before failing so each run reports all broken configured test slices.
 - Test lanes that enable hang diagnostics upload uniquely named evidence artifacts for reruns so passing and failing runs both leave inspectable logs.
 - Operational logs and diagnostics stay under ignored `artifacts/`, `bin/`, `obj/`, `publish/`, `dist/`, or `TestResults/` paths. Canonical generated documentation and the served workstation bundle remain tracked and pass freshness checks.

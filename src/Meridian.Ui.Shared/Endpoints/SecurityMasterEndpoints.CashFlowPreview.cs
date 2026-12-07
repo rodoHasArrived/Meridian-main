@@ -17,6 +17,9 @@ public static partial class SecurityMasterEndpoints
     {
         group.MapContractualCashFlowRuns(UiApiRoutes.SecurityMasterCashFlowProjectionRuns, ContractualCashFlowSubjectKinds.Security,
             UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster, jsonOptions);
+        group.MapGet(UiApiRoutes.SecurityMasterCashFlowProjectionRuns, (Guid subjectId, HttpContext context)
+                => ContractualCashFlowRunEndpoints.ListRunsAsync(context, ContractualCashFlowSubjectKinds.Security, subjectId, jsonOptions))
+            .WithContractualCashFlowRunListMetadata(ContractualCashFlowSubjectKinds.Security, UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
         group.MapPost(UiApiRoutes.SecurityMasterCashFlowProjectionPreview, async (
             Guid securityId, ContractualCashFlowRequest? request,
             [FromServices] IContractualCashFlowPreviewService service, CancellationToken ct) =>
