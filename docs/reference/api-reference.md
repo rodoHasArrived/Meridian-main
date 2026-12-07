@@ -672,6 +672,44 @@ other validation codes are `400`. A host without the preset store answers `503`.
 declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
 list them.
 
+### Statement tolerance profiles (`/api/reconciliation/tolerance-profiles*`)
+
+Host-scoped, versioned thresholds that statement reconciliation applies to cash, position and
+transaction rows. Source:
+[`StatementToleranceProfileEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/StatementToleranceProfileEndpoints.cs)
+over [`StatementToleranceProfileStore`](../../src/Meridian.FinancialOperations/Reconciliation/StatementToleranceProfileStore.cs).
+The browser editor is under **Settings → Operations**.
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/reconciliation/tolerance-profiles` | Profiles with version history, the default profile id and `compatibilityNotes` | Statement-run readers (`ViewDirectLending`, `ViewSecurityMaster`, `ManageDirectLending`, `ModifySecurityMaster`, `AdminMaintenance`) or `ModifyConfig` |
+| GET | `/api/reconciliation/tolerance-profiles/{profileId}/versions/{version}` | The exact thresholds of one version, as a statement run recorded it | Same as above |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/preview` | What saving proposed `rules` would change (field by field, tighter or looser) and reach (fetch schedules, retained imports), plus what it cannot establish. Saves nothing | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles` | Create a profile at version 1 (`profileId`, `rules`, `reason`); `201` | `ModifyConfig` |
+| PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`) | `ModifyConfig` |
+
+Behavior:
+
+- Statement runs and the CLI resolve profiles through the store, so a saved version applies to the
+  next run without a restart. A run that names no profile uses `statement-default`. Each run keeps the
+  profile id and version it recorded; versions are never rewritten.
+- A version that widens what matches (a larger threshold, a new rule) is refused with
+  `loosening_not_acknowledged` (`400`) unless `acknowledgeLoosening` is `true`.
+- Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,
+  rule ids unique, and every category needs at least one rule (`invalid_rules`, `400`).
+- `stale_version`, `duplicate_profile`, `unsupported_schema` (a store written by a newer Meridian) and
+  `store_unreadable` are `409`; `unknown_profile` is `404`. A host without the store answers `503`.
+- Saving a statement fetch schedule that names an unknown profile is refused with a validation
+  problem on `toleranceProfileId`, instead of failing on every scheduled run.
+
+**Compatibility with `reconciliation/tolerance-profiles.json`.** The store lives in
+`reconciliation/tolerance-profile-store.json` (with `schemaVersion`). On first use it imports the
+older hand-edited file: each profile at the version it declared (the version the old provider
+applied), with a note for duplicate ids, settings this host does not recognize, and thresholds a new
+version would refuse. Once the store is saved, later edits to the old file no longer apply and are
+reported as a compatibility note rather than ignored silently. Fields in the store that this host
+does not recognize are kept on save and reported.
+
 ### Risk (`/api/risk/*`)
 
 | Method | Route | Description |

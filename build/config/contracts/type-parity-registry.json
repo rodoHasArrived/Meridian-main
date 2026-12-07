@@ -740,6 +740,78 @@
       "csharp_record": "TreasuryCashPositionDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/treasury-cash.ts",
       "typescript_interface": "TreasuryCashPosition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementCashToleranceRuleDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementCashToleranceRule"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementPositionToleranceRuleDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementPositionToleranceRule"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementTransactionToleranceRuleDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementTransactionToleranceRule"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementToleranceRulesDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementToleranceRules"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementToleranceProfileVersionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementToleranceProfileVersion"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementToleranceProfileDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementToleranceProfile"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementToleranceProfileCatalogDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementToleranceProfileCatalog"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "CreateStatementToleranceProfileRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "CreateStatementToleranceProfileRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "ReviseStatementToleranceProfileRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "ReviseStatementToleranceProfileRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "PreviewStatementToleranceProfileRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "PreviewStatementToleranceProfileRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementToleranceChangeDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementToleranceChange"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "csharp_record": "StatementToleranceImpactPreviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
+      "typescript_interface": "StatementToleranceImpactPreview"
     }
   ],
   "known_divergences": [
