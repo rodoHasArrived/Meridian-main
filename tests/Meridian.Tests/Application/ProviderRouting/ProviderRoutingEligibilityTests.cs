@@ -160,7 +160,8 @@ public sealed class ProviderRoutingEligibilityTests : IDisposable
     {
         var accountId = Guid.NewGuid();
         var store = await SaveAsync(
-            [Connection("broker") with { ProviderFamilyId = providerId, ConnectionType = ProviderConnectionType.Brokerage }],
+            // Order execution is only offered by a connection whose mode allows instructions.
+            [Connection("broker") with { ProviderFamilyId = providerId, ConnectionType = ProviderConnectionType.Brokerage, ConnectionMode = ProviderConnectionMode.Paper }],
             [Binding("broker") with { Capability = capability, Target = new ProviderBindingTarget(AccountId: accountId) }]);
         using var registry = new ProviderRegistry();
         // IBKR is supplied by the runtime registry rather than the built-in static catalog.

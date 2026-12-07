@@ -1,4 +1,5 @@
 using System.Net;
+using Meridian.Core.Resilience;
 using Microsoft.Extensions.DependencyInjection;
 using Polly;
 using Polly.Extensions.Http;
@@ -79,7 +80,7 @@ public static class SharedResiliencePolicies
             .OrResult(msg => msg.StatusCode == HttpStatusCode.TooManyRequests)
             .WaitAndRetryAsync(
                 retryCount: retryCount,
-                sleepDurationProvider: retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
+                sleepDurationProvider: retryAttempt => Backoff.ExponentialDelay(retryAttempt, TimeSpan.FromSeconds(2)),
                 onRetry: (outcome, timespan, retryAttempt, _) =>
                 {
                 });

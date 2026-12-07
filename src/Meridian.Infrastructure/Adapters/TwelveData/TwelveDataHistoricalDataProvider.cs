@@ -115,6 +115,7 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         // https://support.twelvedata.com/en/articles/5214728-getting-historical-data
         // Keep results private until every date window has been read successfully.
         var bars = new Dictionary<DateOnly, HistoricalBar>();
+        HistoricalInstrumentIdentity? verifiedIdentity = null;
         var windowStart = startDate;
         while (true)
         {
@@ -138,6 +139,12 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
             }
 
             var page = ParseJsonResponse(json, symbol, windowStart, windowEnd);
+            if (page.Identity is { } identity)
+            {
+                if (verifiedIdentity is not null && verifiedIdentity != identity)
+                    throw InvalidResponse(symbol, "instrument metadata changed across historical windows");
+                verifiedIdentity = identity;
+            }
             foreach (var bar in page.Bars)
             {
                 ct.ThrowIfCancellationRequested();
@@ -222,6 +229,11 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         if (response.Values.Count > MaximumDataPoints)
             throw InvalidResponse(symbol, "daily window exceeded the response limit");
 
+        // A successful nonempty time-series response must identify the actual
+        // instrument and interval before any prices enter the trusted archive.
+        var identity = response.Values.Count > 0
+            ? VerifyMetadata(response.Meta, symbol)
+            : null;
         var bars = new List<HistoricalBar>(response.Values.Count);
         var sessions = new HashSet<DateOnly>();
 
@@ -274,16 +286,58 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
 
         if (response.Values.Count > 0 && bars.Count == 0)
             throw InvalidResponse(symbol, "response contained no usable daily bars");
-        return new HistoricalPage(bars, UnknownSymbol: false);
+        return new HistoricalPage(bars, UnknownSymbol: false, Identity: identity);
     }
+
+    private HistoricalInstrumentIdentity VerifyMetadata(TwelveDataMetadata? meta, string symbol)
+    {
+        if (meta is null || string.IsNullOrWhiteSpace(meta.Symbol)
+            || string.IsNullOrWhiteSpace(meta.Interval) || string.IsNullOrWhiteSpace(meta.Currency))
+            throw InvalidResponse(symbol, "missing instrument identity, interval or currency");
+        if (!string.Equals(meta.Interval, "1day", StringComparison.OrdinalIgnoreCase))
+            throw InvalidResponse(symbol, "returned interval differs from daily request");
+
+        // Twelve Data accepts SYMBOL:EXCHANGE; the response normally reports
+        // the symbol and exchange separately. Do not infer a canonical SecurityId
+        // from a ticker or silently accept a different serving instrument.
+        var separator = symbol.LastIndexOf(':');
+        var requestedSymbol = separator > 0 ? symbol[..separator] : symbol;
+        var requestedExchange = separator > 0 && separator < symbol.Length - 1
+            ? symbol[(separator + 1)..] : null;
+        if (!string.Equals(meta.Symbol, requestedSymbol, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(meta.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
+            throw InvalidResponse(symbol, "returned symbol differs from requested instrument");
+        if (requestedExchange is not null
+            && !string.Equals(meta.Exchange, requestedExchange, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(meta.MicCode, requestedExchange, StringComparison.OrdinalIgnoreCase))
+            throw InvalidResponse(symbol, "returned exchange differs from qualified request");
+
+        return new HistoricalInstrumentIdentity(
+            meta.Symbol.Trim().ToUpperInvariant(),
+            meta.Interval.Trim().ToUpperInvariant(),
+            meta.Currency.Trim().ToUpperInvariant(),
+            NormalizeMetadata(meta.Exchange),
+            NormalizeMetadata(meta.MicCode),
+            NormalizeMetadata(meta.Type));
+    }
+
+    private static string? NormalizeMetadata(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
 
     private DataProviderException InvalidResponse(string symbol, string reason)
         => new($"Twelve Data historical request failed: {reason}.", provider: Name, symbol: symbol);
 
-    private sealed record HistoricalPage(List<HistoricalBar> Bars, bool UnknownSymbol);
+    private sealed record HistoricalPage(
+        List<HistoricalBar> Bars, bool UnknownSymbol, HistoricalInstrumentIdentity? Identity = null);
+
+    private sealed record HistoricalInstrumentIdentity(
+        string Symbol, string Interval, string Currency, string? Exchange, string? MicCode, string? Type);
 
     private sealed class TwelveDataResponse
     {
+        [JsonPropertyName("meta")]
+        public TwelveDataMetadata? Meta { get; set; }
+
         [JsonPropertyName("status")]
         public string? Status { get; set; }
 
@@ -295,6 +349,27 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
 
         [JsonPropertyName("message")]
         public string? Message { get; set; }
+    }
+
+    private sealed class TwelveDataMetadata
+    {
+        [JsonPropertyName("symbol")]
+        public string? Symbol { get; set; }
+
+        [JsonPropertyName("interval")]
+        public string? Interval { get; set; }
+
+        [JsonPropertyName("currency")]
+        public string? Currency { get; set; }
+
+        [JsonPropertyName("exchange")]
+        public string? Exchange { get; set; }
+
+        [JsonPropertyName("mic_code")]
+        public string? MicCode { get; set; }
+
+        [JsonPropertyName("type")]
+        public string? Type { get; set; }
     }
 
     private sealed class TwelveDataBar

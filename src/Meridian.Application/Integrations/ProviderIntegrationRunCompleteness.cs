@@ -146,6 +146,10 @@ internal static class ProviderIntegrationRunCompleteness
         var endpoint = manifest.Endpoints.FirstOrDefault(candidate => candidate.EndpointKey == run.EndpointKey && candidate.Capability == run.Capability);
         if (endpoint is null)
             return false;
+        // A capture made under pagination a run does not follow ends at its first page whatever the
+        // source held, so its page sequence cannot show that the population is whole.
+        if (!ProviderIntegrationPaginationSupport.CanDetectFurtherPages(endpoint))
+            return false;
         var captured = new HashSet<string>(StringComparer.Ordinal);
         var payload = first;
         long received = 0;
