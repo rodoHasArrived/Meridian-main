@@ -985,6 +985,8 @@ public static class UiApiRoutes
     public const string ReconciliationOpenCases = "/api/workstation/reconciliation/cases";
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
+    /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
+    public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
     public const string DirectLendingContractualRuns = "/api/loans/{subjectId:guid}/projections/contractual-runs";
     public const string DirectLendingContractualRun = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}";
     public const string DirectLendingContractualRunCompare = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}/compare/{otherRunId:guid}";

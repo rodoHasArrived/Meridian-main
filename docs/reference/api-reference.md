@@ -1147,16 +1147,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs](../../src/M
 | `/api/loans/{loanId}/journals` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1232](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1232) |
 | `/api/journals/{journalEntryId}/post` | POST | `async (Guid journalEntryId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1240](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1240) |
 | `/api/loans/{loanId}/reconcile` | POST | `async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1263](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1263) |
-| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1291](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1291) |
-| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1299](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1299) |
-| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1308](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1308) |
-| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1317](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1317) |
-| `/api/servicer-reports` | POST | `async (JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.Json` | — | [L1340](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1340) |
-| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1368](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1368) |
-| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1376](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1376) |
-| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1385](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1385) |
-| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1394](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1394) |
-| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1414](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1414) |
+| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1313](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1313) |
+| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1321) |
+| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1330](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1330) |
+| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1339](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1339) |
+| `/api/servicer-reports` | POST | `async (JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.Json` | — | [L1362](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1362) |
+| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1390](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1390) |
+| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1398](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1398) |
+| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1407](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1407) |
+| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1416](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1416) |
+| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1436](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1436) |
 
 ### EnvironmentDesignerEndpoints
 
