@@ -78,3 +78,8 @@ seeded theory that reads it.
   The canonical corporate-action path does de-duplicate by action id.
 - `SimulatedPortfolio.AccrueDailyInterest` debits each day's margin interest to cash, so a year
   at 6% on 50,000 costs about 3,091.57, not the 3,000 of simple interest.
+
+## See also
+
+- [Synthetic treasury and fixed-income worlds](synthetic-treasury-worlds.md) — contractual bond
+  cash flows, native-currency funding ladders and a pinned treasury fault-coverage map.
