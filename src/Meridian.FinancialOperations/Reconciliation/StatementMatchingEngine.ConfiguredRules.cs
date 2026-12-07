@@ -10,7 +10,8 @@ public sealed partial class StatementMatchingEngine
     {
         foreach (var rule in profile.PositionRules)
         {
-            MatchStage(request.StatementPositions, request.InternalPositions, statements, internalItems,
+            MatchStage(request.StatementPositions, request.InternalPositions,
+                PartitionOf, PartitionOf, statements, internalItems,
                 (statement, position) => SamePositionIdentity(statement, position)
                     && rule.Allows(position.Quantity, statement.Quantity,
                         ComparableValue(position.MarketValue, statement.MarketValue),
@@ -38,7 +39,8 @@ public sealed partial class StatementMatchingEngine
     {
         foreach (var rule in profile.CashRules)
         {
-            MatchStage(request.StatementCashBalances, request.InternalCashBalances, statements, internalItems,
+            MatchStage(request.StatementCashBalances, request.InternalCashBalances,
+                PartitionOf, PartitionOf, statements, internalItems,
                 (statement, cash) => statement.IsForStatementPeriodEnd
                     && SameText(statement.Account, cash.Account) && SameText(statement.Currency, cash.Currency)
                     && rule.Allows(cash.Balance, statement.EndingBalance,

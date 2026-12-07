@@ -49,6 +49,8 @@ public sealed partial class StatementMatchingEngine
         MatchStage(
             request.StatementPositions,
             request.InternalPositions,
+            PartitionOf,
+            PartitionOf,
             matchedStatements,
             matchedInternal,
             (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
@@ -76,6 +78,8 @@ public sealed partial class StatementMatchingEngine
             MatchStage(
                 request.StatementPositions,
                 request.InternalPositions,
+                PartitionOf,
+                PartitionOf,
                 matchedStatements,
                 matchedInternal,
                 (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
@@ -97,6 +101,8 @@ public sealed partial class StatementMatchingEngine
         MatchBestCandidate(
             request.StatementPositions,
             request.InternalPositions,
+            PartitionOf,
+            PartitionOf,
             matchedStatements,
             matchedInternal,
             (statement, internalPosition) => SameText(statement.Account, internalPosition.Account) && SameText(statement.SecurityId, internalPosition.SecurityId),
@@ -124,6 +130,8 @@ public sealed partial class StatementMatchingEngine
         MatchStage(
             request.StatementCashBalances,
             request.InternalCashBalances,
+            PartitionOf,
+            PartitionOf,
             matchedStatements,
             matchedInternal,
             (statement, internalCash) => SameCashIdentity(statement, internalCash) && statement.EndingBalance == internalCash.Balance,
@@ -148,6 +156,8 @@ public sealed partial class StatementMatchingEngine
             MatchStage(
                 request.StatementCashBalances,
                 request.InternalCashBalances,
+                PartitionOf,
+                PartitionOf,
                 matchedStatements,
                 matchedInternal,
                 (statement, internalCash) => SameCashIdentity(statement, internalCash)
@@ -168,6 +178,8 @@ public sealed partial class StatementMatchingEngine
         MatchBestCandidate(
             request.StatementCashBalances,
             request.InternalCashBalances,
+            PartitionOf,
+            PartitionOf,
             matchedStatements,
             matchedInternal,
             SameCashIdentity,
@@ -278,6 +290,8 @@ public sealed partial class StatementMatchingEngine
     private static void MatchStage<TStatement, TInternal>(
         IReadOnlyList<TStatement> statements,
         IReadOnlyList<TInternal> internalItems,
+        Func<TStatement, PairPartition> statementPartition,
+        Func<TInternal, PairPartition> internalPartition,
         HashSet<string> matchedStatements,
         HashSet<string> matchedInternal,
         Func<TStatement, TInternal, bool> isMatch,
@@ -287,15 +301,32 @@ public sealed partial class StatementMatchingEngine
         where TStatement : class, IStatementMatchItem
         where TInternal : class, IStatementMatchItem
     {
+        // Every admissible pair shares a partition, and the matched sets do not change until the
+        // assignment below, so each statement scans only its own partition's unmatched items. The
+        // partition keeps population order, so the pair list is the full scan's, minus pairs that
+        // could never qualify.
+        var internalByPartition = new Dictionary<PairPartition, List<TInternal>>();
+        foreach (var internalItem in internalItems)
+        {
+            if (matchedInternal.Contains(internalItem.MatchId))
+                continue;
+
+            var key = internalPartition(internalItem);
+            if (!internalByPartition.TryGetValue(key, out var partition))
+                internalByPartition[key] = partition = [];
+            partition.Add(internalItem);
+        }
+
         var pairs = new List<(TStatement Statement, TInternal Internal, decimal Score)>();
         foreach (var statement in statements)
         {
-            if (matchedStatements.Contains(statement.MatchId))
+            if (matchedStatements.Contains(statement.MatchId)
+                || !internalByPartition.TryGetValue(statementPartition(statement), out var partition))
                 continue;
 
-            foreach (var internalItem in internalItems)
+            foreach (var internalItem in partition)
             {
-                if (matchedInternal.Contains(internalItem.MatchId) || !isMatch(statement, internalItem))
+                if (!isMatch(statement, internalItem))
                     continue;
 
                 pairs.Add((statement, internalItem, scorePair(statement, internalItem)));
@@ -321,6 +352,8 @@ public sealed partial class StatementMatchingEngine
     private static void MatchBestCandidate<TStatement, TInternal>(
         IReadOnlyList<TStatement> statements,
         IReadOnlyList<TInternal> internalItems,
+        Func<TStatement, PairPartition> statementPartition,
+        Func<TInternal, PairPartition> internalPartition,
         HashSet<string> matchedStatements,
         HashSet<string> matchedInternal,
         Func<TStatement, TInternal, bool> isCandidate,
@@ -332,6 +365,8 @@ public sealed partial class StatementMatchingEngine
         => MatchStage(
             statements,
             internalItems,
+            statementPartition,
+            internalPartition,
             matchedStatements,
             matchedInternal,
             isCandidate,
@@ -362,14 +397,26 @@ public sealed partial class StatementMatchingEngine
         bool exact = false)
     {
         var candidates = new List<TransactionSplit>();
+        // The matched sets change only in AssignTransactionSplits below, so each side's unmatched
+        // population is partitioned once per stage instead of rescanned for every anchor.
+        var internalLegs = SplitLegIndex<InternalLedgerTransaction>.Create(
+            request.InternalLedgerTransactions,
+            matchedInternal,
+            static internalTransaction => SplitPartition.Of(internalTransaction.Account, internalTransaction.TradeDate, internalTransaction.TransactionType),
+            static internalTransaction => internalTransaction.TransactionId);
+        var statementLegs = SplitLegIndex<NormalizedStatementTransaction>.Create(
+            request.StatementTransactions,
+            matchedStatements,
+            static statement => SplitPartition.Of(statement.Account, statement.TradeDate, statement.TransactionType),
+            static statement => statement.TransactionId);
+
         // Statement-anchored: one statement movement settled internally as several ledger legs.
         foreach (var statement in request.StatementTransactions
             .Where(item => !matchedStatements.Contains(((IStatementMatchItem)item).MatchId))
             .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
         {
             var legs = CollectSplitPool(
-                request.InternalLedgerTransactions,
-                matchedInternal,
+                internalLegs.Partition(SplitPartition.Of(statement.Account, statement.TradeDate, statement.TransactionType)),
                 internalTransaction => SameSplitIdentity(statement, internalTransaction, rule),
                 static internalTransaction => internalTransaction.TransactionId);
             if (!TryMatchSplit(
@@ -418,8 +465,7 @@ public sealed partial class StatementMatchingEngine
             .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
         {
             var legs = CollectSplitPool(
-                request.StatementTransactions,
-                matchedStatements,
+                statementLegs.Partition(SplitPartition.Of(internalTransaction.Account, internalTransaction.TradeDate, internalTransaction.TransactionType)),
                 statement => SameSplitIdentity(statement, internalTransaction, rule),
                 static statement => statement.TransactionId);
             if (!TryMatchSplit(
@@ -469,29 +515,77 @@ public sealed partial class StatementMatchingEngine
     /// <summary>
     /// Collects the identity-partitioned, still-unmatched candidate legs for one split anchor in a
     /// deterministic order. A duplicated raw id keeps only its deterministically-first record,
-    /// because the kernel maps legs back by id.
+    /// because the kernel maps legs back by id. <paramref name="partition"/> is already restricted
+    /// to unmatched legs and sorted by (leg id, evidence reference), so filtering it yields the
+    /// same sequence as filtering and sorting the whole population.
     /// </summary>
     private static IReadOnlyList<TLeg> CollectSplitPool<TLeg>(
-        IReadOnlyList<TLeg> population,
-        HashSet<string> matchedKeys,
+        IReadOnlyList<TLeg> partition,
         Func<TLeg, bool> sharesIdentity,
         Func<TLeg, string> legId)
         where TLeg : class, IStatementMatchItem
     {
         var pool = new List<TLeg>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var leg in population
-            .Where(item => !matchedKeys.Contains(item.MatchId) && sharesIdentity(item))
-            .OrderBy(legId, StringComparer.Ordinal)
-            .ThenBy(static item => item.EvidenceReference, StringComparer.Ordinal))
+        foreach (var leg in partition)
         {
-            if (seen.Add(legId(leg)))
+            if (sharesIdentity(leg) && seen.Add(legId(leg)))
             {
                 pool.Add(leg);
             }
         }
 
         return pool;
+    }
+
+    /// <summary>
+    /// The identity parts every split requires on both sides, with or without a configured rule:
+    /// account and transaction type compared as <see cref="SameText"/> compares them (trimmed,
+    /// ordinal, case-insensitive) and the exact trade date. Partitioning is only a pre-filter;
+    /// <see cref="SameSplitIdentity"/> still decides every leg.
+    /// </summary>
+    private readonly record struct SplitPartition(string Account, DateOnly TradeDate, string TransactionType)
+    {
+        public static SplitPartition Of(string? account, DateOnly tradeDate, string? transactionType)
+            => new(account?.Trim() ?? string.Empty, tradeDate, transactionType?.Trim() ?? string.Empty);
+
+        public bool Equals(SplitPartition other)
+            => TradeDate == other.TradeDate
+                && string.Equals(Account, other.Account, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(TransactionType, other.TransactionType, StringComparison.OrdinalIgnoreCase);
+
+        public override int GetHashCode()
+            => HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(Account),
+                TradeDate,
+                StringComparer.OrdinalIgnoreCase.GetHashCode(TransactionType));
+    }
+
+    /// <summary>
+    /// One side's still-unmatched split legs, sorted once by (leg id, evidence reference) and
+    /// grouped by <see cref="SplitPartition"/>. Grouping keeps the sorted order inside each group.
+    /// </summary>
+    private sealed class SplitLegIndex<TLeg>
+        where TLeg : class, IStatementMatchItem
+    {
+        private readonly Dictionary<SplitPartition, TLeg[]> _partitions;
+
+        private SplitLegIndex(Dictionary<SplitPartition, TLeg[]> partitions) => _partitions = partitions;
+
+        public static SplitLegIndex<TLeg> Create(
+            IReadOnlyList<TLeg> population,
+            HashSet<string> matchedKeys,
+            Func<TLeg, SplitPartition> partitionOf,
+            Func<TLeg, string> legId)
+            => new(population
+                .Where(item => !matchedKeys.Contains(item.MatchId))
+                .OrderBy(legId, StringComparer.Ordinal)
+                .ThenBy(static item => item.EvidenceReference, StringComparer.Ordinal)
+                .GroupBy(partitionOf)
+                .ToDictionary(static group => group.Key, static group => group.ToArray()));
+
+        public IReadOnlyList<TLeg> Partition(SplitPartition key)
+            => _partitions.TryGetValue(key, out var legs) ? legs : [];
     }
 
     private static bool TryMatchSplit<TLeg>(
@@ -747,6 +841,35 @@ public sealed partial class StatementMatchingEngine
             tolerance,
             explanation)
         { BrokerRecords = [statement], InternalRecords = [internalTransaction] };
+
+    /// <summary>
+    /// The identity parts every position stage requires (account and security) and every cash stage
+    /// requires (account and currency), compared as <see cref="SameText"/> compares them: trimmed,
+    /// ordinal, case-insensitive. Partitioning is only a pre-filter; each stage's predicate still
+    /// decides every pair.
+    /// </summary>
+    private readonly record struct PairPartition(string Account, string Instrument)
+    {
+        public static PairPartition Of(string? account, string? instrument)
+            => new(account?.Trim() ?? string.Empty, instrument?.Trim() ?? string.Empty);
+
+        public bool Equals(PairPartition other)
+            => string.Equals(Account, other.Account, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Instrument, other.Instrument, StringComparison.OrdinalIgnoreCase);
+
+        public override int GetHashCode()
+            => HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(Account),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(Instrument));
+    }
+
+    private static PairPartition PartitionOf(NormalizedStatementPosition position) => PairPartition.Of(position.Account, position.SecurityId);
+
+    private static PairPartition PartitionOf(InternalPortfolioPosition position) => PairPartition.Of(position.Account, position.SecurityId);
+
+    private static PairPartition PartitionOf(NormalizedStatementCashBalance cash) => PairPartition.Of(cash.Account, cash.Currency);
+
+    private static PairPartition PartitionOf(InternalCashBalance cash) => PairPartition.Of(cash.Account, cash.Currency);
 
     private static bool SamePositionIdentity(NormalizedStatementPosition statement, InternalPortfolioPosition internalPosition) =>
         SameText(statement.Account, internalPosition.Account)
