@@ -17,13 +17,23 @@ public static partial class LedgerCashFlowAttribution
         ArgumentNullException.ThrowIfNull(draft);
         if (category != LedgerCashFlowCategory.Investing)
             throw new ArgumentOutOfRangeException(nameof(category));
-        var grouped = WithGroups(draft, Enumerable.Repeat(activity, draft.Lines.Count).ToArray());
-        return WithCategories(grouped, Enumerable.Repeat<string?>(category.ToString(), draft.Lines.Count).ToArray());
+        // Equivalent to WithCategories(WithGroups(draft, ...), ...) without materializing and
+        // validating the intermediate group-only journal: the group tags feed the category step
+        // directly, in the same order, and the finished journal is validated once. That final
+        // ReadGroups check covers everything the intermediate one did (one tag per line, known
+        // line ids, non-blank groups, every group balanced) plus the category evidence.
+        var groupTags = BuildGroupTags(draft, Enumerable.Repeat(activity, draft.Lines.Count).ToArray());
+        return WithCategoryTags(draft, groupTags,
+            Enumerable.Repeat<string?>(category.ToString(), draft.Lines.Count).ToArray());
     }
 
     private static JournalEntry WithCategories(JournalEntry draft, IReadOnlyList<string?> categories)
+        => WithCategoryTags(draft, draft.Metadata.Tags!, categories);
+
+    private static JournalEntry WithCategoryTags(JournalEntry draft, IReadOnlyDictionary<string, string> groupTags,
+        IReadOnlyList<string?> categories)
     {
-        var tags = draft.Metadata.Tags!.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        var tags = groupTags.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
         foreach (var key in tags.Keys.Where(IsCategoryTag).ToArray())
             tags.Remove(key);
         for (var index = 0; index < draft.Lines.Count; index++)

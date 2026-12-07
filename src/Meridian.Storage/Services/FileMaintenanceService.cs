@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
+using Meridian.Contracts.Integrity;
 using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
@@ -630,10 +630,8 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
 
     private async Task<string> ComputeChecksumAsync(string filePath, CancellationToken ct)
     {
-        using var sha256 = SHA256.Create();
         await using var stream = File.OpenRead(filePath);
-        var hash = await sha256.ComputeHashAsync(stream, ct);
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        return await Sha256Digest.ComputeAsync(stream, ct);
     }
 
     private static bool MatchesScope(HealthIssue issue, RepairOptions options)
