@@ -50,7 +50,7 @@ GitHub repository rules allow, use the pull-request workflow:
 10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.
 11. Open or update a pull request targeting `main`. Fill `.github/pull_request_template.md`
-    verbatim. Keep hand-authored changes under ~40 files per PR; split larger work into stacked
+    verbatim. Keep hand-authored changes under ~80 files per PR; split larger work into stacked
     PRs.
 12. Report the commands run and their results in the pull request.
 13. A PR that removes a package, type, or code pattern must merge current `main` and get a green
