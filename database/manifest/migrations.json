@@ -1963,6 +1963,15 @@
       "sha256": "45827327de6385564826a009bdfe7037fbd62b9d4f0ad9dd56b76dce11cad600"
     },
     {
+      "filename": "001_reconciliation_break_queue.sql",
+      "immutable": true,
+      "migration_set_id": "reconciliation-casework",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reconciliation/Migrations/001_reconciliation_break_queue.sql",
+      "schema": "reconciliation_casework",
+      "sha256": "5c067c2941adecc3d91950a5062f016618ccf5646773a0a6af6c494d5224ce9d"
+    },
+    {
       "filename": "001_entity_master.sql",
       "immutable": true,
       "migration_set_id": "entity-master",
@@ -1973,7 +1982,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "2973f446aba16859bdfd5e2bed58a22ddb2b76477de7fdc7403f56f1dea62d50",
+  "fingerprint": "6c462a0cf53529e68299b114496ceb840d065b070f476d8016ddbc0f2368d92f",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2234,6 +2243,30 @@
     },
     {
       "connection_variables": [
+        "MERIDIAN_RECONCILIATION_CONNECTION_STRING",
+        "MERIDIAN_RECONCILIATION_SCHEMA",
+        "MERIDIAN_LEDGER_CONNECTION_STRING"
+      ],
+      "directory": "src/Meridian.Storage/Reconciliation/Migrations",
+      "display_name": "Reconciliation Casework",
+      "drift_policy": "throw",
+      "glob": "*.sql",
+      "id": "reconciliation-casework",
+      "immutable": true,
+      "ledger": {
+        "checksum_column": "checksum",
+        "checksum_required": false,
+        "key_column": "filename",
+        "ordinal_column": "ordinal",
+        "table": "reconciliation_casework_schema_migrations"
+      },
+      "owner": "src/Meridian.Strategies/Services",
+      "quote_schema": false,
+      "schema": "reconciliation_casework",
+      "track_ordinals": false
+    },
+    {
+      "connection_variables": [
         "MERIDIAN_SECURITY_MASTER_CONNECTION_STRING"
       ],
       "directory": "src/Meridian.Storage/EntityMaster/Migrations",
@@ -2257,8 +2290,8 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 219,
-    "migration_sets": 12,
+    "files": 220,
+    "migration_sets": 13,
     "waivers": 66,
     "warnings": 0
   },

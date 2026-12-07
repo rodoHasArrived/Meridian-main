@@ -177,6 +177,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
 
             var fillRecords = await _store.LoadFillRecordsAsync(record.SessionId, ct).ConfigureAwait(false);
             var settlements = await LoadValidatedSettlementsAsync(record.SessionId, ct).ConfigureAwait(false);
+            var splits = await LoadValidatedSplitsAsync(record.SessionId, ct).ConfigureAwait(false);
             var (financingCharges, accountingUnavailableReason) = await LoadSessionFinancingAsync(
                 record.AccountingContext, record.SessionId, ct).ConfigureAwait(false);
             var historicalAccounting = record.AccountingContext is not null
@@ -211,7 +212,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
             if (accountingUnavailableReason is null)
             {
                 portfolio = new PaperTradingPortfolio(record.InitialCash, new Meridian.Ledger.Ledger(), record.CreatedAt);
-                ReplayInto(portfolio, fillHistory, settlements, provenance, financingCharges);
+                ReplayInto(portfolio, fillHistory, settlements, provenance, financingCharges, splits: splits);
             }
 
             var ledgerEntries = await _store.LoadLedgerJournalAsync(record.SessionId, ct).ConfigureAwait(false);
@@ -259,6 +260,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 session.FillAccountingProvenance.Add(item.Key, item.Value);
             session.FillHistory.AddRange(fillHistory);
             session.SettlementHistory.AddRange(settlements);
+            session.SplitHistory.AddRange(splits);
             session.FinancingHistory.AddRange(financingCharges);
             session.OrderHistory.AddRange(orders.Select(CloneOrderState));
             if (!candidate.TryAdd(record.SessionId, session))
@@ -1035,6 +1037,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
 
             var fills = await _store.LoadFillRecordsAsync(sessionId, ct).ConfigureAwait(false);
             var settlements = await LoadValidatedSettlementsAsync(sessionId, ct).ConfigureAwait(false);
+            var splits = await LoadValidatedSplitsAsync(sessionId, ct).ConfigureAwait(false);
             var portfolio = new PaperTradingPortfolio(session.InitialCash, new Meridian.Ledger.Ledger(), session.CreatedAt);
             var (financingCharges, unavailableReason) = await LoadSessionFinancingAsync(
                 session.AccountingContext, sessionId, ct).ConfigureAwait(false);
@@ -1046,7 +1049,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 throw new InvalidOperationException("Historical fill delivery is pending; original-scope recovery is required.");
             var provenance = fills.ToDictionary(fill => fill.FillId,
                 fill => (fill.AccountingEvidenceVersion, fill.FinancialAccountId));
-            ReplayInto(portfolio, fills.Select(fill => CloneExecutionReport(fill.Fill)).ToArray(), settlements, provenance, financingCharges);
+            ReplayInto(portfolio, fills.Select(fill => CloneExecutionReport(fill.Fill)).ToArray(), settlements, provenance, financingCharges, splits: splits);
             if (session.AccountingContext is not null)
             {
                 var retainedJournal = await _store.LoadLedgerJournalAsync(sessionId, ct).ConfigureAwait(false);
@@ -1453,12 +1456,14 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
         PaperSession session,
         PaperSessionFillRecord? candidate = null,
         PaperSessionSettlementRecord? candidateSettlement = null,
-        PaperFinancingCharge? candidateFinancing = null)
+        PaperFinancingCharge? candidateFinancing = null,
+        PaperSessionSplitRecord? candidateSplit = null)
     {
         ExecutionReport[] fills;
         Dictionary<Guid, (int Version, string? FinancialAccountId)> provenance;
         PaperSessionSettlementRecord[] settlements;
         PaperFinancingCharge[] financingCharges;
+        PaperSessionSplitRecord[] splits;
         lock (session.SyncRoot)
         {
             var snapshots = session.FillHistory.Select(CloneExecutionReport);
@@ -1475,6 +1480,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
             financingCharges = candidateFinancing is null
                 ? session.FinancingHistory.ToArray()
                 : [.. session.FinancingHistory, candidateFinancing];
+            splits = candidateSplit is null ? session.SplitHistory.ToArray() : [.. session.SplitHistory, candidateSplit];
         }
 
         var ledger = new Meridian.Ledger.Ledger();
@@ -1482,7 +1488,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
         if (session.JournalCurrency is { } currency)
             portfolio.BindPositionAccountingEvidenceScope(
                 session.FinancialAccountId ?? PaperTradingPortfolio.DefaultAccountId, currency, session.CreatedAt);
-        ReplayInto(portfolio, fills, settlements, provenance, financingCharges);
+        ReplayInto(portfolio, fills, settlements, provenance, financingCharges, splits: splits);
         return portfolio;
     }
 
@@ -1490,51 +1496,6 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
     {
         if (session.PendingFinancingSourceEventId is { } pending)
             throw new InvalidOperationException($"Financing source '{pending}' requires recovery before the session can change or close.");
-    }
-
-    /// <summary>
-    /// Rebuilds a book from a session's fills and daily settlements. Fills keep their recorded
-    /// order; each settlement, in <see cref="PaperSessionSettlementRecord.SettledAt"/> order, is
-    /// applied before the first fill stamped after it (fills first on a tie). Every path that
-    /// builds a session book (live projection, restart, replay) goes through here, so they agree.
-    /// </summary>
-    private static void ReplayInto(
-        PaperTradingPortfolio portfolio,
-        IReadOnlyList<ExecutionReport> fills,
-        IReadOnlyList<PaperSessionSettlementRecord> settlements,
-        IReadOnlyDictionary<Guid, (int Version, string? FinancialAccountId)>? accountingProvenance = null,
-        IReadOnlyList<PaperFinancingCharge>? financingCharges = null,
-        PaperSessionJournalProjection? journal = null)
-    {
-        var ordered = settlements.Select(settlement => (Time: settlement.SettledAt,
-                Apply: (Action)(() =>
-                {
-                    portfolio.ApplyVariationMarginSettlement(settlement.AccountId, settlement.Symbol,
-                        settlement.SettlementPrice, settlement.SettledAt);
-                    journal?.CaptureSettlement(settlement);
-                })))
-            .Concat((financingCharges ?? []).Select(charge => (Time: charge.OccurredAt,
-                Apply: (Action)(() =>
-                {
-                    portfolio.ApplyFinancingCharge(charge);
-                    journal?.CaptureFinancing(charge);
-                }))))
-            .OrderBy(static item => item.Time)
-            .ToArray();
-        var next = 0;
-        foreach (var fill in fills)
-        {
-            while (next < ordered.Length && ordered[next].Time < fill.Timestamp)
-                ordered[next++].Apply();
-            var fillId = PaperSessionFillRecord.ComputeCanonicalFillId(fill);
-            var provenance = accountingProvenance?.GetValueOrDefault(fillId)
-                ?? (Version: 0, FinancialAccountId: (string?)null);
-            portfolio.ApplyRecordedFill(fill, provenance.Version, provenance.FinancialAccountId);
-            journal?.CaptureFill(fillId);
-        }
-
-        while (next < ordered.Length)
-            ordered[next++].Apply();
     }
 
     private async Task<IReadOnlyList<PaperSessionSettlementRecord>> LoadValidatedSettlementsAsync(

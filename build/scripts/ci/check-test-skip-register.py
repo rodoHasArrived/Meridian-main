@@ -863,6 +863,25 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+REVIEW_WARNING_DAYS = 14
+
+
+def upcoming_reviews(entries: list[dict], today: _dt.date, days: int = REVIEW_WARNING_DAYS) -> list[str]:
+    """Return warnings for entries whose review_by falls within ``days`` (not yet past)."""
+    warnings: list[str] = []
+    for entry in entries:
+        try:
+            review_by = _dt.date.fromisoformat(str(entry.get("review_by", "")))
+        except ValueError:
+            continue
+        if today <= review_by <= today + _dt.timedelta(days=days):
+            warnings.append(
+                f"{entry.get('path')}: skip owned by {entry.get('owner')} is due for review on "
+                f"{review_by.isoformat()} ({(review_by - today).days} day(s)). Re-review before it fails the gate."
+            )
+    return warnings
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_arguments(argv)
     today = _dt.date.fromisoformat(args.today) if args.today else _dt.date.today()
@@ -886,6 +905,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"Found {len(sites)} skipped test declaration(s) across the test projects.")
         print(f"Register holds {len(entries)} entry(ies).")
+
+    for warning in upcoming_reviews(entries, today):
+        print(f"WARNING: {warning}", file=sys.stderr)
 
     if problems:
         print("", file=sys.stderr)

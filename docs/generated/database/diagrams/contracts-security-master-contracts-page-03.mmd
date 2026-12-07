@@ -1,5 +1,33 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto["DataQualityRuleViolationDto"] {
+        +DataQualityRuleCategory Category
+        +DateTimeOffset DetectedAt
+        +string? FieldPath
+        +string Message
+        +string RuleId
+        +string RuleName
+        +Guid SecurityId
+        +DataQualityRuleSeverity Severity
+    }
+    class Meridian_Contracts_SecurityMaster_DataVendorDataType["DataVendorDataType"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto["DataVendorEntitlementDto"] {
+        +string? AccountId
+        +decimal? AumThresholdUsd
+        +string? ClientId
+        +string? ContactEmail
+        +string? ContractReference
+        +DateTimeOffset CreatedAt
+        +string CreatedBy
+        +DataVendorDataType DataType
+        +int? DefaultMaxDaysStale
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +Guid EntitlementId
+    }
+    class Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus["DataVendorEntitlementStatus"] {
+    }
     class Meridian_Contracts_SecurityMaster_DayCountConvention["DayCountConvention"] {
     }
     class Meridian_Contracts_SecurityMaster_DayCountConventions["DayCountConventions"] {
@@ -357,51 +385,13 @@ classDiagram
         +Guid SnapshotId
         +string? UpdatedBy
     }
-    class Meridian_Contracts_SecurityMaster_IssuerFactSnapshot["IssuerFactSnapshot"] {
-        +DateTimeOffset AsOfUtc
-        +EdgarXbrlFact? Assets
-        +string Cik
-        +EdgarXbrlFact? CommonStockSharesIssued
-        +EdgarXbrlFact? EarningsPerShareDiluted
-        +EdgarXbrlFact? EntityFileNumber
-        +EdgarXbrlFact? Liabilities
-        +EdgarXbrlFact? NetIncomeLoss
-        +EdgarXbrlFact? OperatingCashFlow
-        +EdgarXbrlFact? PublicFloat
-        +EdgarXbrlFact? Revenue
-        +EdgarXbrlFact? Security12bTitle
-    }
-    class Meridian_Contracts_SecurityMaster_LotQuantity["LotQuantity"] {
-        +decimal Amount
-        +decimal Multiplier
-        +SecurityLotUnitKind UnitKind
-    }
-    class Meridian_Contracts_SecurityMaster_MultiAssetCoverageSpecification["MultiAssetCoverageSpecification"] {
-        +string AssetClass
-        +string DisplayName
-        +IReadOnlyList~string~ EconomicTerms
-        +bool HardBlocker
-        +string LedgerClassification
-        +IReadOnlyList~string~ ProviderFeeds
-        +IReadOnlyList~string~ ReconciliationSignals
-        +IReadOnlyList~string~ RequiredIdentifiers
-        +bool RequiresOperationalProfileReview
-        +string Summary
-    }
-    class Meridian_Contracts_SecurityMaster_NotionalLot["NotionalLot"] {
-        +decimal CurrentNotional
-        +DateOnly EffectiveDate
-        +string LotId
-        +decimal OriginalNotional
-        +Guid SecurityId
-        +decimal UpfrontPayment
-    }
+    Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
+    Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus
     Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod
     Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusalCode
     Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal
     Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution --> Meridian_Contracts_SecurityMaster_DeclaredScheduleStatus
     Meridian_Contracts_SecurityMaster_EdgarFactsRecord --> Meridian_Contracts_SecurityMaster_EdgarXbrlFact
-    Meridian_Contracts_SecurityMaster_EdgarFactsRecord --> Meridian_Contracts_SecurityMaster_IssuerFactSnapshot
     Meridian_Contracts_SecurityMaster_EdgarFilerRecord --> Meridian_Contracts_SecurityMaster_EdgarAddress
     Meridian_Contracts_SecurityMaster_EdgarFilerRecord --> Meridian_Contracts_SecurityMaster_EdgarFilingSummary
     Meridian_Contracts_SecurityMaster_EdgarFilerRecord --> Meridian_Contracts_SecurityMaster_EdgarFormerName
@@ -416,5 +406,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField
-    Meridian_Contracts_SecurityMaster_IssuerFactSnapshot --> Meridian_Contracts_SecurityMaster_EdgarXbrlFact
-    Meridian_Contracts_SecurityMaster_NotionalLot --> Meridian_Contracts_SecurityMaster_IUnitizedLot
