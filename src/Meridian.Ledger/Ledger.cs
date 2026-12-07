@@ -28,6 +28,7 @@ public sealed class Ledger : IReadOnlyLedger
     private readonly HashSet<Guid> _ledgerEntryIds = [];
     private readonly Dictionary<LedgerAccount, AccountTotals> _accountTotals = [];
     private readonly Dictionary<LedgerAccount, List<AccountBalanceSnapshot>> _accountBalanceSnapshots = [];
+    private readonly Dictionary<LedgerAccount, List<AccountLinePosting>> _accountLines = [];
     private readonly Dictionary<(LedgerAccount Account, string ScopeKey), DimensionalBalanceSeries>
         _dimensionalBalanceSnapshots = [];
     private readonly Dictionary<string, HashSet<DimensionalBalanceSeries>>
@@ -115,6 +116,7 @@ public sealed class Ledger : IReadOnlyLedger
 
             _accountTotals[line.Account] = totals.Add(line.Debit, line.Credit, entry.Timestamp);
             var snapshot = AddAccountBalanceSnapshot(line);
+            AddAccountLinePosting(entry, line, snapshot.Sequence);
             AddDimensionalBalanceSnapshot(line, snapshot);
             AddScopedPostingIndexes(entry.JournalEntryId, line, snapshot.Sequence);
         }
@@ -129,10 +131,7 @@ public sealed class Ledger : IReadOnlyLedger
     public IReadOnlyList<LedgerEntry> GetEntries(LedgerAccount account)
     {
         ArgumentNullException.ThrowIfNull(account);
-        return _journal
-            .SelectMany(j => j.Lines)
-            .Where(l => l.Account == account)
-            .ToList();
+        return GetEntries(account, from: null, to: null);
     }
 
     /// <summary>
@@ -143,11 +142,15 @@ public sealed class Ledger : IReadOnlyLedger
         ArgumentNullException.ThrowIfNull(account);
         EnsureValidRange(from, to);
 
-        return _journal
-            .Where(j => IsWithinRange(j.Timestamp, from, to))
-            .SelectMany(j => j.Lines)
-            .Where(l => l.Account == account)
-            .ToList();
+        if (!_accountLines.TryGetValue(account, out var postings))
+            return [];
+
+        var (start, end) = FindAccountLineRange(postings, from, to);
+        var result = new List<LedgerEntry>(end - start);
+        for (var index = start; index < end; index++)
+            result.Add(postings[index].Line);
+
+        return result;
     }
 
     /// <summary>
@@ -447,25 +450,24 @@ public sealed class Ledger : IReadOnlyLedger
         EnsureValidRange(from, to);
 
         var points = new List<LedgerBalancePoint>();
+        if (!_accountLines.TryGetValue(account, out var postings))
+            return points;
+
         var runningBalance = from.HasValue
             ? GetBalanceAsOf(account, from.Value.AddTicks(-1))
             : 0m;
 
-        foreach (var journalEntry in _journal)
+        var (index, end) = FindAccountLineRange(postings, from, to);
+        while (index < end)
         {
-            if (!IsWithinRange(journalEntry.Timestamp, from, to))
-                continue;
-
+            // An account's lines from one journal are contiguous in the index, in line order.
+            var journalEntry = postings[index].Journal;
             var debit = 0m;
             var credit = 0m;
-
-            foreach (var line in journalEntry.Lines)
+            for (; index < end && ReferenceEquals(postings[index].Journal, journalEntry); index++)
             {
-                if (line.Account != account)
-                    continue;
-
-                debit += line.Debit;
-                credit += line.Credit;
+                debit += postings[index].Line.Debit;
+                credit += postings[index].Line.Credit;
             }
 
             if (debit == 0m && credit == 0m)
@@ -677,6 +679,86 @@ public sealed class Ledger : IReadOnlyLedger
         snapshots.Insert(index, snapshot);
         RecalculateAccountBalanceSnapshots(snapshots, index);
         return snapshot;
+    }
+
+    private void AddAccountLinePosting(JournalEntry entry, LedgerEntry line, long sequence)
+    {
+        if (!_accountLines.TryGetValue(line.Account, out var postings))
+        {
+            postings = [];
+            _accountLines[line.Account] = postings;
+        }
+
+        // Same order as the journal: posting timestamp, then posting order (the line sequence
+        // is monotonic across posts), so equal-timestamp journals keep their posting order.
+        var posting = new AccountLinePosting(entry, sequence, line);
+        if (postings.Count == 0 || CompareAccountLinePostings(postings[^1], posting) <= 0)
+        {
+            postings.Add(posting);
+            return;
+        }
+
+        var low = 0;
+        var high = postings.Count;
+        while (low < high)
+        {
+            var mid = low + ((high - low) / 2);
+            if (CompareAccountLinePostings(postings[mid], posting) <= 0)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+
+        postings.Insert(low, posting);
+    }
+
+    /// <summary>Returns the half-open index range of postings whose journal timestamp lies in [from, to].</summary>
+    private static (int Start, int End) FindAccountLineRange(
+        List<AccountLinePosting> postings,
+        DateTimeOffset? from,
+        DateTimeOffset? to)
+    {
+        var start = from is { } lower ? FirstAccountLineAtOrAfter(postings, lower) : 0;
+        var end = to is { } upper ? FirstAccountLineAfter(postings, upper) : postings.Count;
+        return (start, Math.Max(start, end));
+    }
+
+    private static int FirstAccountLineAtOrAfter(List<AccountLinePosting> postings, DateTimeOffset timestamp)
+    {
+        var low = 0;
+        var high = postings.Count;
+        while (low < high)
+        {
+            var mid = low + ((high - low) / 2);
+            if (postings[mid].Journal.Timestamp < timestamp)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+
+        return low;
+    }
+
+    private static int FirstAccountLineAfter(List<AccountLinePosting> postings, DateTimeOffset timestamp)
+    {
+        var low = 0;
+        var high = postings.Count;
+        while (low < high)
+        {
+            var mid = low + ((high - low) / 2);
+            if (postings[mid].Journal.Timestamp <= timestamp)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+
+        return low;
+    }
+
+    private static int CompareAccountLinePostings(AccountLinePosting left, AccountLinePosting right)
+    {
+        var timestamp = left.Journal.Timestamp.CompareTo(right.Journal.Timestamp);
+        return timestamp != 0 ? timestamp : left.Sequence.CompareTo(right.Sequence);
     }
 
     private void AddDimensionalBalanceSnapshot(
@@ -1146,6 +1228,12 @@ public sealed class Ledger : IReadOnlyLedger
         decimal CreditDelta,
         decimal Debits,
         decimal Credits);
+
+    /// <summary>One posted line in an account's journal-ordered line index.</summary>
+    private readonly record struct AccountLinePosting(
+        JournalEntry Journal,
+        long Sequence,
+        LedgerEntry Line);
 
     private sealed record DimensionalBalanceSeries(
         LedgerAccount Account,

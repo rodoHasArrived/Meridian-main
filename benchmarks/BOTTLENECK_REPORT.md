@@ -70,6 +70,46 @@ The legacy `DedupKeyBenchmarks` simulation is historical only; use
 
 ---
 
+## Ledger Per-Account Reads (2026-12-07)
+
+**Scope:** `Ledger.GetEntries(account[, from, to])` and `Ledger.GetRunningBalance`, which back
+report-pack line provenance (`LedgerReportPackBuilder` calls `GetEntries` once per descendant
+account of every statement row), day-end backtest ledger integrity (`GetEntries` per currency cash
+account per day) and the run-ledger running-balance endpoint. Both scanned the whole journal and
+every line on every call, so a report pack was `O(rows × journal lines)`.
+
+**Fix:** `Ledger` keeps a per-account line index in journal order (posting timestamp, then posting
+order, then line order), maintained on `Post` alongside the existing balance snapshots. Range reads
+binary-search the journal timestamp. Results are copies; the output and ordering are pinned to the
+old journal-scan definition by `LedgerAccountLineIndexTests`.
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- --filter "*LedgerAccountRead*" --memory
+```
+
+`LedgerAccountReadBenchmarks`: seed-42 book of N trade journals plus N commission journals over
+100 securities (2·N two-line journals), every 50th back-dated a day. 4-vCPU Xeon 2.3 GHz Linux
+container, .NET 10, Release, in-process toolchain, 2 warmup + 10 iterations, warm.
+
+| Benchmark | N | Before | After | Allocated before → after |
+|---|---|---|---|---|
+| `GetEntries` for every account (as-of midpoint) | 10,000 | 72.3 ms | 0.069 ms | 32.3 MB → 0.16 MB |
+| `GetEntries` for every account (as-of midpoint) | 50,000 | 304.5 ms | 0.61 ms | 160.4 MB → 0.79 MB |
+| `GetRunningBalance`, one security | 10,000 | 1.17 ms | 0.007 ms | 639 KB → 14 KB |
+| `GetRunningBalance`, one security | 50,000 | 5.22 ms | 0.029 ms | 3.2 MB → 60 KB |
+| `LedgerReportPackBuilder.Build` | 10,000 | 472 ms | 198 ms | 343 MB → 216 MB |
+| `LedgerReportPackBuilder.Build` | 50,000 | 2,526 ms | 978 ms | 1.69 GB → 1.06 GB |
+
+Development-container numbers with 10–20% run-to-run spread on the slower rows; ratios, not absolute
+times, are the evidence. Cost: one 24-byte index entry per posted line and an append (or a
+binary-searched insert for a back-dated post) per line on `Post`.
+
+**Still open:** the remaining report-pack time is dominated by work proportional to its output
+(per-row provenance evidence links and the serialized provenance artifact list every supporting
+ledger entry id), plus statement building. Not changed here.
+
+---
+
 ## Bottleneck Rankings
 
 ### Severity: CRITICAL (per-event, high allocation or contention)
