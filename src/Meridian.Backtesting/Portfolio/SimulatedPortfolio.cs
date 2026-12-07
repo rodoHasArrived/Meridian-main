@@ -62,6 +62,9 @@ internal sealed partial class SimulatedPortfolio
     private IReadOnlyDictionary<string, FinancialAccountSnapshot>? _cachedAccountSnapshots;
     private int _cachedAccountSnapshotsVersion = -1;
     private int _cachedAccountSnapshotsPriceVersion = -1;
+    private decimal _cachedEquity;
+    private int _cachedEquityVersion = -1;
+    private int _cachedEquityPriceVersion = -1;
 
     public decimal Cash => _accounts.Values.Sum(static account => account.Cash);
     public decimal MarginBalance => _accounts.Values.Sum(static account => account.MarginBalance);
@@ -551,7 +554,26 @@ internal sealed partial class SimulatedPortfolio
         return snapshot;
     }
 
-    public decimal ComputeCurrentEquity() => BuildAccountSnapshots().Values.Sum(snapshot => snapshot.Equity);
+    /// <summary>
+    /// Returns total equity across all accounts. Computed from account state with the same
+    /// per-account formula and the same summation order as the account snapshots, so it equals
+    /// <c>GetAccountSnapshots().Values.Sum(s =&gt; s.Equity)</c> exactly, without copying every
+    /// position, open lot and closed lot on each call.
+    /// </summary>
+    public decimal ComputeCurrentEquity()
+    {
+        if (_cachedEquityVersion == _stateVersion && _cachedEquityPriceVersion == _priceVersion)
+            return _cachedEquity;
+
+        var equity = 0m;
+        foreach (var account in _accounts.Values)
+            equity += ComputeAccountValuation(account).Equity;
+
+        _cachedEquity = equity;
+        _cachedEquityVersion = _stateVersion;
+        _cachedEquityPriceVersion = _priceVersion;
+        return equity;
+    }
 
     public IReadOnlyDictionary<string, Position> GetCurrentPositions() => BuildAggregatePositions();
 
@@ -1642,12 +1664,7 @@ internal sealed partial class SimulatedPortfolio
             account =>
             {
                 var positions = BuildPositions(account);
-                var longMv = positions.Values.Where(position => position.Quantity > 0)
-                    .Sum(position => Money(position.Symbol, position.Quantity, _lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var shortMv = positions.Values.Where(position => position.Quantity < 0)
-                    .Sum(position => Money(position.Symbol, position.Quantity, _lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var receivable = account.DividendEntitlements.Values.Sum(static entitlement => entitlement.Amount);
-                var equity = account.Cash + longMv + shortMv + receivable;
+                var (longMv, shortMv, receivable, equity) = ComputeAccountValuation(account);
                 var openLots = account.Lots.Values
                     .Concat(account.ShortLots.Values)
                     .SelectMany(static lots => lots)
@@ -1665,13 +1682,43 @@ internal sealed partial class SimulatedPortfolio
                     positions,
                     account.Rules,
                     openLots,
-                    account.ClosedLots.ToList())
+                    account.ClosedLots.View())
                 {
                     FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
                     DividendReceivable = receivable
                 };
             },
             StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Values one account from its state: long and short market value at the last price (average
+    /// cost when the symbol has not traded), dividend receivable, and equity. Both the account
+    /// snapshots and <see cref="ComputeCurrentEquity"/> use this, so they cannot disagree. Positions
+    /// are visited in <c>account.Positions</c> order, the order the snapshot's position map uses.
+    /// </summary>
+    private (decimal LongMarketValue, decimal ShortMarketValue, decimal DividendReceivable, decimal Equity)
+        ComputeAccountValuation(AccountState account)
+    {
+        var longMv = 0m;
+        var shortMv = 0m;
+        foreach (var (symbol, qty) in account.Positions)
+        {
+            if (qty == 0)
+                continue;
+
+            var value = Money(symbol, qty, _lastPrices.GetValueOrDefault(symbol, account.AvgCost.GetValueOrDefault(symbol, 0m)));
+            if (qty > 0)
+                longMv += value;
+            else
+                shortMv += value;
+        }
+
+        var receivable = 0m;
+        foreach (var entitlement in account.DividendEntitlements.Values)
+            receivable += entitlement.Amount;
+
+        return (longMv, shortMv, receivable, account.Cash + longMv + shortMv + receivable);
     }
 
     private IReadOnlyDictionary<string, Position> BuildPositions(AccountState account)
@@ -1971,7 +2018,7 @@ internal sealed partial class SimulatedPortfolio
         public decimal MarginBalance { get; set; }
         public Dictionary<string, LinkedList<OpenLot>> Lots { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, LinkedList<OpenLot>> ShortLots { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public List<ClosedLot> ClosedLots { get; } = [];
+        public AppendOnlyHistory<ClosedLot> ClosedLots { get; } = new();
         public Dictionary<string, long> Positions { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> AvgCost { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> RealizedPnl { get; } = new(StringComparer.OrdinalIgnoreCase);
