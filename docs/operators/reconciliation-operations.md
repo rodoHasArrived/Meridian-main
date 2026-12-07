@@ -466,6 +466,12 @@ evidence. The prior case stays open; an operator supersedes it. Case taxonomy ve
 root-cause codes `DuplicateSourceRecord`, `FxRateSource`, `TradeBookingError`, `PricingSource` and
 `CounterpartyError`.
 
+The calibration summary (`/api/workstation/reconciliation/calibration-summary`) also lists cases per
+root-cause code under `rootCauses`, most cases first, with `Unassigned` last. Each row gives the case
+count, the active count, how many differences recurred under that code, and up to five counterparties
+and source systems with two or more cases. It counts cases only; variances are not summed, because a
+break can be measured in quantity or currency.
+
 ## Ledger, OMS and broker comparison
 
 The bounded three-way workflow compares posted journal cash and canonical lot quantities/basis,
