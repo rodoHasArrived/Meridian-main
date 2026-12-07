@@ -4,6 +4,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Contracts.Operations;
 using Meridian.Ui.Services;
 using Meridian.Contracts.Reconciliation;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Wpf.Services;
 
@@ -63,6 +64,22 @@ public interface IWorkstationReconciliationApiClient
         string breakId,
         ResolveReconciliationBreakRequest request,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Returns the governed root-cause and resolution-code taxonomy, or <see langword="null"/> when the
+    /// server did not supply one. Resolve stays unavailable without it.
+    /// </summary>
+    Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default);
+
+    /// <summary>Posts a governed casework command to the dedicated route for its action.</summary>
+    Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        string breakId,
+        string routeTemplate,
+        ReconciliationCaseworkCommand command,
+        CancellationToken ct = default);
+
+    /// <summary>Returns the case's retained audit history, or <see langword="null"/> when the case has none.</summary>
+    Task<IReadOnlyList<ReconciliationBreakQueueAuditEvent>?> GetAuditHistoryAsync(string breakId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -146,6 +163,26 @@ public sealed class WorkstationReconciliationApiClient : IWorkstationReconciliat
         CancellationToken ct = default)
     {
         return await ResolveBreakCoreAsync(breakId, request, ct).ConfigureAwait(false);
+    }
+
+    public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+        => _apiClient.UiApi.GetReconciliationCaseTaxonomyAsync(ct);
+
+    public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+        string breakId,
+        string routeTemplate,
+        ReconciliationCaseworkCommand command,
+        CancellationToken ct = default)
+        => ToActionResultAsync(_apiClient.UiApi.ApplyReconciliationCaseworkAsync(breakId, routeTemplate, command, ct));
+
+    public async Task<IReadOnlyList<ReconciliationBreakQueueAuditEvent>?> GetAuditHistoryAsync(string breakId, CancellationToken ct = default)
+    {
+        var route = Meridian.Contracts.Api.UiApiRoutes.WithParam(
+            Meridian.Contracts.Api.UiApiRoutes.ReconciliationBreakAudit, "breakId", breakId);
+        var response = await _apiClient
+            .GetWithResponseAsync<List<ReconciliationBreakQueueAuditEvent>>(route, ct)
+            .ConfigureAwait(false);
+        return DataOrNotFoundOrThrow(response, "Get reconciliation case audit history");
     }
 
     private Task<WorkstationReconciliationActionResult> ReviewBreakCoreAsync(

@@ -158,8 +158,11 @@ public sealed class BacktestTrustworthinessTests : IDisposable
         var liquidation = result.Fills.Should().ContainSingle(fill => fill.OrderId == Guid.Empty).Subject;
         liquidation.FilledQuantity.Should().Be(-10L, "the open long must be fully closed");
         liquidation.FillPrice.Should().Be(100m, "liquidation uses the last observed price when no haircut is configured");
-        DateOnly.FromDateTime(liquidation.FilledAt.UtcDateTime).Should().Be(new DateOnly(2024, 1, 11),
-            "liquidation triggers at the first day-end more than the 5-day grace period past the last data date (Jan 5)");
+        // The grace period counts missed sessions (backtesting-002). Data ends Friday Jan 5; with no
+        // other symbol trading, weekdays Jan 8-12 are the five grace sessions, so the sixth missed
+        // session, Monday Jan 15, liquidates.
+        DateOnly.FromDateTime(liquidation.FilledAt.UtcDateTime).Should().Be(new DateOnly(2024, 1, 15),
+            "liquidation triggers at the first day-end more than 5 missed sessions past the last data date (Jan 5)");
 
         result.Snapshots.Last().Positions.Should().NotContainKey("GONE");
 

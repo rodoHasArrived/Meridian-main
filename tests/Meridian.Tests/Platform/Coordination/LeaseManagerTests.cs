@@ -261,7 +261,11 @@ public sealed class LeaseManagerTests
         acquired.Acquired.Should().BeTrue();
         manager.HoldsLease(resourceId).Should().BeTrue();
 
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        // The renew loop runs every second; a fixed two-second sleep raced it on a loaded CI runner.
+        // Poll for the release with a generous deadline instead. The assertion is unchanged.
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+        while (manager.HoldsLease(resourceId) && DateTimeOffset.UtcNow < deadline)
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
 
         manager.HoldsLease(resourceId).Should().BeFalse();
     }
