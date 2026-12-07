@@ -38,16 +38,16 @@ public sealed record ExecutionGatewayHealth(
 /// what it can send. It is not what the broker has enabled on an account, and it grants nothing.
 /// </summary>
 /// <param name="Basis">
-/// <c>BrokerageAdapterDeclaration</c> when a brokerage gateway declared the terms and order
-/// admission enforces them; <c>GatewayDeclaration</c> for any other gateway, where the session,
-/// fractional and short-sale terms are not declared and are null.
+/// <c>BrokerageAdapterDeclaration</c> when a brokerage gateway declared the terms;
+/// <c>GatewayDeclaration</c> for any other gateway, where the session, fractional and short-sale
+/// terms are not declared and are null.
 /// </param>
 public sealed record ExecutionOrderTermsDto(
     string GatewayId,
     string BrokerName,
     string Mode,
     string Basis,
-    bool EnforcedAtAdmission,
+    IReadOnlyList<string> TermsEnforcedAtAdmission,
     IReadOnlyList<string> OrderTypes,
     IReadOnlyList<string> TimeInForce,
     bool SupportsOrderModification,
@@ -59,6 +59,13 @@ public sealed record ExecutionOrderTermsDto(
 {
     public const string BrokerageAdapterDeclaration = "BrokerageAdapterDeclaration";
     public const string GatewayDeclaration = "GatewayDeclaration";
+
+    /// <summary>
+    /// The terms order admission refuses on. Short sales, asset classes and markets are declared
+    /// and shown but not enforced.
+    /// </summary>
+    public static IReadOnlyList<string> EnforcedTerms { get; } =
+        ["OrderType", "TimeInForce", "ExtendedHours", "FractionalShares"];
 
     /// <summary>
     /// Reads the declaration from the gateway orders are actually routed through, so the panel
@@ -73,9 +80,11 @@ public sealed record ExecutionOrderTermsDto(
             return new ExecutionOrderTermsDto(
                 brokerage.GatewayId,
                 brokerage.BrokerDisplayName,
-                view.Mode.ToString(),
+                // The gateway's own mode when it states one: the read-only view reports Live for
+                // every brokerage gateway, including a paper session.
+                routed is IExecutionGatewayModeProvider stated ? stated.ExecutionMode.ToString() : view.Mode.ToString(),
                 BrokerageAdapterDeclaration,
-                EnforcedAtAdmission: true,
+                TermsEnforcedAtAdmission: EnforcedTerms,
                 Names(declared.SupportedOrderTypes),
                 Names(declared.SupportedTimeInForce),
                 declared.SupportsOrderModification,
@@ -92,7 +101,7 @@ public sealed record ExecutionOrderTermsDto(
             view.BrokerName,
             view.Mode.ToString(),
             GatewayDeclaration,
-            EnforcedAtAdmission: false,
+            TermsEnforcedAtAdmission: [],
             Names(capabilities.SupportedOrderTypes),
             Names(capabilities.SupportedTimeInForce),
             capabilities.SupportsOrderModification,

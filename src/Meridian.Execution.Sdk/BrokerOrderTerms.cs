@@ -27,18 +27,17 @@ public sealed record BrokerOrderTermFinding(string Code, BrokerOrderTermStatus S
 /// True when the instrument is known to trade in shares; null when its class is not known. A
 /// fractional quantity is only meaningful as "fractional shares" for such an instrument.
 /// </param>
-/// <param name="IsOptionOrder">Option and multi-leg orders are outside the short-sale and fractional terms.</param>
-/// <param name="AvailableUnits">Broker-confirmed units available to sell; null when not reported.</param>
+/// <param name="IsOptionOrder">Option and multi-leg orders are outside the fractional term.</param>
 public sealed record BrokerOrderTermFacts(
     bool QuantityIsUnits = true,
     bool? IsWholeShareInstrument = null,
-    bool IsOptionOrder = false,
-    decimal? AvailableUnits = null);
+    bool IsOptionOrder = false);
 
 /// <summary>
 /// Compares an order with the terms a brokerage gateway declares it accepts
-/// (<see cref="BrokerageCapabilities"/>): order type, time in force, extended-hours session,
-/// fractional share quantity and short sale.
+/// (<see cref="BrokerageCapabilities"/>): order type, time in force, extended-hours session and
+/// fractional share quantity. The declared short-sale flag is not compared: no source reports the
+/// units available to sell for the brokers that declare no short sales.
 /// <para>
 /// The declaration is Meridian's adapter stating what it can send. It is not the account's
 /// entitlement, which the broker reports separately, and it is not authority to trade.
@@ -50,7 +49,6 @@ public static class BrokerOrderTerms
     public const string TimeInForceCode = "BROKER_TIME_IN_FORCE_NOT_ACCEPTED";
     public const string ExtendedHoursCode = "BROKER_EXTENDED_HOURS_NOT_ACCEPTED";
     public const string FractionalQuantityCode = "BROKER_FRACTIONAL_QUANTITY_NOT_ACCEPTED";
-    public const string ShortSaleCode = "BROKER_SHORT_SALE_NOT_ACCEPTED";
 
     /// <summary>
     /// Every term the declaration speaks to for this order, in a fixed order. A term the order
@@ -67,7 +65,7 @@ public static class BrokerOrderTerms
         ArgumentException.ThrowIfNullOrWhiteSpace(brokerName);
         facts ??= new BrokerOrderTermFacts();
 
-        var findings = new List<BrokerOrderTermFinding>(5)
+        var findings = new List<BrokerOrderTermFinding>(4)
         {
             AssessMembership(
                 OrderTypeCode, "order type", request.Type, capabilities.SupportedOrderTypes, brokerName),
@@ -95,27 +93,6 @@ public static class BrokerOrderTerms
                     $"{brokerName} does not accept fractional share quantities; the order is for {quantity}.")
                 : new(FractionalQuantityCode, BrokerOrderTermStatus.NotAssessed,
                     $"{brokerName} does not accept fractional share quantities, and whether {quantity} of this instrument is a share quantity is not known."));
-        }
-
-        if (singleInstrument && request.Side == OrderSide.Sell && !capabilities.SupportsShortSelling)
-        {
-            if (!facts.QuantityIsUnits || facts.AvailableUnits is not { } available)
-            {
-                findings.Add(new(ShortSaleCode, BrokerOrderTermStatus.NotAssessed,
-                    $"{brokerName} does not accept short sales, and the units available to sell are not known."));
-            }
-            else if (available < request.Quantity)
-            {
-                findings.Add(new(ShortSaleCode, BrokerOrderTermStatus.NotAccepted,
-                    $"{brokerName} does not accept short sales; the order sells " +
-                    $"{request.Quantity.ToString("G29", CultureInfo.InvariantCulture)} against " +
-                    $"{available.ToString("G29", CultureInfo.InvariantCulture)} available."));
-            }
-            else
-            {
-                findings.Add(new(ShortSaleCode, BrokerOrderTermStatus.Accepted,
-                    "The sale is covered by the units the broker reports as available."));
-            }
         }
 
         return findings;

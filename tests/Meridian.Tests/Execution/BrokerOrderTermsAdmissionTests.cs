@@ -81,6 +81,8 @@ public sealed class BrokerOrderTermsAdmissionTests
         result.Success.Should().BeFalse();
         result.RequiresOrderReconciliation.Should().BeTrue();
         fixture.Broker.Submissions.Should().ContainSingle();
+        fixture.Oms.GetOrder("trailing-undeclared")!.Status.Should().Be(OrderStatus.PendingNew,
+            "the order manager cannot tell the adapter's refusal from a lost acknowledgement");
     }
 
     [Fact]
@@ -95,22 +97,15 @@ public sealed class BrokerOrderTermsAdmissionTests
         fixture.Broker.Submissions.Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData(10, true)]   // the account holds exactly what is sold
-    [InlineData(9, false)]   // one unit would be sold short
-    public async Task Submit_SellOnAGatewayWithoutShortSales_IsAcceptedOnlyWhenCoveredByAvailableUnits(
-        int availableUnits, bool accepted)
+    [Fact]
+    public async Task Submit_OnAGatewayWhoseDeclarationIsMissing_IsNotRefusedOnTerms()
     {
-        // The broker reports short selling as enabled on the account; the gateway still cannot send one.
-        await using var fixture = new Fixture(CashEquityOnly, availableUnits);
+        await using var fixture = new Fixture(null!);
 
-        var result = await fixture.SubmitAsync(Request("sell") with { Side = OrderSide.Sell });
+        var result = await fixture.SubmitAsync(Request("no-declaration"));
 
-        result.Success.Should().Be(accepted);
-        fixture.Broker.Submissions.Should().HaveCount(accepted ? 1 : 0);
-        if (!accepted)
-            result.ErrorMessage.Should().Be(
-                "Terms Test Broker does not accept short sales; the order sells 10 against 9 available.");
+        result.Success.Should().BeTrue();
+        fixture.Broker.Submissions.Should().ContainSingle();
     }
 
     [Fact]
@@ -163,6 +158,22 @@ public sealed class BrokerOrderTermsAdmissionTests
     }
 
     [Fact]
+    public async Task Preview_OrderThatStatesItsOwnInstrumentClass_IsNotClassifiedByItsTicker()
+    {
+        // Security Master holds a US equity under this ticker, but the order says it is something else.
+        var service = PreviewService(CashEquityOnly, knownShareInstrument: true);
+
+        var preview = await service.PreviewAsync(Request("preview-stated-class") with
+        {
+            Quantity = 0.25m,
+            Metadata = new Dictionary<string, string> { ["runId"] = "run-terms", ["sec_type"] = "CRYPTO" }
+        });
+
+        preview.Checks.Should().ContainSingle(check => check.Code == BrokerOrderTerms.FractionalQuantityCode)
+            .Which.Status.Should().Be("warning");
+    }
+
+    [Fact]
     public async Task Preview_OrderWithinDeclaredTerms_RecordsThatTheTermsWereChecked()
     {
         var service = PreviewService(CashEquityOnly, knownShareInstrument: true);
@@ -206,11 +217,11 @@ public sealed class BrokerOrderTermsAdmissionTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    /// <summary>Reports the account as tradable with short selling enabled and a stated number of units.</summary>
-    private sealed class Permissions(decimal? availableUnits) : IOrderAccountPermissionSource
+    /// <summary>Reports the account as tradable; the account-permission check is not under test.</summary>
+    private sealed class Permissions : IOrderAccountPermissionSource
     {
         public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null) =>
-            fundAccountId == AccountId ? new(DateTimeOffset.UtcNow, true, false, true, 2, availableUnits) : null;
+            fundAccountId == AccountId ? new(DateTimeOffset.UtcNow, true, false, true, 2, null) : null;
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -223,7 +234,7 @@ public sealed class BrokerOrderTermsAdmissionTests
 
         public Task<OrderResult> SubmitAsync(OrderRequest order) => Oms.SubmitLiveRunAsync(order, LiveRuns);
 
-        public Fixture(BrokerageCapabilities capabilities, decimal? availableUnits = 0m)
+        public Fixture(BrokerageCapabilities capabilities)
         {
             Broker = new RecordingBroker(capabilities);
             var services = new ServiceCollection();
@@ -231,7 +242,7 @@ public sealed class BrokerOrderTermsAdmissionTests
             services.AddBrokerageGateway(Broker.GatewayId, _ => Broker);
             services.AddSingleton<ILiveOrderReadinessGate>(new ApprovedReadinessGate());
             services.AddSingleton(LiveRuns.Source);
-            services.AddSingleton<IOrderAccountPermissionSource>(new Permissions(availableUnits));
+            services.AddSingleton<IOrderAccountPermissionSource>(new Permissions());
             services.AddSingleton(new FileBrokerageOrderRecoveryStore(Path.Combine(_root, "orders.json"), Broker.GatewayId));
             services.AddBrokerageExecution(config =>
             {

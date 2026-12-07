@@ -152,52 +152,14 @@ public sealed class BrokerOrderTermsTests
             .Should().NotContain(finding => finding.Code == BrokerOrderTerms.FractionalQuantityCode);
     }
 
-    [Theory]
-    [InlineData(10, 10, BrokerOrderTermStatus.Accepted)]    // sells exactly what is held
-    [InlineData(10, 25, BrokerOrderTermStatus.Accepted)]
-    [InlineData(10, 9, BrokerOrderTermStatus.NotAccepted)]  // one unit short
-    [InlineData(10, 0, BrokerOrderTermStatus.NotAccepted)]  // nothing held: an opening short
-    public void Assess_SellOnAGatewayWithoutShortSales_DependsOnConfirmedAvailableUnits(
-        int quantity, int available, BrokerOrderTermStatus expected)
-    {
-        var findings = BrokerOrderTerms.Assess(CashEquityOnly, Broker, Order(side: OrderSide.Sell, quantity: quantity),
-            new BrokerOrderTermFacts(AvailableUnits: available));
-
-        findings.Should().ContainSingle(finding => finding.Code == BrokerOrderTerms.ShortSaleCode)
-            .Which.Status.Should().Be(expected);
-    }
-
     [Fact]
-    public void Assess_SellWithUnreportedAvailableUnits_IsNotAssessed_UnknownIsNotZero()
+    public void Assess_SellOnAGatewayWithoutShortSales_IsNotComparedWithTheDeclaration()
     {
-        var findings = BrokerOrderTerms.Assess(CashEquityOnly, Broker, Order(side: OrderSide.Sell));
+        // No source reports units available to sell for the brokers that declare no short sales,
+        // so the term is left to the account-permission check and the broker.
+        var findings = BrokerOrderTerms.Assess(CashEquityOnly, Broker, Order(side: OrderSide.Sell, quantity: 1_000_000m));
 
-        findings.Should().ContainSingle(finding => finding.Code == BrokerOrderTerms.ShortSaleCode)
-            .Which.Status.Should().Be(BrokerOrderTermStatus.NotAssessed);
-        BrokerOrderTerms.FirstNotAccepted(findings).Should().BeNull();
-    }
-
-    [Fact]
-    public void Assess_DollarSizedSell_CannotBeCompared_WithAvailableUnits()
-    {
-        var findings = BrokerOrderTerms.Assess(CashEquityOnly, Broker, Order(side: OrderSide.Sell, quantity: 500m),
-            new BrokerOrderTermFacts(QuantityIsUnits: false, AvailableUnits: 3m));
-
-        findings.Should().ContainSingle(finding => finding.Code == BrokerOrderTerms.ShortSaleCode)
-            .Which.Status.Should().Be(BrokerOrderTermStatus.NotAssessed);
-    }
-
-    [Fact]
-    public void Assess_BuysOptionOrdersAndShortCapableGateways_SayNothingAboutShortSales()
-    {
-        var none = new BrokerOrderTermFacts(AvailableUnits: 0m);
-
-        BrokerOrderTerms.Assess(CashEquityOnly, Broker, Order(side: OrderSide.Buy), none)
-            .Should().NotContain(finding => finding.Code == BrokerOrderTerms.ShortSaleCode);
-        BrokerOrderTerms.Assess(CashEquityOnly, Broker, Order(side: OrderSide.Sell), none with { IsOptionOrder = true })
-            .Should().NotContain(finding => finding.Code == BrokerOrderTerms.ShortSaleCode);
-        BrokerOrderTerms.Assess(BrokerageCapabilities.UsEquity(shortSelling: true), Broker, Order(side: OrderSide.Sell), none)
-            .Should().NotContain(finding => finding.Code == BrokerOrderTerms.ShortSaleCode);
+        findings.Should().OnlyContain(finding => finding.Status == BrokerOrderTermStatus.Accepted);
     }
 
     [Fact]
@@ -206,14 +168,13 @@ public sealed class BrokerOrderTermsTests
         var order = Order(OrderType.TrailingStop, OrderSide.Sell, 0.5m) with { SessionIntent = OrderSessionIntent.ExtendedHours };
 
         var findings = BrokerOrderTerms.Assess(CashEquityOnly, Broker, order,
-            new BrokerOrderTermFacts(IsWholeShareInstrument: true, AvailableUnits: 0m));
+            new BrokerOrderTermFacts(IsWholeShareInstrument: true));
 
         findings.Where(finding => finding.Status == BrokerOrderTermStatus.NotAccepted).Select(finding => finding.Code)
             .Should().Equal(
                 BrokerOrderTerms.OrderTypeCode,
                 BrokerOrderTerms.ExtendedHoursCode,
-                BrokerOrderTerms.FractionalQuantityCode,
-                BrokerOrderTerms.ShortSaleCode);
+                BrokerOrderTerms.FractionalQuantityCode);
         BrokerOrderTerms.FirstNotAccepted(findings)!.Code.Should().Be(BrokerOrderTerms.OrderTypeCode);
     }
 }

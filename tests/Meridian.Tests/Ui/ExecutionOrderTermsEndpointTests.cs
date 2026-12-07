@@ -40,7 +40,8 @@ public sealed class ExecutionOrderTermsEndpointTests
         var terms = json.RootElement;
         terms.GetProperty("gatewayId").GetString().Should().Be("robinhood");
         terms.GetProperty("basis").GetString().Should().Be("BrokerageAdapterDeclaration");
-        terms.GetProperty("enforcedAtAdmission").GetBoolean().Should().BeTrue();
+        // Short sales are declared and shown; admission does not refuse on them.
+        Strings(terms, "termsEnforcedAtAdmission").Should().Equal("OrderType", "TimeInForce", "ExtendedHours", "FractionalShares");
         Strings(terms, "orderTypes").Should().Equal("Market", "Limit", "StopMarket", "StopLimit");
         Strings(terms, "timeInForce").Should().Equal("Day", "GoodTilCancelled", "ImmediateOrCancel", "FillOrKill");
         // The adapter cancels and resubmits, sells only what is held, and has no extended session.
@@ -48,6 +49,22 @@ public sealed class ExecutionOrderTermsEndpointTests
         terms.GetProperty("supportsShortSelling").GetBoolean().Should().BeFalse();
         terms.GetProperty("supportsExtendedHours").GetBoolean().Should().BeFalse();
         terms.GetProperty("supportsFractionalShares").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OrderTerms_ForABrokerageInAPaperSession_StateThePaperModeTheGatewayReports()
+    {
+        // The read-only view reports Live for every brokerage gateway.
+        var paperSession = Substitute.For<IBrokerageGateway, IExecutionGatewayModeProvider>();
+        paperSession.GatewayId.Returns("ib");
+        paperSession.BrokerDisplayName.Returns("Interactive Brokers");
+        paperSession.BrokerageCapabilities.Returns(BrokerageCapabilities.UsEquity());
+        ((IExecutionGatewayModeProvider)paperSession).ExecutionMode.Returns(Meridian.Execution.Sdk.ExecutionMode.Paper);
+        await using var app = await CreateAppAsync(View("Interactive Brokers", GatewayExecutionMode.Live), paperSession);
+
+        using var json = JsonDocument.Parse(await app.GetTestClient().GetStringAsync("/api/execution/order-terms"));
+
+        json.RootElement.GetProperty("mode").GetString().Should().Be("Paper");
     }
 
     [Fact]
@@ -68,7 +85,7 @@ public sealed class ExecutionOrderTermsEndpointTests
         var terms = json.RootElement;
 
         terms.GetProperty("basis").GetString().Should().Be("GatewayDeclaration");
-        terms.GetProperty("enforcedAtAdmission").GetBoolean().Should().BeFalse();
+        Strings(terms, "termsEnforcedAtAdmission").Should().BeEmpty();
         Strings(terms, "orderTypes").Should().Equal("Market", "Limit");
         Strings(terms, "timeInForce").Should().Equal("Day");
         // Not declared is null: it must not read as "does not accept" or as "accepts".
@@ -115,7 +132,7 @@ public sealed class ExecutionOrderTermsEndpointTests
         if (view is not null)
             builder.Services.AddSingleton(view);
         if (routed is not null)
-            builder.Services.AddSingleton(routed);
+            builder.Services.AddSingleton<IExecutionGateway>(routed);
 
         var app = builder.Build();
         app.Use(async (context, next) =>

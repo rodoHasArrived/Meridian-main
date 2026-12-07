@@ -64,7 +64,7 @@ public sealed class OrderPreviewService : IOrderPreviewService
         // admission stopped at. A term that could not be checked is a warning: it does not block,
         // because submission does not block on it either.
         var brokerTerms = await _admission.AssessBrokerOrderTermsAsync(
-            prepared, decision.ResolvedOrder, observationOnly: true, ct).ConfigureAwait(false);
+            prepared, decision.ResolvedOrder, ct).ConfigureAwait(false);
         foreach (var term in brokerTerms)
         {
             if (term.Status == BrokerOrderTermStatus.NotAccepted && term.Code != decision.Refusal?.ReasonCode)
