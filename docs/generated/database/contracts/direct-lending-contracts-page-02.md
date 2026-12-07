@@ -2,11 +2,58 @@
 
 # `direct-lending-contracts` data objects - page 2 of 2
 
-Objects 81-132 of 132. References crossing pages remain available in the dependency manifest.
+Objects 81-140 of 140. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% direct-lending-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_DirectLending_OutstandingBalancesDto["OutstandingBalancesDto"] {
+        +decimal CommitmentFeeAccruedUnpaid
+        +decimal FeesAccruedUnpaid
+        +decimal InterestAccruedUnpaid
+        +decimal PenaltyAccruedUnpaid
+        +decimal PrepaidInterest
+        +decimal PrincipalOutstanding
+        +decimal UnappliedCash
+    }
+    class Meridian_Contracts_DirectLending_PaymentAllocationDto["PaymentAllocationDto"] {
+        +decimal AllocatedAmount
+        +Guid AllocationId
+        +string AllocationRule
+        +int AllocationSequenceNumber
+        +Guid CashTransactionId
+        +DateTimeOffset CreatedAt
+        +Guid LoanId
+        +Guid SourceEventId
+        +string TargetReference
+        +string TargetType
+    }
+    class Meridian_Contracts_DirectLending_PaymentBreakdownDto["PaymentBreakdownDto"] {
+        +decimal ToCommitmentFee
+        +decimal ToFees
+        +decimal ToInterest
+        +decimal ToPenalty
+        +decimal ToPrincipal
+    }
+    class Meridian_Contracts_DirectLending_PaymentFrequency["PaymentFrequency"] {
+    }
+    class Meridian_Contracts_DirectLending_PikCapitalizationDto["PikCapitalizationDto"] {
+        +decimal Amount
+        +DateOnly CapitalizationDate
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +DateTimeOffset RecordedAt
+    }
+    class Meridian_Contracts_DirectLending_PikCapitalizationFrequency["PikCapitalizationFrequency"] {
+    }
+    class Meridian_Contracts_DirectLending_PikCapitalizationPolicy["PikCapitalizationPolicy"] {
+        +DateOnly AnchorDate
+        +PikCapitalizationFrequency Frequency
+        +PikElection Mode
+        +DeclaredRate PikShare
+    }
+    class Meridian_Contracts_DirectLending_PikElection["PikElection"] {
+    }
     class Meridian_Contracts_DirectLending_PostDailyAccrualRequest["PostDailyAccrualRequest"] {
         +DateOnly AccrualDate
     }
@@ -387,6 +434,8 @@ classDiagram
         +DateOnly NewAppraisalDate
         +decimal NewEstimatedValue
     }
+    Meridian_Contracts_DirectLending_PikCapitalizationPolicy --> Meridian_Contracts_DirectLending_PikCapitalizationFrequency
+    Meridian_Contracts_DirectLending_PikCapitalizationPolicy --> Meridian_Contracts_DirectLending_PikElection
     Meridian_Contracts_DirectLending_ProjectionRunDto --> Meridian_Contracts_DirectLending_ProjectionRunStatus
     Meridian_Contracts_DirectLending_PublishedIndexFixingReviewDto --> Meridian_Contracts_DirectLending_PublishedIndexFixingRowDto
     Meridian_Contracts_DirectLending_PublishedIndexFixingRowDto --> Meridian_Contracts_DirectLending_PublishedIndexFixingStatus
