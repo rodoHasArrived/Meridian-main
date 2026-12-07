@@ -1,11 +1,11 @@
 {
-  "total_files": 1081,
+  "total_files": 1082,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:279496ce7065bee275d8436b9eb707ed2793ff30fff7403f3cc31e54f946f297",
+  "signal_digest": "sha256:44f54896c6c7b6cdc602a28075c78756c76f59d77e2cf3e7b0df8904c15332a5",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3736,6 +3736,13 @@
     },
     {
       "path": "docs/operators/service-level-objectives.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/setup-assistant.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

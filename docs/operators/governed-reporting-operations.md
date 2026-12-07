@@ -286,7 +286,16 @@ existing authorities:
    partners-capital tables in a Reporting-specific renderer. A standalone format retains only its
    corresponding canonical document. `ClientPackage` must retain exactly one `<runId>.pdf` and one
    `<runId>.xlsx`; release fails closed if either primary artifact is missing or duplicated.
-7. After independent maker-checker approval and release, use secure Reporting distribution. Retain
+7. Before release, confirm what the approval was bound to. An approval made from the workstation
+   retains the exact review comparison the checker saw (hash-verified, SHA-256 identity). The run's
+   `approval.reviewEvidence` names that review, the reviewed version, the materiality outcome and
+   policy; `approval.operatorNote` is the checker's own note without the receipt line. On the run
+   page, **Open approved review evidence** reads that retained comparison back from
+   `GET /api/fund-structure/reporting/runs/{runId}/review/{reviewId}`; it is never recomputed, and
+   a missing, unauthorized or unverifiable review is reported as such. An approval with no
+   `reviewEvidence` (for example one recorded before review binding, or from the desktop client,
+   which does not yet send a review) has no approved comparison to reopen.
+8. After independent maker-checker approval and release, use secure Reporting distribution. Retain
    the durable delivery job, scoped grant state, provider receipt, and audited download receipt as
    applicable. A `ClientPackage` distribution must select both released primary documents; it may
    include additional released artifacts but cannot deliver a PDF-only or XLSX-only subset.

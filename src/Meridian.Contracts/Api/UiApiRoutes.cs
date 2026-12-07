@@ -888,6 +888,10 @@ public static class UiApiRoutes
     public const string WorkstationWorkflowPresetUsed = "/api/workstation/workflows/presets/{presetId}/used";
     public const string WorkstationCollateralIngest = "/api/workstation/collateral/ingest";
     public const string WorkstationCollateralExposure = "/api/workstation/collateral/exposure";
+    // Setup Assistant: host-evaluated capability readiness and personal setup progress
+    public const string SetupAssistant = "/api/workstation/setup-assistant";
+    public const string SetupAssistantProgress = "/api/workstation/setup-assistant/progress";
+    public const string SetupAssistantRecheck = "/api/workstation/setup-assistant/recheck";
     public const string WorkstationFeatureCapabilities = "/api/workstation/settings/feature-capabilities";
     public const string WorkstationFeatureCapabilityByKey = "/api/workstation/settings/feature-capabilities/{capabilityKey}";
     public const string WorkstationFinancialRecordExplorer = "/api/workstation/financial-record-explorers/{explorerId}";

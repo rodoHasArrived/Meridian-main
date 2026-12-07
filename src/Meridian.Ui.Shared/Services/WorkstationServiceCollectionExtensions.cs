@@ -248,6 +248,22 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<InitialAccountBootstrapService>();
         services.TryAddSingleton<DemoTenantProvisioner>();
         services.TryAddSingleton<FirstRunExperienceService>();
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupAssistantService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp,
+            brokerage: () => sp.GetService<Meridian.Execution.Sdk.BrokerageConfiguration>() is { } brokerage
+                ? new Meridian.Application.Setup.SetupBrokerageEvidence(
+                    string.IsNullOrWhiteSpace(brokerage.Gateway) ? "paper" : brokerage.Gateway.Trim(),
+                    brokerage.LiveExecutionEnabled)
+                : null,
+            completedStarterKit: async (username, ct) =>
+            {
+                var firstRun = sp.GetService<FirstRunExperienceService>();
+                if (firstRun is null)
+                    return null;
+                var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
+                return status.IsComplete ? status.StarterKitId : null;
+            }));
         services.TryAddSingleton<DesktopWorkstationLaunchService>();
         services.TryAddSingleton<DesktopLaunchTicketService>();
         if (!isProductionComposition)
