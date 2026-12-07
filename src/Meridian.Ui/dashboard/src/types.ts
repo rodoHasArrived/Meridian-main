@@ -76,3 +76,4 @@ export * from "./types/intercompany-agreements";
 
 export * from "./types/number-passport-reference";
 export type * from "./types/cash-transfer-trace";
+export type * from "./types/reference-rates.types";
