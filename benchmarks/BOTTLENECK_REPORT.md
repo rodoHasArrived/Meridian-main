@@ -453,11 +453,46 @@ Positions-view change only; the attribution change was measured separately: 8.6 
 further 5–7% fewer bytes allocated end to end. That path also runs for every paper and live fill
 posted through `LedgerPostingConsumer` and `PaperTradingPortfolio`.
 
+### Follow-up: equity reads and closed-lot history (2026-12-07, second pass)
+
+Two of the remaining items above were addressed. A second benchmark,
+`ReplayDailyBars_SizingToEquityEachBar`, reads `ctx.PortfolioValue` on every bar and sizes each
+symbol to a weight of current equity (the shape of `ComposedStrategy`, `PreferredPairRotationStrategy`
+and Designer `PercentAum` sizing).
+
+| Finding | Evidence (in-process probe around each `ctx.PortfolioValue` read) |
+|---|---|
+| `ComputeCurrentEquity` built every account snapshot after any price tick, copying each position's open lots and the account's whole closed-lot history. Closed lots only grow, so the per-bar cost grew with run length (quadratic overall). | 40 × 500: 1,067 MB and ~800 ms spent inside 20,000 equity reads; 40 × 1,000: 3,655 MB and ~2.4 s inside 40,000 reads. |
+| Every day-end snapshot copied the full closed-lot history (`ClosedLots.ToList()`), so a finished result retained one copy per day. | 20 × 2,000: 13.4 M lot references held across retained snapshots. |
+
+| Fix | Status | Evidence |
+|---|---|---|
+| `ComputeCurrentEquity` values accounts directly from state through `ComputeAccountValuation`, the same per-account formula the snapshots now use, in the same summation order; cached on both state and price versions | ✅ Applied | `SimulatedPortfolioCacheTests.CurrentEquity_MatchesSnapshotEquity_AndAnIndependentValuation_AtEveryStep` (2,000 steps, two accounts, shorts, interest, a face-value bond, exact decimal equality); allocation guard `CurrentEquity_AfterAPriceTick_DoesNotCopyPositionsOrLotHistory` |
+| Closed lots are kept in an append-only `AppendOnlyHistory<T>`; each snapshot gets an immutable view of the first *n* items that shares storage, and days without closures share the previous view | ✅ Applied | `AppendOnlyHistoryTests`; `DayEndSnapshots_KeepTheirOwnClosedLots_WhileSharingHistoryStorage` |
+
+Measured with a scratch harness equivalent to `BacktestReplayBenchmarks`. Processes for the base
+(`ec7d249e`) and the change were interleaved over 3 rounds of 4 repetitions; the first repetition of
+each process is discarded, giving 9 samples per side. Same host and caveats as above. Result digests
+were identical in every configuration. Each digest covers every equity value the strategy read,
+every day-end snapshot (equity, cash, market values, per-symbol positions, per-account equity, cash
+and lot counts), every fill, the trial balance, the ledger-break count and total return.
+
+| Strategy, symbols × days | Median wall time | Allocated | Live heap holding the result | Inside equity reads |
+|---|---|---|---|---|
+| equity sizing, 10 × 500 | 1,335 → 1,486 ms (noise; ranges 897–1,729 vs 874–1,831) | 350 → 269 MB (−23%) | 65 → 60 MB | 114 → 18 ms, 74 → 0 MB |
+| equity sizing, 40 × 500 | 3,817 → 2,815 ms (**−26%**) | 2,473 → 1,387 MB (**−44%**) | 251 → 232 MB | 804 → 45 ms, 1,067 → 0 MB |
+| equity sizing, 40 × 1,000 | 11,310 → 7,525 ms (**−33%**) | 7,212 → 3,385 MB (**−53%**) | 826 → 750 MB | 2,418 → 101 ms, 3,655 → 0 MB |
+| positions only, 40 × 500 | 1,869 → 1,763 ms (noise) | 807 → 794 MB (−2%) | 88 → 75 MB | — |
+| positions only, 20 × 2,000 | 3,282 → 2,992 ms (noise) | 1,425 → 1,323 MB (−7%) | 248 → 147 MB (**−41%**) | — |
+
 ### Remaining replay bottlenecks (not changed)
 
 - Per-fill journal construction still normalizes metadata and copies tags several times
-  (`JournalEntry` constructor → `JournalEntryMetadata.Normalize`).
+  (`JournalEntry` constructor → `JournalEntryMetadata.Normalize`). End-to-end allocation is still
+  roughly 80 KB per fill in the positions-only runs; this has not been attributed further.
 - `BacktestLedgerIntegrityValidator` calls `ledger.GetEntries` for each currency cash account at
   every day end, which scans the whole journal; only multi-currency runs reach it.
-- `BuildAccountSnapshots` still rebuilds every account after any price tick; strategies reading
-  `ctx.PortfolioValue` on every bar pay that cost.
+- `ctx.Accounts` readers still rebuild every account snapshot after a price tick, including open-lot
+  copies; the closed-lot history is no longer copied.
+- A finished 40 × 1,000 equity-sizing result still holds ~750 MB of live heap (ledger journal,
+  snapshots and fills); retention per journal line has not been measured.
