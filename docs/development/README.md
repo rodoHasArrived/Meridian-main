@@ -58,6 +58,7 @@ For a broader docs map, return to the main [docs index](../README.md).
 | [Start](../start/README.md) | bootstrap a fresh checkout from the repository root |
 | [Engineering](../engineering/README.md) | choose a narrow build, test, or local run command |
 | [Tooling Architecture](tooling-architecture.md) | understand tooling layers, ownership, and local-to-CI command mapping |
+| [Local Development Tools](local-dev-tools.md) | run PostgreSQL suites on an isolated local cluster, find fixtures, reproduce pinned financial defects |
 | [Publish Standalone EXE archive](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/developer/publish-standalone-exe.md) | review historical standalone publish guidance |
 | [Repository Organization Guide](repository-organization-guide.md) | place code, docs, assets, or new project files in the right location |
 | [Repository Rule Set](repository-rule-set.md) | understand non-negotiable contribution, quality, and repo hygiene rules |
@@ -113,6 +114,7 @@ For a broader docs map, return to the main [docs index](../README.md).
 | [Runtime Observability And Diagnostics](runtime-observability.md) | apply runtime logging, redaction, correlation, provider-health, and diagnostic-bundle standards |
 | [OTLP Trace Visualization](otlp-trace-visualization.md) | inspect Meridian traces and metrics in a local telemetry UI |
 | [Git Hooks](git-hooks.md) | install the repo-managed local quality gate before committing |
+| [Local Integration-Gate Rehearsal](local-integration-gate.md) | run the PostgreSQL-backed `integration-gate` suites locally against an isolated loopback database |
 | [God-File Burn-Down Plan](../engineering/plans/god-file-burn-down-plan.md) | understand the file-size ratchet baseline, its burn-down targets, and decomposition sequencing |
 
 ### Documentation Tooling And Automation

@@ -78,7 +78,9 @@ The storage layer currently delivers:
 - 4 date partition granularities (None, Daily, Hourly, Monthly)
 - Multi-dimensional `PartitionStrategy` (primary + secondary + tertiary dimensions)
 - 5 compression codecs (None, LZ4, Gzip, Zstd, Brotli)
-- Time-based retention (`RetentionDays`) and capacity-based retention (`MaxTotalBytes`)
+- Time-based retention (`RetentionDays`) and capacity-based retention (`MaxTotalBytes`), scoped to market
+  data by `MarketDataRetentionScope`: system directories (leading `_` or `.`) and record stores such as
+  `execution/`, `ledger/`, `strategies/`, `portfolios/`, `reconciliation/` and `workstation/` are never swept
 - 3 built-in storage profiles: **Research**, **LowLatency**, **Archival** (via `StorageProfilePresets`)
 - Tiered storage with hot/warm/cold/archive tiers (`TieringOptions` + `TierMigrationService`)
 - Per-source, per-symbol, and per-event-type quota management (`QuotaOptions`)
@@ -486,6 +488,58 @@ enum DataClassification
   }
 }
 ```
+
+### 2a. Dependency-Aware Market-Data Disposal (Implemented)
+
+Retention age alone does not decide what market data the `RetentionEnforcement` maintenance task
+may delete. When the host wires a `MarketDataDispositionAssessor` (it does in
+`MaintenanceFeatureRegistration`), every expired `.jsonl`/`.jsonl.gz` file is assessed against:
+
+| Check | Authority | Outcome when it applies |
+|---|---|---|
+| Preservation holds | `FileMarketDataPreservationHoldStore` at `{root}/_lifecycle/market-data-preservation-holds.json` (schema v1, content-hashed, revisioned) | `BlockedByPreservationHold` |
+| Hold register readable | Same register; an unknown schema version or failed content hash is refused, not reinterpreted | `BlockedByUnreadableHoldRegister` |
+| Dependency coverage | Every registered `IMarketDataDependencySource` must report `Complete`; none registered counts as incomplete | `BlockedByIncompleteCoverage` |
+| Partition identity | Symbol and observation period parsed by `JsonlStoragePolicy.TryParsePath` (Daily/Hourly = one day, Monthly = the month, None = unknown) | `BlockedByUnidentifiedScope` |
+| Retained dependents | Dependencies reported by the sources (symbols x date range) | `BlockedByRetainedDependency` |
+
+Only `Eligible` files are deleted. Unknown is never read as absent.
+
+- **Holds** never expire. They are released explicitly, with a reason and an actor, and the released
+  record stays in the register. Holds kept in the WPF client's local settings
+  (`RetentionAssuranceService.LegalHolds`) are not visible to the host and do not protect data from
+  the host sweep; use the host register.
+- **Dependency sources.** `RetainedBacktestMarketDataDependencySource` (registered with the
+  workstation services) reports each retained backtest run from the strategy-run history: its
+  requested symbols, or the universe it actually read when it requested none, over `From..To`. An
+  unfinished backtest has no retained scope yet and is reported as depending on all stored data.
+  Hosts that do not register the workstation services have no source, so their sweep preserves
+  every candidate until one is registered.
+- **Time of check vs time of use.** The sweep hashes each eligible file, retains an `Intent`
+  receipt, then re-reads holds and dependency sources and re-checks the file's length and
+  last-write stamp immediately before each delete. A hold or dependent that appeared, or a file
+  that was rewritten, keeps the file.
+- **Evidence.** `{root}/_lifecycle/market-data-disposition-receipts.jsonl` receives an `Intent`
+  receipt (files, SHA-256 of their content, policy authority, basis fingerprint, hold revision,
+  dependency coverage) before any delete and an `Outcome` receipt after (`Deleted`, `Skipped`,
+  `Failed`, `NotAttempted` on cancellation). If the intent cannot be written nothing is deleted. An
+  intent without an outcome marks an interrupted run. Receipts prove what was deleted; they do not
+  make it recoverable.
+- **Policy authority.** Receipts and previews label the retention period as `HostConfiguration`,
+  `MaintenanceScheduleOverride`, `ImplicitDefault` (the sweep's 365-day fallback when nothing is
+  configured; not a regulatory period) or `OperatorWhatIf` (a period typed into a preview).
+
+Read-only and operator endpoints (`StorageLifecycleEndpoints`):
+
+| Route | Permission | Effect |
+|---|---|---|
+| `GET /api/storage/lifecycle/disposition-preview?retentionDays=&maxItems=` | ViewDiagnostics or ManageStorage | Read-only; per-file decision, blocking references, coverage, limitations |
+| `GET /api/storage/lifecycle/holds` | ViewDiagnostics or ManageStorage | Active and released holds with the register revision |
+| `POST /api/storage/lifecycle/holds` | ManageStorage | Places a hold (`reason`, optional `symbols`, `from`, `to`, `eventTypes`) |
+| `POST /api/storage/lifecycle/holds/{holdId}/release` | ManageStorage | Releases with a required `reason`; the record is kept |
+| `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
+
+A service constructed without an assessor (the legacy constructor) keeps the age-only behaviour.
 
 ### 3. Compression Policy Matrix
 

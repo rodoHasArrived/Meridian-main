@@ -567,3 +567,104 @@ and lot counts), every fill, the trial balance, the ledger-break count and total
   copies; the closed-lot history is no longer copied.
 - A finished 40 × 1,000 equity-sizing result still holds ~750 MB of live heap (ledger journal,
   snapshots and fills); retention per journal line has not been measured.
+
+## Statement Reconciliation Matching (2026-12-07)
+
+`StatementMatchingEngine.Run` matches a whole statement population (positions, cash balances and
+transactions) against the internal book. Every pair stage (exact, tolerance, configured rules,
+candidate) tested each statement row against every internal row. The transaction split pass did
+the same for every unmatched anchor and sorted the whole other side each time. With the synthetic
+population in `StatementMatchingWorkload`, 4× the rows cost about 10× the time and allocation.
+
+| Finding | Cause | Fix | Benchmark |
+|---|---|---|---|
+| Pair stages grew with statement rows × internal rows | Full cross-product scan before the identity predicate | Each stage indexes the unmatched internal rows by the identity its predicate requires (account, security or currency, as-of date). The key uses the same trimmed, ordinal-ignore-case text, and statement rows are tested only against their own bucket | `StatementMatchingBenchmarks` |
+| Split search grew with anchors × population | `CollectSplitPool` filtered and sorted the whole other side for every anchor | Both sides are indexed once per split pass by account, instrument, currency, type and trade date. Settlement date is left out, because a rule may tolerate a difference | `StatementMatchingBenchmarks` |
+
+Buckets keep input order, so the collected pairs and split pools are exactly those the full scan
+produced, in the same sequence. Every predicate still runs. Result sequence, tiers, confidences,
+variances, rule ids and evidence references are unchanged: the order-sensitive digest from
+`StatementMatchingWorkload.Digest` was identical before and after for 24 seeded populations
+(349–772 transactions, with and without configured rules) and at 1,000, 4,000 and 16,000 rows per
+side.
+
+Before and after on one host (Intel Xeon 2.10 GHz, 4 cores, .NET SDK 10.0.100, Release,
+workstation GC). The stopwatch harness took the median of 3 (before) or 5 (after) warm runs.
+BenchmarkDotNet used `--job short` and ran the after state only. This is a shared VM, so compare
+ratios.
+
+| Rows per side | Profile | Median before → after | Allocated before → after |
+|---|---|---|---|
+| 1,000 | default tolerances | 83.6 → 10.0 ms | 8.1 → 3.3 MB |
+| 4,000 | default tolerances | 846 → 74 ms | 83.1 → 12.8 MB |
+| 16,000 | default tolerances | 21,332 → 118 ms | 1,115 → 51 MB |
+| 1,000 | configured rules | 47.6 → 4.7 ms | 8.5 → 3.6 MB |
+| 4,000 | configured rules | 1,142 → 21 ms | 88.1 → 13.9 MB |
+| 16,000 | configured rules | 33,411 → 122 ms | 1,172 → 56 MB |
+
+`StatementMatchingBenchmarks` (after, `--job short`): 4.0 ms / 3.3 MB and 117 ms / 51.2 MB at
+1,000 and 16,000 rows with default tolerances, and 4.8 ms / 3.6 MB and 162 ms / 56.1 MB with
+configured rules.
+
+### Remaining reconciliation bottlenecks (not changed)
+
+- The candidate transaction stage still compares every statement row with every internal row that
+  shares account, instrument, currency and type, across the whole period. A long period with many
+  trades in one instrument keeps that bucket large.
+- `MatchStage` sorts all admissible pairs and allocates two member-key strings per pair for the
+  assignment kernel.
+
+---
+
+## Historical JSONL Replay (`JsonlReplayer`, 2026-12-07)
+
+**Scope:** `JsonlReplayer.ReadEventsAsync`, the reader behind every backtest
+(`BacktestEngine.BuildSymbolStreamsAsync`), collector replay mode and the replay endpoints. It
+validates each source line, external-sorts into 4,096-record runs, merges runs 16 at a time, and
+pages the final run back. The daily-bar profile above put it at ~7% of a backtest; with
+intraday or tick data it is most of the run's input cost. Benchmark: `JsonlReplayerBenchmarks`
+(20 symbols of seed-42 synthetic trades, one file per symbol, replayed with a rank map).
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*JsonlReplayer*" --job short
+```
+
+### Findings (100k and 400k events: 25 or 98 sorted runs, two merge passes)
+
+| Cost | Cause |
+|---|---|
+| ~16.5 KB and ~26 µs per event | Every merge pass deserialized each spooled event (to get its sort key) and serialized it again, so an event was parsed 4× and written 3× across two passes. |
+| ~1.6 KB per source line | The required-field check built a case-insensitive `HashSet` of every top-level property name, after a `JsonDocument` parse that was then deserialized element-wise. |
+| Thread-pool hops | Spool streams used 4 KiB buffers (~10 events); on Linux every async `FileStream` refill is a pool work item. Source archives already used 64 KiB. |
+
+### Fixes applied
+
+| Fix | Status | Evidence |
+|---|---|---|
+| Spool lines carry `utcTicks, rank, file, line` ahead of the event JSON; merge passes compare that key and copy lines verbatim; only the final page read deserializes. The JSON is still produced once per run, so the replayed events are the same | ✅ Applied | `JsonlReplayerSpoolEquivalenceTests` (independent in-memory oracle, dense ties, mixed offsets, negative/filtered ranks, 2–16-way merges); existing `JsonlReplayerTests` |
+| Field check scans top-level names with `Utf8JsonReader` (ASCII case-insensitive; escaped or non-ASCII names fall back to the same `OrdinalIgnoreCase` comparison) and deserializes the UTF-8 once | ✅ Applied | `JsonlReplayerSpoolEquivalenceTests.EnvelopeFieldNames_*`; existing missing-field and invalid-envelope tests |
+| Spool streams use 64 KiB buffers (worst case 128 handles × 64 KiB = 8 MiB) | ✅ Applied | Page reads alone: 4 KiB → 64 KiB saved ~1 s of 5.3 s at 400k events |
+
+### Measured effect (4-vCPU Xeon 2.30 GHz container, .NET 10.0.0, Release, workstation GC)
+
+BenchmarkDotNet `--job short` (3 iterations), same host, baseline `origin/main` 7d7b11ab:
+
+| Events | Before | After | Change |
+|---|---|---|---|
+| 100,000 | 2.603 s, 1.65 GB | 1.172 s, 0.92 GB | −55% time, −44% alloc |
+| 400,000 | 10.401 s, 6.63 GB | 4.193 s, 3.70 GB | −60% time, −44% alloc |
+
+A stopwatch harness (not committed) replayed the same data with one late arrival every 7 events,
+ranked and unranked, and hashed every replayed event's JSON. Digests were identical before and
+after (`FC7E9DBB9E641907` at 1k, `8963BB6244A4A77A` at 100k, `0C987B40C9AE0643` at 400k). Warm
+medians for one ranked replay: 3.25 → 1.19 s at 100k (5 reps) and 12.99 → 4.84 s at 400k (3 reps).
+Peak working set was unchanged (~345 MB, mostly fixture generation).
+
+### Remaining replay bottlenecks (not changed)
+
+- Sorting still reads every file under the data root before the first yield, including dates
+  outside the backtest window; `BacktestEngine` filters dates after replay.
+- Each event is still serialized once into its run and deserialized at source and on read-back.
+  Spooling the validated source line instead would remove one round trip but changes which JSON
+  is replayed, so it needs its own equivalence decision.
+- Each 128-record page reopens the final run and allocates fresh stream buffers.
