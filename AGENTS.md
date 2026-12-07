@@ -45,6 +45,9 @@ GitHub repository rules allow, use the pull-request workflow:
    inline SHA-256, test skip register). Never push a commit you have not compiled. Do not set
    `MERIDIAN_SKIP_REGEN_CHECK`. Run `make verify-fast` (or `bash scripts/ci.sh --lane verify-fast`)
    when proportionate; known CI ratchets are in `docs/ai/ai-known-errors.md`.
+   (d) `python build/python/cli/buildctl.py push-readiness [--run-pre-push]` predicts those hook
+   results read-only before you push. The installer refuses to replace another hooks setup; if it
+   exits 2, report that instead of passing `--force`.
 9. Push the feature branch to GitHub.
 10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.
