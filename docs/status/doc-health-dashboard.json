@@ -1,11 +1,11 @@
 {
-  "total_files": 1088,
+  "total_files": 1090,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:3d9ef2e9edb97e7e9a1e0c3fb435ed06245543e2d6dd1bf0815e6f50878fecfb",
+  "signal_digest": "sha256:c7ffd7c354218114504e98b767166063806694a4651c187facb568b65ed55fd7",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2377,6 +2377,13 @@
       "stale": false
     },
     {
+      "path": "docs/domain/financial-arrangement-builder.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/domain/fiscal-year-close.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4366,6 +4373,13 @@
     },
     {
       "path": "docs/reference/reconciliation-break-taxonomy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/security-master-exchange.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
