@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Meridian.Contracts.Integrity;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Contracts.Ledger;
 
@@ -186,9 +187,6 @@ public static class AccountingConfigurationRevisions
 
     private static string NormalizeFundProfileId(string? value)
         => string.IsNullOrWhiteSpace(value) ? "default-fund" : value.Trim();
-
-    private static string? NormalizeOptional(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private sealed record RevisionContent(
         IReadOnlyList<ChartOfAccountsNodeDto> ChartOfAccounts,
