@@ -48,19 +48,21 @@ public static class LedgerChartEnforcement
         if (unresolved.Count == 0)
             return unresolved;
 
-        var accounts = string.Join(", ", unresolved
-            .Select(static line => $"'{line.Account.Name}' ({line.Account.AccountType})")
-            .Distinct(StringComparer.Ordinal));
         if (mode == LedgerChartEnforcementMode.Enforce)
         {
+            var accounts = string.Join(", ", unresolved
+                .Select(static line => $"'{line.Account.Name}' ({line.Account.AccountType})")
+                .Distinct(StringComparer.Ordinal));
             throw new LedgerValidationException(
                 $"Journal entry '{entry.JournalEntryId}' posts to accounts no chart of accounts vouches for: {accounts}. " +
                 "Resolve each account through the book's configured chart or the standard posting chart.");
         }
 
+        // Report mode logs the journal and line count only: account names and the activity type
+        // are caller-supplied, so they stay out of the log (the journal id locates the entry).
         Log.Warning(
-            "Ledger chart check: journal {JournalEntryId} ({ActivityType}) posts {UnresolvedLineCount} line(s) to accounts no chart vouches for: {Accounts}",
-            entry.JournalEntryId, entry.Metadata.ActivityType ?? "unspecified", unresolved.Count, accounts);
+            "Ledger chart check: journal {JournalEntryId} posts {UnresolvedLineCount} line(s) to accounts no chart vouches for",
+            entry.JournalEntryId, unresolved.Count);
         return unresolved;
     }
 
