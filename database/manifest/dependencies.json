@@ -10036,55 +10036,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeKindDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactRequestDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionCaptureDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionSummaryDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisions"
     },
     {
       "kind": "contract-set-member",
@@ -10222,18 +10174,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeKindDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionDto"
     },
     {
@@ -10307,24 +10247,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingRulesStudioSummaryDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactKindDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioLineDifferenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -11207,18 +11129,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IAccountingAutomaticPostingPolicyValidator"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IAccountingConfigurationRevisionService"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IAccountingConfigurationRevisionStore"
     },
     {
       "kind": "contract-set-member",
@@ -12514,12 +12424,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostingRuleDto"
     },
     {
@@ -13259,6 +13163,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
     },
     {
       "kind": "contract-set-member",
@@ -30022,55 +29932,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeKindDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactRequestDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionCaptureDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionSummaryDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisions"
     },
     {
       "kind": "contract-set-member",
@@ -30208,18 +30070,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeKindDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionDto"
     },
     {
@@ -30293,24 +30143,6 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingRulesStudioSummaryDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactKindDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioLineDifferenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -31193,18 +31025,6 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IAccountingAutomaticPostingPolicyValidator"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IAccountingConfigurationRevisionService"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IAccountingConfigurationRevisionStore"
     },
     {
       "kind": "contract-set-member",
@@ -32495,12 +32315,6 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostedPostingRuleJournalCandidateResultDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto"
     },
     {
       "kind": "contract-set-member",
@@ -46851,12 +46665,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeKindDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationValidationIssueDto"
     },
@@ -46871,90 +46679,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerDimensionSetDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionSummaryDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationStatusDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationValidationIssueDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactRequestDto",
-      "target": "contract:Meridian.Contracts.Ledger.RuleDryRunRequestDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionCaptureDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingRuleTestCaseDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto",
-      "target": "contract:Meridian.Contracts.Ledger.ChartOfAccountsNodeDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto",
-      "target": "contract:Meridian.Contracts.Ledger.JournalEntryTemplateDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto",
-      "target": "contract:Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto",
-      "target": "contract:Meridian.Contracts.Ledger.PostingRuleDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionSummaryDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionCaptureDto"
     },
     {
       "kind": "contract-reference",
@@ -47271,12 +46995,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeKindDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingRuleConditionDto"
     },
@@ -47405,24 +47123,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingRulesStudioRuleRowDto",
       "target": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactKindDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingScenarioLineDifferenceDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingScenarioLineDifferenceDto",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingTemplateLineSideDto"
     },
     {
       "kind": "contract-reference",
@@ -74346,12 +74046,6 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
-      "target": "database:ledger.accounting_configuration_revisions"
-    },
-    {
-      "kind": "contains",
-      "label": "",
-      "source": "schema:ledger",
       "target": "database:ledger.accounting_configuration_rule_test_cases"
     },
     {
@@ -75926,7 +75620,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "72a06c017a6e7556b9d7c17d1ba470b2c84dec51a800bb6aa6712ffb021010e4",
+  "fingerprint": "7d2c0d451e8336eb40f7ca87c8eae9f9495d9300069dfc2265cd1fd1e4b76ca1",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86013,57 +85707,9 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingChartAccountChangeDto"
-    },
-    {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeKindDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingChartAccountChangeKindDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingConfigurationImpactDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingConfigurationImpactRequestDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingConfigurationImpactRequestDto"
-    },
-    {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionCaptureDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingConfigurationRevisionCaptureDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingConfigurationRevisionDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisionSummaryDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingConfigurationRevisionSummaryDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingConfigurationRevisions",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingConfigurationRevisions"
     },
     {
       "classification": "enum",
@@ -86199,18 +85845,6 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeDto"
-    },
-    {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeKindDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingRuleDefinitionChangeKindDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.AccountingRuleDefinitionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingRuleDefinitionDto"
@@ -86286,24 +85920,6 @@
       "id": "contract:Meridian.Contracts.Ledger.AccountingRulesStudioSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingRulesStudioSummaryDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingScenarioImpactDto"
-    },
-    {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactKindDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingScenarioImpactKindDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingScenarioLineDifferenceDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingScenarioLineDifferenceDto"
     },
     {
       "classification": "enum",
@@ -87186,18 +86802,6 @@
       "id": "contract:Meridian.Contracts.Ledger.IAccountingAutomaticPostingPolicyValidator",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IAccountingAutomaticPostingPolicyValidator"
-    },
-    {
-      "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.Ledger.IAccountingConfigurationRevisionService",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IAccountingConfigurationRevisionService"
-    },
-    {
-      "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.Ledger.IAccountingConfigurationRevisionStore",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IAccountingConfigurationRevisionStore"
     },
     {
       "classification": "service_contract",
@@ -88491,12 +88095,6 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.PostingRuleDefinitionDigestDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.PostingRuleDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.PostingRuleDto"
@@ -89238,6 +88836,12 @@
       "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.MarketDataInputEvidence"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
     },
     {
       "classification": "class",
@@ -103405,12 +103009,6 @@
       "label": "ledger.accounting_configuration_posting_rules_workspace_fkey on ledger.accounting_configuration_posting_rules"
     },
     {
-      "id": "database:ledger.accounting_configuration_revisions",
-      "kind": "database-table",
-      "label": "ledger.accounting_configuration_revisions",
-      "schema": "ledger"
-    },
-    {
       "id": "database:ledger.accounting_configuration_rule_test_cases",
       "kind": "database-table",
       "label": "ledger.accounting_configuration_rule_test_cases",
@@ -111777,11 +111375,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4624,
-    "contract_set_memberships": 6165,
-    "edges": 12614,
+    "contract_references": 4605,
+    "contract_set_memberships": 6134,
+    "edges": 12563,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6234
+    "nodes": 6218
   }
 }
