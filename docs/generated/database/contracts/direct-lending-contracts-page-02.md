@@ -2,7 +2,7 @@
 
 # `direct-lending-contracts` data objects - page 2 of 2
 
-Objects 81-125 of 125. References crossing pages remain available in the dependency manifest.
+Objects 81-132 of 132. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -39,6 +39,35 @@ classDiagram
         +Guid? TriggerEventId
     }
     class Meridian_Contracts_DirectLending_ProjectionRunStatus["ProjectionRunStatus"] {
+    }
+    class Meridian_Contracts_DirectLending_PublishedIndexFixingReviewDto["PublishedIndexFixingReviewDto"] {
+        +int AgreesCount
+        +int DiffersCount
+        +DateOnly From
+        +string IndexName
+        +IReadOnlyList~string~ Notes
+        +int NotRecordedCount
+        +string Provider
+        +int PublishedAmbiguousCount
+        +int RecordedNotPublishedCount
+        +DateTimeOffset RetrievedAt
+        +IReadOnlyList~PublishedIndexFixingRowDto~ Rows
+        +bool SeriesDiffersFromIndexName
+    }
+    class Meridian_Contracts_DirectLending_PublishedIndexFixingRowDto["PublishedIndexFixingRowDto"] {
+        +decimal? DifferenceBasisPoints
+        +DateOnly ObservationDate
+        +string? PublishedNote
+        +string? PublishedOriginalValue
+        +decimal? PublishedRateFraction
+        +string? PublishedUnit
+        +string? RecordedBy
+        +decimal? RecordedRateFraction
+        +int? RecordedRevision
+        +string? RecordedSourceRef
+        +PublishedIndexFixingStatus Status
+    }
+    class Meridian_Contracts_DirectLending_PublishedIndexFixingStatus["PublishedIndexFixingStatus"] {
     }
     class Meridian_Contracts_DirectLending_RateNormalizationResult["RateNormalizationResult"] {
         +string? Error
@@ -119,6 +148,29 @@ classDiagram
         +DeclaredRate Rate
         +string? RecordedBy
         +string? SourceRef
+    }
+    class Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcome["RecordPublishedIndexFixingOutcome"] {
+    }
+    class Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcomeDto["RecordPublishedIndexFixingOutcomeDto"] {
+        +DirectLendingIndexFixingDto? Fixing
+        +string Message
+        +DateOnly ObservationDate
+        +RecordPublishedIndexFixingOutcome Outcome
+    }
+    class Meridian_Contracts_DirectLending_RecordPublishedIndexFixingsRequest["RecordPublishedIndexFixingsRequest"] {
+        +IReadOnlyList~DateOnly~ Dates
+        +string IndexName
+        +string Provider
+        +string? SeriesId
+        +IReadOnlyList~DateOnly~? SupersedeDates
+    }
+    class Meridian_Contracts_DirectLending_RecordPublishedIndexFixingsResultDto["RecordPublishedIndexFixingsResultDto"] {
+        +string IndexName
+        +IReadOnlyList~RecordPublishedIndexFixingOutcomeDto~ Outcomes
+        +string Provider
+        +string SeriesId
+        +int UnchangedCount
+        +int WrittenCount
     }
     class Meridian_Contracts_DirectLending_RefundUnappliedCashRequest["RefundUnappliedCashRequest"] {
         +decimal Amount
@@ -336,7 +388,11 @@ classDiagram
         +decimal NewEstimatedValue
     }
     Meridian_Contracts_DirectLending_ProjectionRunDto --> Meridian_Contracts_DirectLending_ProjectionRunStatus
+    Meridian_Contracts_DirectLending_PublishedIndexFixingReviewDto --> Meridian_Contracts_DirectLending_PublishedIndexFixingRowDto
+    Meridian_Contracts_DirectLending_PublishedIndexFixingRowDto --> Meridian_Contracts_DirectLending_PublishedIndexFixingStatus
     Meridian_Contracts_DirectLending_RateResetDto --> Meridian_Contracts_DirectLending_RateResetKind
+    Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcomeDto --> Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcome
+    Meridian_Contracts_DirectLending_RecordPublishedIndexFixingsResultDto --> Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcomeDto
     Meridian_Contracts_DirectLending_RestructureLoanRequest --> Meridian_Contracts_DirectLending_RestructuringType
     Meridian_Contracts_DirectLending_ServicerStatementApplyRequestDto --> Meridian_Contracts_DirectLending_ServicerStatementApplyMode
     Meridian_Contracts_DirectLending_ServicerStatementApplyResultDto --> Meridian_Contracts_DirectLending_ServicerStatementRowDto

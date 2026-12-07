@@ -5,7 +5,8 @@
  * the loan book was reachable only from the desktop client. This is the read surface:
  * portfolio totals, a status census, and one row per facility. Loan servicing commands
  * — drawdowns, accruals, collateral, servicer statements — stay desktop-owned and are
- * deliberately absent rather than stubbed.
+ * deliberately absent rather than stubbed. The one write here records published index
+ * fixings (an input to scheduled resets, not a servicing command); see loan-index-fixings.tsx.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import {
 } from "@/screens/loan-book-screen.view-model";
 import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import { LoanMaturityView, maturityBucketId } from "@/screens/loan-maturity-view";
+import { LoanIndexFixingSection } from "@/screens/loan-index-fixings";
 
 const toneClassName: Record<LoanBookTone, string> = {
   default: "text-foreground",
@@ -242,6 +244,7 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             {maturityFilter ? <p className="text-xs text-muted-foreground">Showing {filteredRows.length} of {view.rows.length} loaded facilities.</p> : null}
             {selectedLoanId && !filteredRows.some((row) => row.loanId === selectedLoanId) ? <p className="text-xs text-warning" role="status">The selected facility is outside the maturity filter or unavailable; its selection is retained.</p> : null}
             <LoanScenarioSection loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName }))} />
+            {summary === undefined ? <LoanIndexFixingSection /> : null}
           </>
         ) : null}
       </CardContent>

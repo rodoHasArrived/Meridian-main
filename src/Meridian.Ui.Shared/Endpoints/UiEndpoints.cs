@@ -219,6 +219,7 @@ public static class UiEndpoints
 
         // Direct lending endpoints
         app.MapDirectLendingEndpoints(jsonOptions);
+        app.MapReferenceRateEndpoints(jsonOptions);
 
         // Fund accounts (custodian and bank) endpoints
         app.MapFundAccountEndpoints(jsonOptions);
