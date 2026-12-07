@@ -17,8 +17,9 @@ open at the baseline, so nothing here overlaps active work.
 
 The most useful finding is that the cancellation fix made on 2026-12-06 did not take effect in
 practice. `BackfillCoordinator` and `ProviderRegistry` now rethrow caller cancellation, but the
-provider availability probes they call caught every exception and returned `false`, so a
-cancelled probe still arrived as "provider unavailable". The same shape, a catch-all that turns
+historical-provider, OpenFIGI and EDGAR availability probes they call caught every exception and
+returned `false`, so a cancelled probe still arrived as "provider unavailable". (The symbol-search
+base class already rethrew.) The same shape, a catch-all that turns
 cancellation into a result, also made a cancelled schema check report "passed".
 
 Method: four separate read-only passes (cancellation and error handling, duplication, documentation
@@ -31,7 +32,7 @@ against the source before editing.
 | Change | Evidence | Verification |
 | --- | --- | --- |
 | `SchemaValidationService.PerformStartupCheckAsync` rethrows caller cancellation | A cancelled check returned `Success = true, "Schema check passed for 0 files"` and marked the check completed, so later calls answered "Already completed". It gates `--strict-schemas` startup and the `--check-schemas` command | New test: a pre-cancelled token throws; the same instance then reports the incompatible file |
-| Eleven provider `IsAvailableAsync` probes and `EdgarSymbolSearchProvider` rethrow caller cancellation | Each returned `false`, an empty list or reduced details. The callers in `BackfillCoordinator`, `ProviderRegistry` and `SymbolSearchService` already expect a throw | New tests cancel the request while it is in flight (Yahoo, EDGAR search, probe and details); a control test shows a failed request still reports unavailable |
+| Eleven provider `IsAvailableAsync` probes and `EdgarSymbolSearchProvider` rethrow caller cancellation | Each returned `false`, an empty list or reduced details. The callers in `BackfillCoordinator`, `ProviderRegistry`, `SymbolSearchService` and `BackfillProvenanceCapture` already expect a throw | New tests cancel the request while it is in flight (Yahoo, EDGAR search, probe and details); a control test shows a failed request still reports unavailable |
 | `CompositeHistoricalDataProvider.CheckAllProvidersHealthAsync` rethrows caller cancellation | It recorded "The operation was canceled" as provider health | Covered by the build and the provider tests above; no dedicated test |
 | Brokerage `CheckHealthAsync` (base, Alpaca, Robinhood, template) rethrows caller cancellation | It returned `Unhealthy`. The one caller, `BrokerageExecutionReconciliationService`, already rethrows cancellation | New tests on the base gateway: cancellation throws; a broker failure and a broker-side timeout still report unhealthy |
 | `PortableDataPackager.ValidatePackageAsync` and `DataQualityScoringService` rethrow caller cancellation | A cancelled validation returned `IsValid = false`; a cancelled score returned 0.0 for completeness and format, and the public `ScoreFileAsync` persists its score | New tests: a valid package throws when cancelled and then validates; a cancelled score throws |
@@ -43,8 +44,13 @@ The cancellation changes are behavior changes: a caller that cancels now observe
 `OperationCanceledException` instead of a negative result. A provider or broker failure, and a
 timeout the caller did not ask for, are reported exactly as before. No public type, persisted
 schema, migration, financial calculation or configuration default changes. The hashing change is
-behavior-preserving, with one exception: `ManifestService.ComputeFileChecksumAsync` now passes its
-cancellation token to the hash, which it accepted but ignored.
+behavior-preserving: every replaced helper already produced lowercase hex or raw bytes.
+
+Two things follow from the cancellation changes and were handled here. The `--validate-package`
+command now catches cancellation and returns the `Cancelled` exit code; left to propagate, host
+shutdown handling would have exited 0 where the command used to exit with `ValidationFailed`. The
+shared provider contract test gave each real-network probe a five-second token and required no
+exception; it now accepts that one cancellation and still fails on any other exception.
 
 ## Verified but not included
 
@@ -116,7 +122,13 @@ the connection string win matches those messages and `PostgresTestServer`, but i
 suites running wherever both are set, and `DirectLendingPostgresTestDatabase.CreateOrSkipAsync`
 must change with it.
 
-**Cancellation sites still open.** `TradingParametersBackfillService.BackfillAllAsync` (its only
+**An interrupted `--check-schemas` or startup schema check** now logs "Startup sequence failed" at
+error level and exits 0. The exit code is unchanged (the old cancelled result was a pass), but an
+ordinary Ctrl+C should not log as a failure. Mapping cancellation in one-shot commands to an
+"interrupted" exit code belongs in the command dispatcher, not in each command.
+
+**Cancellation sites still open.** `ManifestService.VerifyManifestAsync` never passes its token to
+the file hash, and its catch-all would record a cancellation as a failed file. `TradingParametersBackfillService.BackfillAllAsync` (its only
 caller passes no token, and a test must set the process-wide `POLYGON_API_KEY`) and
 `ConnectivityTestService` (Ctrl+C on `--test-connectivity` would surface an exception instead of
 the `ConnectionFailed` exit code; the CLI dispatcher's handling was not checked).
