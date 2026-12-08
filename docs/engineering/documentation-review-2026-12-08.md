@@ -33,13 +33,13 @@ below was re-checked against the named source file before editing.
 
 | Area | Correction | Source checked |
 | --- | --- | --- |
-| CLI | `--recommend-providers` removed from README and HELP examples; documented as parsed but unhandled. Default market-data source corrected to `Synthetic` | `CliArguments.cs` (no consumer of `RecommendProviders`), `AppConfig.cs` |
+| CLI | `--recommend-providers` removed from README, HELP and Common Workflows examples; documented as parsed but unhandled. Default market-data source corrected to `Synthetic` | `CliArguments.cs` (no consumer of `RecommendProviders`), `AppConfig.cs` |
 | Demo security posture | Start guide now states that the demo sets `MDC_AUTH_MODE=optional` and `MDC_ANONYMOUS_ROLE=Admin` when unset, binds to loopback, and exits 3 when not seeded | `DemoWorkspaceCli.cs` |
 | Environment | `MDC_SYNTHETIC_MODE` maps to `Synthetic:Enabled`; `MDC_AUTH_MODE` values and defaults; `MERIDIAN_DEMO` added | `ConfigEnvironmentOverride.cs`, `AuthenticationMode.cs`, `DemoWorkspaceLayout.cs` |
 | Architecture | Layer graph re-derived from `ProjectReference` items (UI arrows reversed, `Meridian.Ui` is a folder, WPF and Application edges completed); module-map arrows from Application to Execution, Reporting and UI removed; nonexistent `BoundedChannelPolicy` replaced with `EventPipelinePolicy` presets; seventh export profile (`runmat`); ProviderSdk namespace count 29 | `src/*/*.csproj`, `EventPipelinePolicy.cs`, `ExportProfile.cs` |
 | Providers | Capability matrix covers 24 adapter folders including `Ecb` and `NewYorkFed`; StockSharp hook described as resolving a type absent from this repository; Polygon streaming has no depth; adapter paths and NYSE client corrected; five search providers added; validation matrix no longer routes to an archived board or a missing table; order-terms refusal (#4032) added to Alpaca and IB runbooks | `ProviderCapabilityDescriptorCatalog.cs`, `HostedBrokerageGatewayServiceCollectionExtensions.cs`, `PolygonMarketDataClient.cs`, `BrokerOrderTerms.cs` |
 | Accounting | Tax-lot relief rounds to 2 decimals regardless of currency (added as a known gap); `MultiCurrencyJournalProjector` marked superseded; the synthetic automated fill-posting grant documented as the one exception to human-origin posting; journal validation rules completed; period reopen documented; stale bond-exposure gap removed (fixed in #4022) | `LedgerTaxLotReliefProjector.cs`, `LedgerCurrencyRounding.cs`, `MultiCurrencyJournalProjector.cs`, `AccountingPostingCommandValidator.cs`, `JournalValidation.fs`, `LockedAccountingPeriodBook.cs` |
-| CI and testing | Golden Path WPF job runs only on manual dispatch; `verify-workflows` prerequisites; CodeQL no longer runs on `main` pushes (#4051); new "what each validation establishes" table; `buildctl gated-tests` surfaced in Engineering | `golden-path-validation.yml`, `prerequisites.py`, `codeql.yml` |
+| CI and testing | Golden Path WPF job runs only on manual dispatch; `verify-workflows` prerequisites; CodeQL no longer runs on `main` pushes (#4051); gated-test skips, CodeQL `build-mode: none` and the Golden Path WPF trigger added to the [validation and evidence map](../testing/validation-evidence-map.md) from #4065; `buildctl gated-tests` surfaced in Engineering | `golden-path-validation.yml`, `prerequisites.py`, `codeql.yml` |
 | Retired-material policy | Removed instructions to move files into `archive/docs/` from 12 active pages | `docs/README.md#retired-material-policy` |
 | Links | Broken internal links in `docs/` reduced from 30 to 2 | `repair-links.py` |
 
@@ -78,7 +78,15 @@ Ranked by financial and operational consequence:
 9. **Lifecycle metadata.** `validate-docs-structure.py` reports 630 lifecycle warnings across 242
    documents; add metadata when a document is next touched rather than in one churn-heavy pass.
 
-## Overlaps with open pull requests
+## Overlaps with other work
+
+#4065 merged while this review was in progress. Its validation and evidence map became the single
+home for "what a check establishes"; this review's draft table was folded into it rather than kept
+as a second copy. Its `check-guide-references.py` (two guides, options from `--help` text) and the
+new `check-cli-flag-docs.py` (all docs, flags declared in source) are complementary; neither
+detects a flag that is declared but unhandled.
+
+### Open pull requests
 
 `docs/reference/provider-capability-matrix.md` is also edited by #4043 and #4044, and
 `docs/HELP.md` by #4043. The edits here touch different lines, but adjacent table rows may need a

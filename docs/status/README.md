@@ -18,6 +18,11 @@ Start with the [documentation front door](../README.md), [Product](../product/RE
 Generated Markdown and JSON companions are read-only outputs. Update the inputs or generator and
 rerun it from the repository root. Paths in the command column are relative to that root.
 
+Some reports are ignored local outputs or CI artifacts rather than committed files (see
+[generated output delivery](../engineering/generated-output-delivery.md)). In a fresh checkout the
+program-state summary, TODO scan, automation summary and example-validation links resolve only
+after you run the listed command locally.
+
 | Reports | Owning command or source |
 | --- | --- |
 | [Roadmap summary](../roadmap/generated/ROADMAP_SUMMARY.md) | `python build/scripts/docs/render-roadmap-docs.py --summary`; rendered under `docs/roadmap/generated/`. |

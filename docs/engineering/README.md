@@ -97,7 +97,7 @@ A focused local run can exit 0 while every database-gated test it selected was s
 PostgreSQL or Docker. Run `python build/python/cli/buildctl.py gated-tests --base origin/main` to
 list the database-gated tests your change needs, which hosted lane runs them, and whether they can
 run locally; see [database-gated tests](../development/local-dev-tools.md#database-gated-tests-gated-tests)
-and [what each validation establishes](../testing/README.md#what-each-validation-establishes).
+and [what each check establishes](../testing/validation-evidence-map.md#what-each-check-establishes).
 
 Shared assistant context already has a canonical generator. Edit the marked section in
 `.claude/skills/_shared/project-context.md`, run `npm run guidance:sync`, then

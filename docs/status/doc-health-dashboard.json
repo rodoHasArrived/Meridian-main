@@ -1,11 +1,11 @@
 {
-  "total_files": 1093,
+  "total_files": 1095,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 296,
   "health_score": 82,
-  "signal_digest": "sha256:a6fd1923dce19faf87da3cf83b8695ffa8795446d2ded4beb57a6b942ace6491",
+  "signal_digest": "sha256:aab10da080055e3e74497f7322e34ef4c3c72c006daf5bb24c94c812a435d2f4",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -5149,6 +5149,13 @@
       "stale": false
     },
     {
+      "path": "docs/start/common-workflows.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/start/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -5585,7 +5592,7 @@
     {
       "path": "docs/testing/README.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -5600,6 +5607,13 @@
       "path": "docs/testing/synthetic-scenario-index.md",
       "has_heading": true,
       "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/testing/validation-evidence-map.md",
+      "has_heading": true,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

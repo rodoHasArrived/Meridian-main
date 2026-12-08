@@ -425,6 +425,8 @@ WPF styles mirror them.
 | I want to… | Start with |
 | --- | --- |
 | Run the demo or set up a checkout | [Start Here](docs/start/README.md) |
+| Do a specific task (connect a provider, load prices, reconcile, recover) | [Common Workflows](docs/start/common-workflows.md) |
+| Know what a green check or an acceptance actually proves | [Validation and Evidence Map](docs/testing/validation-evidence-map.md) |
 | Understand scope, status and priorities | [Product](docs/product/README.md) and the [design charter](docs/product/meridian-design-document.md) |
 | Build, test or contribute | [Engineering](docs/engineering/README.md) |
 | Install, configure or recover a workstation | [Operators](docs/operators/README.md) |
