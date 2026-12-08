@@ -1,5 +1,3 @@
-using System.Net;
-using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Infrastructure.Adapters.Core;
 
@@ -30,49 +28,36 @@ public sealed partial class AlpacaHistoricalDataProvider
         {
             ct.ThrowIfCancellationRequested();
             pagination.Visit(nextPageToken);
-            if (++pages > 50)
-                throw new InvalidOperationException("Alpaca accounting-close pagination exceeded its page limit.");
+            if (++pages > MaxDailyBarPages)
+            {
+                throw Reject(AlpacaHistoricalRejection.IncompletePagination, AccountingCloseDataset, normalizedSymbol,
+                    $"pagination exceeded {MaxDailyBarPages} pages");
+            }
 
             var url = BuildUrl(normalizedSymbol, from, to, nextPageToken, adjustment: "raw");
             using var response = await ExecuteGetAsync(url, normalizedSymbol, "accounting-close", ct).ConfigureAwait(false);
             await HandleHttpResponseOrThrowAsync(response, normalizedSymbol, "accounting-close", ct).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentRange is not null)
-                throw new InvalidOperationException("Alpaca returned a partial accounting-close response.");
+            // Unlike research bars, a mark needs positive evidence: a 404 is not "no close".
+            using var document = await ReadAdmittedPageAsync(response, AccountingCloseDataset, normalizedSymbol, firstPage: false, ct)
+                .ConfigureAwait(false);
+            var (bars, token) = AdmitBarsEnvelope(document!.RootElement, normalizedSymbol, AccountingCloseDataset);
+            nextPageToken = token;
+            if (bars is not { } records)
+                continue;
 
-            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("symbol", out var responseSymbol)
-                || responseSymbol.ValueKind != JsonValueKind.String
-                || !string.Equals(responseSymbol.GetString(), normalizedSymbol, StringComparison.OrdinalIgnoreCase)
-                || !root.TryGetProperty("bars", out var bars)
-                || bars.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null)
-                || !root.TryGetProperty("next_page_token", out var pageToken)
-                || pageToken.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
-                throw new InvalidOperationException("Alpaca accounting-close response has missing or mismatched source evidence.");
-
-            nextPageToken = pageToken.ValueKind == JsonValueKind.Null ? null : pageToken.GetString();
-            if (bars.ValueKind == JsonValueKind.Array)
+            foreach (var sourceRecord in records.EnumerateArray())
             {
-                foreach (var sourceRecord in bars.EnumerateArray())
+                ct.ThrowIfCancellationRequested();
+                var bar = AdmitDailyBar(sourceRecord, normalizedSymbol, from, to, AccountingCloseDataset);
+                var observation = new AccountingClosePrice(normalizedSymbol, bar.SessionDate, bar.Close,
+                    Name, _feed, AccountingClosePriceBasis.Raw, Sha256Digest.ComputeUtf8(sourceRecord.GetRawText()));
+                if (observations.TryGetValue(bar.SessionDate, out var existing) && existing != observation)
                 {
-                    ct.ThrowIfCancellationRequested();
-                    var bar = sourceRecord.Deserialize<AlpacaBar>();
-                    if (bar?.Timestamp is not { } timestamp || bar.Close <= 0m
-                        || !IsValidOhlc(bar.Open, bar.High, bar.Low, bar.Close))
-                        throw new InvalidOperationException("Alpaca accounting close requires a dated valid raw observation.");
-
-                    var sessionDate = DateOnly.FromDateTime(timestamp.UtcDateTime);
-                    if (sessionDate < from || sessionDate > to)
-                        throw new InvalidOperationException("Alpaca accounting close returned a session outside the requested window.");
-
-                    var observation = new AccountingClosePrice(normalizedSymbol, sessionDate, bar.Close,
-                        Name, _feed, AccountingClosePriceBasis.Raw, Sha256Digest.ComputeUtf8(sourceRecord.GetRawText()));
-                    if (observations.TryGetValue(sessionDate, out var existing) && existing != observation)
-                        throw new InvalidOperationException("Alpaca accounting close returned conflicting observations for one session.");
-                    observations[sessionDate] = observation;
+                    throw Reject(AlpacaHistoricalRejection.ConflictingObservation, AccountingCloseDataset, normalizedSymbol,
+                        $"two different observations were returned for {bar.SessionDate:yyyy-MM-dd}");
                 }
+
+                observations[bar.SessionDate] = observation;
             }
         } while (!string.IsNullOrEmpty(nextPageToken));
 

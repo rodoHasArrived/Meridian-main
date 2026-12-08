@@ -6460,6 +6460,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.HistoricalTradeIdSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.IntegrityEvent"
     },
     {
@@ -45081,6 +45087,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.HistoricalTrade",
+      "target": "contract:Meridian.Contracts.Domain.Models.HistoricalTradeIdSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.IntegrityEvent",
       "target": "contract:Meridian.Contracts.Domain.Enums.IntegritySeverity"
     },
@@ -79178,7 +79190,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "1ff81276f0fa89a40a46ba9fd60f4a115c3932a135e88523c63851d88b6a8572",
+  "fingerprint": "881f0469881b9ac89dc6851546a646279b280033f094515d896ba5a2c2a71922",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -85686,6 +85698,12 @@
       "id": "contract:Meridian.Contracts.Domain.Models.HistoricalTrade",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.HistoricalTrade"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Domain.Models.HistoricalTradeIdSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.HistoricalTradeIdSource"
     },
     {
       "classification": "event",
@@ -116487,11 +116505,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4852,
-    "contract_set_memberships": 6479,
-    "edges": 13156,
+    "contract_references": 4853,
+    "contract_set_memberships": 6480,
+    "edges": 13158,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6477
+    "nodes": 6478
   }
 }
