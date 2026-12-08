@@ -633,8 +633,6 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<StatementToleranceProfileStore>()));
         services.TryAddSingleton<FundAccountCloseReadinessService>();
 
-        services.TryAddSingleton<ICashSyncOrchestrationService, CashSyncOrchestrationService>();
-
         services.AddPromotionTrustEvidenceServices();
         services.TryAddSingleton<TradingOperatorReadinessService>();
         services.TryAddSingleton<ITradingOperatorReadinessProvider>(sp =>
