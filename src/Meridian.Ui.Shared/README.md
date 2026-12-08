@@ -667,7 +667,7 @@ revocation; current applicability is assessed separately.
 Focused synthetic tests are `SinglePrincipalAttestationStoreTests`,
 `SinglePrincipalAttestationAdditionalTests`, `SinglePrincipalAttestationEndpointTests` and
 `EvidenceAttestationSubjectResolverTests`. They do not establish economic-policy acceptance.
-The [policy disposition](../../docs/product/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12)
+The [policy disposition](../../docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12)
 records the development scope and outstanding acceptance evidence.
 
 `PreparerAttestationEvidenceProjectionService` attaches separate evidence-task disclosures to

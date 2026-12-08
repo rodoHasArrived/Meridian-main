@@ -5,17 +5,17 @@
 **Accepting operator:** `rodoHasArrived` (repository owner)
 **Decided on:** 2026-10-19
 **Registry decision:** `DEC-W9-ACCEPTANCE-007` in
-[`docs/roadmap/data/decision-log.yml`](../roadmap/data/decision-log.yml)
+[`docs/roadmap/data/decision-log.yml`](../../roadmap/data/decision-log.yml)
 
 ## What this record is
 
-The roadmap [status taxonomy](../roadmap/status-taxonomy.md) moves a row to `accepted` only when
+The roadmap [status taxonomy](../../roadmap/status-taxonomy.md) moves a row to `accepted` only when
 acceptance evidence exists and is linked from the roadmap item. This file is that evidence for
 `W9-CORPACT-011`. It records who decided, what they accepted, and the reservations carried with the
 decision.
 
 It is not a release certification. The row does not move to `done`, and the P0
-release-certification gate in [`implementation-todo-list.md`](implementation-todo-list.md) remains
+release-certification gate in [`implementation-todo-list.md`](../implementation-todo-list.md) remains
 open.
 
 ## History
@@ -42,7 +42,7 @@ Accepted. The five exit criteria and their evidence:
 1. **Scoped case with separate layers.** A Corporate Action Case binds one canonical Security
    Master source event to exact tenant, account, book, basis, period and position scope. It keeps
    source facts, treatment decisions and generated consequences as separate authoritative layers
-   ([domain model](../domain/corporate-action-case.md); `CorporateActionOperationsContractTests`).
+   ([domain model](../../domain/corporate-action-case.md); `CorporateActionOperationsContractTests`).
 2. **Persisted release gate.** `CorporateActionIngestOrchestrator` admits provider observations
    behind a persisted release gate that is rechecked at acceptance, so a review-only feed is never
    accepted as canonical fact (`CorporateActionIngestOrchestratorTests`).
