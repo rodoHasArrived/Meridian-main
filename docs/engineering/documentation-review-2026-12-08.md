@@ -91,3 +91,49 @@ detects a flag that is declared but unhandled.
 `docs/reference/provider-capability-matrix.md` is also edited by #4043 and #4044, and
 `docs/HELP.md` by #4043. The edits here touch different lines, but adjacent table rows may need a
 trivial merge.
+
+## Second pass (same day, at `b23a2351`)
+
+A follow-up pass at `origin/main` `b23a2351` (PR #4066) worked through the follow-up list above and
+looked for losses the first pass could not see. The same method applied: AI-run, re-checked against
+the named source before editing, not independent human review.
+
+### Corrections made
+
+| Area | Correction | Source checked |
+| --- | --- | --- |
+| API reference (merge loss) | Restored three hand-written sections that later merges dropped while every docs check stayed green: statement tolerance profiles (#4001, dropped by #4017), portfolio analytical classifications (#3983, dropped by #4005) and journal file import (#4010, dropped by #4011). Routes, permissions and error codes re-checked | `StatementToleranceProfileEndpoints.cs`, `AnalyticalClassificationEndpoints.cs`, `UiApiRoutes.cs`, error-code literals |
+| Ledger journal store (item 4) | Migration section rewritten: filename ordering, the shared `008` ordinal, `Reapply` drift policy and the repeatable `038` script, scaffolding through `schema-control.py`, all 81 scripts grouped by area, and a new section on database-enforced immutability, balance and aggregate seals (`013`, `030`, `031`, `083`), including the `031` upgrade refusal for empty or unbalanced retained entries | `LedgerMigrationRunner.cs`, `PostgresMigrationRunner.cs`, `V_ledger_013`/`030`/`031`/`083` |
+| Report packs (item 5) | Complete artifact list: cash-flow and partners' capital statements, GL detail, P&L by strategy and symbol, the four conditional evidence files, header-only behavior, manifest contents and how the signature is computed | `LedgerReportPackBuilder.cs`, `LedgerStatementControlPack.cs` |
+| Break severity (item 6) | Taxonomy page now separates the kernel taxonomy, tolerance profiles, the statement break classifier and case SLA; adds the severity and materiality matrix, case-creation rule, fixed materiality thresholds, default SLA hours and a flow diagram | `StatementBreakClassifier.cs`, `ReconciliationSlaCalculator.cs`, `ReconciliationRunService.cs`, `StatementToleranceProfiles.cs` |
+| Tolerance profiles (item 7) | Operator procedure for choosing and changing profiles: preview, reason, loosening confirmation (no enforced second reviewer), version recording, legacy-file import and recovery set | `StatementToleranceProfileStore.cs`, `settings-statement-tolerance-profiles.tsx` |
+| Demo governance wording (item 3) | Resolved: the docs are right. Fund accounts and fund structure persist to `governance/*.json` under the data root; the demo banner's "in-memory" means "no database". Start guide now says so. The banner text itself is unchanged | `PortfolioRecordsServiceRegistration.cs`, `StorageFeatureRegistration.cs`, `DemoWorkspaceCli.cs` |
+| Blueprint migration names | The incentive-fee and commitment blueprints named `V_ledger_029`/`030`/`031` files at ordinals that shipped as other scripts and were never reserved. Replaced with placeholders, the shipped `V_ledger_054` name and dated correction notes | `database/migration-reservations.json`, migrations on disk |
+
+### Tooling changes
+
+- `check-api-reference-routes.py` (new, with tests) is a ratchet over `api-reference.md`. It resolves
+  routes mapped through `UiApiRoutes` constants and fails when a route recorded in
+  `api-reference-route-baseline.json` is still mapped but no longer documented. Run against
+  `b23a2351` it reports exactly the 13 routes of the three lost sections.
+- `check-migration-doc-references.py` (new, with tests) fails when authored Markdown names a ledger
+  migration file that is neither on disk nor reserved.
+- Both run in the `quick`, `core` and `full` docs-automation profiles.
+
+### Finding not acted on: API documentation coverage
+
+The coverage report grades API endpoints 100% (481 of 481), but it counts only literal routes. Of
+roughly 900 routes mapped in source, about 640 are mapped through `UiApiRoutes` constants and are
+not named anywhere in `api-reference.md`. The new ratchet prevents losing documented routes; it
+does not close that gap. Options are a generated route inventory from `UiApiRoutes` (cheap, but
+says nothing about behavior) or hand-written sections per workflow. Either is a separate change.
+
+### Remaining follow-ups
+
+Items 1, 2, 8 and 9 above are unchanged. Also:
+
+- The demo banner line `governance stores: in-memory` could say `file-backed (no database)`.
+  That is a source change in `DemoWorkspaceCli.cs` and was left out of this documentation pass.
+- The statement break classifier uses fixed materiality thresholds that no configuration changes.
+  Whether those should follow the tolerance profile is a product and accounting decision.
+
