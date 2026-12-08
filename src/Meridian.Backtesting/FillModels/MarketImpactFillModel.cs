@@ -17,7 +17,7 @@ internal sealed class MarketImpactFillModel(
     decimal slippageBasisPoints = 5m,
     int maxPartialFills = 5,
     decimal maxParticipationRate = 0m,
-    FillConservatism conservatism = FillConservatism.Conservative) : IFillModel
+    FillConservatism conservatism = FillConservatism.Conservative) : IParticipationAwareFillModel
 {
     /// <summary>
     /// Upper bound on the square-root impact fraction. Without a bound, a thin bar (for example
@@ -29,7 +29,9 @@ internal sealed class MarketImpactFillModel(
 
     private readonly decimal _maxParticipationRate = Math.Clamp(maxParticipationRate, 0m, 1m);
 
-    public OrderFillResult TryFill(Order order, MarketEvent evt)
+    public OrderFillResult TryFill(Order order, MarketEvent evt) => TryFill(order, evt, long.MaxValue);
+
+    public OrderFillResult TryFill(Order order, MarketEvent evt, long availableVolume)
     {
         if (evt.Payload is not HistoricalBar bar)
             return new OrderFillResult(order, [], RemoveOrder: false);
@@ -67,7 +69,7 @@ internal sealed class MarketImpactFillModel(
         }
 
         var remainingAbsolute = order.RemainingQuantity;
-        var fillableAbsolute = ComputeFillableQuantity(remainingAbsolute, bar.Volume);
+        var fillableAbsolute = Math.Min(ComputeFillableQuantity(remainingAbsolute, bar.Volume), Math.Max(availableVolume, 0L));
 
         if (fillableAbsolute == 0)
         {
