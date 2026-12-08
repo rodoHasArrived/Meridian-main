@@ -1,11 +1,11 @@
 {
-  "total_files": 1096,
-  "orphaned_count": 383,
-  "no_heading_count": 231,
+  "total_files": 1097,
+  "orphaned_count": 384,
+  "no_heading_count": 232,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 82,
-  "signal_digest": "sha256:15d56a1f956b48afbdbdd32843dc9a301f70da5dc07aaca03b68511b11b54982",
+  "signal_digest": "sha256:9bfeb702e3c9fbad6d7a6f38ae40a489e7ce0be7c96c41db6a1225aac178cf69",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -38,6 +38,7 @@
     ".agents/skills/meridian-simulated-user-panel/references/sample-prompts.md",
     ".agents/skills/meridian-test-writer/SKILL.md",
     ".agents/skills/meridian-wpf-workstation/SKILL.md",
+    "BenchmarkDotNet.Artifacts/results/Meridian.Benchmarks.ThreeWayFillMatchingBenchmarks-report-github.md",
     "Meridian Design System/BRAND_GUIDELINES.md",
     "Meridian Design System/CONTENT_FUNDAMENTALS.md",
     "Meridian Design System/CONTRIBUTING.md",
@@ -392,6 +393,7 @@
     "tests/setup-script-tests.md"
   ],
   "no_heading_files": [
+    "BenchmarkDotNet.Artifacts/results/Meridian.Benchmarks.ThreeWayFillMatchingBenchmarks-report-github.md",
     "benchmarks/results/20260521_111257/batchserialization/results/Meridian.Benchmarks.BatchSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_111257/canonicalizing/results/Meridian.Benchmarks.CanonicalizingPublisherBenchmarks-report-github.md",
     "benchmarks/results/20260521_111257/composite/results/Meridian.Benchmarks.CompositeSinkBenchmarks-report-github.md",
@@ -979,6 +981,13 @@
     {
       "path": "AGENTS.md",
       "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "BenchmarkDotNet.Artifacts/results/Meridian.Benchmarks.ThreeWayFillMatchingBenchmarks-report-github.md",
+      "has_heading": false,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false

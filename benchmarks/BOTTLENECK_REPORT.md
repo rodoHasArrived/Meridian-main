@@ -2,7 +2,8 @@
 
 **Date:** 2026-03-04 | **Updated:** 2026-12-08
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
-backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07)
+backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
+three-way fill pairing and report-amount contributing journals (2026-12-08)
 
 ---
 
@@ -149,11 +150,80 @@ all released when `Build` returns.
   shrinking it is an evidence-contract change.
 - Statement building (`BuildForPeriod`, about 15%) and the general-ledger detail artifact (about
   10%) are now the next largest parts of `Build`.
-- The report amount evidence packet (`ReportLedgerAmountProvenanceService`) still scans the
-  whole journal population for each supporting line, and replays the reporting snapshot on every
-  request.
-- `ThreeWayFillMatcher` pairs fills with nested scans and `List.Remove`.
+- The report amount evidence packet (`ReportLedgerAmountProvenanceService`) still replays the
+  reporting snapshot on every request. Its per-line journal scan was addressed 2026-12-08; see
+  "Three-Way Fill Pairing and Report-Amount Contributing Journals" below.
 - Backtest corporate actions rescan every instruction four times per simulated day.
+
+---
+
+## Three-Way Fill Pairing and Report-Amount Contributing Journals (2026-12-08)
+
+**Scope:** two "Still open" items above. `ThreeWayFillMatcher.Match` runs inside every three-way
+reconciliation (`ThreeWayReconciliationComparer.Compare`) once both sources carry fill coverage.
+`ReportLedgerAmountProvenanceService.GetPacketAsync` runs on every evidence request for a
+generated report amount.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Fill pairing grew with the square of fills: 10× the fills cost 124× the time | Each of the three pairing stages tested every remaining broker fill for every ledger fill through LINQ `Where`/`OrderBy`, then removed paired fills with `List.Remove` | Broker fills are indexed once per stage by the identity that stage pairs on: activity id; client order id; symbol, side and quantity (ordered by execution time, so only fills inside the window are read). Paired fills are flagged by position |
+| A report amount's evidence packet scanned every retained journal for every contributing line | `population.Journals.Where(record => record.Entry.Lines.Any(...))` per line id, plus `List.Contains` on the journal ids | One pass over the population records, for each requested line id, the first journal holding it and how many journals do. Journal ids are checked against a set |
+
+**Financial equivalence.**
+- Pairing rules are unchanged. Each stage still processes ledger fills in snapshot order, and
+  within a candidate group the earliest broker fill in snapshot order wins every tie on quantity
+  rank or time distance, as the stable `OrderBy` did. Symbol and side still compare
+  ordinal-ignore-case. Quantities still compare by decimal value, so `10` and `10.0` share a
+  group. Unpaired fills are reported in snapshot order, as before.
+- `ThreeWayFillMatcherEquivalenceTests` keeps the pairwise matcher verbatim as an oracle and
+  requires identical checks, in order, over 3,000 randomized populations. Their small
+  vocabularies force repeated ids, case-variant symbols and sides, scale-variant quantities, equal
+  distances on both sides of a fill, value-equal duplicate fills and negative windows. A
+  2,000-fill session population is also checked. Flipping one tie-break makes the randomized test
+  fail (seed 385).
+- `ReportLedgerAmountContributingJournalIndexTests` holds the index to the per-line scan for
+  missing, repeated and multiply-claimed line ids. "Missing or ambiguous" still means anything
+  other than exactly one retained journal.
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*ThreeWayFillMatching*" --memory --inProcess --warmupCount 2 --iterationCount 10
+```
+
+**Benchmark setup.** `ThreeWayFillMatchingBenchmarks` (new) uses seed 42 to build one account's
+session: 200 symbols over 6.5 hours, 40% of fills carrying the broker activity id, 30% pairing by
+client order id, 30% streamed without ids, about 1% unmatched on each side, and broker activity
+shuffled. Tolerances are 0.01 for price and fee, with a five-minute window.
+
+**Host.** 4-vCPU Intel Xeon 2.10 GHz Linux container (Ubuntu 24.04), .NET 10.0.0, Release,
+BenchmarkDotNet 0.15.8 in-process toolchain, 2 warmup and 10 iterations, warm. The before and
+after runs used the same host and swapped only `ThreeWayFillMatcher.cs`.
+
+| Benchmark | Fills per side | Before | After | Change |
+|---|---|---|---|---|
+| `ThreeWayFillMatchingBenchmarks.Match` | 1,000 | 4.51 ms ± 0.13, 917 KB | 0.42 ms ± 0.01, 892 KB | −91% time |
+| `ThreeWayFillMatchingBenchmarks.Match` | 10,000 | 561 ms ± 10, 9.31 MB | 10.1 ms ± 0.2, 8.85 MB | −98% time (56×) |
+
+**Contributing-journal lookup.** `IndexContributingJournals` is internal, so it was measured with
+a scratch harness that called it by reflection, against the per-line scan it replaced. Each
+retained population held two-line journals. Line ids were drawn with seed 42. Medians are over
+3 runs before and 15 runs after. This covers only the lookup. Each contributing line still
+builds its own posted-amount proof, which is unchanged and was not measured here.
+
+| Journals | Contributing lines | Before | After |
+|---|---|---|---|
+| 5,000 | 904 | 128 ms, 138 MB | 0.59 ms, 0.2 MB |
+| 50,000 | 992 | 1,609 ms, 1.48 GB | 3.5 ms, 1.6 MB |
+| 50,000 | 9,074 | 15,050 ms, 13.5 GB | 5.6 ms, 2.2 MB |
+
+These are development-container numbers. Compare the ratios, not the absolute times. Cost: one
+flag per fill and one index per pairing stage, plus one dictionary over the requested line ids,
+all released when the call returns.
+
+**Still open, not changed here.**
+- The report amount evidence packet still decodes and re-validates the retained population on
+  every request.
+- Backtest corporate actions still rescan every instruction four times per simulated day. The
+  instruction count is usually small, so this has not been measured as a bottleneck.
 
 ---
 

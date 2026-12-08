@@ -19,9 +19,9 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 | Metric | Value |
 | -------- | ------- |
-| Total documentation files | 1096 |
-| Orphaned files | 383 |
-| Files without headings | 231 |
+| Total documentation files | 1097 |
+| Orphaned files | 384 |
+| Files without headings | 232 |
 | Stale files (>90 days) | 0 |
 | TODO/FIXME markers | 293 |
 | **Health score** | **82/100** |
@@ -46,6 +46,7 @@ write them to an untracked path. CI writes `artifacts/docs/doc-health-line-metri
 
 These files lack a Markdown heading, making them harder to navigate:
 
+- `BenchmarkDotNet.Artifacts/results/Meridian.Benchmarks.ThreeWayFillMatchingBenchmarks-report-github.md`
 - `Meridian Design System/SKILL.md`
 - `Meridian Design System/components/accounting/AccountTree.prompt.md`
 - `Meridian Design System/components/accounting/AccountingPeriodSelector.prompt.md`
@@ -60,8 +61,7 @@ These files lack a Markdown heading, making them harder to navigate:
 - `Meridian Design System/components/accounting/CommitmentBar.prompt.md`
 - `Meridian Design System/components/accounting/FxRevaluationTable.prompt.md`
 - `Meridian Design System/components/accounting/IncomeSchedule.prompt.md`
-- `Meridian Design System/components/accounting/JournalEntryForm.prompt.md`
-- ... and 216 more
+- ... and 217 more
 
 ### Orphaned Documentation
 
@@ -87,7 +87,7 @@ These files are not linked from any other Markdown file in the repository:
 - `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-01-welcome-onboarding-design-partner.md`
 - `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-02-provider-onboarding-release-gate.md`
 - `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-03-fund-ledger-controls-review.md`
-- ... and 363 more
+- ... and 364 more
 
 ## Trend
 
@@ -95,7 +95,7 @@ These files are not linked from any other Markdown file in the repository:
 
 | Date | Score | Files | Orphans | Stale |
 | ------ | ------- | ------- | --------- | ------- |
-| 1970-01-01 | 82 | 1096 | 383 | 0 |
+| 1970-01-01 | 82 | 1097 | 384 | 0 |
 
 ---
 
