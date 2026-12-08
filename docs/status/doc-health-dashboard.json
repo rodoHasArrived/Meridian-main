@@ -1,11 +1,11 @@
 {
-  "total_files": 1094,
+  "total_files": 1095,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 296,
   "health_score": 82,
-  "signal_digest": "sha256:c648aa4c8fbed50cd2cd5a3611e07a3e9a36333859df34ca978e7aad401f4e84",
+  "signal_digest": "sha256:dace1618e3b4b173b3045935e756a49e6f8815d6d1de39e1fc0d6fc078abd14e",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3889,6 +3889,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/history/design-charter-version-history.md",
+      "has_heading": true,
+      "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/history/production-readiness-2026-11-14.md",
       "has_heading": true,
       "todo_count": 6,
@@ -3947,7 +3954,7 @@
     {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
-      "todo_count": 8,
+      "todo_count": 6,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
