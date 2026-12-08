@@ -62,6 +62,8 @@ STANDALONE_MODULES = {
     "execution-audit.types",
     "family-office.types",
     "execution-blotter.types",
+    # Options chain explorer contracts, imported by path from the options screen and its API client.
+    "options-chain.types",
     "banking-payments.types",
     "statement-run-detail.types",
     "reconciliation-readiness.types",
