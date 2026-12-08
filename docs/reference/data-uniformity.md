@@ -83,7 +83,7 @@ This note expands on the data-quality goals for the collector so downstream user
 
 ## Observability and quality metrics
 * **Uniform counters** ✅ — `PrometheusMetrics` exports row counts, dropped rows, integrity events by code, and per-symbol arrival metrics. Mirrored in `/api/status` and the web dashboard.
-* **Data freshness** ✅ — `DataFreshnessSlaMonitor` tracks max timestamp per symbol/provider and surfaces time-since-last-event for stalled feed detection.
+* **Data freshness** ✅ — `DataFreshnessSlaMonitor` tracks max timestamp per symbol/provider and surfaces time-since-last-event for stalled feed detection. Each symbol's threshold follows its configured `LiquidityProfile` (`High` 60 s through `Minimal` 3,600 s) unless `SymbolThresholds` sets one explicitly, so a thinly traded preferred is not reported stale on the liquid default. The host gives the monitor the exchange `TradingCalendar`, so outside-hours skipping follows daylight saving, holidays and early closes; the fixed `MarketOpenUtc`/`MarketCloseUtc` window applies only when no calendar is supplied.
 * **Downstream-readiness score** ✅ — `DataQualityScoringService` computes a multi-dimension composite score (completeness, sequence integrity, freshness, format quality, source reliability) with A–F grades. Exposed in manifests via `PackageManifest.Quality` and in the status UI.
 
 ## Replay and interoperability
@@ -93,5 +93,5 @@ This note expands on the data-quality goals for the collector so downstream user
 
 ## Governance and evolution
 * **Versioned schemas** ✅ — `SchemaVersionManager` tracks schema versions and coordinates migrations. `MarketEvent.SchemaVersion` tags every event.
-* **Contract tests** ✅ — Integration endpoint tests in `tests/Meridian.Tests/Integration/` verify schema compliance. (The runtime `ContractVerificationService` was never wired into any host and was removed on 2026-12-08; `[ImplementsAdr]` attributes remain as source annotations.)
+* **Contract tests** ✅ — Integration endpoint tests in `tests/Meridian.Tests/Integration/` verify schema compliance. (A reflection-based `ContractVerificationService` existed but was never registered in any host; it was removed on 2026-12-08.)
 * **Config-driven rollout** ✅ — Canonicalization is enabled via `CanonicalizationConfig` with `PilotSymbols` list and `EnableDualWrite` flag. Operators can gradually roll out new normalization rules without disrupting existing pipelines.

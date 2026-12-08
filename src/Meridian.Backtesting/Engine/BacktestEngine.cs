@@ -474,7 +474,11 @@ public sealed class BacktestEngine(
         Func<string, IReadOnlyDictionary<string, int>, CancellationToken, IAsyncEnumerable<MarketEvent>>? sourceFactory = null,
         BacktestInputEvidence? inputEvidence = null)
     {
-        sourceFactory ??= static (root, symbols, token) => new JsonlReplayer(root, symbols).ReadEventsAsync(token);
+        // The replayer validates every source record but spools only the request window, so a short
+        // backtest over a long history no longer sorts and merges events it would discard. The
+        // date filter below stays, with the same UTC-date rule, for injected sources.
+        sourceFactory ??= (root, symbols, token) =>
+            new JsonlReplayer(root, symbols, request.From, request.To).ReadEventsAsync(token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)

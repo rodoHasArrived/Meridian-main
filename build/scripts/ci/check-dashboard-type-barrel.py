@@ -71,6 +71,9 @@ STANDALONE_MODULES = {
     # Its `StatementToleranceProfile` is the versioned catalog entry, while account-oversight's
     # barrelled `StatementToleranceProfile` is the flat profile sent with a cash reconciliation run.
     "statement-tolerance-profiles",
+    # Market-data lifecycle (holds, disposition preview, receipts), imported by path from the
+    # retention-safety panel and its API client only.
+    "market-data-lifecycle.types",
 }
 
 # A trailing `// note` is allowed: without it the whole entry failed to match, so the module

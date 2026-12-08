@@ -246,7 +246,6 @@ messages:
       - F# aggregate roots: `ContractAggregate.fs`, `ServicingAggregate.fs`
       - Dual service implementations: `InMemoryDirectLendingService` (testing) and `PostgresDirectLendingService`
       - Outbox pattern: `DirectLendingOutboxDispatcher` for reliable event delivery
-      - Workflow orchestration: `DirectLendingWorkflowSupport`
 
       #### MCP Server
       - `Meridian.Mcp`: Internal tooling server — ADR lookup, audit tools, convention checks, known-error registry

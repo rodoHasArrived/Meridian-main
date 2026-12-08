@@ -1,6 +1,7 @@
 using Meridian.Platform.Results;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Infrastructure.Adapters.NasdaqTrader;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -25,6 +26,7 @@ public interface ISecurityMasterCliImportAuthority
 ///   --security-master-ingest ./securities.csv
 ///   --security-master-ingest ./securities.json
 ///   --security-master-ingest --provider polygon [--exchange XNAS] [--type CS]
+///   --security-master-ingest --provider nasdaq-trader [--scope preferred|equity] [--dry-run]
 ///   --security-master-ingest --provider edgar [--scope all-filers] [--include-xbrl] [--include-filing-documents] [--cik CIK] [--max-filers N] [--dry-run]
 ///   --security-master-ingest --provider corporate-actions [--symbols AAPL,MSFT] [--minimum-sources N] [--dry-run]
 ///   --security-master-normalize-corporate-actions [--apply]
@@ -76,6 +78,8 @@ internal sealed class SecurityMasterCommands : ICliCommand
             return await ExecutePolygonIngestAsync(args, ct).ConfigureAwait(false);
         if (string.Equals(provider, "edgar", StringComparison.OrdinalIgnoreCase))
             return await ExecuteEdgarIngestAsync(args, ct).ConfigureAwait(false);
+        if (string.Equals(provider, "nasdaq-trader", StringComparison.OrdinalIgnoreCase))
+            return await ExecuteNasdaqTraderIngestAsync(args, ct).ConfigureAwait(false);
         if (string.Equals(provider, "corporate-actions", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(provider, "corporate-action", StringComparison.OrdinalIgnoreCase))
         {
@@ -278,6 +282,96 @@ internal sealed class SecurityMasterCommands : ICliCommand
 
         Console.WriteLine($"Fetched {requests.Count} tickers. Importing into Security Master...");
 
+        var (imported, skipped, failed, errors) = await CreateEachAsync(_securityMasterService, requests, ct).ConfigureAwait(false);
+
+        PrintSummary(imported, skipped, failed, 0, errors);
+        _log.Information("Polygon ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
+            imported, skipped, failed);
+
+        return failed == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
+    }
+
+    private async Task<CliResult> ExecuteNasdaqTraderIngestAsync(string[] args, CancellationToken ct)
+    {
+        if (_securityMasterService is null)
+        {
+            Console.Error.WriteLine("Security Master service is not available for provider ingest.");
+            return CliResult.Fail(ErrorCode.ConfigurationInvalid);
+        }
+
+        var scopeArg = CliArguments.GetValue(args, "--scope") ?? "preferred";
+        if (!TryParseNasdaqTraderScope(scopeArg, out var scope))
+        {
+            Console.Error.WriteLine($"Unknown --scope '{scopeArg}'. Use 'preferred' or 'equity'.");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+
+        var dryRun = args.Any(a => a.Equals("--dry-run", StringComparison.OrdinalIgnoreCase));
+        _log.Information("Starting Nasdaq Trader symbol-directory ingest (scope={Scope}, dryRun={DryRun})", scope, dryRun);
+        Console.WriteLine($"Fetching Nasdaq Trader symbol directories (scope={scope}, dryRun={dryRun})...");
+
+        using var ingestProvider = new NasdaqTraderSecurityMasterIngestProvider(
+            NullLogger<NasdaqTraderSecurityMasterIngestProvider>.Instance);
+        var batch = await ingestProvider.FetchAllAsync(scope, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        Console.WriteLine($"  Directory rows     : {batch.DirectoryRows}");
+        Console.WriteLine($"  Test issues        : {batch.TestIssuesSkipped}");
+        Console.WriteLine($"  Outside scope      : {batch.OutOfScopeSkipped}");
+        Console.WriteLine($"  Malformed lines    : {batch.MalformedLines}");
+        Console.WriteLine($"  Create requests    : {batch.Requests.Count}");
+
+        if (dryRun)
+        {
+            foreach (var request in batch.Requests.Take(25))
+                Console.WriteLine($"    {request.Identifiers[0].Value,-10} {request.CommonTerms.GetProperty("displayName").GetString()}");
+            if (batch.Requests.Count > 25)
+                Console.WriteLine($"    ... and {batch.Requests.Count - 25} more");
+            return CliResult.Ok();
+        }
+
+        if (batch.Requests.Count == 0)
+        {
+            Console.WriteLine("No directory rows matched the requested scope.");
+            return CliResult.Ok();
+        }
+
+        var (imported, skipped, failed, errors) = await CreateEachAsync(_securityMasterService, batch.Requests, ct).ConfigureAwait(false);
+
+        PrintSummary(imported, skipped, failed, 0, errors);
+        Monitoring.PrometheusMetrics.RecordReferenceImport(
+            NasdaqTraderSecurityMasterIngestProvider.SourceSystem, imported, skipped, failed, DateTimeOffset.UtcNow);
+        _log.Information("Nasdaq Trader ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
+            imported, skipped, failed);
+
+        return failed == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
+    }
+
+    internal static bool TryParseNasdaqTraderScope(string value, out NasdaqTraderIngestScope scope)
+    {
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "preferred":
+                scope = NasdaqTraderIngestScope.Preferred;
+                return true;
+            case "equity":
+                scope = NasdaqTraderIngestScope.Equity;
+                return true;
+            default:
+                scope = default;
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Creates each request in turn. A security that is already mastered counts as skipped; any
+    /// other failure is recorded and the ingest continues. Cancellation ends the ingest.
+    /// </summary>
+    private static async Task<(int Imported, int Skipped, int Failed, List<string> Errors)> CreateEachAsync(
+        ISecurityMasterService securityMasterService,
+        IReadOnlyList<CreateSecurityRequest> requests,
+        CancellationToken ct)
+    {
         int imported = 0, skipped = 0, failed = 0;
         var errors = new List<string>();
 
@@ -287,7 +381,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
             var request = requests[i];
             try
             {
-                await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
+                await securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
                 imported++;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -310,11 +404,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
                 Console.WriteLine($"  Progress: {i + 1}/{requests.Count} ({imported} imported, {failed} failed, {skipped} skipped)");
         }
 
-        PrintSummary(imported, skipped, failed, 0, errors);
-        _log.Information("Polygon ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
-            imported, skipped, failed);
-
-        return failed == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
+        return (imported, skipped, failed, errors);
     }
 
     private async Task<CliResult> ExecuteFileIngestAsync(string[] args, CancellationToken ct)
@@ -324,6 +414,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
         {
             Console.Error.WriteLine("Usage: --security-master-ingest <file.csv|file.json>");
             Console.Error.WriteLine("       --security-master-ingest --provider polygon [--exchange XNAS] [--type CS]");
+            Console.Error.WriteLine("       --security-master-ingest --provider nasdaq-trader [--scope preferred|equity] [--dry-run]");
             Console.Error.WriteLine("       --security-master-ingest --provider edgar [--scope all-filers] [--include-xbrl] [--include-filing-documents] [--cik CIK] [--max-filers N] [--dry-run]");
             Console.Error.WriteLine("       --security-master-ingest --provider corporate-actions [--symbols AAPL,MSFT] [--minimum-sources N] [--dry-run]");
             return CliResult.Fail(ErrorCode.RequiredFieldMissing);

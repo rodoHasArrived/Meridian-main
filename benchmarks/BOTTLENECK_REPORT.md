@@ -749,9 +749,57 @@ Peak working set was unchanged (~345 MB, mostly fixture generation).
 
 ### Remaining replay bottlenecks (not changed)
 
-- Sorting still reads every file under the data root before the first yield, including dates
-  outside the backtest window; `BacktestEngine` filters dates after replay.
+- ~~Sorting spooled, merged and read back every event under the data root, including dates outside
+  the backtest window~~ — the replayer now takes the window; see the next section. Every file is
+  still read and validated.
 - Each event is still serialized once into its run and deserialized at source and on read-back.
   Spooling the validated source line instead would remove one round trip but changes which JSON
   is replayed, so it needs its own equivalence decision.
 - Each 128-record page reopens the final run and allocates fresh stream buffers.
+
+---
+
+## Backtest Date Window in Historical Replay (`JsonlReplayer`, 2026-12-07)
+
+**Scope:** `BacktestEngine.BuildSymbolStreamsAsync` replayed every captured event under each
+source root through the full external sort (spool, merge, page read-back) and only then dropped
+events outside `BacktestRequest.From`–`To`. A short backtest over a long history paid for the whole
+history twice over.
+
+**Fix:** `JsonlReplayer(path, symbolOrder, fromUtcDate, toUtcDate)` keeps only records whose UTC
+timestamp date is in the window, after the record has been parsed and validated and after the
+symbol filter, and before it is spooled. The engine's default source passes the request window;
+its own date filter (same `DateOnly.FromDateTime(evt.Timestamp.UtcDateTime)` rule) stays for
+injected sources. Sort keys are source positions, so the order of the kept events is unchanged.
+
+**Not changed:** every source file is still opened, parsed and validated, so a malformed record
+outside the window still fails the backtest, and the input evidence still sees the same filtered
+stream. Skipping whole files by the date in their name would remove the remaining cost, but it
+narrows what is validated and relies on file naming, so it needs its own decision.
+
+**Equivalence:** `JsonlReplayerWindowTests` (windowed replay equals unwindowed replay filtered by
+UTC date across offsets that move the local date, 2–16-way merges, one-day and inverted windows;
+an out-of-window malformed record still fails) and
+`BacktestEngineIntegrationTests.BuildSymbolStreamsAsync_DefaultWindowedSource_ReplaysSameEventsAsUnwindowedReplay`
+(per-symbol and flat roots, history wider than the request on both sides, merged event JSON
+compared exactly).
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*JsonlReplayerWindow*" --job short --memory --inProcess
+```
+
+`JsonlReplayerWindowBenchmarks`: seed-42 trades, 20 symbols × 20 UTC days × 500 per day (200,000
+events, one file per symbol and day), window ending on the last day. `FullReplayThenFilter` is the
+previous engine path, measured in the same run. 4-vCPU Xeon 2.30 GHz container, .NET 10.0.100,
+Release, in-process toolchain, `--job short` (3 iterations), warm page cache.
+
+| Window | Before (full replay, then filter) | After (windowed replay) | Change |
+|---|---|---|---|
+| 1 of 20 days | 2,125 ms, 1,881 MB | 660 ms, 540 MB | −69% time, −71% alloc |
+| 5 of 20 days | 2,152 ms, 1,881 MB | 921 ms, 782 MB | −57% time, −58% alloc |
+| 20 of 20 days | 2,070 ms, 1,881 MB | 2,004 ms, 1,881 MB | no change (within noise) |
+
+Short-job numbers on a shared VM: the baseline rows have ±10% standard deviation; compare ratios.
+What remains at a one-day window (~0.66 s, 540 MB here) is reading and validating the other 19
+days, which scales with total history rather than with the window.
+

@@ -1,11 +1,11 @@
 {
-  "total_files": 1095,
+  "total_files": 1096,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 297,
+  "todo_count": 296,
   "health_score": 82,
-  "signal_digest": "sha256:33444a460554bfa0f0cf8faa7ab2c6f30a3c28152d6b4f2fc5736a2865ef12fe",
+  "signal_digest": "sha256:80d63a337aa0385e9e7dd9c872104763f5275be30c0ffe5b31f1451adaa18a5f",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3833,13 +3833,6 @@
       "stale": false
     },
     {
-      "path": "docs/plans/report-writer-auto-preview-blueprint.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/brainstorms/data-provider-accounting-brainstorm-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3976,13 +3969,6 @@
       "path": "docs/product/plans/next-work-determination-2026-09-27.md",
       "has_heading": true,
       "todo_count": 2,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/next-work-determination-2026-10-25.md",
-      "has_heading": true,
-      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4338,6 +4324,13 @@
     },
     {
       "path": "docs/reference/lifecycle-control-plane.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/nasdaq-trader-symbol-directory.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
