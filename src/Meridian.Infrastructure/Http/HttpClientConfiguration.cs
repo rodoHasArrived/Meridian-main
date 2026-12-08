@@ -46,6 +46,7 @@ public static class HttpClientNames
     public const string OpenFigi = "openfigi";
     public const string EdgarSymbolSearch = "edgar-symbol-search";
     public const string EdgarSecurityMaster = "edgar-security-master";
+    public const string NasdaqTraderSymbolDirectory = "nasdaq-trader-symbol-directory";
 
     // Options chain providers
     public const string AlpacaOptions = "alpaca-options";
