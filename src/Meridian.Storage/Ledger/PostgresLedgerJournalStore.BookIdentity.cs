@@ -1,3 +1,4 @@
+using System.Data;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Npgsql;
@@ -6,6 +7,134 @@ namespace Meridian.Storage.Ledger;
 
 public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHistory
 {
+    public async Task<LedgerBookRecord> SaveLedgerBookAsync(LedgerBookRecord book, CancellationToken ct = default)
+    {
+        RequireWriteTenant();
+        ArgumentNullException.ThrowIfNull(book);
+
+        if (book.LedgerBookId == Guid.Empty)
+        {
+            throw new ArgumentException("Ledger book id is required.", nameof(book));
+        }
+
+        LedgerBookIdentityRules.EnsureComplete(book);
+
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
+        await CashDividendEntitlementLock.AcquireAsync(connection, transaction, book.LedgerBookId, false, ct).ConfigureAwait(false);
+        await EnsureFundWriteAuthorityAsync(connection, transaction, book.FundProfileId, ct).ConfigureAwait(false);
+        await EnsureTenantRowAsync(connection, transaction, "ledger_books", "ledger_book_id", book.LedgerBookId, true, ct).ConfigureAwait(false);
+
+        // A book's basis, currency and reporting scope are frozen once it holds a journal; its policy
+        // may be revised, and every identity change is retained (append-only) before it is applied.
+        var retainedBook = await LoadLedgerBookForUpdateAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false);
+        var retainedJournalCount = retainedBook is null
+            ? 0L
+            : await CountLedgerBookJournalsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false);
+        var identityChange = LedgerBookIdentityRules.Classify(retainedBook, book, retainedJournalCount);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            $"""
+            insert into {Qualified("ledger_books")} (
+                ledger_book_id,
+                fund_profile_id,
+                fund_structure_node_id,
+                fund_structure_node_kind,
+                display_name,
+                base_currency,
+                accounting_basis,
+                accounting_policy_id,
+                accounting_policy_version,
+                description,
+                created_at,
+                updated_at,
+                tenant_id)
+            values (
+                @ledger_book_id,
+                @fund_profile_id,
+                @fund_structure_node_id,
+                @fund_structure_node_kind,
+                @display_name,
+                @base_currency,
+                @accounting_basis,
+                @accounting_policy_id,
+                @accounting_policy_version,
+                @description,
+                @created_at,
+                @updated_at,
+                -- SEC-005 slice 4c-ii: stamp the owning tenant from the authoritative fund_profile_tenancy
+                -- registry (joined on the normalized fund key) so new books carry their partition tenant.
+                -- An unbound fund resolves null and stays fail-open until it is claimed. tenant_id is left
+                -- out of the on-conflict update below, so an already-stamped book keeps its first owner.
+                (select t.tenant_id
+                 from {Qualified("fund_profile_tenancy")} t
+                 where t.fund_profile_id = lower(trim(@fund_profile_id))))
+            on conflict (ledger_book_id) do update
+            set fund_profile_id = excluded.fund_profile_id,
+                fund_structure_node_id = excluded.fund_structure_node_id,
+                fund_structure_node_kind = excluded.fund_structure_node_kind,
+                display_name = excluded.display_name,
+                base_currency = excluded.base_currency,
+                accounting_basis = excluded.accounting_basis,
+                accounting_policy_id = excluded.accounting_policy_id,
+                accounting_policy_version = excluded.accounting_policy_version,
+                description = excluded.description,
+                updated_at = excluded.updated_at,
+                -- SEC-005 slice 4c-ii: preserve an already-stamped owner (first-owner-wins) but FILL a null
+                -- tenant from the re-resolved registry value, so a book first saved while its fund was
+                -- unbound is stamped on the next save after the fund is claimed (excluded.tenant_id is the
+                -- VALUES subquery above), rather than staying fail-open until a backfill.
+                tenant_id = coalesce(ledger_books.tenant_id, excluded.tenant_id)
+            where not @require_tenant or lower(trim(ledger_books.tenant_id)) = lower(@mutation_tenant)
+            returning ledger_book_id,
+                      fund_profile_id,
+                      fund_structure_node_id,
+                      fund_structure_node_kind,
+                      display_name,
+                      base_currency,
+                      accounting_basis,
+                      accounting_policy_id,
+                      accounting_policy_version,
+                      description,
+                      created_at,
+                      updated_at;
+            """;
+        command.Parameters.AddWithValue("ledger_book_id", book.LedgerBookId);
+        command.Parameters.AddWithValue("fund_profile_id", book.FundProfileId);
+        command.Parameters.AddWithValue("fund_structure_node_id", book.FundStructureNodeId);
+        command.Parameters.AddWithValue("fund_structure_node_kind", book.FundStructureNodeKind.ToString());
+        command.Parameters.AddWithValue("display_name", book.DisplayName);
+        command.Parameters.AddWithValue("base_currency", book.BaseCurrency);
+        command.Parameters.AddWithValue("accounting_basis", book.AccountingBasis.ToString());
+        command.Parameters.AddWithValue("accounting_policy_id", book.AccountingPolicyId);
+        command.Parameters.AddWithValue("accounting_policy_version", book.AccountingPolicyVersion);
+        command.Parameters.AddWithValue("description", (object?)book.Description ?? DBNull.Value);
+        command.Parameters.AddWithValue("created_at", book.CreatedAt.UtcDateTime);
+        command.Parameters.AddWithValue("updated_at", book.UpdatedAt.UtcDateTime);
+        command.Parameters.AddWithValue("require_tenant", _tenantScope.IsFailClosed);
+        command.Parameters.AddWithValue("mutation_tenant", ResolveCallerTenant()?.Trim() ?? string.Empty);
+
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            if (_tenantScope.IsFailClosed)
+                throw new UnauthorizedAccessException("The retained ledger book does not belong to this tenant.");
+            throw new InvalidOperationException($"Ledger book '{book.LedgerBookId}' was not saved.");
+        }
+
+        var saved = ReadLedgerBook(reader);
+        await reader.DisposeAsync().ConfigureAwait(false);
+        if (identityChange is { } change)
+        {
+            await AppendLedgerBookIdentityRevisionAsync(connection, transaction, saved, retainedBook, change,
+                retainedJournalCount, ct).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return saved;
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<LedgerBookIdentityRevisionRecord>> ListLedgerBookIdentityRevisionsAsync(
         Guid ledgerBookId,
