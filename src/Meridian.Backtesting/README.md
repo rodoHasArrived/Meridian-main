@@ -102,7 +102,9 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   stop-market and stop-limit orders are supported; each run declares its bar-level
   `LimitFillConventions` / `StopFillConventions` values, which include LEAN's `EquityFillModel`
   limit and stop rules ported in `LeanEquityLimitFillRule.cs` and `LeanEquityStopFillRule.cs`
-  (Apache-2.0, modified).
+  (Apache-2.0, modified). `BarLiquidityConventions` names how much of a market order a bar absorbs
+  (native participation cap, NautilusTrader's last-print rule) so volume effects are declared and
+  attributed rather than unexplained.
   Results are simulation observations and never post to the ledger. See
   `docs/integrations/external-engine-interop.md`.
 
@@ -635,7 +637,9 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   level, reducing fillable depth without retaining per-order book state across large replay windows.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. A value of `0` preserves the historical full-fill behavior; positive values
-  leave oversized market-impact orders working across bars when partial fills are allowed.
+  leave oversized market-impact orders working across bars when partial fills are allowed. The cap
+  is applied to each order separately, not to all orders on a bar together, and a capped market
+  (day) order's remainder expires at the session end (see the interop assessment §5c).
 - The bar-based fill models honour time-in-force the same way the order-book model does. An
   `ImmediateOrCancel` or `FillOrKill` order is resolved on the first bar it is executable: IOC keeps
   what filled and cancels the remainder, FOK fills completely or is cancelled with no fill, and

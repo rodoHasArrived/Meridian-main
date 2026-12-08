@@ -196,6 +196,16 @@ public sealed record EngineScenario(
     private bool OnPriceGrid(decimal price)
         => decimal.Round(price, Instrument.PricePrecision, MidpointRounding.ToEven) == price;
 
+    /// <summary>
+    /// True when some order is larger than a quarter of the volume of a bar it could fill on (its
+    /// submission bar or any later one). Below that size every characterised liquidity convention
+    /// fills the order in full at its rule's price; above it, the bar's volume can change fills, so
+    /// runs must declare a <see cref="EngineAssumptionKeys.BarLiquidityConvention"/>.
+    /// </summary>
+    public bool HasOrdersAboveQuarterBarVolume => Orders.Any(order =>
+        order.BarIndex >= 0 && order.BarIndex < Bars.Count
+        && Bars.Skip(order.BarIndex).Any(bar => order.Quantity > BarLiquidityConventions.QuarterPrintSizes(Math.Max(bar.Volume, 0)).Quarter));
+
     /// <summary>True when any scheduled order is a (plain) limit order.</summary>
     public bool HasLimitOrders => Orders.Any(order => order.Type == ScenarioOrderType.Limit);
 

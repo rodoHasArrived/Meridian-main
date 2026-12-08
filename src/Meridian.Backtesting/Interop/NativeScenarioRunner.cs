@@ -15,12 +15,14 @@ namespace Meridian.Backtesting.Interop;
 /// JSONL to a private temporary data root, replayed with zero slippage, a per-share commission
 /// with no minimum, no financing, and the default next-bar fill timing. Limit orders are placed as
 /// good-til-cancelled with the requested <see cref="FillConservatism"/>, and the run declares the
-/// matching <see cref="LimitFillConventions"/> value. The temporary root is deleted afterwards;
+/// matching <see cref="LimitFillConventions"/> value. An optional participation cap is passed as
+/// <c>BacktestRequest.MaxParticipationRate</c> and declared as
+/// <see cref="BarLiquidityConventions.NextBarParticipationCapRemainderExpires"/>. The temporary root is deleted afterwards;
 /// nothing touches the operator's data root, ledger or Security Master.
 /// </summary>
 public static class NativeScenarioRunner
 {
-    public const string AdapterVersion = "1.2.0";
+    public const string AdapterVersion = "1.3.0";
     private const string Source = "engine-scenario";
 
     /// <summary>The limit convention the native bar fill model implements for a conservatism setting.</summary>
@@ -50,7 +52,15 @@ public static class NativeScenarioRunner
     public static Task<EngineRunResult> RunAsync(EngineScenario scenario, CancellationToken ct = default)
         => RunAsync(scenario, FillConservatism.Conservative, ct);
 
-    public static async Task<EngineRunResult> RunAsync(EngineScenario scenario, FillConservatism conservatism, CancellationToken ct = default)
+    public static Task<EngineRunResult> RunAsync(EngineScenario scenario, FillConservatism conservatism, CancellationToken ct = default)
+        => RunAsync(scenario, conservatism, maxParticipationRate: 0m, ct);
+
+    /// <param name="maxParticipationRate">
+    /// Largest fraction of a bar's volume one order may fill, in [0, 1]; 0 (the default) leaves fills
+    /// uncapped. A cap is supported for market-order scenarios only.
+    /// </param>
+    public static async Task<EngineRunResult> RunAsync(EngineScenario scenario, FillConservatism conservatism, decimal maxParticipationRate,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         var identity = new EngineIdentity(ExternalComponentCatalog.MeridianNative.Id,
@@ -64,6 +74,20 @@ public static class NativeScenarioRunner
             unsupported.Add("This adapter submits whole-share orders only.");
         if (!string.Equals(scenario.Instrument.Currency, "USD", StringComparison.OrdinalIgnoreCase))
             unsupported.Add("The native engine's legacy single account is USD-denominated.");
+        if (maxParticipationRate is < 0m or > 1m)
+            unsupported.Add($"Participation rate {CanonicalDecimal.Format(maxParticipationRate)} is outside [0, 1].");
+        else if (maxParticipationRate > 0m && scenario.Orders.Any(o => o.Type != ScenarioOrderType.Market))
+            unsupported.Add("A participation cap is supported for market-order scenarios only; capped limit and stop fills are not characterised.");
+        if (unsupported.Count == 0 && maxParticipationRate > 0m)
+        {
+            // A capped buy can fill in part, so a later full-size sell could exceed the holding. The
+            // independent projection finds that before the engine runs; a cash account never sells short.
+            var projection = ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.NextBarOpenCloseMidpoint,
+                barLiquidityConvention: BarLiquidityConventions.NextBarParticipationCapRemainderExpires, participationRate: maxParticipationRate);
+            if (projection.Status != EngineRunStatus.Completed)
+                unsupported.AddRange(projection.Unsupported);
+        }
+
         if (unsupported.Count > 0)
             return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported: unsupported);
 
@@ -88,7 +112,8 @@ public static class NativeScenarioRunner
                 CommissionMinimum: 0m,
                 AdjustForCorporateActions: false,
                 FillTiming: FillTiming.NextBar,
-                FillConservatism: conservatism)
+                FillConservatism: conservatism,
+                MaxParticipationRate: maxParticipationRate)
             {
                 ApplyStoredCorporateActions = false
             };
@@ -128,9 +153,22 @@ public static class NativeScenarioRunner
                 warnings.Add($"Order at bar {order.BarIndex} is on the last bar; next-bar timing leaves it unfilled.");
             foreach (var (orderId, submitted) in strategy.SubmittedByOrder)
             {
-                if (submitted.Order.Type == ScenarioOrderType.Market || submitted.BarIndex == scenario.Bars.Count - 1)
+                if (submitted.BarIndex == scenario.Bars.Count - 1)
                     continue;
                 var filled = result.Fills.Where(f => f.OrderId == orderId).Sum(f => Math.Abs(f.FilledQuantity));
+                if (submitted.Order.Type == ScenarioOrderType.Market)
+                {
+                    // Uncapped market orders always fill on the next bar; a shortfall means the cap held it back.
+                    if (filled < submitted.Order.Quantity)
+                    {
+                        warnings.Add($"Market {submitted.Order.Side.ToString().ToLowerInvariant()} at bar {submitted.BarIndex} filled "
+                            + $"{CanonicalDecimal.Format(filled)} of {CanonicalDecimal.Format(submitted.Order.Quantity)} under the "
+                            + $"{CanonicalDecimal.Format(maxParticipationRate)} participation cap; the day order's remainder expired.");
+                    }
+
+                    continue;
+                }
+
                 if (filled < submitted.Order.Quantity)
                 {
                     var prices = string.Join(", ", new[]
@@ -170,6 +208,17 @@ public static class NativeScenarioRunner
             {
                 assumptions["meridian.fillConservatism"] = conservatism.ToString();
                 assumptions["meridian.stopTimeInForce"] = nameof(TimeInForce.GoodTilCancelled);
+            }
+
+            if (maxParticipationRate > 0m)
+            {
+                assumptions[EngineAssumptionKeys.BarLiquidityConvention] = BarLiquidityConventions.NextBarParticipationCapRemainderExpires;
+                assumptions[EngineAssumptionKeys.ParticipationRate] = CanonicalDecimal.Format(maxParticipationRate);
+                assumptions["meridian.marketTimeInForce"] = nameof(TimeInForce.Day);
+            }
+            else if (scenario.HasOrdersAboveQuarterBarVolume)
+            {
+                assumptions[EngineAssumptionKeys.BarLiquidityConvention] = BarLiquidityConventions.Unlimited;
             }
 
             return new EngineRunResult(

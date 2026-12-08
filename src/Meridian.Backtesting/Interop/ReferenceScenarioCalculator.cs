@@ -9,7 +9,7 @@ namespace Meridian.Backtesting.Interop;
 public static class ReferenceScenarioCalculator
 {
     public const string ComponentId = "meridian.reference-calculation";
-    public const string Version = "1.2.0";
+    public const string Version = "1.3.0";
 
     /// <param name="scenario">The scenario to evaluate.</param>
     /// <param name="fillConvention">Market-order convention, one of <see cref="BarFillConventions"/>.</param>
@@ -19,8 +19,14 @@ public static class ReferenceScenarioCalculator
     /// </param>
     /// <param name="stopMarketFillConvention">One of <see cref="StopFillConventions.StopMarket"/>; required with stop-market orders.</param>
     /// <param name="stopLimitFillConvention">One of <see cref="StopFillConventions.StopLimit"/>; required with stop-limit orders.</param>
+    /// <param name="barLiquidityConvention">
+    /// One of <see cref="BarLiquidityConventions"/>, or null for <see cref="BarLiquidityConventions.Unlimited"/>
+    /// without declaring it. A named convention is declared in the result's assumptions.
+    /// </param>
+    /// <param name="participationRate">The cap for <see cref="BarLiquidityConventions.NextBarParticipationCapRemainderExpires"/>; required with it, refused otherwise.</param>
     public static EngineRunResult Calculate(EngineScenario scenario, string fillConvention, string? limitFillConvention = null,
-        string? stopMarketFillConvention = null, string? stopLimitFillConvention = null)
+        string? stopMarketFillConvention = null, string? stopLimitFillConvention = null,
+        string? barLiquidityConvention = null, decimal? participationRate = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         var identity = new EngineIdentity(ComponentId, Version, null);
@@ -47,6 +53,14 @@ public static class ReferenceScenarioCalculator
                 [$"The scenario has stop-limit orders; name a stop-limit convention ({string.Join(", ", StopFillConventions.StopLimit)})."]);
         }
 
+        var liquidityProblem = CheckLiquidity(scenario, fillConvention, barLiquidityConvention, participationRate);
+        if (liquidityProblem is not null)
+            return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported: [liquidityProblem]);
+        var liquidity = barLiquidityConvention ?? BarLiquidityConventions.Unlimited;
+        var lastPrintSizes = liquidity == BarLiquidityConventions.LastPrintSizeThenOneTickThrough
+            ? BarLiquidityConventions.LastPrintSizes(scenario.Bars)
+            : null;
+
         var conventions = new Conventions(fillConvention, limitFillConvention, stopMarketFillConvention, stopLimitFillConvention);
 
         var currency = scenario.Instrument.Currency.ToUpperInvariant();
@@ -56,6 +70,12 @@ public static class ReferenceScenarioCalculator
 
         foreach (var order in scenario.Orders.OrderBy(o => o.BarIndex))
         {
+            if (order.Type == ScenarioOrderType.Market && liquidity != BarLiquidityConventions.Unlimited)
+            {
+                AddLiquidityLimitedMarketFills(scenario, order, liquidity, participationRate, lastPrintSizes, currency, fills, warnings);
+                continue;
+            }
+
             if (!TryResolve(scenario, order, conventions, out var fillBarIndex, out var price, out var unfilled))
             {
                 warnings.Add(unfilled);
@@ -72,7 +92,7 @@ public static class ReferenceScenarioCalculator
         // calculation reads as the account would have moved.
         var cash = scenario.StartingCash;
         var position = 0m;
-        foreach (var fill in fills.OrderBy(f => f.EventTimeUtc).ThenBy(f => f.SubmittedBarIndex))
+        foreach (var fill in fills.OrderBy(f => f.EventTimeUtc).ThenBy(f => f.SubmittedBarIndex).ThenBy(f => f.Side))
         {
             var notional = fill.Quantity * fill.Price * multiplier;
             if (fill.Side == ScenarioOrderSide.Buy)
@@ -84,6 +104,15 @@ public static class ReferenceScenarioCalculator
             {
                 cash += notional - fill.Fee;
                 position -= fill.Quantity;
+            }
+
+            // Scenario validation keeps full-size schedules long-only; a liquidity cap that fills a buy
+            // only in part could still leave a later sell larger than the holding. Refuse rather than
+            // model a short sale in a cash account.
+            if (position < 0)
+            {
+                return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported:
+                    [$"Under {liquidity} the sell submitted at bar {fill.SubmittedBarIndex} exceeds the shares held; scenarios model a cash account and never sell short."]);
             }
         }
 
@@ -105,6 +134,10 @@ public static class ReferenceScenarioCalculator
             assumptions[EngineAssumptionKeys.StopMarketFillConvention] = stopMarketFillConvention!;
         if (scenario.HasStopLimitOrders)
             assumptions[EngineAssumptionKeys.StopLimitFillConvention] = stopLimitFillConvention!;
+        if (barLiquidityConvention is not null)
+            assumptions[EngineAssumptionKeys.BarLiquidityConvention] = barLiquidityConvention;
+        if (participationRate is { } rate)
+            assumptions[EngineAssumptionKeys.ParticipationRate] = CanonicalDecimal.Format(rate);
 
         return new EngineRunResult(
             identity,
@@ -116,6 +149,95 @@ public static class ReferenceScenarioCalculator
             warnings,
             [],
             []);
+    }
+
+    private static string? CheckLiquidity(EngineScenario scenario, string fillConvention, string? liquidity, decimal? participationRate)
+    {
+        if (liquidity is null)
+            return participationRate is null ? null : "A participation rate needs the participation-cap liquidity convention.";
+        if (!BarLiquidityConventions.IsKnown(liquidity))
+            return $"Unknown bar liquidity convention '{liquidity}' ({string.Join(", ", BarLiquidityConventions.All)}).";
+        if (liquidity == BarLiquidityConventions.NextBarParticipationCapRemainderExpires)
+        {
+            if (participationRate is not (> 0m and <= 1m))
+                return "The participation-cap convention needs a participation rate in (0, 1].";
+            if (fillConvention != BarFillConventions.NextBarOpenCloseMidpoint)
+                return $"The participation-cap convention is characterised only with {BarFillConventions.NextBarOpenCloseMidpoint} fills.";
+            if (scenario.Orders.Any(o => o.Type != ScenarioOrderType.Market))
+                return "The participation-cap convention is characterised for market orders only; limit and stop orders are not evaluated under a cap.";
+            return null;
+        }
+
+        if (participationRate is not null)
+            return $"A participation rate applies only to {BarLiquidityConventions.NextBarParticipationCapRemainderExpires}.";
+        if (liquidity == BarLiquidityConventions.LastPrintSizeThenOneTickThrough)
+        {
+            if (fillConvention != BarFillConventions.SubmissionBarClose)
+                return $"The last-print-size convention is characterised only with {BarFillConventions.SubmissionBarClose} fills.";
+            var oversized = scenario.Orders.FirstOrDefault(o => o.Type != ScenarioOrderType.Market
+                && scenario.Bars.Skip(o.BarIndex).Any(b => o.Quantity > BarLiquidityConventions.QuarterPrintSizes(b.Volume).Quarter));
+            if (oversized is not null)
+            {
+                return $"The {oversized.Type} order at bar {oversized.BarIndex} is larger than a quarter of a bar's volume; "
+                    + "NautilusTrader's split fills for such orders are not characterised.";
+            }
+        }
+
+        return null;
+    }
+
+    private static void AddLiquidityLimitedMarketFills(EngineScenario scenario, ScheduledOrder order, string liquidity, decimal? participationRate,
+        IReadOnlyList<long>? lastPrintSizes, string currency, List<NormalizedFill> fills, List<string> warnings)
+    {
+        var bars = scenario.Bars;
+        var side = order.Side.ToString().ToLowerInvariant();
+        if (liquidity == BarLiquidityConventions.LastPrintSizeThenOneTickThrough)
+        {
+            var bar = bars[order.BarIndex];
+            var atClose = Math.Min(order.Quantity, lastPrintSizes![order.BarIndex]);
+            AddFill(atClose, bar.Close, "print");
+            var remainder = order.Quantity - atClose;
+            if (remainder > 0)
+            {
+                var tick = 1m / Pow10(scenario.Instrument.PricePrecision);
+                AddFill(remainder, order.Side == ScenarioOrderSide.Buy ? bar.Close + tick : bar.Close - tick, "through");
+            }
+
+            void AddFill(decimal quantity, decimal price, string part)
+                => fills.Add(new NormalizedFill(order.BarIndex, order.Side, quantity, price, quantity * scenario.PerUnitCommission, currency,
+                    bar.CloseTimeUtc, $"reference-{order.BarIndex}-{order.Side}-Market-{order.BarIndex}-{part}"));
+            return;
+        }
+
+        if (order.BarIndex + 1 >= bars.Count)
+        {
+            warnings.Add($"Order at bar {order.BarIndex} has no next bar and does not fill.");
+            return;
+        }
+
+        var fillBar = bars[order.BarIndex + 1];
+        var cap = BarLiquidityConventions.ParticipationCap(fillBar.Volume, participationRate!.Value);
+        var filled = Math.Min(order.Quantity, cap);
+        if (filled > 0)
+        {
+            fills.Add(new NormalizedFill(order.BarIndex, order.Side, filled, (fillBar.Open + fillBar.Close) / 2m,
+                filled * scenario.PerUnitCommission, currency, fillBar.CloseTimeUtc,
+                $"reference-{order.BarIndex}-{order.Side}-Market-{order.BarIndex + 1}"));
+        }
+
+        if (filled < order.Quantity)
+        {
+            warnings.Add($"Market {side} at bar {order.BarIndex} filled {CanonicalDecimal.Format(filled)} of {CanonicalDecimal.Format(order.Quantity)}: "
+                + $"the cap allows {cap} of bar {order.BarIndex + 1}'s {fillBar.Volume} volume and the remainder expires at that session's end.");
+        }
+    }
+
+    private static decimal Pow10(int exponent)
+    {
+        var value = 1m;
+        for (var i = 0; i < exponent; i++)
+            value *= 10m;
+        return value;
     }
 
     private sealed record Conventions(string Fill, string? Limit, string? StopMarket, string? StopLimit);
