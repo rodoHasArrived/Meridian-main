@@ -26,6 +26,11 @@ namespace Meridian.ProviderSdk.Declarative;
 /// <param name="PriceBasis">Declared price basis.</param>
 /// <param name="Currency">Declared ISO 4217 currency.</param>
 /// <param name="FirstRetainedUtc">When this revision was first retained. Not part of the revision content.</param>
+/// <param name="InstanceSettings">
+/// Canonical, credential-free instrument-identity and entitlement settings
+/// (<see cref="DeclarativeConnectorEvidence.ComputeInstanceSettings"/>), or null when the instance
+/// uses the defaults. Part of the revision content.
+/// </param>
 public sealed record DeclarativeConnectorRevisionRecord(
     string InstanceRevision,
     string InstanceId,
@@ -40,7 +45,8 @@ public sealed record DeclarativeConnectorRevisionRecord(
     bool AllowPrivateNetwork,
     HistoricalPriceBasis PriceBasis,
     string Currency,
-    DateTimeOffset FirstRetainedUtc);
+    DateTimeOffset FirstRetainedUtc,
+    string? InstanceSettings = null);
 
 /// <summary>A sample of one rejected row kept on a receipt.</summary>
 public sealed record DeclarativeRejectionSample(int RowIndex, DateOnly? SessionDate, string Code, string Detail);
@@ -62,7 +68,10 @@ public sealed record DeclarativeRejectionSample(int RowIndex, DateOnly? SessionD
 /// <param name="ProviderSymbol">Symbol as presented to the provider.</param>
 /// <param name="From">Requested first session, when bounded.</param>
 /// <param name="To">Requested last session, when bounded.</param>
-/// <param name="Outcome"><c>complete</c>, <c>partial</c>, <c>empty</c> or <c>rejected</c>.</param>
+/// <param name="Outcome">
+/// <c>complete</c>, <c>partial</c> (some rows refused or some sessions unresolved), <c>empty</c>,
+/// <c>rejected</c> or <c>unresolved</c> (no provider identifier for any requested session).
+/// </param>
 /// <param name="Pages">Response pages requested.</param>
 /// <param name="RowsReceived">Rows the provider returned across pages.</param>
 /// <param name="RowsAdmitted">Bars admitted.</param>
@@ -189,10 +198,35 @@ public static class DeclarativeConnectorEvidence
         string environment,
         string? secretReference,
         int priority,
-        bool allowPrivateNetwork)
-        => "sha256:" + Sha256Digest.ComputeUtf8(string.Join('\n',
+        bool allowPrivateNetwork,
+        string? instanceSettings = null)
+    {
+        var content = string.Join('\n',
             definitionRevision, instanceId, baseUrl, environment, secretReference ?? string.Empty,
-            priority.ToString(CultureInfo.InvariantCulture), allowPrivateNetwork ? "private" : "public"));
+            priority.ToString(CultureInfo.InvariantCulture), allowPrivateNetwork ? "private" : "public");
+        // Appended only when present, so instances using the defaults keep their earlier revisions.
+        if (instanceSettings is not null)
+            content += "\nsettings\n" + instanceSettings;
+        return "sha256:" + Sha256Digest.ComputeUtf8(content);
+    }
+
+    /// <summary>
+    /// Canonical text of an instance's instrument-identity and entitlement settings, or null when
+    /// both are the defaults (pass-through identity, undeclared entitlements).
+    /// </summary>
+    public static string? ComputeInstanceSettings(DeclarativeInstrumentMap? instrumentMap, IEnumerable<string>? permittedUses)
+    {
+        var uses = permittedUses?
+            .Select(static u => u.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var hasMap = instrumentMap is { IsDefault: false };
+        if (!hasMap && uses is null)
+            return null;
+        return "uses=" + (uses is null ? "*" : string.Join(',', uses)) + "\n" +
+               (instrumentMap ?? DeclarativeInstrumentMap.PassThrough).ToCanonicalText();
+    }
 
     /// <summary>
     /// Digest of bars in a canonical form that survives storage round trips: ordered by session,
@@ -249,7 +283,7 @@ public static class DeclarativeConnectorEvidence
             return false;
         var definition = "sha256:" + Sha256Digest.ComputeUtf8(record.Definition);
         var instance = ComputeInstanceRevision(record.DefinitionRevision, record.InstanceId, record.BaseUrl, record.Environment,
-            record.SecretReference, record.Priority, record.AllowPrivateNetwork);
+            record.SecretReference, record.Priority, record.AllowPrivateNetwork, record.InstanceSettings);
         return Sha256Digest.FixedEquals(Strip(definition), Strip(record.DefinitionRevision)) &&
                Sha256Digest.FixedEquals(Strip(instance), Strip(record.InstanceRevision));
     }

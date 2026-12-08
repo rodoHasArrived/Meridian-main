@@ -3,7 +3,7 @@
 **Status:** active assessment; the implemented slice is described in
 [declarative connectors](../development/declarative-connectors.md)
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-08
 **Baseline:** `origin/main` at `052b5b5e`
 
 This document records an evidence-based assessment of how Meridian integrates external financial
@@ -93,13 +93,14 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 18 | OAuth2 client-credentials authentication with refresh | Bearer/header only | 3.5 | P3 | Roadmap |
 | 19 | Out-of-process provider protocol (gRPC/stdio) using `Meridian.ProcessIsolation` | Untrusted or non-.NET providers | 3.8 | P3 | Roadmap |
 | 20 | Plugin manifest with SDK version negotiation and package integrity | Assembly plugins are unversioned | 3.5 | P3 | Roadmap |
-| 21 | Instrument-identity mapping via Security Master per instance | Provider-native identifiers | 4.0 | P2 | Roadmap |
+| 21 | Instrument-identity mapping via Security Master per instance | Provider-native identifiers | 4.0 | P2 | **Partly implemented** (batch 3: effective-dated windows per instance, explicit unresolved outcomes, Security Master `ProviderSymbol` conversion; automatic Security Master loading not wired) |
 | 22 | Upstream-lineage declaration to discount redistributed confirmations | False independent confirmation | 3.7 | P3 | Roadmap |
 | 23 | Cost model per request and pre-acquisition estimate | Unbounded spend | 3.6 | P3 | Roadmap |
-| 24 | Entitlement-by-use (research, redistribution, accounting) | Accessible ≠ licensed | 3.7 | P3 | Roadmap |
+| 24 | Entitlement-by-use (research, redistribution, accounting) | Accessible ≠ licensed | 3.7 | P3 | **Partly implemented** (batch 3: `PermittedUses` per instance enforced by source resolution; not yet by backfill) |
 | 25 | Retained-data-first resolution (serve from stored coverage before calling out) | Duplicate acquisition | 3.8 | P2 | Partly existing (backfill skip-existing) |
+| 35 | Financially gated, explainable source resolution (basis, currency, use, market, identity, pinning before priority) | Priority-only failover can substitute an incompatible source | 4.3 | P1 | **Implemented** (batch 3: `HistoricalSourceResolver`, `ResolvedHistoricalSourceReader`, preview API; backfill not yet routed through it) |
 | 26 | Adaptive routing from observed quality history | Static priorities | 3.3 | P4 | Roadmap |
-| 27 | Pinned-source reproducibility for research runs (instance + revision) | Source drift in backtests | 4.0 | P2 | **Partly implemented** (batch 2: `Verify(receipt, bars)`; research runs do not pin receipts yet) |
+| 27 | Pinned-source reproducibility for research runs (instance + revision) | Source drift in backtests | 4.0 | P2 | **Partly implemented** (batch 2: `Verify(receipt, bars)`; batch 3: `PinnedSources` in resolution; research runs do not pin receipts yet) |
 | 28 | Contract test kit published for SDK authors | Repeated harness code | 3.6 | P2 | Roadmap |
 | 29 | Synthetic mock provider server for local demos | Manual fixtures | 3.2 | P3 | Roadmap |
 | 30 | AI-assisted draft connector from OpenAPI/sample payloads (draft-only) | Mapping effort | 3.0 | P4 | Roadmap |
@@ -221,6 +222,60 @@ Still open after batch 2: binding instances to `ProviderConnectionService` (#12)
 screens over the new API (#14), Security Master mapping per instance (#21), pinning receipts into
 research runs (#27), receipt rotation, and convergence with the manifest runtime (#34).
 
+## 6b. Batch 3: canonical instrument identity and financially gated source resolution
+
+Batch 3 addresses passes H (resolution), I (canonical identity) and L (entitlement), which batches
+1 and 2 left as roadmap items #21, #24 and roadmap phase 6.
+
+Evidence that motivated it: `CompositeHistoricalDataProvider` orders by priority, health and
+rate-limit state and keeps bases apart for resume through `CoverageFeed`, but nothing evaluates a
+consumer's *required* basis, currency or licensed use before a source is tried; and declarative
+instances presented the requested symbol unchanged, so a ticker change (FB → META) could only be
+served by presenting one symbol for the whole range.
+
+- `Meridian.ProviderSdk.Declarative.DeclarativeInstrumentMap`: effective-dated canonical →
+  provider identifier windows per instance, ambiguity checks at discovery, request splitting
+  across identifier changes, explicit unresolved ranges, `passThrough`/`refuse` policy for unmapped
+  symbols, and conversion from Security Master `ProviderSymbol` identifiers
+  (`SecurityIdentifierDto`).
+- `DeclarativeHistoricalDataProvider`: one request per identifier part, rows confined to their
+  part, bars attributed to the canonical symbol, `unresolved-instrument` evidence, and a
+  `DeclarativeInstrumentUnresolvedException` (nothing sent) when no session is mapped.
+- Instance revisions fold in instrument mapping and permitted uses only when they differ from the
+  defaults, so every revision cited by existing receipts stays valid; revision records carry the
+  canonical `instanceSettings` and remain verifiable.
+- `Meridian.ProviderSdk.HistoricalSourceResolver`: requirement → eligibility (state, pinning,
+  entitlement by use, price basis, currency, market, instrument identity) → ranking, with a finding
+  per constraint. `Meridian.Infrastructure.Adapters.Core.ResolvedHistoricalSourceReader` serves a
+  requirement from native and declarative providers with failover inside the eligible set and a
+  second check on returned bars.
+- `GET /api/providers/declarative-connectors/resolve`: read-only explanation over configured
+  instances.
+
+Alternatives considered: adding basis/currency gating inside `CompositeHistoricalDataProvider`
+(changes every backfill path at once and the composite has no requirement to compare against; the
+resolver is introduced beside it first); inferring native adapters' basis from
+`Capabilities.AdjustedPrices` (a boolean cannot distinguish split-only from fully adjusted, so they
+are treated as undeclared); loading Security Master windows inside the provider (an asynchronous
+database dependency on the acquisition hot path; conversion is provided, wiring is deferred).
+
+Scenario coverage added: identifier change served as two requests with canonical attribution;
+row for the other identifier rejected; unknown mapping under `refuse` is an explicit `unresolved`
+receipt with no request sent; partially mapped request retains the uncovered range; ambiguous,
+reversed and unsafe windows rejected; revisions unchanged for defaults and changed for any mapping
+or entitlement change; adjusted-vs-raw and currency mismatches excluded before priority; external
+uses require declared entitlement; no eligible source is an explicit `unavailable`; pinned sources
+order resolution without overriding constraints; primary failure fails over only to an eligible
+backup and never contacts an excluded source; mislabelled observations are refused and the next
+eligible source is asked; cancellation propagates; preview endpoint explains exclusions without
+returning secrets.
+
+Still open after batch 3: routing backfill requests through `HistoricalSourceRequirement`
+(including the intended use), loading instrument windows from Security Master, declared basis and
+entitlements for native adapters, binding instances to `ProviderConnectionService` (#12), browser
+and WPF screens (#14), pinning receipts into research runs (#27), and convergence with the manifest
+runtime (#34).
+
 ## 7. Roadmap
 
 | Phase | Initiative | Depends on | Outcome | Acceptance | Review focus |
@@ -230,7 +285,7 @@ research runs (#27), receipt rotation, and convergence with the manifest runtime
 | 3 | Runtime lifecycle: health per instance from acquisition evidence (durable receipts now exist) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
 | 4 | Declarative capabilities beyond bars (corporate actions, reference data, fixings) and file transports | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
 | 5 | Capability conformance kit for SDK authors | 4 | Same tests for C#, declarative and process providers | Kit published and used by built-ins | Test independence |
-| 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
+| 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking (resolver, reader and preview API delivered in batch 3; backfill routing and native-adapter declarations remain) | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
 | 7 | Reconciliation intelligence with upstream lineage | 6 | Real independent confirmation | Lineage-aware agreement scores | Statistical method |
 | 8 | Acquisition economics and entitlement-by-use | 2 | Cost estimate before acquisition | Budget enforcement tests | Licensing interpretation |
 | 9 | External provider processes and plugin manifests | 5 | Untrusted/non-.NET providers isolated | Process crash isolation, resource caps | Sandbox boundary |

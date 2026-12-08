@@ -56,18 +56,36 @@ public sealed record DeclarativeBarAcquisition(
 {
     /// <summary>
     /// <c>complete</c>: every in-range row admitted; <c>partial</c>: some rows rejected;
-    /// <c>empty</c>: the provider returned no rows.
+    /// <c>empty</c>: the provider returned no rows; <c>unresolved</c>: the instance has no provider
+    /// identifier for any requested session, so nothing was requested.
     /// </summary>
-    public string Outcome => RowsReceived == 0 ? "empty" : Rejections.Count == 0 ? "complete" : "partial";
+    public string Outcome
+        => PagesRequested == 0 && Rejections.Count > 0 && Rejections.All(static r => r.Code == UnresolvedInstrumentCode) ? "unresolved"
+            : RowsReceived == 0 && !Rejections.Any(static r => r.Code == UnresolvedInstrumentCode) ? "empty"
+            : Rejections.Count == 0 ? "complete"
+            : "partial";
+
+    /// <summary>Rejection code for requested sessions that have no provider identifier.</summary>
+    public const string UnresolvedInstrumentCode = "unresolved-instrument";
+
+    /// <summary>Whether any row (or the response as a whole) was refused, as opposed to sessions only being unresolved.</summary>
+    public bool HasRefusedRows => Rejections.Any(static r => r.Code != UnresolvedInstrumentCode);
 }
 
 /// <summary>Raised when a response cannot be admitted at all. Composite routing treats it as a provider failure.</summary>
-public sealed class DeclarativeResponseRejectedException(string message, DeclarativeBarAcquisition? acquisition = null)
+public class DeclarativeResponseRejectedException(string message, DeclarativeBarAcquisition? acquisition = null)
     : Exception(message)
 {
     /// <summary>Evidence gathered before the response was rejected, when any.</summary>
     public DeclarativeBarAcquisition? Acquisition { get; } = acquisition;
 }
+
+/// <summary>
+/// Raised when an instance has no provider identifier for any requested session. No request is
+/// sent; composite routing treats it as this source being unable to serve the request.
+/// </summary>
+public sealed class DeclarativeInstrumentUnresolvedException(string message, DeclarativeBarAcquisition acquisition)
+    : DeclarativeResponseRejectedException(message, acquisition);
 
 /// <summary>
 /// Historical-bar provider instance driven entirely by a validated
@@ -93,6 +111,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     private readonly string? _secret;
     private readonly TimeProvider _clock;
     private readonly DeclarativeEvidenceRecorder? _evidence;
+    private readonly DeclarativeInstrumentMap _instruments;
     private DeclarativeBarAcquisition? _lastAcquisition;
 
     internal DeclarativeHistoricalDataProvider(
@@ -107,7 +126,8 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         ILogger? log = null,
         TimeProvider? timeProvider = null,
         bool enableResilience = true,
-        DeclarativeEvidenceRecorder? evidence = null)
+        DeclarativeEvidenceRecorder? evidence = null,
+        DeclarativeInstrumentMap? instruments = null)
         : base(http, log, enableResilience, timeProvider,
             new BackfillProviderRuntimeOptions(priority, spec.RateLimitRequests, spec.RateLimitWindow))
     {
@@ -119,6 +139,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         _secret = secret;
         _clock = timeProvider ?? TimeProvider.System;
         _evidence = evidence;
+        _instruments = instruments ?? DeclarativeInstrumentMap.PassThrough;
         Capabilities = new HistoricalDataCapabilities
         {
             AdjustedPrices = spec.PriceBasis != HistoricalPriceBasis.Raw,
@@ -167,6 +188,9 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     /// <summary>Identity and revision attached to every acquisition from this instance.</summary>
     public DeclarativeConnectorProvenance Provenance => _provenance;
 
+    /// <summary>Effective-dated instrument identity this instance presents to its provider.</summary>
+    public DeclarativeInstrumentMap Instruments => _instruments;
+
     /// <summary>The most recent acquisition evidence, including rejected rows.</summary>
     public DeclarativeBarAcquisition? LastAcquisition => Volatile.Read(ref _lastAcquisition);
 
@@ -206,60 +230,71 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         if (from is { } start && to is { } end && start > end)
             throw new ArgumentException("from must not be after to.", nameof(from));
 
-        var providerSymbol = PresentSymbol(symbol);
-        var rows = new List<(int Index, JsonElement Row)>();
+        symbol = symbol.Trim();
+        var resolution = _instruments.Resolve(symbol, from, to);
+        var segments = resolution.Segments
+            .Select(segment => new PresentedSegment(PresentSymbol(segment.ProviderSymbol), segment.From, segment.To))
+            .ToArray();
+        var providerSymbol = DescribeProviderSymbol(segments, resolution);
+        var rows = new List<(int Index, JsonElement Row, PresentedSegment Segment)>();
         var documents = new List<JsonDocument>();
         var pageDigests = new List<string>();
         var pages = 0;
         try
         {
-            string? cursor = null;
-            do
+            if (!resolution.CanServe)
+                throw Unresolved(symbol, providerSymbol, from, to, resolution);
+
+            foreach (var segment in segments)
             {
-                ct.ThrowIfCancellationRequested();
-                var url = BuildUrl(providerSymbol, from, to, cursor);
-                var body = await FetchPageAsync(url, symbol, ct).ConfigureAwait(false);
-                pages++;
-                pageDigests.Add(Sha256Digest.ComputeUtf8(body));
-
-                JsonDocument document;
-                try
+                string? cursor = null;
+                do
                 {
-                    document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 64 });
-                }
-                catch (JsonException ex)
-                {
-                    throw Reject($"Response page {pages} from {Name} is not valid JSON ({ex.Message}).", symbol, providerSymbol, from, to, pages, rows.Count);
-                }
+                    ct.ThrowIfCancellationRequested();
+                    var url = BuildUrl(segment.ProviderSymbol, segment.From, segment.To, cursor);
+                    var body = await FetchPageAsync(url, symbol, ct).ConfigureAwait(false);
+                    pages++;
+                    pageDigests.Add(Sha256Digest.ComputeUtf8(body));
 
-                documents.Add(document);
-                if (!_spec.RowsPath.TryRead(document.RootElement, out var rowArray) || rowArray.ValueKind != JsonValueKind.Array)
-                    throw Reject($"Response page {pages} from {Name} has no array at '{_spec.RowsPath}'. The provider's response shape no longer matches the definition.",
-                        symbol, providerSymbol, from, to, pages, rows.Count);
+                    JsonDocument document;
+                    try
+                    {
+                        document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 64 });
+                    }
+                    catch (JsonException ex)
+                    {
+                        throw Reject($"Response page {pages} from {Name} is not valid JSON ({ex.Message}).", symbol, providerSymbol, from, to, pages, rows.Count);
+                    }
 
-                foreach (var row in rowArray.EnumerateArray())
-                    rows.Add((rows.Count, row));
+                    documents.Add(document);
+                    if (!_spec.RowsPath.TryRead(document.RootElement, out var rowArray) || rowArray.ValueKind != JsonValueKind.Array)
+                        throw Reject($"Response page {pages} from {Name} has no array at '{_spec.RowsPath}'. The provider's response shape no longer matches the definition.",
+                            symbol, providerSymbol, from, to, pages, rows.Count);
 
-                cursor = null;
-                if (_spec.CursorPath is not null && _spec.CursorPath.TryRead(document.RootElement, out var next) &&
-                    next.ValueKind is JsonValueKind.String or JsonValueKind.Number)
-                {
-                    cursor = next.ValueKind == JsonValueKind.String ? next.GetString() : next.GetRawText();
-                    if (string.IsNullOrEmpty(cursor))
-                        cursor = null;
-                }
+                    foreach (var row in rowArray.EnumerateArray())
+                        rows.Add((rows.Count, row, segment));
 
-                if (cursor is not null && pages >= _spec.MaxPages)
-                {
-                    Log.Warning("Declarative provider {Provider} stopped after {MaxPages} pages for {Symbol}; later rows were not requested",
-                        Name, _spec.MaxPages, symbol);
                     cursor = null;
-                }
-            } while (cursor is not null);
+                    if (_spec.CursorPath is not null && _spec.CursorPath.TryRead(document.RootElement, out var next) &&
+                        next.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                    {
+                        cursor = next.ValueKind == JsonValueKind.String ? next.GetString() : next.GetRawText();
+                        if (string.IsNullOrEmpty(cursor))
+                            cursor = null;
+                    }
 
-            var acquisition = Admit(symbol, providerSymbol, from, to, pages, rows);
+                    if (cursor is not null && pages >= _spec.MaxPages)
+                    {
+                        Log.Warning("Declarative provider {Provider} stopped after {MaxPages} pages for {Symbol}; later rows were not requested",
+                            Name, _spec.MaxPages, symbol);
+                        cursor = null;
+                    }
+                } while (cursor is not null);
+            }
+
+            var acquisition = Admit(symbol, providerSymbol, from, to, pages, rows, resolution.Unresolved);
             Publish(acquisition);
-            if (acquisition.Bars.Count == 0 && acquisition.Rejections.Count > 0)
+            if (acquisition.Bars.Count == 0 && acquisition.HasRefusedRows)
                 throw new DeclarativeResponseRejectedException(
                     $"{Name} returned {acquisition.RowsReceived} rows for {symbol} and none could be admitted: " +
                     string.Join(", ", acquisition.Rejections.GroupBy(static r => r.Code).Select(static g => $"{g.Key} x{g.Count()}")),
@@ -320,11 +355,16 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     }
 
     private DeclarativeBarAcquisition Admit(
-        string symbol, string providerSymbol, DateOnly? from, DateOnly? to, int pages, List<(int Index, JsonElement Row)> rows)
+        string symbol, string providerSymbol, DateOnly? from, DateOnly? to, int pages,
+        List<(int Index, JsonElement Row, PresentedSegment Segment)> rows,
+        IReadOnlyList<DeclarativeUnresolvedRange> unresolved)
     {
         var rejections = new List<DeclarativeRowRejection>();
+        foreach (var range in unresolved)
+            rejections.Add(new(-1, range.From, DeclarativeBarAcquisition.UnresolvedInstrumentCode,
+                $"No provider identifier for {symbol} from {Describe(range.From)} to {Describe(range.To)}; those sessions were not requested."));
         var candidates = new List<(int Index, HistoricalBar Bar)>();
-        foreach (var (index, row) in rows)
+        foreach (var (index, row, segment) in rows)
         {
             if (!TryReadDate(row, out var date, out var dateError))
             {
@@ -332,8 +372,8 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
                 continue;
             }
 
-            if ((from.HasValue && date < from.Value) || (to.HasValue && date > to.Value))
-                continue; // Outside the request: not an observation of what was asked for.
+            if ((segment.From.HasValue && date < segment.From.Value) || (segment.To.HasValue && date > segment.To.Value))
+                continue; // Outside the request part: not an observation of what was asked for under this identifier.
 
             if (_spec.SymbolField is not null)
             {
@@ -344,7 +384,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
                     continue;
                 }
 
-                if (!string.Equals(rowSymbol, providerSymbol, StringComparison.OrdinalIgnoreCase) &&
+                if (!string.Equals(rowSymbol, segment.ProviderSymbol, StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(rowSymbol, symbol, StringComparison.OrdinalIgnoreCase))
                 {
                     rejections.Add(new(index, date, "instrument-mismatch", $"Row is for '{rowSymbol}', not the requested '{symbol}'."));
@@ -477,6 +517,35 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
 
         error = $"{field} is not a number.";
         return null;
+    }
+
+    private sealed record PresentedSegment(string ProviderSymbol, DateOnly? From, DateOnly? To);
+
+    private static string Describe(DateOnly? date)
+        => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "(unbounded)";
+
+    /// <summary>
+    /// The identifier recorded on evidence: the single provider symbol, or every part as
+    /// <c>SYMBOL@from..to</c> joined by ';' when the request spans an identifier change.
+    /// </summary>
+    private static string DescribeProviderSymbol(IReadOnlyList<PresentedSegment> segments, DeclarativeInstrumentResolution resolution)
+        => segments.Count switch
+        {
+            0 => "(unresolved)",
+            1 when resolution.Unresolved.Count == 0 => segments[0].ProviderSymbol,
+            _ => string.Join(';', segments.Select(static s => $"{s.ProviderSymbol}@{Describe(s.From)}..{Describe(s.To)}"))
+        };
+
+    private DeclarativeResponseRejectedException Unresolved(
+        string symbol, string providerSymbol, DateOnly? from, DateOnly? to, DeclarativeInstrumentResolution resolution)
+    {
+        var message = $"{Name} has no provider identifier for {symbol} on the requested sessions; nothing was requested.";
+        var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, 0, 0, 0,
+            _clock.GetUtcNow(), Array.Empty<HistoricalBar>(),
+            resolution.Unresolved.Select(range => new DeclarativeRowRejection(-1, range.From, DeclarativeBarAcquisition.UnresolvedInstrumentCode,
+                $"No provider identifier for {symbol} from {Describe(range.From)} to {Describe(range.To)}.")).ToArray());
+        Publish(acquisition);
+        return new DeclarativeInstrumentUnresolvedException(message, acquisition);
     }
 
     private string PresentSymbol(string symbol)

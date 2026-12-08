@@ -1,5 +1,7 @@
 using Meridian.Core.Config;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Infrastructure.Adapters.Declarative;
+using Meridian.ProviderSdk;
 using Meridian.ProviderSdk.Declarative;
 
 namespace Meridian.Application.Backfill;
@@ -38,6 +40,14 @@ public sealed record DeclarativeConnectorInstanceView(
     string? SecretReference,
     string? SecretSource,
     bool RevisionRetained);
+
+/// <summary>
+/// Explainable source resolution for a historical-bar requirement, computed without contacting
+/// any provider. Secret presence is checked; secret values are never returned.
+/// </summary>
+/// <param name="Decision">Eligible sources in order and why every other source was excluded.</param>
+/// <param name="Scope">Which sources were considered.</param>
+public sealed record DeclarativeSourceResolutionResponse(HistoricalSourceDecision Decision, string Scope);
 
 /// <summary>An instance that was not registered, with its diagnostics.</summary>
 public sealed record DeclarativeConnectorFailureView(
@@ -179,6 +189,75 @@ public sealed class DeclarativeConnectorCatalogService
     public static DeclarativeConnectorValidationResponse TooLarge()
         => new(false, null, null, null, null, null,
             [new("$", "too-large", $"Definitions are limited to {MaxDefinitionBytes / 1024} KiB.")], null);
+
+    /// <summary>
+    /// Resolves a historical-bar requirement against every configured declarative instance:
+    /// mandatory constraints (state, entitlement for the use, price basis, currency, market,
+    /// instrument identity, pinning) first, then priority. Contacts nothing.
+    /// </summary>
+    public DeclarativeSourceResolutionResponse Resolve(
+        HistoricalSourceRequirement requirement, IReadOnlyList<DeclarativeConnectorInstanceConfig>? configured)
+    {
+        ArgumentNullException.ThrowIfNull(requirement);
+        var report = _runtime.Discover(configured, _readDefinition);
+        var decision = HistoricalSourceResolver.Resolve(requirement, _runtime.DescribeCandidates(report));
+        return new(decision, "declarative-instances");
+    }
+
+    /// <summary>
+    /// Builds a requirement from query values, or returns the problem when a value is invalid.
+    /// </summary>
+    public static (HistoricalSourceRequirement? Requirement, string? Error) ParseRequirement(
+        string? symbol, string? from, string? to, string? priceBasis, string? currency, string? use, string? market, string? pin)
+    {
+        if (string.IsNullOrWhiteSpace(symbol) || symbol.Trim().Length > 64)
+            return (null, "symbol is required (at most 64 characters).");
+        if (!TryDate(from, out var start) || !TryDate(to, out var end))
+            return (null, "from and to must be yyyy-MM-dd session dates.");
+        if (start is { } s && end is { } e && s > e)
+            return (null, "from must not be after to.");
+
+        HistoricalPriceBasis? basis = null;
+        if (!string.IsNullOrWhiteSpace(priceBasis))
+        {
+            if (DeclarativeConnectorDocument.ParsePriceBasis(priceBasis) is not { } parsed)
+                return (null, "priceBasis must be raw, splitAdjusted, dividendAdjusted or fullyAdjusted.");
+            basis = parsed;
+        }
+
+        if (!string.IsNullOrWhiteSpace(currency) && !System.Text.RegularExpressions.Regex.IsMatch(currency.Trim(), "^[A-Za-z]{3}$"))
+            return (null, "currency must be an ISO 4217 code.");
+
+        var intended = HistoricalDataUse.Research;
+        if (!string.IsNullOrWhiteSpace(use))
+        {
+            if (char.IsDigit(use.Trim()[0]) || HistoricalSourceResolver.ParseUse(use) is not { } parsedUse)
+                return (null, "use must be research, backtest, display, redistribution or valuation.");
+            intended = parsedUse;
+        }
+
+        var pins = string.IsNullOrWhiteSpace(pin)
+            ? null
+            : pin.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (pins is { Length: > 32 })
+            return (null, "At most 32 sources may be pinned.");
+
+        return (new HistoricalSourceRequirement(symbol.Trim(), start, end, basis,
+            string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant(), intended,
+            string.IsNullOrWhiteSpace(market) ? null : market.Trim(), pins), null);
+
+        static bool TryDate(string? value, out DateOnly? date)
+        {
+            date = null;
+            if (string.IsNullOrWhiteSpace(value))
+                return true;
+            if (!DateOnly.TryParseExact(value.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var parsed))
+                return false;
+            date = parsed;
+            return true;
+        }
+    }
 
     /// <summary>Retained revisions of one instance, including after it was disabled or removed.</summary>
     public async Task<DeclarativeConnectorRevisionsResponse> GetRevisionsAsync(

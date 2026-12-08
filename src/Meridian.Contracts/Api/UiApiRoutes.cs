@@ -1474,6 +1474,7 @@ public static class UiApiRoutes
     public const string DeclarativeConnectorValidate = "/api/providers/declarative-connectors/validate";
     public const string DeclarativeConnectorRevisions = "/api/providers/declarative-connectors/{instanceId}/revisions";
     public const string DeclarativeConnectorReceipts = "/api/providers/declarative-connectors/{instanceId}/receipts";
+    public const string DeclarativeConnectorResolve = "/api/providers/declarative-connectors/resolve";
     public const string ProviderRestart = "/api/providers/restart";
 
     // Strategy run catalog endpoints (/api/strategies surface)

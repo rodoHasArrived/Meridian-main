@@ -36,7 +36,11 @@ bars over REST/JSON). `DeclarativeConnectorDocument` parses with unknown propert
 validates identity, network policy, templates, constrained JSON paths and required financial
 semantics, and exports credential-free definitions with a `sha256:` revision.
 `DeclarativeConnectorEvidence` defines the durable evidence contract (revision records, sealed
-acquisition receipts, `IDeclarativeConnectorEvidenceStore`) and replay verification. The runtime that
+acquisition receipts, `IDeclarativeConnectorEvidenceStore`) and replay verification.
+`DeclarativeInstrumentMap` holds an instance's effective-dated canonical-to-provider identifier
+windows. `HistoricalSourceResolution.cs` defines `HistoricalSourceRequirement` and
+`HistoricalSourceResolver`, which evaluates price basis, currency, entitlement by use, market,
+instrument identity and pinning before ranking sources by priority. The runtime that
 executes definitions lives in `Meridian.Infrastructure/Adapters/Declarative/`; see
 `docs/development/declarative-connectors.md`.
 

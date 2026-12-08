@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.ProviderSdk;
 using Meridian.ProviderSdk.Declarative;
 using Serilog;
 
@@ -46,18 +47,35 @@ public sealed class EnvironmentDeclarativeConnectorSecretResolver : IDeclarative
 /// <param name="Provenance">Identity and revisions every acquisition carries.</param>
 /// <param name="SecretReference">Name of the secret the instance uses, when it authenticates.</param>
 /// <param name="Definition">Credential-free canonical definition export; its digest is the definition revision.</param>
+/// <param name="InstrumentMap">Validated, effective-dated instrument identity for this instance.</param>
+/// <param name="PermittedUses">Uses the operator entitled this instance for; null when undeclared.</param>
 public sealed record DeclarativeConnectorInstanceDescriptor(
     DeclarativeConnectorInstanceConfig Config,
     DeclarativeConnectorSpec Spec,
     DeclarativeConnectorProvenance Provenance,
     string? SecretReference,
-    string Definition)
+    string Definition,
+    DeclarativeInstrumentMap? InstrumentMap = null,
+    IReadOnlyList<HistoricalDataUse>? PermittedUses = null)
 {
+    /// <summary>Canonical instrument-identity and entitlement settings folded into the instance revision; null for defaults.</summary>
+    public string? InstanceSettings => DeclarativeConnectorEvidence.ComputeInstanceSettings(
+        InstrumentMap, PermittedUses?.Select(static u => u.ToString()));
+
     /// <summary>The durable revision record for this instance, retained before its first acquisition.</summary>
     public DeclarativeConnectorRevisionRecord ToRevisionRecord(DateTimeOffset retainedAtUtc)
         => new(Provenance.InstanceRevision, Provenance.InstanceId, Provenance.ConnectorId, Provenance.ConnectorVersion,
             Provenance.DefinitionRevision, Definition, Spec.BaseUri.AbsoluteUri, Provenance.Environment, SecretReference,
-            Config.Priority, Config.AllowPrivateNetwork, Provenance.PriceBasis, Provenance.Currency, retainedAtUtc);
+            Config.Priority, Config.AllowPrivateNetwork, Provenance.PriceBasis, Provenance.Currency, retainedAtUtc, InstanceSettings);
+
+    /// <summary>
+    /// What source resolution knows about this instance without contacting it.
+    /// <paramref name="activated"/> is false when the instance is registered but could not be activated.
+    /// </summary>
+    public HistoricalSourceCandidate ToSourceCandidate(bool activated = true, string? inactiveDetail = null)
+        => new(Provenance.InstanceId, "declarative", activated ? "active" : "inactive", Config.Priority,
+            Provenance.PriceBasis, Provenance.Currency, Spec.Markets, PermittedUses, InstrumentMap ?? DeclarativeInstrumentMap.PassThrough,
+            activated ? null : inactiveDetail);
 }
 
 /// <summary>An instance that could not be registered or activated, with actionable diagnostics.</summary>
@@ -232,14 +250,26 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
                 continue;
             }
 
+            var instrumentMap = BuildInstrumentMap(instance, diagnostics);
+            var permittedUses = ParsePermittedUses(instance.PermittedUses, diagnostics);
+            if (diagnostics.Count > 0)
+            {
+                failures.Add(new(id, instance.DefinitionPath, diagnostics));
+                continue;
+            }
+
             var environment = string.IsNullOrWhiteSpace(instance.Environment) ? "production" : instance.Environment.Trim().ToLowerInvariant();
+            var instanceSettings = DeclarativeConnectorEvidence.ComputeInstanceSettings(instrumentMap, permittedUses?.Select(static u => u.ToString()));
             var instanceRevision = DeclarativeConnectorEvidence.ComputeInstanceRevision(
-                spec.Revision, id, spec.BaseUri.AbsoluteUri, environment, secretReference, instance.Priority, instance.AllowPrivateNetwork);
+                spec.Revision, id, spec.BaseUri.AbsoluteUri, environment, secretReference, instance.Priority, instance.AllowPrivateNetwork,
+                instanceSettings);
             found.Add(new(instance with { InstanceId = id }, spec,
                 new DeclarativeConnectorProvenance(id, spec.ConnectorId, spec.ConnectorVersion, spec.Revision, instanceRevision,
                     environment, spec.BaseUri.Host, spec.PriceBasis, spec.Currency),
                 secretReference,
-                DeclarativeConnectorDocument.Export(parsed.Definition!)));
+                DeclarativeConnectorDocument.Export(parsed.Definition!),
+                instrumentMap,
+                permittedUses));
         }
 
         return new(found, failures, disabled);
@@ -296,7 +326,8 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
         var gate = _gates.GetOrAdd($"{spec.ConnectorId}|{spec.BaseUri.Host}", _ => new SemaphoreSlim(spec.MaxConcurrentRequests, spec.MaxConcurrentRequests));
         return new DeclarativeHistoricalDataProvider(spec, descriptor.Provenance, descriptor.Config.Priority,
             new HttpClient(handler, disposeHandler: false), gate, shared, descriptor.SecretReference, secret, log, _time, _enableResilience,
-            _evidence is null ? null : new DeclarativeEvidenceRecorder(_evidence, descriptor, _time));
+            _evidence is null ? null : new DeclarativeEvidenceRecorder(_evidence, descriptor, _time),
+            descriptor.InstrumentMap);
     }
 
     /// <summary>Discovers and activates every enabled instance, isolating each instance's failure.</summary>
@@ -318,6 +349,103 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
         }
 
         return (providers, report with { Failures = failures });
+    }
+
+    /// <summary>
+    /// Every configured instance as a source-resolution candidate: activated instances as
+    /// <c>active</c>, registered-but-unactivated ones as <c>inactive</c>, disabled ones as
+    /// <c>disabled</c> and invalid ones as <c>rejected</c>, each with the reason. Only checks
+    /// whether a secret is present (never returns or logs it) and contacts nothing.
+    /// </summary>
+    public IReadOnlyList<HistoricalSourceCandidate> DescribeCandidates(
+        DeclarativeConnectorDiscoveryReport report,
+        IEnumerable<string>? activatedInstanceIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var activated = activatedInstanceIds?.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<HistoricalSourceCandidate>();
+        var registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var descriptor in report.Instances)
+        {
+            registered.Add(descriptor.Provenance.InstanceId);
+            var failure = report.Failures.FirstOrDefault(f => string.Equals(f.InstanceId, descriptor.Provenance.InstanceId, StringComparison.OrdinalIgnoreCase));
+            var isActive = activated?.Contains(descriptor.Provenance.InstanceId) ?? failure is null && IsActivatable(descriptor);
+            candidates.Add(descriptor.ToSourceCandidate(isActive, failure?.Diagnostics.FirstOrDefault()?.Message
+                ?? (descriptor.SecretReference is null ? "The instance is not activated." : $"Secret '{descriptor.SecretReference}' is not configured. Supply it through {_secrets.Describe(descriptor.SecretReference)}.")));
+        }
+
+        foreach (var id in report.DisabledInstanceIds)
+            candidates.Add(new(id, "declarative", "disabled", int.MaxValue, null, null, [], null, null, "The instance is disabled; evidence it produced is retained."));
+        foreach (var failure in report.Failures.Where(f => !registered.Contains(f.InstanceId)))
+            candidates.Add(new(failure.InstanceId, "declarative", "rejected", int.MaxValue, null, null, [], null, null,
+                failure.Diagnostics.FirstOrDefault()?.Message ?? "The instance configuration is invalid."));
+        return candidates;
+    }
+
+    private bool IsActivatable(DeclarativeConnectorInstanceDescriptor descriptor)
+        => descriptor.Spec.AuthenticationType == DeclarativeAuthenticationType.None ||
+           descriptor.SecretReference is not null && _secrets.Resolve(descriptor.SecretReference) is not null;
+
+    private static DeclarativeInstrumentMap? BuildInstrumentMap(
+        DeclarativeConnectorInstanceConfig instance, List<DeclarativeConnectorDiagnostic> diagnostics)
+    {
+        var policy = DeclarativeInstrumentMap.ParsePolicy(instance.UnmappedInstruments);
+        if (policy is null)
+        {
+            diagnostics.Add(new("unmappedInstruments", "invalid-policy", "unmappedInstruments must be 'passThrough' or 'refuse'."));
+            return null;
+        }
+
+        var windows = new List<DeclarativeInstrumentWindow>();
+        var entries = instance.InstrumentMap ?? [];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var entry = entries[i];
+            if (entry is null)
+            {
+                diagnostics.Add(new($"instrumentMap[{i}]", "required", "An instrument window cannot be empty."));
+                continue;
+            }
+
+            var from = ParseDate(entry.EffectiveFrom, $"instrumentMap[{i}].effectiveFrom", diagnostics);
+            var to = ParseDate(entry.EffectiveTo, $"instrumentMap[{i}].effectiveTo", diagnostics);
+            windows.Add(new(entry.CanonicalSymbol ?? string.Empty, entry.ProviderSymbol ?? string.Empty, from, to));
+        }
+
+        return diagnostics.Count > 0 ? null : DeclarativeInstrumentMap.Create(windows, policy.Value, diagnostics);
+
+        static DateOnly? ParseDate(string? value, string path, List<DeclarativeConnectorDiagnostic> diagnostics)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return null;
+            if (DateOnly.TryParseExact(value.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var date))
+                return date;
+            diagnostics.Add(new(path, "invalid-date", $"'{value}' is not a yyyy-MM-dd session date."));
+            return null;
+        }
+    }
+
+    private static IReadOnlyList<HistoricalDataUse>? ParsePermittedUses(string[]? values, List<DeclarativeConnectorDiagnostic> diagnostics)
+    {
+        if (values is null)
+            return null;
+        var uses = new List<HistoricalDataUse>();
+        for (var i = 0; i < values.Length; i++)
+        {
+            var value = values[i];
+            if (string.IsNullOrWhiteSpace(value) || char.IsDigit(value.Trim()[0]) || HistoricalSourceResolver.ParseUse(value) is not { } use)
+            {
+                diagnostics.Add(new($"permittedUses[{i}]", "invalid-use",
+                    $"'{value}' is not a use. Choose from research, backtest, display, redistribution, valuation."));
+                continue;
+            }
+
+            if (!uses.Contains(use))
+                uses.Add(use);
+        }
+
+        return uses.Order().ToArray();
     }
 
     /// <inheritdoc />

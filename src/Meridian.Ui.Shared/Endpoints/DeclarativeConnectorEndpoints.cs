@@ -51,6 +51,31 @@ public static class DeclarativeConnectorEndpoints
         .Produces<DeclarativeConnectorValidationResponse>(200)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        group.MapGet(UiApiRoutes.DeclarativeConnectorResolve, (
+            string? symbol,
+            string? from,
+            string? to,
+            string? priceBasis,
+            string? currency,
+            string? use,
+            string? market,
+            string? pin,
+            CoreConfigStore store,
+            [FromServices] DeclarativeConnectorCatalogService? catalog) =>
+        {
+            var (requirement, error) = DeclarativeConnectorCatalogService.ParseRequirement(symbol, from, to, priceBasis, currency, use, market, pin);
+            if (requirement is null)
+                return Results.BadRequest(new { error });
+            var service = catalog ?? new DeclarativeConnectorCatalogService();
+            var configured = store.Load().Backfill?.DeclarativeConnectors;
+            return Results.Json(service.Resolve(requirement, configured), jsonOptions);
+        })
+        .WithName("ResolveDeclarativeConnectorSources")
+        .RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ManageProviders)
+        .WithDescription("Explains which declarative instances may serve a historical-bar requirement (price basis, currency, use, market, instrument identity, pinning) and why others are excluded. Contacts no provider and never returns a secret value.")
+        .Produces<DeclarativeSourceResolutionResponse>(200)
+        .Produces(400);
+
         group.MapGet(UiApiRoutes.DeclarativeConnectorRevisions, async (
             string instanceId,
             CoreConfigStore store,
