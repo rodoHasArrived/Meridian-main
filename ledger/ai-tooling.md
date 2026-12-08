@@ -4,14 +4,15 @@
 
 | ID | Title | Files | First seen | Last seen | Status | Evidence |
 |---|---|---|---|---|---|---|
-| ai-tooling-015 | Missing portable skill manifests escape discovery | build/scripts/docs/validate-skill-packages.py | 2026-12-05 | 2026-12-05 | open on main | Three CLI fixtures fail on 51ad642460 and pass on local implementation 1740281e97. |
-| ai-tooling-016 | Navigation guides advertise unregistered MCP capabilities | docs/ai/navigation/README.md; src/Meridian.Mcp | 2026-12-05 | 2026-12-05 | open | Five named tools and two resource URIs lack matching registrations. Generated local navigation is available. |
-| ai-tooling-017 | Provider implementation prompt conflicts with its bundled templates | src/Meridian.Mcp/Prompts/ProviderPrompts.cs | 2026-12-05 | 2026-12-05 | open | Generic base class guidance conflicts with provider-specific templates. |
+| ai-tooling-016 | Navigation guides advertise unregistered MCP capabilities | docs/ai/navigation/README.md; .claude/.codex/.agents/.github navigation skill+agent; src/Meridian.Mcp | 2026-12-05 | 2026-12-08 | fixed in draft PR #4076 (open on main) | Still open on 410f9868: README carried a 'not implemented' caveat, but 4 skills/agents still said 'prefer' the 5 kebab tools + 2 mdc:// URIs. PR implements them read-only over the committed JSON and adds McpGuidanceDriftTests (failed before the guidance fix, passes after). |
+| ai-tooling-018 | context_budget path normalization strips leading dot | build/scripts/ai/context_budget.py `_normalize_rel_path` | 2026-12-08 | 2026-12-08 | open | `lstrip("./")` turns `.github/x` into `github/x`; the target-file path bonus cannot match dot-directories. The C# mirror in PR #4076 normalizes correctly. |
 
 ### Resolved or closed
 
 | ID | Title | Resolution | Closed on |
 |---|---|---|---|
+| ai-tooling-015 | Missing portable skill manifests escape discovery | resolved on main by #3939 (merged) | 2026-12-08 |
+| ai-tooling-017 | Provider prompt conflicts with bundled templates | resolved on main: ProviderPrompts derives the base class and attributes from the template declaration (verified on 410f9868) | 2026-12-08 |
 | ai-tooling-008 | No Meridian.Mcp test project | closed: invalid. MCP tests live in tests/Meridian.Tests/Mcp/ | 2026-11-25 |
 | ai-tooling-011 | Hook keys in .claude/settings.json may not be real events | resolved on main: settings.json now uses PostToolUse with matcher and command `.claude/hooks/format-csharp.sh` (present). Commit 5b855a61f9 (#3788). `"model": "opus"` remains set | 2026-11-29 |
 | ai-tooling-013 | Known-errors entry says body edits do not re-run scope-gate | resolved on main: the entry has an **Update** note (ai-known-errors.md ~line 534) and roadmap-source-docs.yml:13 includes edited/labeled/unlabeled. The root-cause paragraph (~line 492) still carries its historical wording | 2026-11-29 |
@@ -44,3 +45,5 @@
 - **2026-12-05 validation and handoff**: Local verify-docs passed with pinned PyYAML 6.0.4. Full buildctl regen --fix converged with zero failed steps after dashboard dependency installation. Full regeneration stamp matched the implementation commit tree. Solution whitespace verification exited 0 with a workspace-loading warning. Implementation branch codex/portable-skill-validation is local; checkout supplied as work. Awaiting remote branch assignment clarification before publishing. No implementation push, draft PR or hosted checks. 015 remains open on main. Additional deferred evidence: duplicate description keys still pass portable package validation.
 
 - **2026-12-05 publication**: ai-tooling-015 published as PR #3939 targeting main from codex/portable-skill-validation at 1740281e97. Opened as draft and marked ready following the owner’s merge request. Independent human review and hosted validation outstanding at publication. Finding remains open on main.
+
+- **2026-12-08 (America/Phoenix)**: Reviewed main 410f98681f97c2b55c587e771705714108b4310b on branch claude/meridian-ai-tooling-review-uqfzld. Resolved on main: 015 (#3939 merged) and 017 (prompt derives from template). 016 still open, so the batch implemented it. Read-only RepoNavigationTools/Resources were added over the committed repo-navigation.json, with scoring mirroring context_budget.py; the guidance was corrected in 4 trees; McpGuidanceDriftTests was added. Validation: Meridian.Tests MCP namespace 183/0/0. The drift tests failed before the guidance fix. The 3 parity cases match the Python output. inventory 315/0; 30 portable skill packages; routing parity OK; verify-docs exit 0 (after PyYAML 6.0.4); regen converged (only the optional Docker UML step failed); pre-push hook passed. Not run: the full Meridian.Tests roster, a live MCP client. Draft PR #4076; it overlaps #4063 (regenerated nav JSON; the parity test pins route ids). New: 018. Deferred ideas: semantic or word-boundary matching for navigation; a drift check that also covers wholly invented snake_case tool names in prose.
