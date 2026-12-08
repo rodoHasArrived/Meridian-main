@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -16,6 +17,15 @@ internal static class ProjectReferenceGraph
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
+
+    // Repository projects do not change while the tests run, and the boundary tests walk
+    // overlapping graphs (Contracts, Core, Domain, ProviderSdk, ...) in each configuration.
+    // Each repository context is evaluated once per test process. Temporary fixture projects
+    // are never shared: their paths are outside the repository.
+    private static readonly string? RepositoryRoot = FindRepositoryRoot();
+
+    private static readonly ConcurrentDictionary<ProjectContext, Lazy<Task<IReadOnlyList<ProjectContext>>>>
+        RepositoryReferences = new(new ProjectContextComparer());
 
     public static Task AssertNoDependencyAsync(string sourceProject, string forbiddenProject, string configuration)
         => AssertNoDependencyAsync(sourceProject, [forbiddenProject], configuration);
@@ -72,27 +82,63 @@ internal static class ProjectReferenceGraph
         return [];
     }
 
-    private static async Task<IReadOnlyList<ProjectContext>> ReadReferencesAsync(ProjectContext project)
+    private static Task<IReadOnlyList<ProjectContext>> ReadReferencesAsync(ProjectContext project)
+    {
+        if (!IsRepositoryProject(project.Path))
+        {
+            return EvaluateReferencesAsync(project);
+        }
+
+        var entry = RepositoryReferences.GetOrAdd(project,
+            static context => new Lazy<Task<IReadOnlyList<ProjectContext>>>(() => EvaluateReferencesAsync(context)));
+        return ReadSharedReferencesAsync(project, entry);
+    }
+
+    private static async Task<IReadOnlyList<ProjectContext>> ReadSharedReferencesAsync(
+        ProjectContext project, Lazy<Task<IReadOnlyList<ProjectContext>>> entry)
+    {
+        try
+        {
+            return await entry.Value;
+        }
+        catch
+        {
+            // A failed evaluation fails the walk that observes it, but is not shared: the
+            // next walk evaluates the project again.
+            RepositoryReferences.TryRemove(KeyValuePair.Create(project, entry));
+            throw;
+        }
+    }
+
+    private static async Task<IReadOnlyList<ProjectContext>> EvaluateReferencesAsync(ProjectContext project)
     {
         // Preprocessing discovers imported targets without running restore/build. Bare
         // source-free projects have no PrepareProjectReferences target; SDK/Common
         // projects must use its negotiated items, not evaluation-time metadata.
-        var preprocessed = await RunMSBuildAsync(project, "-preprocess");
-        var hasPreparation = XDocument.Parse(preprocessed).Descendants()
-            .Any(element => element.Name.LocalName == "Target" &&
-                StringComparer.OrdinalIgnoreCase.Equals((string?)element.Attribute("Name"), "PrepareProjectReferences"));
-        var itemNames = hasPreparation ? "ProjectReference,_MSBuildProjectReferenceExistent" : "ProjectReference";
-        var arguments = new List<string>
+        // The evaluation the project text suggests starts alongside the preprocess, so the
+        // walk usually waits for one MSBuild start rather than two. The preprocessed project
+        // alone decides which evaluation is used; a wrong guess only costs a further start.
+        var guessedPreparation = MentionsSdk(project.Path);
+        var preprocessTask = RunMSBuildAsync(project, "-preprocess");
+        var guessedTask = RunMSBuildAsync(project, EvaluationArguments(guessedPreparation));
+        bool hasPreparation;
+        string output;
+        try
         {
-            $"-getItem:{itemNames}",
-            "-getProperty:_GlobalPropertiesToRemoveFromProjectReferences"
-        };
-        if (hasPreparation)
+            var preprocessed = await preprocessTask;
+            hasPreparation = XDocument.Parse(preprocessed).Descendants()
+                .Any(element => element.Name.LocalName == "Target" &&
+                    StringComparer.OrdinalIgnoreCase.Equals((string?)element.Attribute("Name"), "PrepareProjectReferences"));
+            output = hasPreparation == guessedPreparation
+                ? await guessedTask
+                : await RunMSBuildAsync(project, EvaluationArguments(hasPreparation));
+        }
+        finally
         {
-            arguments.Add("-target:PrepareProjectReferences");
+            // No MSBuild process outlives the read; an unused guess and its failure are discarded.
+            await DrainAsync(guessedTask);
         }
 
-        var output = await RunMSBuildAsync(project, arguments.ToArray());
         using var evaluation = JsonDocument.Parse(output);
         var removals = evaluation.RootElement.GetProperty("Properties")
             .GetProperty("_GlobalPropertiesToRemoveFromProjectReferences").GetString() ?? "";
@@ -181,6 +227,72 @@ internal static class ProjectReferenceGraph
         return removed.All(preparedRemoved.Contains)
             ? expected.Count + removed.Length + (toolset.Length > 0 ? 1 : 0)
             : -1;
+    }
+
+    private static string[] EvaluationArguments(bool hasPreparation)
+    {
+        var itemNames = hasPreparation ? "ProjectReference,_MSBuildProjectReferenceExistent" : "ProjectReference";
+        var arguments = new List<string>
+        {
+            $"-getItem:{itemNames}",
+            "-getProperty:_GlobalPropertiesToRemoveFromProjectReferences"
+        };
+        if (hasPreparation)
+        {
+            arguments.Add("-target:PrepareProjectReferences");
+        }
+
+        return arguments.ToArray();
+    }
+
+    // Scheduling hint only: SDK projects normally import PrepareProjectReferences.
+    private static bool MentionsSdk(string projectPath)
+    {
+        try
+        {
+            return File.ReadAllText(projectPath).Contains("Sdk", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task DrainAsync(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch
+        {
+            // The caller has already observed the result it uses.
+        }
+    }
+
+    private static bool IsRepositoryProject(string projectPath)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return RepositoryRoot is not null &&
+            projectPath.StartsWith(RepositoryRoot + Path.DirectorySeparatorChar, comparison) &&
+            !projectPath.StartsWith(Path.GetFullPath(Path.GetTempPath()), comparison);
+    }
+
+    private static string? FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Meridian.sln")))
+            {
+                return Path.GetFullPath(directory.FullName).TrimEnd(Path.DirectorySeparatorChar);
+            }
+        }
+
+        return null;
     }
 
     private static async Task<string> RunMSBuildAsync(ProjectContext project, params string[] arguments)
