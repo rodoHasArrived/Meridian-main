@@ -1,11 +1,11 @@
 {
-  "total_files": 1094,
+  "total_files": 1096,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 82,
-  "signal_digest": "sha256:a456583c5c075964756ebaef66558db0922e1320772524e24a5be8a03f120c00",
+  "signal_digest": "sha256:15d56a1f956b48afbdbdd32843dc9a301f70da5dc07aaca03b68511b11b54982",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3231,6 +3231,13 @@
       "stale": false
     },
     {
+      "path": "docs/generated/database/contracts/ledger-contracts-page-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/generated/database/contracts/ledger-contracts.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3889,6 +3896,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/history/design-charter-version-history.md",
+      "has_heading": true,
+      "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/history/production-readiness-2026-11-14.md",
       "has_heading": true,
       "todo_count": 6,
@@ -3947,7 +3961,7 @@
     {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
-      "todo_count": 8,
+      "todo_count": 6,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
