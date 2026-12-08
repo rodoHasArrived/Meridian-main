@@ -65,9 +65,7 @@ compatibility/security pins when updating the central manifest.
 | Serilog.Sinks.Console | Console sink |
 | Serilog.Sinks.File | File sink |
 | Serilog.Extensions.Logging | Microsoft.Extensions.Logging bridge |
-| Serilog.Settings.Configuration | Config-based logging |
 | prometheus-net | Metrics collector |
-| prometheus-net.AspNetCore | ASP.NET Core metrics |
 | OpenTelemetry | Tracing API |
 | OpenTelemetry.Api | Tracing abstractions |
 | OpenTelemetry.Extensions.Hosting | Host integration |
@@ -75,14 +73,12 @@ compatibility/security pins when updating the central manifest.
 | OpenTelemetry.Instrumentation.Http | HttpClient instrumentation |
 | OpenTelemetry.Exporter.Console | Console exporter |
 | OpenTelemetry.Exporter.OpenTelemetryProtocol | OTLP exporter |
-| OpenTelemetry.Exporter.Prometheus.AspNetCore | Prometheus exporter |
 
 ### Resilience & Networking
 
 | Package | Purpose |
 | --- | --- |
 | Polly | Resilience policies |
-| Polly.Extensions | Extensions for Polly |
 | Microsoft.Extensions.Http | HttpClientFactory |
 | Microsoft.Extensions.Http.Polly | Polly integration |
 | System.Net.WebSockets.Client | WebSocket client |
