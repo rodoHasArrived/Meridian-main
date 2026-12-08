@@ -33,6 +33,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Investment Discovery Review, second batch (2026-12-08)](reviews/investment-discovery-review-2026-12-08.md) checks whether a discovery shortlist depends on the provider read and relates candidates to current holdings by Security Master identity, with issuer concentration. Changes no status.
 - [Investment Discovery Review (2026-12-07)](reviews/investment-discovery-review-2026-12-07.md) records what investment information Meridian actually holds, ranks nineteen discovery opportunities, and selects point-in-time screens, explained rankings, saved screens and frozen research populations that feed the Strategy Builder universe scan. Changes no status.
 - [Lot Direction and Product Development Review (2026-12-06)](reviews/lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
 - [Recurring Opportunity Review (2026-12-03)](reviews/recurring-opportunity-review-2026-12-03.md) —

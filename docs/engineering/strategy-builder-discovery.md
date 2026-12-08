@@ -10,9 +10,12 @@ an order, and a ranking is an analytical ordering, not an investment recommendat
 - Service: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryService.cs`
 - Calculations: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryMetrics.cs`
 - Saved screens and populations: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryStore.cs`
+- Source stability: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoverySourceStability.cs`
+- Portfolio context: `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderDiscoveryPortfolioContext.cs`
 - Routes: `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StrategyBuilderDiscovery.cs`
 - Browser panel: `src/Meridian.Ui/dashboard/src/screens/strategy-builder-discovery.tsx` (Strategy → Strategy Builder → Discovery)
 - Tests: `tests/Meridian.Tests/Ui/StrategyBuilderDiscoveryEndpointsTests.cs`,
+  `tests/Meridian.Tests/Ui/StrategyBuilderDiscoveryInsightEndpointsTests.cs`,
   `tests/Meridian.Backtesting.Tests/StrategyBuilder/StrategyBuilderDiscoveryMetricsTests.cs`,
   `src/Meridian.Ui/dashboard/src/screens/strategy-builder-discovery.test.tsx`
 
@@ -100,12 +103,56 @@ definition and backtest settings. A member whose symbol names a different securi
 the backtest window than the one selected is left out and reported, never swapped. The response
 names the population's content hash.
 
+## Does the shortlist depend on the provider?
+
+`source-stability` runs one screen once per source that stores the candidates' bars (two to four;
+every stored source when none are listed) and reports each candidate's standing under each. The
+screen's own `barSource` is set aside. The universe and date are fixed by a first run with no source
+chosen, so every source is screened over the same candidates on the same date.
+
+| Stability | Meaning |
+| --- | --- |
+| `ShortlistedUnderEverySource` | Two or more sources store it, and it is shortlisted under all of them |
+| `ShortlistedUnderNoSource` | Two or more sources store it, and it is shortlisted under none |
+| `DependsOnSource` | Shortlisted under some sources and not others |
+| `OneSourceOnly` | Only one compared source stores it: not cross-checked, so never called stable |
+| `NotCovered` | No compared source stores it up to the screen date |
+
+Each row lists every criterion whose outcome or value differs between the sources that store the
+candidate, with each source's value, and any difference in rank. A value difference that leaves
+the outcome unchanged is still shown, marked as such. Meridian never chooses a source: a
+source-dependent candidate is shown with both readings. A cancelled check throws; a check where
+some candidate could not be read under some source is marked incomplete.
+
+## Relating candidates to current holdings
+
+`portfolio-context` relates screened candidates to the current positions the caller is authorized
+to see. It needs trade-read permission on top of strategy view, and reads holdings through the
+same account-scoped filter as the portfolio exposure view (`/api/portfolio/exposure`).
+
+- **Matched by security, not ticker.** Candidates resolve as of the screen date, holdings as of
+  today, and a holding counts toward a candidate only when both resolve to the same Security
+  Master security. A held ticker that now names a different security is reported in the notes and
+  not counted. Where either side has no Security Master identity, a ticker match is shown as
+  `TickerOnly`.
+- **Exposure** is gross at cost basis, the same basis as the exposure view, summed across accounts
+  without currency conversion; shares are of the gross exposure read.
+- **Issuer exposure** sums holdings with the same issuer name recorded in the Security Master,
+  the candidate included. When any holding has no recorded issuer the share is left unavailable,
+  not understated.
+- **Flags** are optional: an issuer limit (share of gross) and "already held". An unknown issuer
+  under a limit is flagged as unconfirmed, like an unknown currency under a permitted-currency
+  restriction. Flags are informational: nothing is ordered, staged, reserved or changed.
+- Holdings are current, not as of the screen date; every result says so.
+
 ## Routes and permissions
 
 | Route | Method | Permission |
 | --- | --- | --- |
 | `/api/workstation/strategy/builder/discovery/screen` | POST | view or manage strategies (non-mutating) |
 | `/api/workstation/strategy/builder/discovery/compare` | POST | view or manage strategies (non-mutating) |
+| `/api/workstation/strategy/builder/discovery/source-stability` | POST | view or manage strategies (non-mutating) |
+| `/api/workstation/strategy/builder/discovery/portfolio-context` | POST | view or manage strategies, and view trades (non-mutating, account-scoped) |
 | `/api/workstation/strategy/builder/discovery/saved-screens` | GET / POST | view or manage / manage |
 | `/api/workstation/strategy/builder/discovery/saved-screens/{screenId}` | DELETE | manage |
 | `/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/run?asOf=` | POST | manage |
@@ -120,7 +167,8 @@ Saved screens and populations are stored as JSON under
 ## Not yet covered
 
 - WPF parity for the discovery panel (`W8-WPF-PARITY-001`).
-- Portfolio-aware screening against live holdings and exposure: restrictions are typed in today.
+- Holdings as of a past screen date: portfolio context reads current positions only.
+- Holdings joined into the screen itself as a restriction: the context is a separate read today.
 - Scheduled reruns of saved screens; reruns are on demand.
 - Fixed-income and fund candidates in one cross-asset comparison: bonds stay in the bond
   workflow's contractual screen.

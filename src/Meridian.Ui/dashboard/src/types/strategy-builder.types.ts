@@ -1663,3 +1663,79 @@ export interface StrategyBuilderDiscoveryCompareResponse {
   warnings?: string[] | null;
   error?: string | null;
 }
+
+export type StrategyBuilderDiscoveryStability =
+  | "ShortlistedUnderEverySource"
+  | "ShortlistedUnderNoSource"
+  | "DependsOnSource"
+  | "OneSourceOnly"
+  | "NotCovered";
+
+/** Screens once per stored source to see whether the shortlist depends on the provider read. */
+export interface StrategyBuilderDiscoveryStabilityRequest {
+  screen: StrategyBuilderDiscoveryRequest;
+  /** Two to four sources; every source storing the candidates' bars when omitted. */
+  sources?: string[] | null;
+}
+
+export interface StrategyBuilderDiscoverySourceStanding {
+  source: string;
+  covered: boolean;
+  status: StrategyBuilderDiscoveryRow["status"];
+  shortlisted: boolean;
+  rankPosition?: number | null;
+}
+
+export interface StrategyBuilderDiscoveryStabilityRow {
+  symbol: string;
+  identityKey: string;
+  stability: StrategyBuilderDiscoveryStability;
+  standings: StrategyBuilderDiscoverySourceStanding[];
+  differences: string[];
+}
+
+export interface StrategyBuilderDiscoveryStabilityResponse {
+  asOf: string;
+  criteriaHash: string;
+  sources: string[];
+  rows?: StrategyBuilderDiscoveryStabilityRow[] | null;
+  stableShortlist?: string[] | null;
+  complete: boolean;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+export type StrategyBuilderDiscoveryHoldingMatch = "NotHeld" | "SameSecurity" | "TickerOnly";
+
+/** Relates screened candidates to current holdings; informational only. */
+export interface StrategyBuilderDiscoveryPortfolioRequest {
+  symbols: string[];
+  asOf?: string | null;
+  /** Share of gross exposure (0 to 1) at or above which a candidate's issuer is flagged. */
+  maxIssuerShare?: number | null;
+  flagHeldPositions?: boolean;
+}
+
+export interface StrategyBuilderDiscoveryPortfolioRow {
+  symbol: string;
+  identityKey: string;
+  issuer?: string | null;
+  match: StrategyBuilderDiscoveryHoldingMatch;
+  heldNetQuantity: number;
+  heldGrossExposure: number;
+  heldShareOfGross?: number | null;
+  issuerGrossExposure: number;
+  issuerShareOfGross?: number | null;
+  issuerHoldings: string[];
+  flags: string[];
+  notes: string[];
+}
+
+export interface StrategyBuilderDiscoveryPortfolioResponse {
+  holdingsReadAt: string;
+  grossExposure: number;
+  holdingsRead: number;
+  rows?: StrategyBuilderDiscoveryPortfolioRow[] | null;
+  limitations?: string[] | null;
+  error?: string | null;
+}

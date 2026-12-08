@@ -3,7 +3,7 @@
 // to rerun, and freeze a shortlist as a research population to backtest with the definition in
 // the editor. Research only: nothing here places, stages or authorises an order.
 import { useId, useMemo, useState } from "react";
-import { Compass, Play, Save, Snowflake, Trash2 } from "lucide-react";
+import { Briefcase, Compass, Layers, Play, Save, Snowflake, Trash2 } from "lucide-react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -13,14 +13,16 @@ import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { Select } from "@/components/ui/select";
 import { TextArea } from "@/components/ui/text-area";
-import { formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatNumber, formatQuantity, formatUnknownCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
   StrategyBuilderDiscoveryCompareSeries,
   StrategyBuilderDiscoveryComparison,
   StrategyBuilderDiscoveryMembershipChange,
   StrategyBuilderDiscoveryMetric,
+  StrategyBuilderDiscoveryPortfolioRow,
   StrategyBuilderDiscoveryResponse,
-  StrategyBuilderDiscoveryRow
+  StrategyBuilderDiscoveryRow,
+  StrategyBuilderDiscoveryStabilityRow
 } from "@/types";
 import type { StrategyBuilderDiscoveryState } from "@/screens/strategy-builder-discovery.state";
 import {
@@ -28,9 +30,12 @@ import {
   comparable,
   DISCOVERY_METRICS,
   formatMetricValue,
+  formatShare,
+  HOLDING_MATCH_LABELS,
   MAX_COMPARED,
   metricLabel,
   metricOption,
+  STABILITY_LABELS,
   STATUS_LABELS
 } from "@/screens/strategy-builder-discovery.view-model";
 
@@ -143,6 +148,8 @@ export function StrategyBuilderDiscoveryPanel({ discovery }: { discovery: Strate
           </>
         ) : null}
 
+        <SourceStability discovery={discovery} />
+        <PortfolioContext discovery={discovery} />
         <Comparison discovery={discovery} />
         <SavedScreens discovery={discovery} />
         <Populations discovery={discovery} />
@@ -323,6 +330,28 @@ function resultColumns(discovery: StrategyBuilderDiscoveryState): DenseDataTable
         </div>
       ) : <span className="text-xs text-muted-foreground">{row.rank.unranked ?? VALUE_STATE_LABELS.notApplicable}</span>
     },
+    ...(discovery.stability ? [{
+      id: "sources", label: "Across sources",
+      render: (row: StrategyBuilderDiscoveryRow) => {
+        const checked = discovery.stability?.rows?.find((item) => item.identityKey === row.identityKey && item.symbol === row.symbol);
+        return checked
+          ? <span className={checked.stability === "DependsOnSource" ? "text-xs font-semibold text-warning" : "text-xs"}>{STABILITY_LABELS[checked.stability]}</span>
+          : <span className="text-xs text-muted-foreground">{VALUE_STATE_LABELS.notApplicable}</span>;
+      }
+    } satisfies DenseDataTableColumn<StrategyBuilderDiscoveryRow>] : []),
+    ...(discovery.portfolio ? [{
+      id: "portfolio", label: "Portfolio",
+      render: (row: StrategyBuilderDiscoveryRow) => {
+        const related = discovery.portfolio?.rows?.find((item) => item.symbol === row.symbol);
+        if (!related) return <span className="text-xs text-muted-foreground">{VALUE_STATE_LABELS.notApplicable}</span>;
+        return (
+          <div className="text-xs">
+            <div>{HOLDING_MATCH_LABELS[related.match]}</div>
+            {related.flags.map((flag) => <div key={flag} className="text-warning">Flag: {flag}</div>)}
+          </div>
+        );
+      }
+    } satisfies DenseDataTableColumn<StrategyBuilderDiscoveryRow>] : []),
     {
       id: "data", label: "Data",
       render: (row) => (
@@ -470,6 +499,135 @@ function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }
             ))}
           </ol>
         </div>
+      ) : null}
+    </section>
+  );
+}
+
+const STABILITY_COLUMNS: DenseDataTableColumn<StrategyBuilderDiscoveryStabilityRow>[] = [
+  { id: "candidate", label: "Candidate", rowHeader: true, render: (row) => <span className="font-mono font-semibold">{row.symbol}</span> },
+  {
+    id: "stability", label: "Standing across sources",
+    render: (row) => <span className={row.stability === "DependsOnSource" ? "font-semibold text-warning" : undefined}>{STABILITY_LABELS[row.stability]}</span>
+  },
+  {
+    id: "standings", label: "Per source",
+    render: (row) => (
+      <ul className="text-xs">
+        {row.standings.map((standing) => (
+          <li key={standing.source}>
+            <span className="font-mono">{standing.source}</span>: {standing.covered
+              ? `${standing.shortlisted ? "shortlisted" : STATUS_LABELS[standing.status].toLowerCase()}${standing.rankPosition ? ` (#${standing.rankPosition})` : ""}`
+              : "no stored bars"}
+          </li>
+        ))}
+      </ul>
+    )
+  },
+  {
+    id: "differences", label: "What differs",
+    render: (row) => row.differences.length === 0
+      ? <span className="text-xs text-muted-foreground">Nothing</span>
+      : <ul className="list-disc pl-4 text-xs">{row.differences.map((difference) => <li key={difference}>{difference}</li>)}</ul>
+  }
+];
+
+function SourceStability({ discovery }: { discovery: StrategyBuilderDiscoveryState }) {
+  const { result, stability, activity } = discovery;
+  if (!result) return null;
+  return (
+    <section aria-label="Source stability" className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-border/70 p-3" data-testid="discovery-source-stability">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><Layers className="h-4 w-4" aria-hidden="true" />Does the shortlist depend on the provider?</h3>
+        <Button type="button" size="sm" variant="outline" busy={activity === "checking-sources"} busyLabel="Checking" disabled={activity !== null}
+          disabledReason={activity ? "Wait for the current request to finish." : null} onClick={discovery.checkSources}>
+          Screen again with each stored source
+        </Button>
+      </div>
+      <p className="text-xs leading-5 text-muted-foreground">Runs this screen once per source that stores the candidates' bars and shows which candidates qualify under some sources but not others, with the values each source gives. Meridian does not choose a source for you.</p>
+      {stability ? (
+        <>
+          <p role="status" className="text-sm">
+            Compared {stability.sources.join(", ")} as of <LocalDateText value={stability.asOf} />: {stability.stableShortlist?.length ?? 0} candidates are shortlisted under every source that stores them.
+            {stability.complete ? "" : " Some candidates could not be read under some source, so the check is incomplete."}
+          </p>
+          {(stability.warnings ?? []).map((warning) => <p key={warning} className="text-xs leading-5 text-warning">{warning}</p>)}
+          <DenseDataTable ariaLabel="Candidates across sources" columns={STABILITY_COLUMNS} rows={stability.rows ?? []} getRowId={(row) => `${row.identityKey}-${row.symbol}`}
+            getRowAriaLabel={(row) => row.symbol} tableClassName="min-w-[640px]" maxVisibleRows={null} emptyText="No candidates were checked." />
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+const PORTFOLIO_COLUMNS: DenseDataTableColumn<StrategyBuilderDiscoveryPortfolioRow>[] = [
+  {
+    id: "candidate", label: "Candidate", rowHeader: true,
+    render: (row) => (
+      <>
+        <div className="font-mono font-semibold">{row.symbol}</div>
+        <div className="text-xs text-muted-foreground">{row.issuer ?? "Issuer not recorded"}</div>
+      </>
+    )
+  },
+  {
+    id: "held", label: "Held",
+    render: (row) => (
+      <div className="text-xs">
+        <div>{HOLDING_MATCH_LABELS[row.match]}</div>
+        {row.match !== "NotHeld" ? <div className="tabular-nums">Net {formatQuantity(row.heldNetQuantity)} · {formatUnknownCurrencyAmount(row.heldGrossExposure)} gross ({formatShare(row.heldShareOfGross)})</div> : null}
+      </div>
+    )
+  },
+  {
+    id: "issuer", label: "Issuer exposure",
+    render: (row) => (
+      <div className="text-xs">
+        <div className="tabular-nums">{formatUnknownCurrencyAmount(row.issuerGrossExposure)} ({formatShare(row.issuerShareOfGross)})</div>
+        {row.issuerHoldings.length ? <div className="text-muted-foreground">Held: {row.issuerHoldings.join(", ")}</div> : null}
+      </div>
+    )
+  },
+  {
+    id: "flags", label: "Flags and notes",
+    render: (row) => (
+      <ul className="text-xs">
+        {row.flags.map((flag) => <li key={flag} className="text-warning">Flag: {flag}</li>)}
+        {row.notes.map((note) => <li key={note} className="text-muted-foreground">{note}</li>)}
+        {row.flags.length + row.notes.length === 0 ? <li className="text-muted-foreground">None</li> : null}
+      </ul>
+    )
+  }
+];
+
+function PortfolioContext({ discovery }: { discovery: StrategyBuilderDiscoveryState }) {
+  const id = useId();
+  const { result, portfolio, activity, issuerLimitPlan } = discovery;
+  if (!result) return null;
+  return (
+    <section aria-label="Portfolio context" className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-border/70 p-3" data-testid="discovery-portfolio-context">
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><Briefcase className="h-4 w-4" aria-hidden="true" />Relate candidates to current holdings</h3>
+      <p className="text-xs leading-5 text-muted-foreground">Matches candidates to the current positions you are authorized to see by Security Master identity, and shows existing exposure to each candidate and its issuer. Flags are informational: nothing is ordered, staged or reserved.</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <Labelled id={`${id}-limit`} label="Flag issuers already at or above (% of gross)">
+          <Input id={`${id}-limit`} inputMode="decimal" className="w-32" value={discovery.issuerLimit} placeholder="No limit" onChange={(event) => discovery.setIssuerLimit(event.target.value)} />
+        </Labelled>
+        <Checkbox checked={discovery.flagHeld} onCheckedChange={(checked) => discovery.setFlagHeld(checked)} label="Flag candidates already held" />
+        <Button type="button" size="sm" variant="outline" busy={activity === "relating-holdings"} busyLabel="Reading holdings" disabled={activity !== null || !issuerLimitPlan.ok}
+          disabledReason={issuerLimitPlan.ok === false ? issuerLimitPlan.error : activity ? "Wait for the current request to finish." : null} onClick={discovery.relateHoldings}>
+          Relate to holdings
+        </Button>
+        {issuerLimitPlan.ok === false ? <span className="text-sm text-warning">{issuerLimitPlan.error}</span> : null}
+      </div>
+      {portfolio ? (
+        <>
+          <p role="status" className="text-sm">
+            {portfolio.holdingsRead} holdings read, {formatUnknownCurrencyAmount(portfolio.grossExposure)} gross at cost; {(portfolio.rows ?? []).filter((row) => row.match !== "NotHeld").length} candidates already held, {(portfolio.rows ?? []).filter((row) => row.flags.length > 0).length} flagged.
+          </p>
+          <DenseDataTable ariaLabel="Candidates against holdings" columns={PORTFOLIO_COLUMNS} rows={portfolio.rows ?? []} getRowId={(row) => `${row.identityKey}-${row.symbol}`}
+            getRowAriaLabel={(row) => row.symbol} tableClassName="min-w-[640px]" maxVisibleRows={null} emptyText="No candidates were related." />
+          <ul className="list-disc pl-5 text-xs leading-5 text-muted-foreground">{(portfolio.limitations ?? []).map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
+        </>
       ) : null}
     </section>
   );

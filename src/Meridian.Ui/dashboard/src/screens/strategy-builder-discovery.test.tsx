@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  checkStrategyBuilderDiscoverySourceStability,
   compareStrategyBuilderDiscoveryCandidates,
   createStrategyBuilderPopulation,
+  getStrategyBuilderDiscoveryPortfolioContext,
   getStrategyBuilderDiscoverySavedScreens,
   getStrategyBuilderPopulations,
   runStrategyBuilderDiscoveryScreen,
@@ -19,10 +21,13 @@ import type {
 } from "@/types";
 import { StrategyBuilderDiscoveryPanel } from "./strategy-builder-discovery";
 import { useStrategyBuilderDiscovery, type DiscoverySeam } from "./strategy-builder-discovery.state";
-import { buildGrowthChart, createDiscoveryForm, planDiscovery } from "./strategy-builder-discovery.view-model";
+import { ApiError } from "@/lib/api-errors";
+import { buildGrowthChart, createDiscoveryForm, planDiscovery, planIssuerLimit } from "./strategy-builder-discovery.view-model";
 
 vi.mock("@/lib/api", () => ({
+  checkStrategyBuilderDiscoverySourceStability: vi.fn(),
   compareStrategyBuilderDiscoveryCandidates: vi.fn(),
+  getStrategyBuilderDiscoveryPortfolioContext: vi.fn(),
   createStrategyBuilderPopulation: vi.fn(),
   deleteStrategyBuilderDiscoverySavedScreen: vi.fn(),
   getStrategyBuilderDiscoverySavedScreens: vi.fn(),
@@ -211,6 +216,123 @@ describe("StrategyBuilderDiscoveryPanel", () => {
     const run = await screen.findByTestId("discovery-saved-run");
     expect(within(run).getByText(/compared with the run as of 2016-04-07/)).toBeInTheDocument();
     expect(within(run).getByText(/met at 0.080321 → not met at 0.004016/)).toBeInTheDocument();
+  });
+});
+
+describe("StrategyBuilderDiscoveryPanel shortlist checks", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getStrategyBuilderDiscoverySavedScreens).mockResolvedValue([]);
+    vi.mocked(getStrategyBuilderPopulations).mockResolvedValue([]);
+    vi.mocked(runStrategyBuilderDiscoveryScreen).mockResolvedValue(result);
+  });
+
+  async function screened() {
+    const user = userEvent.setup();
+    const view = renderPanel();
+    await user.type(screen.getByLabelText("Symbols"), "rise flat short euro");
+    await user.click(screen.getByRole("button", { name: "Run screen" }));
+    await screen.findByTestId("discovery-result");
+    return { user, ...view };
+  }
+
+  it("screens again with each source and shows which candidates depend on it, without choosing one", async () => {
+    vi.mocked(checkStrategyBuilderDiscoverySourceStability).mockResolvedValue({
+      asOf: "2016-04-08",
+      criteriaHash: "def456",
+      sources: ["alpha-feed", "beta-feed"],
+      complete: true,
+      stableShortlist: ["id-FLAT"],
+      warnings: ["1 candidates are shortlisted under some sources and not others. Meridian does not choose between them: check the differing values before relying on either source."],
+      rows: [
+        {
+          symbol: "RISE", identityKey: "id-RISE", stability: "DependsOnSource",
+          standings: [
+            { source: "alpha-feed", covered: true, status: "Qualifies", shortlisted: true, rankPosition: 1 },
+            { source: "beta-feed", covered: true, status: "Fails", shortlisted: false, rankPosition: null }
+          ],
+          differences: ["TotalReturn over 20 bars at least 0: alpha-feed met (0.080321); beta-feed not met (-0.079681)."]
+        },
+        {
+          symbol: "FLAT", identityKey: "id-FLAT", stability: "ShortlistedUnderEverySource",
+          standings: [
+            { source: "alpha-feed", covered: true, status: "Qualifies", shortlisted: true, rankPosition: 2 },
+            { source: "beta-feed", covered: true, status: "Qualifies", shortlisted: true, rankPosition: 1 }
+          ],
+          differences: []
+        }
+      ]
+    });
+    const { user, container } = await screened();
+
+    await user.click(screen.getByRole("button", { name: "Screen again with each stored source" }));
+
+    const panel = await screen.findByTestId("discovery-source-stability");
+    expect(checkStrategyBuilderDiscoverySourceStability).toHaveBeenCalledWith({ screen: expect.objectContaining({ symbols: ["RISE", "FLAT", "SHORT", "EURO"] }) });
+    await waitFor(() => expect(within(panel).getByRole("status")).toHaveTextContent("Compared alpha-feed, beta-feed as of 2016-04-08: 1 candidates are shortlisted under every source that stores them."));
+    const rise = within(panel).getByRole("row", { name: "RISE" });
+    expect(within(rise).getByText("Depends on the source")).toBeInTheDocument();
+    expect(within(rise).getByText(/alpha-feed met \(0.080321\); beta-feed not met \(-0.079681\)/)).toBeInTheDocument();
+    expect(within(panel).getByText(/does not choose between them/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("discovery-result")).getAllByText("Depends on the source")).toHaveLength(1);
+
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("relates candidates to current holdings with the issuer limit sent as a fraction, flagging without acting", async () => {
+    vi.mocked(getStrategyBuilderDiscoveryPortfolioContext).mockResolvedValue({
+      holdingsReadAt: "2026-12-08T09:00:00Z",
+      grossExposure: 6000,
+      holdingsRead: 3,
+      limitations: ["Informational only: nothing is ordered, staged, reserved or changed in any portfolio."],
+      rows: [
+        {
+          symbol: "RISE", identityKey: "id-RISE", issuer: "Shared Issuer", match: "SameSecurity",
+          heldNetQuantity: 100, heldGrossExposure: 3000, heldShareOfGross: 0.5,
+          issuerGrossExposure: 5000, issuerShareOfGross: 5000 / 6000, issuerHoldings: ["RISE", "SIB"],
+          flags: ["Issuer Shared Issuer is already 83.33% of gross exposure, at or above the 50% limit."], notes: []
+        },
+        {
+          symbol: "FLAT", identityKey: "id-FLAT", issuer: "Flat Co", match: "NotHeld",
+          heldNetQuantity: 0, heldGrossExposure: 0, heldShareOfGross: null,
+          issuerGrossExposure: 0, issuerShareOfGross: 0, issuerHoldings: [], flags: [], notes: []
+        }
+      ]
+    });
+    const { user } = await screened();
+
+    const panel = screen.getByTestId("discovery-portfolio-context");
+    await user.type(within(panel).getByLabelText("Flag issuers already at or above (% of gross)"), "50");
+    await user.click(within(panel).getByRole("button", { name: "Relate to holdings" }));
+
+    await waitFor(() => expect(getStrategyBuilderDiscoveryPortfolioContext).toHaveBeenCalledTimes(1));
+    expect(getStrategyBuilderDiscoveryPortfolioContext).toHaveBeenCalledWith({
+      symbols: ["RISE", "FLAT", "SHORT", "EURO"], asOf: "2016-04-08", maxIssuerShare: 0.5, flagHeldPositions: false
+    });
+    expect(await within(panel).findByText(/3 holdings read, 6,000 \(currency unavailable\) gross at cost; 1 candidates already held, 1 flagged/)).toBeInTheDocument();
+    const rise = within(panel).getByRole("row", { name: "RISE" });
+    expect(within(rise).getByText("Held (same security)")).toBeInTheDocument();
+    expect(within(rise).getByText(/83.3%/)).toBeInTheDocument();
+    expect(within(panel).getByText(/nothing is ordered, staged, reserved or changed/)).toBeInTheDocument();
+    expect(within(within(screen.getByTestId("discovery-result")).getByRole("row", { name: "RISE" })).getByText(/Flag: Issuer Shared Issuer is already 83.33%/)).toBeInTheDocument();
+  });
+
+  it("says holdings need trade permission when the service refuses", async () => {
+    vi.mocked(getStrategyBuilderDiscoveryPortfolioContext).mockRejectedValue(new ApiError({ path: "/api/workstation/strategy/builder/discovery/portfolio-context", status: 403 }));
+    const { user } = await screened();
+
+    await user.click(screen.getByRole("button", { name: "Relate to holdings" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Holdings are trade data: your role needs permission to view trades");
+  });
+});
+
+describe("planIssuerLimit", () => {
+  it("reads a percentage as a share of gross, blank as no limit, and refuses the rest", () => {
+    expect(planIssuerLimit("")).toEqual({ ok: true, share: null });
+    expect(planIssuerLimit("12.5")).toEqual({ ok: true, share: 0.125 });
+    expect(planIssuerLimit("0").ok).toBe(false);
+    expect(planIssuerLimit("150").ok).toBe(false);
   });
 });
 

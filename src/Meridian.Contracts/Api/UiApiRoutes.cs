@@ -1269,6 +1269,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderSavedScanRun = "/api/workstation/strategy/builder/saved-scans/{scanId}/run";
     public const string WorkstationStrategyBuilderDiscoveryScreen = "/api/workstation/strategy/builder/discovery/screen";
     public const string WorkstationStrategyBuilderDiscoveryCompare = "/api/workstation/strategy/builder/discovery/compare";
+    public const string WorkstationStrategyBuilderDiscoverySourceStability = "/api/workstation/strategy/builder/discovery/source-stability";
+    public const string WorkstationStrategyBuilderDiscoveryPortfolioContext = "/api/workstation/strategy/builder/discovery/portfolio-context";
     public const string WorkstationStrategyBuilderDiscoverySavedScreens = "/api/workstation/strategy/builder/discovery/saved-screens";
     public const string WorkstationStrategyBuilderDiscoverySavedScreenById = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}";
     public const string WorkstationStrategyBuilderDiscoverySavedScreenRun = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/run";
