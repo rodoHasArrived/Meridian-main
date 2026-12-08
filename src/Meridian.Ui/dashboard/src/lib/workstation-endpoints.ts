@@ -690,22 +690,6 @@ export const MAINTENANCE_API_ENDPOINTS = {
   executionCancel: "/api/maintenance/executions/{executionId}/cancel"
 } as const;
 
-/** Market-data lifecycle: host preservation holds, the read-only disposition preview, and disposal receipts. */
-export const STORAGE_LIFECYCLE_API_ENDPOINTS = {
-  holds: UI_API_ROUTES.StorageLifecycleHolds,
-  holdRelease: UI_API_ROUTES.StorageLifecycleHoldRelease,
-  dispositionPreview: UI_API_ROUTES.StorageLifecycleDispositionPreview,
-  dispositionReceipts: UI_API_ROUTES.StorageLifecycleDispositionReceipts
-} as const;
-
-export function storageLifecycleHoldReleaseEndpoint(holdId: string): string {
-  return routeWithParam(STORAGE_LIFECYCLE_API_ENDPOINTS.holdRelease, "holdId", holdId);
-}
-
-export function storageLifecycleDispositionPreviewEndpoint(retentionDays?: number, maxItems?: number): string {
-  return `${STORAGE_LIFECYCLE_API_ENDPOINTS.dispositionPreview}${queryString({ retentionDays, maxItems })}`;
-}
-
 export function maintenanceExecutionsEndpoint(limit?: number): string {
   return `${MAINTENANCE_API_ENDPOINTS.executions}${queryString({ limit })}`;
 }

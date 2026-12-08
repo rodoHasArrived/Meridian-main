@@ -7,11 +7,9 @@
  */
 
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
-import {
-  STORAGE_LIFECYCLE_API_ENDPOINTS,
-  storageLifecycleDispositionPreviewEndpoint,
-  storageLifecycleHoldReleaseEndpoint
-} from "@/lib/workstation-endpoints";
+import { queryString } from "@/lib/endpoint-query-string";
+import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
+import { routeWithParam } from "@/lib/workstation-endpoints";
 import type {
   MarketDataDispositionPreview,
   MarketDataDispositionReceiptLog,
@@ -19,6 +17,22 @@ import type {
   MarketDataPreservationHoldRegister,
   MarketDataPreservationHoldRequest
 } from "@/types/market-data-lifecycle.types";
+
+/** Market-data lifecycle: host preservation holds, the read-only disposition preview, and disposal receipts. */
+export const STORAGE_LIFECYCLE_API_ENDPOINTS = {
+  holds: UI_API_ROUTES.StorageLifecycleHolds,
+  holdRelease: UI_API_ROUTES.StorageLifecycleHoldRelease,
+  dispositionPreview: UI_API_ROUTES.StorageLifecycleDispositionPreview,
+  dispositionReceipts: UI_API_ROUTES.StorageLifecycleDispositionReceipts
+} as const;
+
+export function storageLifecycleHoldReleaseEndpoint(holdId: string): string {
+  return routeWithParam(STORAGE_LIFECYCLE_API_ENDPOINTS.holdRelease, "holdId", holdId);
+}
+
+export function storageLifecycleDispositionPreviewEndpoint(retentionDays?: number, maxItems?: number): string {
+  return `${STORAGE_LIFECYCLE_API_ENDPOINTS.dispositionPreview}${queryString({ retentionDays, maxItems })}`;
+}
 
 export function getMarketDataDispositionPreview(
   retentionDays?: number,
