@@ -20830,6 +20830,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingBorrowFeeCheck"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingBorrowFeeCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FinancingBorrowPositionDto"
     },
     {
@@ -21665,6 +21677,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.LedgerTrialBalanceLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginBorrowFinancingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginBorrowRecallDto"
     },
     {
       "kind": "contract-set-member",
@@ -59536,6 +59560,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FinancingCostAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingBorrowFeeCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancingCostAccountDto",
       "target": "contract:Meridian.Contracts.Workstation.FinancingBorrowPositionDto"
     },
     {
@@ -60695,6 +60725,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.LedgerTrialBalanceLine",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationSecurityReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginBorrowFinancingDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginBorrowRecallDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginControlAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginBorrowFinancingDto"
     },
     {
       "kind": "contract-reference",
@@ -79190,7 +79232,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "881f0469881b9ac89dc6851546a646279b280033f094515d896ba5a2c2a71922",
+  "fingerprint": "8909c6c9191f87732109364e5a9d17c07bc6dfed0e49e965661cc62f85e2b0ea",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -100070,6 +100112,18 @@
       "label": "Meridian.Contracts.Workstation.FinancialRecordExplorerTone"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingBorrowFeeCheck",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingBorrowFeeCheck"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingBorrowFeeCheckDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingBorrowFeeCheckDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.FinancingBorrowPositionDto",
       "kind": "contract-type",
@@ -100908,6 +100962,18 @@
       "id": "contract:Meridian.Contracts.Workstation.LedgerTrialBalanceLine",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.LedgerTrialBalanceLine"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginBorrowFinancingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginBorrowFinancingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginBorrowRecallDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginBorrowRecallDto"
     },
     {
       "classification": "dto",
@@ -116505,11 +116571,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4853,
-    "contract_set_memberships": 6480,
-    "edges": 13158,
+    "contract_references": 4856,
+    "contract_set_memberships": 6484,
+    "edges": 13165,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6478
+    "nodes": 6482
   }
 }

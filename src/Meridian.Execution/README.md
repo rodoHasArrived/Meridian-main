@@ -379,6 +379,13 @@ identity fallback. Host registrations can provide each narrow service independen
 - `Services/` - execution services and orchestration.
 - `Models/`, `Events/`, and `Serialization/` - execution payloads and event contracts.
 - `Allocation/`, `Margin/`, `Derivatives/`, and `TaxLotAccounting/` - execution support domains.
+- `Adapters/` - `BaseBrokerageGateway`, `BrokerageGatewayAdapter` (bridges `IBrokerageGateway` to
+  `IOrderGateway`) and `OmsGovernedExecutionOrderGateway`, plus paper-gateway support.
+- `PaperMatching/` - the paper order-matching policy, observation freshness and the paper cost model
+  (`PaperTradingCostModel`, `PaperCostRates`).
+- `Live/` - `LiveMarketEventHub` and the `ILiveMarketEventFeed` contract.
+- `MultiCurrency/` - FX rate contracts (`IFxRateProvider`, `InMemoryFxRateProvider`) and
+  multi-currency cash balances.
 
 ## OMS ownership
 
