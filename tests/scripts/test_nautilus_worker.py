@@ -68,6 +68,24 @@ class ValidateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             worker._validate(request(orders=[{"barIndex": 0, "side": "buy", "quantity": "1", "type": "limit"}]))
 
+    def test_gtc_stop_market_on_the_price_grid_is_supported(self):
+        orders = [{"barIndex": 0, "side": "buy", "quantity": "100", "type": "stop_market", "stopPrice": "101.20",
+                   "timeInForce": "gtc"}]
+        self.assertEqual(worker._validate(request(orders=orders)), [])
+
+    def test_stop_orders_the_worker_cannot_honour_are_listed(self):
+        orders = [
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "stop_limit", "stopPrice": "101", "limitPrice": "101.5"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "stop_market", "stopPrice": "101.205"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "stop_market", "stopPrice": "101", "limitPrice": "102"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "market", "stopPrice": "101"},
+        ]
+        joined = " | ".join(worker._validate(request(orders=orders)))
+        for fragment in ("outside the bar's traded range", "price grid", "stop-market order cannot carry a limit price",
+                         "market order cannot carry a stop price"):
+            self.assertIn(fragment, joined)
+        self.assertNotIn("a market order cannot carry a limit price", joined)
+
     def test_non_decimal_values_raise(self):
         with self.assertRaises(ValueError):
             worker._validate(request(orders=[{"barIndex": 0, "side": "buy", "quantity": "lots"}]))
@@ -95,6 +113,93 @@ class ProtocolTests(unittest.TestCase):
             self.assertIn("not installed", document["errors"][0])
         else:
             self.assertEqual((code, document["status"]), (2, "rejected"))
+
+
+try:
+    import nautilus_trader  # noqa: F401
+
+    HAVE_NAUTILUS = True
+except ImportError:
+    HAVE_NAUTILUS = False
+
+
+@unittest.skipUnless(HAVE_NAUTILUS, "nautilus_trader is not installed; stop-limit observation not re-checked")
+class StopLimitObservationTests(unittest.TestCase):
+    """Pins the observation behind the worker's stop-limit refusal, so an upgrade re-checks it.
+
+    A buy stop-limit (stop 101.00, limit 101.50) submitted at a 100.00 close, then a bar that opens at
+    101.20 and trades only between 101.10 and 101.40. NautilusTrader 1.231.0 fills it at 101.00, a
+    price the bar never traded. If this starts failing, the behaviour changed: characterise it before
+    lifting the refusal.
+    """
+
+    def test_stop_limit_gap_fill_is_outside_the_bar_range(self):
+        import warnings
+        from decimal import Decimal
+
+        from nautilus_trader.backtest.config import BacktestEngineConfig
+        from nautilus_trader.backtest.engine import BacktestEngine
+        from nautilus_trader.backtest.models import FillModel
+        from nautilus_trader.config import LoggingConfig, StrategyConfig
+        from nautilus_trader.model.currencies import USD
+        from nautilus_trader.model.data import Bar, BarType
+        from nautilus_trader.model.enums import AccountType, OmsType, OrderSide, TimeInForce, TriggerType
+        from nautilus_trader.model.identifiers import InstrumentId, Symbol, TraderId, Venue
+        from nautilus_trader.model.instruments import Equity
+        from nautilus_trader.model.objects import Money, Price, Quantity
+        from nautilus_trader.trading.strategy import Strategy
+
+        warnings.simplefilter("ignore")
+        price = lambda value: Price(Decimal(value), 2)  # noqa: E731
+        venue = Venue("SIM")
+        instrument_id = InstrumentId(Symbol("SYNTH"), venue)
+        bar_type = BarType.from_str(f"{instrument_id}-1-DAY-LAST-EXTERNAL")
+        day = 86_400_000_000_000
+        bars = [
+            Bar(bar_type, price("100"), price("100"), price("100"), price("100"), Quantity.from_int(1000), day, day),
+            Bar(bar_type, price("101.20"), price("101.40"), price("101.10"), price("101.30"), Quantity.from_int(1000), 2 * day, 2 * day),
+        ]
+
+        class Config(StrategyConfig, frozen=True):
+            pass
+
+        class SubmitOnFirstBar(Strategy):
+            def __init__(self):
+                super().__init__(Config())
+                self.submitted = False
+
+            def on_start(self):
+                self.subscribe_bars(bar_type)
+
+            def on_bar(self, bar):
+                if not self.submitted:
+                    self.submitted = True
+                    self.submit_order(self.order_factory.stop_limit(
+                        instrument_id=instrument_id, order_side=OrderSide.BUY, quantity=Quantity.from_int(100),
+                        price=price("101.50"), trigger_price=price("101.00"), trigger_type=TriggerType.LAST_PRICE,
+                        time_in_force=TimeInForce.GTC))
+
+        engine = BacktestEngine(BacktestEngineConfig(trader_id=TraderId("MERIDIAN-001"),
+                                                     logging=LoggingConfig(log_level="ERROR", bypass_logging=True)))
+        try:
+            engine.add_venue(venue=venue, oms_type=OmsType.NETTING, account_type=AccountType.CASH, base_currency=USD,
+                             starting_balances=[Money(1_000_000, USD)],
+                             fill_model=FillModel(prob_fill_on_limit=1.0, prob_slippage=0.0, random_seed=0),
+                             bar_execution=True, bar_adaptive_high_low_ordering=False, liquidity_consumption=False)
+            engine.add_instrument(Equity(instrument_id=instrument_id, raw_symbol=Symbol("SYNTH"), currency=USD,
+                                         price_precision=2, price_increment=price("0.01"), lot_size=Quantity.from_int(1),
+                                         ts_event=0, ts_init=0))
+            engine.add_data(bars)
+            engine.add_strategy(SubmitOnFirstBar())
+            engine.run()
+            fills = [event.last_px.as_decimal() for order in engine.cache.orders() for event in order.events
+                     if type(event).__name__ == "OrderFilled"]
+        finally:
+            engine.dispose()
+
+        self.assertEqual(nautilus_trader.__version__, "1.231.0", "re-characterise stop-limit fills for this version")
+        self.assertEqual(fills, [Decimal("101.00")])
+        self.assertLess(fills[0], Decimal("101.10"), "fill is below the bar's low")
 
 
 if __name__ == "__main__":

@@ -11,8 +11,8 @@ environment (``pip install nautilus_trader``). See docs/integrations/external-en
 The worker is deliberately narrow. It supports:
 - one cash-account equity instrument in one currency, whole-share quantities,
 - daily or minute LAST bars that Meridian supplies (synthetic or reconciled),
-- market orders and good-til-cancelled limit orders scheduled by bar index (submitted when that
-  bar closes), with limit prices on the instrument's price grid,
+- market orders, and good-til-cancelled limit and stop-market orders, scheduled by bar index
+  (submitted when that bar closes), with limit and stop prices on the instrument's price grid,
 - a per-unit commission or no commission, and zero-slippage fills.
 
 Everything else is rejected with an explicit ``unsupported`` entry; nothing is substituted.
@@ -29,12 +29,17 @@ from decimal import Decimal, InvalidOperation
 
 REQUEST_SCHEMA = "meridian.engine-run-request/v1"
 RESULT_SCHEMA = "meridian.engine-run-result/v1"
-ADAPTER_VERSION = "1.1.0"
+ADAPTER_VERSION = "1.2.0"
 SUPPORTED_BAR_SPECS = {"1-DAY": "1-DAY", "1-MINUTE": "1-MINUTE"}
 # The limit execution the adapter configures and reports. Meridian maps it to a named convention
 # only when every one of these settings is exactly as declared here.
 LIMIT_FILL_MODEL = "l1-bar-marketable-at-submission-close-else-touch-at-limit"
 PROB_FILL_ON_LIMIT = "1"
+STOP_MARKET_FILL_MODEL = "l1-bar-touch-at-stop-gap-at-open"
+STOP_LIMIT_REFUSAL = (
+    "NautilusTrader 1.231.0 bar fills for stop-limit orders were observed at prices outside the bar's traded range "
+    "and are not characterised; stop-limit is not run by this adapter"
+)
 
 
 def _emit(document: dict) -> None:
@@ -87,8 +92,22 @@ def _validate(request: dict) -> list[str]:
     price_precision = int(instrument.get("pricePrecision", 2))
     for index, order in enumerate(request.get("orders") or []):
         order_type = order.get("type", "market")
-        if order_type not in ("market", "limit"):
-            unsupported.append(f"order {index}: type '{order_type}' (only 'market' or 'limit')")
+        if order_type == "stop_limit":
+            unsupported.append(f"order {index}: {STOP_LIMIT_REFUSAL}")
+        elif order_type not in ("market", "limit", "stop_market"):
+            unsupported.append(f"order {index}: type '{order_type}' (only 'market', 'limit' or 'stop_market')")
+        if order_type == "stop_market":
+            stop = _decimal(order.get("stopPrice"), f"orders[{index}].stopPrice")
+            if stop <= 0:
+                unsupported.append(f"order {index}: stop price {stop} is not positive")
+            elif stop.normalize().as_tuple().exponent < -price_precision:
+                unsupported.append(f"order {index}: stop price {stop} is not on the {price_precision}-decimal price grid")
+            if order.get("timeInForce", "gtc") != "gtc":
+                unsupported.append(f"order {index}: time in force '{order.get('timeInForce')}' (only 'gtc')")
+            if "limitPrice" in order:
+                unsupported.append(f"order {index}: a stop-market order cannot carry a limit price")
+        elif "stopPrice" in order and order_type in ("market", "limit"):
+            unsupported.append(f"order {index}: a {order_type} order cannot carry a stop price")
         elif order_type == "limit":
             limit = _decimal(order.get("limitPrice"), f"orders[{index}].limitPrice")
             if limit <= 0:
@@ -97,7 +116,7 @@ def _validate(request: dict) -> list[str]:
                 unsupported.append(f"order {index}: limit price {limit} is not on the {price_precision}-decimal price grid")
             if order.get("timeInForce", "gtc") != "gtc":
                 unsupported.append(f"order {index}: time in force '{order.get('timeInForce')}' (only 'gtc')")
-        elif "limitPrice" in order:
+        elif order_type == "market" and "limitPrice" in order:
             unsupported.append(f"order {index}: a market order cannot carry a limit price")
         quantity = _decimal(order.get("quantity"), f"orders[{index}].quantity")
         if quantity <= 0 or quantity != quantity.to_integral_value():
@@ -120,7 +139,7 @@ def _run(request: dict, engine_version: str) -> dict:
     from nautilus_trader.config import LoggingConfig, StrategyConfig
     from nautilus_trader.model.currencies import Currency
     from nautilus_trader.model.data import Bar, BarType
-    from nautilus_trader.model.enums import AccountType, LiquiditySide, OmsType, OrderSide, TimeInForce
+    from nautilus_trader.model.enums import AccountType, LiquiditySide, OmsType, OrderSide, TimeInForce, TriggerType
     from nautilus_trader.model.identifiers import InstrumentId, Symbol, TraderId, Venue
     from nautilus_trader.model.instruments import Equity
     from nautilus_trader.model.objects import Money, Price, Quantity
@@ -167,7 +186,7 @@ def _run(request: dict, engine_version: str) -> dict:
         instrument_id: InstrumentId
         bar_type: BarType
 
-    submitted: dict[str, tuple[int, str, str | None]] = {}
+    submitted: dict[str, tuple[int, str, str | None, str | None]] = {}
 
     class ScheduledOrders(Strategy):
         def __init__(self, config: ScheduledOrdersConfig) -> None:
@@ -183,7 +202,16 @@ def _run(request: dict, engine_version: str) -> dict:
                 side = OrderSide.BUY if planned["side"] == "buy" else OrderSide.SELL
                 quantity = Quantity.from_str(str(planned["quantity"]))
                 order_type = planned.get("type", "market")
-                if order_type == "limit":
+                if order_type == "stop_market":
+                    order = self.order_factory.stop_market(
+                        instrument_id=self.config.instrument_id,
+                        order_side=side,
+                        quantity=quantity,
+                        trigger_price=Price(_decimal(planned["stopPrice"], "stopPrice"), price_precision),
+                        trigger_type=TriggerType.LAST_PRICE,
+                        time_in_force=TimeInForce.GTC,
+                    )
+                elif order_type == "limit":
                     order = self.order_factory.limit(
                         instrument_id=self.config.instrument_id,
                         order_side=side,
@@ -197,7 +225,8 @@ def _run(request: dict, engine_version: str) -> dict:
                         order_side=side,
                         quantity=quantity,
                     )
-                submitted[order.client_order_id.value] = (self._bar_index, order_type, planned.get("limitPrice"))
+                submitted[order.client_order_id.value] = (
+                    self._bar_index, order_type, planned.get("limitPrice"), planned.get("stopPrice"))
                 self.submit_order(order)
 
     fees = request.get("fees") or {"kind": "none"}
@@ -235,6 +264,9 @@ def _run(request: dict, engine_version: str) -> dict:
             # Stated explicitly so a change in an upstream default cannot alter fills silently.
             bar_adaptive_high_low_ordering=False,
             liquidity_consumption=False,
+            # Stops already through the market when submitted are refused (the default); Meridian's
+            # scenario validation never sends one.
+            reject_stop_orders=True,
         )
         engine.add_instrument(instrument)
         engine.add_data(bars)
@@ -246,7 +278,8 @@ def _run(request: dict, engine_version: str) -> dict:
             for event in order.events:
                 if type(event).__name__ != "OrderFilled":
                     continue
-                bar_index, order_type, limit_price = submitted.get(event.client_order_id.value, (None, None, None))
+                bar_index, order_type, limit_price, stop_price = submitted.get(
+                    event.client_order_id.value, (None, None, None, None))
                 fills.append(
                     {
                         "clientOrderId": event.client_order_id.value,
@@ -254,6 +287,7 @@ def _run(request: dict, engine_version: str) -> dict:
                         "barIndex": bar_index,
                         "orderType": order_type,
                         "limitPrice": None if limit_price is None else str(_decimal(limit_price, "limitPrice")),
+                        "stopPrice": None if stop_price is None else str(_decimal(stop_price, "stopPrice")),
                         "liquiditySide": "maker" if event.liquidity_side == LiquiditySide.MAKER else
                         "taker" if event.liquidity_side == LiquiditySide.TAKER else "none",
                         "eventTimeUtcNanos": str(event.ts_event),
@@ -301,6 +335,9 @@ def _run(request: dict, engine_version: str) -> dict:
                 "liquidityConsumption": False,
                 "barAdaptiveHighLowOrdering": False,
                 "limitTimeInForce": "gtc",
+                "stopMarketFillModel": STOP_MARKET_FILL_MODEL,
+                "stopTriggerType": "LAST_PRICE",
+                "rejectStopOrders": True,
             },
         )
     finally:

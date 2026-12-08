@@ -47,7 +47,7 @@ public sealed record EngineAvailability(
 /// </summary>
 public sealed class NautilusWorkerClient
 {
-    public const string AdapterVersion = "1.1.0";
+    public const string AdapterVersion = "1.2.0";
     private const string RequestSchema = "meridian.engine-run-request/v1";
     private const string ResultSchema = "meridian.engine-run-result/v1";
 
@@ -77,8 +77,15 @@ public sealed class NautilusWorkerClient
             unsupported.Add("Contract multipliers other than 1 are not passed to the worker.");
         foreach (var order in scenario.Orders)
         {
-            if (order.Type is not (ScenarioOrderType.Market or ScenarioOrderType.Limit))
-                unsupported.Add($"Order at bar {order.BarIndex}: {order.Type} orders are not supported by the worker; market and limit only.");
+            if (order.Type == ScenarioOrderType.StopLimit)
+            {
+                unsupported.Add($"Order at bar {order.BarIndex}: StopLimit orders are not run on NautilusTrader; its 1.231.0 bar fills for "
+                    + "stop-limit orders were observed outside the bar's traded range and are not characterised.");
+            }
+            else if (order.Type is not (ScenarioOrderType.Market or ScenarioOrderType.Limit or ScenarioOrderType.StopMarket))
+            {
+                unsupported.Add($"Order at bar {order.BarIndex}: {order.Type} orders are not supported by the worker.");
+            }
             if (order.Quantity != decimal.Truncate(order.Quantity))
                 unsupported.Add($"Order at bar {order.BarIndex}: fractional quantity {CanonicalDecimal.Format(order.Quantity)}; whole shares only.");
         }
@@ -192,13 +199,20 @@ public sealed class NautilusWorkerClient
                 ["barIndex"] = order.BarIndex,
                 ["side"] = order.Side == ScenarioOrderSide.Buy ? "buy" : "sell",
                 ["quantity"] = CanonicalDecimal.Format(order.Quantity),
-                ["type"] = order.Type == ScenarioOrderType.Limit ? "limit" : "market"
+                ["type"] = order.Type switch
+                {
+                    ScenarioOrderType.Limit => "limit",
+                    ScenarioOrderType.StopMarket => "stop_market",
+                    ScenarioOrderType.StopLimit => "stop_limit",
+                    _ => "market"
+                }
             };
-            if (order.Type == ScenarioOrderType.Limit)
-            {
-                node["limitPrice"] = CanonicalDecimal.Format(order.LimitPrice!.Value);
+            if (order.LimitPrice is { } limitPrice)
+                node["limitPrice"] = CanonicalDecimal.Format(limitPrice);
+            if (order.StopPrice is { } stopPrice)
+                node["stopPrice"] = CanonicalDecimal.Format(stopPrice);
+            if (order.Type != ScenarioOrderType.Market)
                 node["timeInForce"] = "gtc";
-            }
 
             orders.Add(node);
         }
@@ -281,7 +295,7 @@ public sealed class NautilusWorkerClient
         var problems = new List<string>();
         var fills = new List<NormalizedFill>();
         var seenFillIds = new HashSet<string>(StringComparer.Ordinal);
-        var orderKeys = scenario.Orders.Select(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice)).ToHashSet();
+        var orderKeys = scenario.Orders.Select(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice)).ToHashSet();
         foreach (var node in document["fills"]?.AsArray() ?? [])
         {
             var fillId = node?["tradeId"]?.GetValue<string>();
@@ -297,6 +311,7 @@ public sealed class NautilusWorkerClient
             {
                 "market" => ScenarioOrderType.Market,
                 "limit" => ScenarioOrderType.Limit,
+                "stop_market" => ScenarioOrderType.StopMarket,
                 _ => (ScenarioOrderType?)null
             };
             decimal? limitPrice = null;
@@ -309,6 +324,18 @@ public sealed class NautilusWorkerClient
                 }
 
                 limitPrice = parsedLimit;
+            }
+
+            decimal? stopPrice = null;
+            if (node?["stopPrice"]?.GetValue<string>() is { } stopText)
+            {
+                if (!CanonicalDecimal.TryParse(stopText, out var parsedStop))
+                {
+                    problems.Add($"A fill's stop price could not be read: {node.ToJsonString()}");
+                    continue;
+                }
+
+                stopPrice = parsedStop;
             }
 
             if (fillId is null || barIndex is null || side is null || orderType is null
@@ -328,9 +355,10 @@ public sealed class NautilusWorkerClient
                 continue;
             }
 
-            if (!orderKeys.Contains((barIndex.Value, side.Value, orderType.Value, limitPrice)))
+            if (!orderKeys.Contains((barIndex.Value, side.Value, orderType.Value, limitPrice, stopPrice)))
             {
                 problems.Add($"Fill {fillId} does not match any scheduled order (bar {barIndex}, {side}, {orderType}"
+                    + (stopPrice is { } st ? $" stop {CanonicalDecimal.Format(st)}" : string.Empty)
                     + (limitPrice is { } l ? $" @ {CanonicalDecimal.Format(l)}" : string.Empty) + ").");
                 continue;
             }
@@ -346,14 +374,22 @@ public sealed class NautilusWorkerClient
                 CultureInfo.InvariantCulture, out var nanos)
                 ? DateTimeOffset.UnixEpoch.AddTicks(nanos / 100)
                 : null;
+
+            // Validation keeps stops outside the market at submission, so a stop can only trigger on a later bar.
+            if (stopPrice is not null && barIndex.Value >= 0 && barIndex.Value < scenario.Bars.Count
+                && eventTime is { } stamped && stamped <= scenario.Bars[barIndex.Value].CloseTimeUtc)
+            {
+                problems.Add($"Fill {fillId} for a stop order is stamped at or before its submission bar's close; a stop cannot fill before the next bar.");
+                continue;
+            }
             fills.Add(new NormalizedFill(barIndex.Value, side.Value, quantity, price, fee, feeCurrency.ToUpperInvariant(), eventTime, fillId,
-                orderType.Value, limitPrice));
+                orderType.Value, limitPrice, stopPrice));
         }
 
-        foreach (var group in scenario.Orders.GroupBy(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice)))
+        foreach (var group in scenario.Orders.GroupBy(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice)))
         {
             var ordered = group.Sum(o => o.Quantity);
-            var filled = fills.Where(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice) == group.Key)
+            var filled = fills.Where(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice, f.StopPrice) == group.Key)
                 .Sum(f => f.Quantity);
             if (filled > ordered)
                 problems.Add($"Order at bar {group.Key.BarIndex} filled {CanonicalDecimal.Format(filled)}, more than the {CanonicalDecimal.Format(ordered)} ordered.");
@@ -416,6 +452,19 @@ public sealed class NautilusWorkerClient
             assumptions["nautilus.liquidityConsumption"] = liquidityConsumption ?? "unknown";
             assumptions["nautilus.barAdaptiveHighLowOrdering"] = adaptiveOrdering ?? "unknown";
             assumptions["nautilus.limitTimeInForce"] = engineAssumptions?["limitTimeInForce"]?.GetValue<string>() ?? "unknown";
+        }
+
+        if (scenario.HasStopMarketOrders)
+        {
+            var stopModel = engineAssumptions?["stopMarketFillModel"]?.GetValue<string>();
+            var triggerType = engineAssumptions?["stopTriggerType"]?.GetValue<string>();
+            var adaptiveOrdering = engineAssumptions?["barAdaptiveHighLowOrdering"]?.ToJsonString();
+            assumptions[EngineAssumptionKeys.StopMarketFillConvention] =
+                stopModel == "l1-bar-touch-at-stop-gap-at-open" && triggerType == "LAST_PRICE" && adaptiveOrdering == "false"
+                    ? StopFillConventions.TouchAtStopGapAtOpen
+                    : "unknown";
+            assumptions["nautilus.stopTriggerType"] = triggerType ?? "unknown";
+            assumptions["nautilus.rejectStopOrders"] = engineAssumptions?["rejectStopOrders"]?.ToJsonString() ?? "unknown";
         }
 
         return new EngineRunResult(identity, EngineRunStatus.Completed, fills, cash, positions, assumptions, warnings, [], []);

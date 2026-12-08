@@ -116,4 +116,28 @@ public sealed class NautilusWorkerIntegrationTests
             .ReproducedBy(EngineRunManifest.Create("b", scenario, second, ExternalComponentCatalog.NautilusTrader, "test", at))
             .Should().BeTrue();
     }
+
+    [Fact]
+    public async Task RealEngine_StopMarketLadder_MatchesTheSharedTouchAtStopRule()
+    {
+        var scenario = SyntheticEngineScenarios.StopMarketLadder();
+        if (Python is null)
+        {
+            Console.WriteLine($"[nautilus-integration] {NautilusWorkerOptions.PythonEnvironmentVariable} not set; real-engine stop path NOT exercised.");
+            return;
+        }
+
+        var result = await Client().RunAsync(scenario);
+        result.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", result.Errors.Concat(result.Unsupported)));
+        Console.WriteLine($"[nautilus-integration] real engine {result.Engine} exercised on the stop-market ladder.");
+        result.EffectiveAssumptions[EngineAssumptionKeys.StopMarketFillConvention].Should().Be(StopFillConventions.TouchAtStopGapAtOpen);
+
+        // The same rule LEAN's ported StopMarketFill and Meridian's conservative mode use.
+        var reference = ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.SubmissionBarClose,
+            stopMarketFillConvention: StopFillConventions.TouchAtStopGapAtOpen);
+        CrossEngineReconciler.Reconcile(reference, result).Agrees.Should().BeTrue();
+        // 100,000 − (300 × 100.50 + 3) − (10,120 + 1) − (10,250 + 1) + (9,950 − 1)
+        result.EndingCash["USD"].Should().Be(59_424m);
+        result.Positions["SYNTH"].Should().Be(400m);
+    }
 }

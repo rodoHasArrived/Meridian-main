@@ -87,14 +87,85 @@ public static class SyntheticEngineScenarios
             DataProvenance: "meridian:SyntheticEngineScenarios.LimitLadder");
     }
 
+    /// <summary>
+    /// The limit-ladder bars with stop-market orders at bar 0's 100.50 close: market buy 300, buy stop
+    /// 101.20 (bar 1's high touches it), buy stop 102.00 (bar 4 gaps through it at 102.50) and sell
+    /// stop 99.50 (bar 3's low touches it). The touch-at-stop rule shared by LEAN, Meridian
+    /// conservative and NautilusTrader fills 101.20 / 102.50 / 99.50; Meridian optimistic fills at
+    /// the trigger bars' midpoints 100.80 / 102.65 / 100.45.
+    /// </summary>
+    public static EngineScenario StopMarketLadder() => LimitLadder() with
+    {
+        ScenarioId = "synthetic.stop-market-ladder",
+        Version = "1",
+        Orders =
+        [
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 300m),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.StopMarket, StopPrice: 101.20m),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.StopMarket, StopPrice: 102.00m),
+            new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.StopMarket, StopPrice: 99.50m)
+        ],
+        DataProvenance = "meridian:SyntheticEngineScenarios.StopMarketLadder"
+    };
+
+    /// <summary>
+    /// The limit-ladder bars with stop-limit orders at bar 0's close: market buy 300, buy stop 101.20
+    /// limit 101.40 (bar 1's high only touches the stop) and sell stop 99.80 limit 99.70 (bar 1's low
+    /// only touches the stop; bar 3 trades through it).
+    /// <list type="table">
+    ///   <listheader><term>Convention</term><description>buy / sell fills</description></listheader>
+    ///   <item><term>LEAN strict trigger</term><description>b2 101.40 / b3 99.70</description></item>
+    ///   <item><term>Meridian conservative</term><description>b1 101.20 / b1 99.80</description></item>
+    ///   <item><term>Meridian optimistic</term><description>b1 101.40 / b1 99.70</description></item>
+    /// </list>
+    /// </summary>
+    public static EngineScenario StopLimitLadder() => LimitLadder() with
+    {
+        ScenarioId = "synthetic.stop-limit-ladder",
+        Version = "1",
+        Orders =
+        [
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 300m),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.StopLimit, 101.40m, 101.20m),
+            new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.StopLimit, 99.70m, 99.80m)
+        ],
+        DataProvenance = "meridian:SyntheticEngineScenarios.StopLimitLadder"
+    };
+
     /// <summary>Built-in scenarios by CLI name.</summary>
     public static IReadOnlyDictionary<string, Func<EngineScenario>> ByName { get; } =
         new Dictionary<string, Func<EngineScenario>>(StringComparer.OrdinalIgnoreCase)
         {
             ["round-trip"] = () => RoundTrip(),
-            ["limit-ladder"] = LimitLadder
+            ["limit-ladder"] = LimitLadder,
+            ["stop-market-ladder"] = StopMarketLadder,
+            ["stop-limit-ladder"] = StopLimitLadder
         };
 }
+
+/// <summary>
+/// The set of order-type conventions one engine uses, so a scenario mixing order types can be
+/// evaluated "as LEAN would", "as Meridian conservative would", and so on. A null entry means the
+/// family has no characterised rule for that order type and cannot evaluate such scenarios.
+/// </summary>
+public sealed record ConventionFamily(string Name, string LimitFill, string StopMarketFill, string? StopLimitFill)
+{
+    public static IReadOnlyList<ConventionFamily> All { get; } =
+    [
+        new("quantconnect-lean", LimitFillConventions.TradeThroughGapAtOpen, StopFillConventions.TouchAtStopGapAtOpen,
+            StopFillConventions.StrictTriggerCloseInsideLimitThenTradeThrough),
+        new("meridian-conservative", LimitFillConventions.OpenAtOrThroughElseTradeThrough, StopFillConventions.TouchAtStopGapAtOpen,
+            StopFillConventions.TouchTriggerWorstInLimitThenOpenOrTradeThrough),
+        new("meridian-optimistic", LimitFillConventions.TouchAtLimit, StopFillConventions.TouchTriggerBarMidpoint,
+            StopFillConventions.TouchTriggerThenTouchAtLimit),
+        // NautilusTrader 1.231.0 stop-limit fills on bars were observed outside the bars' traded range
+        // and are not characterised; see the interop assessment.
+        new("nautilus-trader-1.231.0", LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit, StopFillConventions.TouchAtStopGapAtOpen, null)
+    ];
+}
+
+/// <summary>The independent expectation for a scenario under one engine family's conventions.</summary>
+public sealed record ConventionFamilyOutcome(ConventionFamily Family, EngineRunResult Reference);
 
 /// <summary>
 /// The independent expectation for one scenario under one limit convention, so an operator can see
@@ -119,6 +190,13 @@ public sealed record CrossEngineCheckReport(
     /// empty when the scenario has no limit orders.
     /// </summary>
     public IReadOnlyList<LimitConventionOutcome> LimitConventionSensitivity { get; init; } = [];
+
+    /// <summary>
+    /// Reference outcomes for a scenario with stop orders under each engine family's conventions
+    /// (market orders: next-bar midpoint). Families with no rule for an order type in the scenario
+    /// are left out. Empty when the scenario has no stop orders.
+    /// </summary>
+    public IReadOnlyList<ConventionFamilyOutcome> StopConventionSensitivity { get; init; } = [];
 }
 
 /// <summary>
@@ -168,7 +246,18 @@ public static class CrossEngineCheck
                     ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.NextBarOpenCloseMidpoint, convention)))
                 .ToList()
             : [];
-        return new CrossEngineCheckReport(scenario, entries, pair) { LimitConventionSensitivity = sensitivity };
+        var stopSensitivity = scenario.HasStopMarketOrders || scenario.HasStopLimitOrders
+            ? ConventionFamily.All
+                .Where(family => !scenario.HasStopLimitOrders || family.StopLimitFill is not null)
+                .Select(family => new ConventionFamilyOutcome(family, ReferenceScenarioCalculator.Calculate(scenario,
+                    BarFillConventions.NextBarOpenCloseMidpoint, family.LimitFill, family.StopMarketFill, family.StopLimitFill)))
+                .ToList()
+            : [];
+        return new CrossEngineCheckReport(scenario, entries, pair)
+        {
+            LimitConventionSensitivity = sensitivity,
+            StopConventionSensitivity = stopSensitivity
+        };
     }
 
     private static CrossEngineCheckEntry Entry(EngineScenario scenario, EngineRunResult result,
@@ -179,7 +268,9 @@ public static class CrossEngineCheck
             && result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.FillConvention, out var convention))
         {
             result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.LimitFillConvention, out var limitConvention);
-            var reference = ReferenceScenarioCalculator.Calculate(scenario, convention, limitConvention);
+            result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopMarketFillConvention, out var stopMarketConvention);
+            result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopLimitFillConvention, out var stopLimitConvention);
+            var reference = ReferenceScenarioCalculator.Calculate(scenario, convention, limitConvention, stopMarketConvention, stopLimitConvention);
             if (reference.Status == EngineRunStatus.Completed)
                 check = CrossEngineReconciler.Reconcile(reference, result);
         }
@@ -207,6 +298,39 @@ public static class CrossEngineCheck
         {
             var path = Path.Combine(directory, "reconciliation.native-vs-nautilus.json");
             await AtomicFileWriter.WriteAsync(path, ToJson(pair).ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct)
+                .ConfigureAwait(false);
+            written.Add(path);
+        }
+
+        if (report.StopConventionSensitivity.Count > 0)
+        {
+            var outcomes = new JsonArray();
+            foreach (var outcome in report.StopConventionSensitivity)
+            {
+                outcomes.Add(new JsonObject
+                {
+                    ["family"] = outcome.Family.Name,
+                    ["effectiveAssumptions"] = new JsonObject(outcome.Reference.EffectiveAssumptions.OrderBy(p => p.Key, StringComparer.Ordinal)
+                        .Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value)))),
+                    ["status"] = outcome.Reference.Status.ToString(),
+                    ["resultContentHash"] = outcome.Reference.ContentHash(),
+                    ["fills"] = Fills(outcome.Reference.Fills),
+                    ["endingCash"] = Cash(outcome.Reference.EndingCash),
+                    ["warnings"] = new JsonArray(outcome.Reference.Warnings.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray())
+                });
+            }
+
+            var path = Path.Combine(directory, "stop-convention-sensitivity.json");
+            var document = new JsonObject
+            {
+                ["schema"] = "meridian.stop-convention-sensitivity/v1",
+                ["provenance"] = EngineRunResult.Provenance,
+                ["scenarioId"] = report.Scenario.ScenarioId,
+                ["scenarioContentHash"] = report.Scenario.ContentHash(),
+                ["marketFillConvention"] = BarFillConventions.NextBarOpenCloseMidpoint,
+                ["outcomes"] = outcomes
+            };
+            await AtomicFileWriter.WriteAsync(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct)
                 .ConfigureAwait(false);
             written.Add(path);
         }
@@ -305,6 +429,7 @@ public static class CrossEngineCheck
                 ["submittedBarIndex"] = fill.SubmittedBarIndex,
                 ["orderType"] = fill.OrderType.ToString().ToLowerInvariant(),
                 ["limitPrice"] = fill.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) : null,
+                ["stopPrice"] = fill.StopPrice is { } stop ? CanonicalDecimal.Format(stop) : null,
                 ["side"] = fill.Side.ToString().ToLowerInvariant(),
                 ["quantity"] = CanonicalDecimal.Format(fill.Quantity),
                 ["price"] = CanonicalDecimal.Format(fill.Price),

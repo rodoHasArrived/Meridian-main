@@ -278,6 +278,74 @@ public sealed class NautilusWorkerClientTests : IDisposable
         second.Errors.Should().ContainSingle(e => e.Contains("does not match any scheduled order"));
     }
 
+    private static readonly EngineScenario OneStop = RoundTrip(0.01m) with
+    {
+        Orders =
+        [
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.StopMarket, StopPrice: 101.50m)
+        ]
+    };
+
+    private const string StopSettings = "\"stopMarketFillModel\":\"l1-bar-touch-at-stop-gap-at-open\",\"stopTriggerType\":\"LAST_PRICE\",\"rejectStopOrders\":true,\"barAdaptiveHighLowOrdering\":false";
+
+    private static string CompletedWithStops(string fills, string stopSettings = StopSettings)
+        => Completed(fills, """{"USD":"79747.0"}""").Replace("\"randomSeed\":0}", "\"randomSeed\":0," + stopSettings + "}");
+
+    // Bar 1 (close 2026-01-06T21:00Z) has high 102.00 and opens 100.60, so a 101.50 buy stop fills at the stop.
+    private const string StopFill = """{"tradeId":"T-4","barIndex":0,"side":"buy","orderType":"stop_market","stopPrice":"101.5","liquiditySide":"taker","quantity":"100","price":"101.5","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767733200000000000"}""";
+
+    [Fact]
+    public void StopMarketRequest_CarriesTheStopPriceAndGoodTilCancelled()
+    {
+        var json = NautilusWorkerClient.BuildRequest(OneStop);
+
+        json.Should().Contain("\"type\":\"stop_market\",\"stopPrice\":\"101.5\",\"timeInForce\":\"gtc\"");
+    }
+
+    [Fact]
+    public async Task StopLimitScenario_IsRejectedBeforeLaunchWithTheObservedReason()
+    {
+        var runner = new ScriptedRunner();
+        var scenario = SyntheticEngineScenarios.StopLimitLadder();
+
+        var result = await Client(runner).RunAsync(scenario);
+
+        result.Status.Should().Be(EngineRunStatus.Rejected);
+        result.Unsupported.Should().OnlyContain(u => u.Contains("outside the bar's traded range"));
+        runner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task StopMarketFill_IsMatchedToItsStop_AndDeclaresTheConventionOnlyUnderTheObservedSettings()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{StopFill}]")));
+
+        var result = await Client(runner).RunAsync(OneStop);
+
+        result.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", result.Errors));
+        result.Fills.Single(f => f.OrderType == ScenarioOrderType.StopMarket).StopPrice.Should().Be(101.50m);
+        result.EffectiveAssumptions[EngineAssumptionKeys.StopMarketFillConvention].Should().Be(StopFillConventions.TouchAtStopGapAtOpen);
+
+        var mid = new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{StopFill}]", StopSettings.Replace("LAST_PRICE", "MID_POINT"))));
+        (await Client(mid).RunAsync(OneStop)).EffectiveAssumptions[EngineAssumptionKeys.StopMarketFillConvention].Should().Be("unknown");
+    }
+
+    [Fact]
+    public async Task StopFillStampedOnItsSubmissionBar_OrForAnUnscheduledStop_FailsClosed()
+    {
+        var early = StopFill.Replace("1767733200000000000", "1767646800000000000");
+        var wrongStop = StopFill.Replace("\"stopPrice\":\"101.5\"", "\"stopPrice\":\"101.6\"");
+
+        var first = await Client(new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{early}]")))).RunAsync(OneStop);
+        var second = await Client(new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{wrongStop}]")))).RunAsync(OneStop);
+
+        first.Status.Should().Be(EngineRunStatus.Failed);
+        first.Errors.Should().ContainSingle(e => e.Contains("cannot fill before the next bar"));
+        second.Status.Should().Be(EngineRunStatus.Failed);
+        second.Errors.Should().ContainSingle(e => e.Contains("stop 101.6"));
+    }
+
     private static WorkerProcessOutcome Ok(string stdout, int exitCode = 0) => new(true, exitCode, stdout, string.Empty, false, null);
 
     private sealed class ScriptedRunner(params WorkerProcessOutcome[] outcomes) : IWorkerProcessRunner

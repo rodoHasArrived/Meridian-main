@@ -79,6 +79,22 @@ public static class ExternalComponentCatalog
         RequiresOperatorInstall: false);
 
     /// <summary>
+    /// LEAN's equity stop-market and stop-limit rules (<c>EquityFillModel.StopMarketFill</c> /
+    /// <c>StopLimitFill</c>), ported as reference stop conventions.
+    /// </summary>
+    public static ExternalComponentDescriptor LeanEquityStopFill { get; } = new(
+        Id: "quantconnect.lean.equity-stop-fill",
+        DisplayName: "QuantConnect LEAN equity stop-fill rules",
+        UpstreamRepository: "https://github.com/QuantConnect/Lean",
+        UpstreamPath: LeanEquityStopFillRule.UpstreamPath,
+        PinnedVersion: null,
+        UpstreamCommit: "0ab297a8e6fe1f5468a13e4d4a4d4c7a47cd01f9",
+        License: "Apache-2.0",
+        Mechanism: ExternalIntegrationMechanism.SelectiveSourcePort,
+        ModifiedByMeridian: true,
+        RequiresOperatorInstall: false);
+
+    /// <summary>
     /// NautilusTrader's backtest engine, run unmodified in an isolated Python worker the operator
     /// installs. Meridian ships only the worker script (<c>tools/interop/nautilus_worker.py</c>).
     /// </summary>
@@ -107,5 +123,5 @@ public static class ExternalComponentCatalog
         ModifiedByMeridian: false,
         RequiresOperatorInstall: false);
 
-    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanEquityLimitFill, NautilusTrader];
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanEquityLimitFill, LeanEquityStopFill, NautilusTrader];
 }

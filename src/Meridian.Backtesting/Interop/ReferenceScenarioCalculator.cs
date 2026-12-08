@@ -9,7 +9,7 @@ namespace Meridian.Backtesting.Interop;
 public static class ReferenceScenarioCalculator
 {
     public const string ComponentId = "meridian.reference-calculation";
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
 
     /// <param name="scenario">The scenario to evaluate.</param>
     /// <param name="fillConvention">Market-order convention, one of <see cref="BarFillConventions"/>.</param>
@@ -17,7 +17,10 @@ public static class ReferenceScenarioCalculator
     /// Limit-order convention, one of <see cref="LimitFillConventions"/>. Required when the scenario
     /// has limit orders; a scenario with limit orders and no convention is rejected, never guessed.
     /// </param>
-    public static EngineRunResult Calculate(EngineScenario scenario, string fillConvention, string? limitFillConvention = null)
+    /// <param name="stopMarketFillConvention">One of <see cref="StopFillConventions.StopMarket"/>; required with stop-market orders.</param>
+    /// <param name="stopLimitFillConvention">One of <see cref="StopFillConventions.StopLimit"/>; required with stop-limit orders.</param>
+    public static EngineRunResult Calculate(EngineScenario scenario, string fillConvention, string? limitFillConvention = null,
+        string? stopMarketFillConvention = null, string? stopLimitFillConvention = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         var identity = new EngineIdentity(ComponentId, Version, null);
@@ -32,6 +35,20 @@ public static class ReferenceScenarioCalculator
                 [$"The scenario has limit orders; name a limit fill convention ({string.Join(", ", LimitFillConventions.All)})."]);
         }
 
+        if (scenario.HasStopMarketOrders && !StopFillConventions.IsKnownStopMarket(stopMarketFillConvention))
+        {
+            return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported:
+                [$"The scenario has stop-market orders; name a stop-market convention ({string.Join(", ", StopFillConventions.StopMarket)})."]);
+        }
+
+        if (scenario.HasStopLimitOrders && !StopFillConventions.IsKnownStopLimit(stopLimitFillConvention))
+        {
+            return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported:
+                [$"The scenario has stop-limit orders; name a stop-limit convention ({string.Join(", ", StopFillConventions.StopLimit)})."]);
+        }
+
+        var conventions = new Conventions(fillConvention, limitFillConvention, stopMarketFillConvention, stopLimitFillConvention);
+
         var currency = scenario.Instrument.Currency.ToUpperInvariant();
         var multiplier = scenario.Instrument.ContractMultiplier;
         var fills = new List<NormalizedFill>();
@@ -39,7 +56,7 @@ public static class ReferenceScenarioCalculator
 
         foreach (var order in scenario.Orders.OrderBy(o => o.BarIndex))
         {
-            if (!TryResolve(scenario, order, fillConvention, limitFillConvention, out var fillBarIndex, out var price, out var unfilled))
+            if (!TryResolve(scenario, order, conventions, out var fillBarIndex, out var price, out var unfilled))
             {
                 warnings.Add(unfilled);
                 continue;
@@ -48,7 +65,7 @@ public static class ReferenceScenarioCalculator
             var fillBar = scenario.Bars[fillBarIndex];
             var fee = order.Quantity * scenario.PerUnitCommission;
             fills.Add(new NormalizedFill(order.BarIndex, order.Side, order.Quantity, price, fee, currency, fillBar.CloseTimeUtc,
-                $"reference-{order.BarIndex}-{order.Side}-{order.Type}-{fillBarIndex}", order.Type, order.LimitPrice));
+                $"reference-{order.BarIndex}-{order.Side}-{order.Type}-{fillBarIndex}", order.Type, order.LimitPrice, order.StopPrice));
         }
 
         // Cash and position depend only on the set of fills, but apply them in event order so the
@@ -84,6 +101,10 @@ public static class ReferenceScenarioCalculator
         };
         if (scenario.HasLimitOrders)
             assumptions[EngineAssumptionKeys.LimitFillConvention] = limitFillConvention!;
+        if (scenario.HasStopMarketOrders)
+            assumptions[EngineAssumptionKeys.StopMarketFillConvention] = stopMarketFillConvention!;
+        if (scenario.HasStopLimitOrders)
+            assumptions[EngineAssumptionKeys.StopLimitFillConvention] = stopLimitFillConvention!;
 
         return new EngineRunResult(
             identity,
@@ -97,13 +118,38 @@ public static class ReferenceScenarioCalculator
             []);
     }
 
-    private static bool TryResolve(EngineScenario scenario, ScheduledOrder order, string fillConvention, string? limitFillConvention,
+    private sealed record Conventions(string Fill, string? Limit, string? StopMarket, string? StopLimit);
+
+    private static bool TryResolve(EngineScenario scenario, ScheduledOrder order, Conventions conventions,
         out int fillBarIndex, out decimal price, out string unfilled)
     {
         fillBarIndex = -1;
         price = 0m;
         unfilled = string.Empty;
         var bars = scenario.Bars;
+        var fillConvention = conventions.Fill;
+
+        if (order.Type is ScenarioOrderType.StopMarket or ScenarioOrderType.StopLimit)
+        {
+            var stop = order.StopPrice!.Value;
+            var triggered = false;
+            for (var i = order.BarIndex + 1; i < bars.Count; i++)
+            {
+                var filled = order.Type == ScenarioOrderType.StopMarket
+                    ? StopFillConventions.TryFillStopMarket(conventions.StopMarket!, order.Side, stop, bars[i], out price)
+                    : StopFillConventions.TryFillStopLimit(conventions.StopLimit!, order.Side, stop, order.LimitPrice!.Value, bars[i], ref triggered, out price);
+                if (filled)
+                {
+                    fillBarIndex = i;
+                    return true;
+                }
+            }
+
+            unfilled = $"{order.Type} {order.Side.ToString().ToLowerInvariant()} at bar {order.BarIndex} (stop {CanonicalDecimal.Format(stop)}"
+                + (order.LimitPrice is { } l ? $", limit {CanonicalDecimal.Format(l)}" : string.Empty)
+                + $") is still working when the scenario ends{(triggered ? " (triggered)" : string.Empty)} and does not fill.";
+            return false;
+        }
 
         if (order.Type == ScenarioOrderType.Market)
         {
@@ -126,7 +172,7 @@ public static class ReferenceScenarioCalculator
         }
 
         var limit = order.LimitPrice!.Value;
-        var convention = limitFillConvention!;
+        var convention = conventions.Limit!;
         if (LimitFillConventions.FillsMarketableAtSubmission(convention)
             && LimitFillConventions.IsMarketable(order.Side, limit, bars[order.BarIndex].Close))
         {
