@@ -93,5 +93,5 @@ This note expands on the data-quality goals for the collector so downstream user
 
 ## Governance and evolution
 * **Versioned schemas** ✅ — `SchemaVersionManager` tracks schema versions and coordinates migrations. `MarketEvent.SchemaVersion` tags every event.
-* **Contract tests** ✅ — `ContractVerificationService` validates provider implementations against canonical contracts. Integration endpoint tests in `tests/Meridian.Tests/Integration/` verify schema compliance.
+* **Contract tests** ✅ — Integration endpoint tests in `tests/Meridian.Tests/Integration/` verify schema compliance. (A reflection-based `ContractVerificationService` existed but was never registered in any host; it was removed on 2026-12-08.)
 * **Config-driven rollout** ✅ — Canonicalization is enabled via `CanonicalizationConfig` with `PilotSymbols` list and `EnableDualWrite` flag. Operators can gradually roll out new normalization rules without disrupting existing pipelines.

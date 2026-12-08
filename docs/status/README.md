@@ -74,6 +74,9 @@ These are reviewed source documents or inputs, not generated report output:
 | [DK1 baseline thresholds](evidence/dk1-baseline-trust-thresholds.md) | Retained pilot defaults and FP/FN review contract; recalibrate before broader use. |
 | [DK1 trust rationale](evidence/dk1-trust-rationale-mapping.md) | Operator reason-code explanation contract. |
 | [Wave 2 evidence packet](evidence/wave2-cockpit-evidence-packet.md) | Historical May 2026 test/sign-off snapshot, retained for existing evidence references. |
+| [PRD-106 snapshot hardening review](evidence/prd-106-portfolio-snapshot-hardening.md) | 2026-09-02 review request for `PRD-106` (still open). Asks for separate Backtesting and Accounting sign-off; none is recorded. |
+| [PRD-106 replay and parameter re-cut packet](evidence/prd-106-replay-parameter-recut-review-packet.md) | 2026-10-28 review request for `PRD-106`. Not completion or acceptance evidence; no sign-off is recorded. |
+| [Security Master historical valuation review](evidence/security-master-historical-valuation-review.md) | 2026-12-06 draft awaiting independent financial and architectural review. |
 | [Wave 4 evidence template](evidence/wave4-evidence-template.md) | Capture template; no test execution or current approval is implied. |
 
 ## Compatibility Entry Points

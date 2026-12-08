@@ -23,6 +23,8 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
+- `Tools/RepoNavigationTools.cs`, `Resources/RepoNavigationResources.cs` and
+  `Services/RepoNavigationCatalog.cs` - read-only orientation over the committed navigation dataset.
 - `Tools/ToolProcessRunner.cs` and `Tools/ToolProcessExecution.cs` - bounded tool execution and
   operating-system process containment.
 - `Prompts/` - the `implement_provider`, `review_code`, and `write_tests` prompt builders.
@@ -180,6 +182,25 @@ Behavior an assistant can rely on:
 tests run the tools through a real operator session against the real endpoints, including the
 company boundary, and check that every allowlisted route is a mapped GET endpoint.
 
+### Repository navigation reads
+
+`RepoNavigationTools` answer "where does this live and what do I read first" from the committed
+`docs/ai/generated/repo-navigation.json`. They need no API session and never write.
+
+| Tool | Answers |
+|---|---|
+| `route_task` | Best subsystem and task route for a task (optionally with the files it will touch): start projects, docs to read first, recommended skill and agent |
+| `find_subsystem` | Subsystems whose keywords match a topic, with their projects and key contracts |
+| `find_entrypoints` | Curated entrypoints, contracts, related docs and catalogued symbols of one project |
+| `find_related_projects` | A project's references and its consumers from the dependency graph — check consumers before changing a shared contract |
+| `find_authoritative_docs` | Catalogued documents and route docs for a topic |
+
+Resources: `mdc://repo-navigation/catalog` (full JSON) and `mdc://repo-navigation/quick-start`
+(condensed Markdown). Every answer names the dataset's `generatedAt` stamp; a missing or corrupt
+dataset, an unknown project, or a request with no keyword match returns an explicit message and no
+inferred answer. Matching is keyword substring matching with the weights of
+`build/scripts/ai/context_budget.py`, not semantic search. Inputs are capped at 2,000 characters and
+50 target files.
 ### Strategy-run reads
 
 `StrategyRunTools` lets an assistant follow a strategy from research into deployment without the
