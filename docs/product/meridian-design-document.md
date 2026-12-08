@@ -14,8 +14,10 @@ rewrite discipline, and retired measurement snapshots are in the
 [charter version history](history/design-charter-version-history.md).
 **This version:** Version 1.8 restructures the charter into seven parts, adds Section 0 (identity,
 lifecycle, maturity, strategy, decision principles, invariants), and generates the Section 5.3
-open-row table from the registry. It registers no row and changes no rank, status, acceptance,
-deployment envelope, or release authority.
+open-row table from the registry. Under the owner's 2026-12-08 direction it is accompanied by `DEC-FOUNDATION-BOUND-001`
+(three bounded, unranked `in_progress` rows) and `DEC-DECIDE-ACT-PROVE-001` (the adopted
+decide–act–prove framing); neither changes any other rank, status, acceptance, deployment
+envelope, or release authority.
 
 > **Status facts in this charter are snapshots.** Where a registry row and this document disagree,
 > the registry (`docs/roadmap/data/roadmap-items.yml`) wins; fix this document rather than citing
@@ -119,7 +121,7 @@ maturity and status.
 | **Established peer objectives** (`DEC-TRADING-STRATEGY-DIRECTION-001`) | Financial operations; strategy formulation and validation; order management; governed strategy execution | Registered outcomes with their own acceptance (Section 22.7) |
 | **First-class specialization** (`DEC-FUND-OPERATIONS-DIRECTION-001`) | Fund and private-capital operations: NAV, capital activity, fees, waterfalls, investor statements, intercompany | Deepest demonstrated accounting workflows; customer-neutral core stays the root model (Section 1.3) |
 | **Demonstrated supporting capabilities** | Market-data ingestion, backfill, cross-provider validation, Security Master, instrument economics, statement connectors, Evidence Vault, governed reporting | Feed the core; valuable alone but not the reason to choose Meridian |
-| **Emerging foundations** (source evidence, partial or no registry row) | Asset-liability views and funding ladders, cash-flow scenarios, contract-economics builder, multi-book comparison, external GL posting, setup assistant, sealed research working sets, read-only MCP investigation tools | Built and tested; operator reachability, acceptance, and scope boundaries still to be settled (Section 0.8) |
+| **Emerging foundations** (source evidence, partial or bounded registry row) | Asset-liability views and funding ladders (`W10-ALM-001`), cash-flow scenarios (`W10-CFSCEN-001`), contract-economics builder (`W10-ARRANGE-001`), multi-book comparison, external GL posting, setup assistant, sealed research working sets, read-only MCP investigation tools | Built and tested; operator reachability, acceptance, and scope boundaries still to be settled (Section 0.8) |
 | **Deferred** | Live payment execution, enterprise risk, forecasting engines, complex capital structure, broad portal, no-code workflow designer, broad collaboration | Reopen only through `docs/product/deferred-expansion-boundaries.md` |
 | **Excluded** | Mobile clients, retail investing, investment advice, research-data vending, strategy marketplace, EMS/algorithmic venue, CRM/cap table, outsourced services, autonomous accounting agents | Section 1.3 and Section 24 |
 
@@ -229,7 +231,8 @@ and tested, not accepted), **Foundation** (reusable source, partial operator rea
 ### 0.7 Strategic Alternatives Considered
 
 Version 1.8 compared five directions against current source, the registry, and solo-development
-economics. The comparison informs prioritization; it adopts nothing.
+economics. The owner adopted Strategy E on 2026-12-08 (`DEC-DECIDE-ACT-PROVE-001`); the decision
+changes no rank, status, or acceptance.
 
 | Strategy | Thesis | Strengths | Risks | Verdict |
 | --- | --- | --- | --- | --- |
@@ -237,7 +240,7 @@ economics. The comparison informs prioritization; it adopts nothing.
 | **B. Research-to-execution workstation** | Win on reproducible research and governed trading | Large existing backtest and execution code; LEAN-style engines show demand | Crowded; broker certification burden; performance claims tempting and unsupportable | Keep as a **peer objective**, bounded by authority |
 | **C. Whole-balance-sheet operating system** | Model every asset, liability, and obligation | Distinctive for family offices; ALM foundations exist | Breadth explodes maintenance; drifts into deferred forecasting and risk | **Defer** beyond contract packs |
 | **D. Fund-administration specialist** | Win one vertical deeply | Strongest accounting evidence | Narrows identity; vertical competitors are mature | Keep as a **specialization**, not the root |
-| **E. Integrated decide–act–prove loop** (recommended framing) | Value comes from A and B sharing one model, so consequences are visible before and provable after | Uses what exists; differentiates at the joins; testable via Preview Fidelity | Requires discipline to finish joins before adding domains | **Recommended direction for evaluation**, consistent with `DEC-VALUE-PROPOSITION-001` |
+| **E. Integrated decide–act–prove loop** (adopted, `DEC-DECIDE-ACT-PROVE-001`) | Value comes from A and B sharing one model, so consequences are visible before and provable after | Uses what exists; differentiates at the joins; testable via Preview Fidelity | Requires discipline to finish joins before adding domains | **Adopted 2026-12-08** under `DEC-DECIDE-ACT-PROVE-001`, consistent with `DEC-VALUE-PROPOSITION-001` |
 
 External reference points (vendor-reported, checked 2026-12-08, used for philosophy rather than
 feature counts): [QuantConnect LEAN](https://www.quantconnect.com/docs/v2/lean-engine/getting-started)
@@ -255,11 +258,12 @@ the entity and consolidation work but at an enterprise service scale Meridian sh
    are `in_progress`, not `planned`). Version 1.8 replaces the hand-maintained open-row table with
    one generated from the registry, because a manual status table is itself a maintenance cost
    (Principle P10 below).
-2. **Foundations are landing outside the registry.** Asset-liability views, cash-flow scenarios,
-   and the contract-economics builder merged without registry rows and sit close to the deferred
-   forecasting and enterprise-risk lanes. They are recorded here as foundations only. They should
-   either receive bounded rows or stay explicitly analytical (`Projected`, never posted, no risk
-   cockpit) so they do not reopen deferred lanes by accumulation.
+2. **Foundations were landing outside the registry.** Asset-liability views, cash-flow scenarios,
+   and the contract-economics builder merged without registry rows, close to the deferred
+   forecasting and enterprise-risk lanes. On the owner's direction they are now bounded rows under
+   `DEC-FOUNDATION-BOUND-001` (`W10-ALM-001`, `W10-CFSCEN-001`, `W10-ARRANGE-001`): output stays
+   `Projected` and never posted, inputs are posted positions and declared contractual terms, and
+   no deferred lane reopens.
 3. **Breadth is outrunning operator reach.** Many capabilities are tested libraries or APIs without
    an accepted operator path. Activation Ratio (Section 1.5) remains unmeasured. Activation should
    precede new domains.
@@ -1045,8 +1049,11 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W10 · unranked | `W10-LOT-002` | `in_progress` | `DEC-W10-BOND-REGISTER-001` | Security-identified open-lot convergence |
 | W10 · unranked | `W10-DEBT-001` | `planned` | — | God-file burn-down against the file-size ratchet |
 | W10 · unranked | `W10-BOND-001` | `in_progress` | `DEC-W10-BOND-REGISTER-001`, `DEC-VALUE-PROPOSITION-001` | Bond analytics, declared-schedule migration and contractual cash-flow projection |
-| W11 · 1 | `W11-PASSPORT-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001` | Number Passport contract across amount surfaces |
-| W11 · 2 | `W11-COVER-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001` | Verified Coverage measurement and operator surface |
+| W10 · unranked | `W10-ALM-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Bounded asset-liability analysis over posted positions and declared terms |
+| W10 · unranked | `W10-CFSCEN-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Bounded contractual cash-flow scenarios with retained, comparable runs |
+| W10 · unranked | `W10-ARRANGE-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Template-bounded financial arrangement builder with capability assessment and amendment preview |
+| W11 · 1 | `W11-PASSPORT-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001`, `DEC-DECIDE-ACT-PROVE-001` | Number Passport contract across amount surfaces |
+| W11 · 2 | `W11-COVER-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001`, `DEC-DECIDE-ACT-PROVE-001` | Verified Coverage measurement and operator surface |
 | W11 · 3 | `W11-STAKE-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Governed stakeholder verification access on delivered packages |
 | W11 · 4 | `W11-SHADOW-001` | `in_progress` | `DEC-CHARTER-DIRECTION-001` | Shadow-mode onboarding with opening-balance reconciliation |
 | W11 · 5 | `W11-PACK-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-PACK-SPLIT-001` | Runtime contract-pack governance for profile-backed Security Master classes |
@@ -1069,8 +1076,8 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W12 · unranked | `W12-ICCOMPOUND-001` | `ready_for_acceptance` | `DEC-IC-COMPOUND-001` | Periodic compounding of governed intercompany interest on posted accruals |
 | W12 · unranked | `W12-ICSCHEDULE-001` | `ready_for_acceptance` | `DEC-IC-SCHEDULE-001` | Opt-in, reviewed intercompany accrual schedules |
 | W12 · unranked | `W12-EXTGL-001` | `in_progress` | — | Governed external GL posting (QuickBooks Online) |
-| W13 · unranked | `W13-STRAT-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001` | Governed strategy formulation and execution lifecycle |
-| W13 · unranked | `W13-OMS-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001` | Governed order management and broker execution workbench |
+| W13 · unranked | `W13-STRAT-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001`, `DEC-DECIDE-ACT-PROVE-001` | Governed strategy formulation and execution lifecycle |
+| W13 · unranked | `W13-OMS-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001`, `DEC-DECIDE-ACT-PROVE-001` | Governed order management and broker execution workbench |
 | W14 · unranked | `W14-ATTEST-001` | `in_progress` | `DEC-SINGLE-PRINCIPAL-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 
 <!-- END AUTO-GENERATED: CHARTER-OPEN-ROWS -->
@@ -2916,7 +2923,7 @@ The per-version rewrite notes are in the
 | 0.15–0.25 | Draft lineage: operational record baseline, private capital, explorers, proof layer, provider manifests, customer-neutral architecture, Number Passport, WPF reactivation |
 | 1.0–1.3 | Ground-up rewrite; registry refreshes; status consolidated into Section 5.3; exact metric definitions; registered W11 direction |
 | 1.4–1.7 | Financial authority and candidates; fund-operations delivery; strategy and OMS objectives; value-proposition restatement |
-| **1.8** | **Restructured into seven parts; Section 0 executive summary and product identity; Section 5.3 open rows generated from the registry; dated history moved to the version-history companion. No row, rank, status, acceptance, formula, envelope, or release change** |
+| **1.8** | **Restructured into seven parts; Section 0 executive summary and product identity; Section 5.3 open rows generated from the registry; dated history moved to the version-history companion. Owner direction registers `W10-ALM-001`, `W10-CFSCEN-001`, `W10-ARRANGE-001` (`DEC-FOUNDATION-BOUND-001`) and adopts decide–act–prove (`DEC-DECIDE-ACT-PROVE-001`); no other rank, status, acceptance, formula, envelope, or release change** |
 
 Full per-version entries: [charter version history](history/design-charter-version-history.md).
 
