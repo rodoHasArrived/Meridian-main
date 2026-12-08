@@ -3,7 +3,7 @@ using System.Text.Json;
 using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 using Serilog;
 
@@ -195,7 +195,7 @@ public sealed class ParquetConversionService
         // at the final path by a cancelled or failed run would permanently hide those rows.
         await AtomicFileWriter.WriteStreamAsync(parquetPath, async fileStream =>
         {
-            using var writer = await ParquetWriter.CreateAsync(new ParquetSchema(schema), fileStream, cancellationToken: ct).ConfigureAwait(false);
+            await using var writer = await ParquetWriter.CreateAsync(new ParquetSchema(schema), fileStream, cancellationToken: ct).ConfigureAwait(false);
 
             var batch = new List<Dictionary<string, JsonElement>>(DefaultRowGroupSize);
 
@@ -318,7 +318,7 @@ public sealed class ParquetConversionService
         }
     }
 
-    private static DataColumn BuildColumn(DataField field, IReadOnlyList<Dictionary<string, JsonElement>> records)
+    private static ParquetDataColumn BuildColumn(DataField field, IReadOnlyList<Dictionary<string, JsonElement>> records)
     {
         if (field.ClrType == typeof(long))
         {
@@ -326,7 +326,7 @@ public sealed class ParquetConversionService
                 r.TryGetValue(field.Name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var value)
                     ? value
                     : 0L).ToArray();
-            return new DataColumn(field, data);
+            return new ParquetDataColumn(field, data);
         }
 
         if (field.ClrType == typeof(double))
@@ -335,7 +335,7 @@ public sealed class ParquetConversionService
                 r.TryGetValue(field.Name, out var v) && v.ValueKind == JsonValueKind.Number
                     ? v.GetDouble()
                     : 0.0).ToArray();
-            return new DataColumn(field, data);
+            return new ParquetDataColumn(field, data);
         }
 
         if (field.ClrType == typeof(bool))
@@ -345,12 +345,12 @@ public sealed class ParquetConversionService
                 (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
                     ? v.GetBoolean()
                     : false).ToArray();
-            return new DataColumn(field, data);
+            return new ParquetDataColumn(field, data);
         }
 
         var strings = records.Select(r =>
             r.TryGetValue(field.Name, out var v) ? JsonElementToString(v) : string.Empty).ToArray();
-        return new DataColumn(field, strings);
+        return new ParquetDataColumn(field, strings);
     }
 
     private static Type InferClrType(JsonElement value)

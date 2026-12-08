@@ -11,7 +11,7 @@
 ## Summary
 
 This index groups UFL capability profiles and target-state reference detail. Asset-profile links
-pinned to `archive/docs/` retain historical designs; they are not maintained delivery plans.
+pinned to commits of the former `archive/docs/` folder retain historical designs; they are not maintained delivery plans.
 Use the [roadmap registry](../roadmap/README.md) for current commitments and the
 [source module registry](../source/README.md) for implementation ownership and validation commands.
 The implementation uses Security Master types in `src/Meridian.FSharp/Domain/` and mapping in

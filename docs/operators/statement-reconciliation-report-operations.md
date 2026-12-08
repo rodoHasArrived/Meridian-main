@@ -2,7 +2,7 @@
 title: Statement Reconciliation Report Operations
 status: active
 owner: financial-operations
-reviewed: 2026-07-27
+reviewed: 2026-12-08
 audience: operators
 ---
 
@@ -115,6 +115,46 @@ follow the authority recovery steps below. After `500`, inspect the returned wor
 recorded resume route once the failure is corrected. For `429`, respect the retry interval. A lost
 response leaves the outcome uncertain: repeat the exact original content and scope so identity
 reuse can recover retained state; do not change the file or business identity to force a new run.
+
+## Choose and change tolerance profiles
+
+A tolerance profile decides how far a statement row may differ from Meridian's records and still
+match. It is part of the workflow identity, and each run records the profile id **and version** it
+was matched with, so a later change never alters what an earlier run meant.
+
+**Choose.** Leave `toleranceProfileId` empty to use the built-in `statement-default` profile, or
+name another profile. List what exists, with versions and thresholds, under
+**Settings → Operations → Statement tolerance profiles** or with
+`GET /api/reconciliation/tolerance-profiles` (statement-run readers may call it). A run or fetch
+schedule that names an unknown profile is refused when the schedule is saved.
+
+**Change.** Changing a profile needs `ModifyConfig`. It never edits a version; it adds one:
+
+1. Open the profile in **Settings → Operations** and select **Preview impact** (or call
+   `POST /api/reconciliation/tolerance-profiles/{profileId}/preview`). The preview lists each
+   threshold that becomes tighter or looser, the fetch schedules that name the profile, how many
+   retained imports used it, and what it cannot establish. It saves nothing.
+2. Give a reason. It is retained with the version.
+3. If any threshold widens what matches, confirm the loosening. Without that confirmation the save
+   is refused with `loosening_not_acknowledged`. A looser profile can turn differences that are
+   breaks today into matches on later runs. Meridian requires only the confirmation and the
+   reason; it does not enforce a second reviewer, so agree a loosening with a reviewer before saving.
+4. Save. The next statement run uses the new version without a restart. Runs already retained keep
+   their recorded version; rerun a statement deliberately if the new thresholds should apply to it.
+
+If a save returns `stale_version`, someone else added a version first: reload and preview again.
+
+**What a profile does not change.** Once a row is a break, its severity and whether it becomes a
+queue case come from fixed materiality thresholds, not from the profile; see
+[Statement break severity](../reference/reconciliation-break-taxonomy.md#statement-break-severity).
+Profiles compare amounts in the row's own currency.
+
+**Upgrading from `reconciliation/tolerance-profiles.json`.** Hosts that used the older hand-edited
+file import it once, at the versions it declared, into `reconciliation/tolerance-profile-store.json`
+under the data root. Review the **From earlier configuration** notes on the settings card after the
+first start: they list duplicate ids, unrecognized settings and thresholds that a new version would
+refuse. After that import, edits to the old file are ignored and reported as a note. Include
+`tolerance-profile-store.json` in the coordinated recovery set.
 
 ## Use compatibility ingress and fetch schedules
 

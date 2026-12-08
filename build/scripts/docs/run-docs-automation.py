@@ -76,6 +76,22 @@ SCRIPT_CONFIG: Dict[str, Dict[str, Sequence[str] | str]] = {
         "script": "check-docfx-navigation.py",
         "args": ["--summary"],
     },
+    "check-cli-flag-docs": {
+        "script": "check-cli-flag-docs.py",
+        "args": ["--summary"],
+    },
+    "check-migration-doc-references": {
+        "script": "check-migration-doc-references.py",
+        "args": ["--summary"],
+    },
+    "check-api-reference-routes": {
+        "script": "check-api-reference-routes.py",
+        "args": ["--summary"],
+    },
+    "check-doc-path-references": {
+        "script": "check-doc-path-references.py",
+        "args": ["--summary"],
+    },
     "validate-agent-definitions": {
         "script": "validate-agent-definitions.py",
         "args": [],
@@ -314,6 +330,10 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "scan-todos",
         "validate-docs-structure",
         "check-docfx-navigation",
+        "check-cli-flag-docs",
+        "check-migration-doc-references",
+        "check-api-reference-routes",
+        "check-doc-path-references",
         "validate-agent-definitions",
         "validate-adapter-readiness",
         "check-adapter-readiness-matrix",
@@ -335,12 +355,15 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "scan-todos",
         "validate-docs-structure",
         "check-docfx-navigation",
+        "check-cli-flag-docs",
+        "check-migration-doc-references",
+        "check-api-reference-routes",
+        "check-doc-path-references",
         "validate-agent-definitions",
         "validate-adapter-readiness",
         "check-adapter-readiness-matrix",
         "generate-structure-docs",
         "generate-health-dashboard",
-        "validate-examples",
         "check-ai-inventory",
         "check-ai-handoff-strict",
         "check-ai-contract-drift",
@@ -356,6 +379,10 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "generate-governance-readiness-dashboard",
         "generate-api-contract-coverage-dashboard",
         "generate-workflow-manifest",
+        # Last: it scans every docs/**/*.md, so it must follow every Markdown producer in the
+        # profile (the in-progress summary is written before the manifest). Running it earlier
+        # made a fresh checkout's first pass miss those files and forced a third full pass.
+        "validate-examples",
     ],
     "full": [
         "check-public-type-reference",
@@ -364,6 +391,10 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "scan-todos",
         "validate-docs-structure",
         "check-docfx-navigation",
+        "check-cli-flag-docs",
+        "check-migration-doc-references",
+        "check-api-reference-routes",
+        "check-doc-path-references",
         "validate-agent-definitions",
         "validate-adapter-readiness",
         "check-adapter-readiness-matrix",

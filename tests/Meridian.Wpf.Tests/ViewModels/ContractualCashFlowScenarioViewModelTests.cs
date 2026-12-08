@@ -1,6 +1,7 @@
 #if WINDOWS
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -144,6 +145,68 @@ public sealed class ContractualCashFlowScenarioViewModelTests
         choice.NoticeDate = "June 2027";
         view.TryBuildRequest(out refusal).Should().BeNull();
         refusal.Should().Contain("yyyy-MM-dd");
+    }
+
+    [Fact]
+    public async Task RetainedRuns_ListFromPackets_OpenAndCompareSelectedRows_AndRefreshAfterRetaining()
+    {
+        var newer = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var older = Guid.Parse("33333333-3333-3333-3333-333333333333");
+        var broken = Guid.Parse("44444444-4444-4444-4444-444444444444");
+        var cutoff = new DateTimeOffset(2026, 10, 31, 9, 30, 0, TimeSpan.Zero);
+        ContractualCashFlowRunSummary Summary(Guid id, StructuredCashFlowScenario scenario) => new(id, true, null, cutoff.AddHours(1), "operator-a",
+            new DateOnly(2026, 10, 31), cutoff, null, scenario, null, false, 0, 1, 0, "USD", 4, -1250.5m, $"{id:N}-out", "terms-1", "7");
+        var client = Substitute.For<IWorkstationContractualCashFlowApiClient>();
+        client.ListRunsAsync(ContractualCashFlowSubjectKinds.Security, Subject, Arg.Any<CancellationToken>()).Returns(
+            _ => ApiResponse<ContractualCashFlowRunSummary[]>.Ok([]),
+            _ => ApiResponse<ContractualCashFlowRunSummary[]>.Ok([Summary(newer, StructuredCashFlowScenario.Up200), Summary(older, StructuredCashFlowScenario.Base),
+                new ContractualCashFlowRunSummary(broken, false, "failed verification")]));
+        var request = new ContractualCashFlowRequest(new DateOnly(2026, 10, 31), cutoff);
+        client.GetRunAsync(ContractualCashFlowSubjectKinds.Security, Subject, newer, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ContractualCashFlowRun>.Ok(new ContractualCashFlowRun(newer, ContractualCashFlowSubjectKinds.Security, Subject, cutoff,
+                new ContractualCashFlowContract(new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), "USD", []), request, Calculated(), "operator-a")));
+        client.CompareRunsAsync(ContractualCashFlowSubjectKinds.Security, Subject, newer, older, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ContractualCashFlowRunComparison>.Ok(new ContractualCashFlowRunComparison(ContractualCashFlowSubjectKinds.Security, Subject, newer, older,
+                true, true, false, "a", "b", [], [])));
+        var view = new ContractualCashFlowScenarioViewModel(client, ContractualCashFlowSubjectKinds.Security, Subject, "ACME 5 2030");
+
+        await view.RefreshRunsCommand.ExecuteAsync(null);
+        view.RetainedRuns.Should().BeEmpty();
+        view.RetainedRunsStatusText.Should().Contain("No runs retained");
+
+        await view.RefreshRunsCommand.ExecuteAsync(null);
+        view.RetainedRuns.Select(r => r.RunId).Should().Equal(newer, older, broken);
+        view.RetainedRuns[0].Request.Should().Contain("Up200").And.Contain("1 prepayment(s)");
+        view.RetainedRuns[0].NetCash.Should().Be("-1250.5 USD");
+        view.RetainedRuns[2].Request.Should().Contain("Unverifiable: failed verification");
+
+        view.SelectedRetainedRun = view.RetainedRuns[2];
+        view.OpenSelectedRunCommand.CanExecute(null).Should().BeFalse("an unverifiable packet cannot be opened");
+        view.SelectedRetainedRun = view.RetainedRuns[0];
+        view.CompareSelectedRunCommand.CanExecute(null).Should().BeFalse("nothing is open to compare with yet");
+        await view.OpenSelectedRunCommand.ExecuteAsync(null);
+        view.LoadedRun!.RunId.Should().Be(newer);
+        view.RunIdText.Should().Be(newer.ToString("D"));
+
+        view.SelectedRetainedRun = view.RetainedRuns[1];
+        await view.CompareSelectedRunCommand.ExecuteAsync(null);
+        view.Comparison!.RightRunId.Should().Be(older);
+        view.CompareRunIdText.Should().Be(older.ToString("D"));
+    }
+
+    [Fact]
+    public async Task RetainedRuns_DeniedListingIsExplainedWithoutBlockingPreview()
+    {
+        var client = Substitute.For<IWorkstationContractualCashFlowApiClient>();
+        client.ListRunsAsync(ContractualCashFlowSubjectKinds.Loan, Subject, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ContractualCashFlowRunSummary[]>.Fail("Forbidden", statusCode: 403));
+        var view = new ContractualCashFlowScenarioViewModel(client, ContractualCashFlowSubjectKinds.Loan, Subject, "Facility A");
+
+        await view.RefreshRunsCommand.ExecuteAsync(null);
+
+        view.RetainedRunsStatusText.Should().Contain("lacks the view permission");
+        view.RetainedRuns.Should().BeEmpty();
+        view.PreviewCommand.CanExecute(null).Should().BeTrue();
     }
 }
 #endif

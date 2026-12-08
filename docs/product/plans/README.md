@@ -40,14 +40,16 @@ with retained evidence and carries no ranking.
 
 ## Delivery Plans and Slates
 
+The external financial connectivity reviews that used to live here moved to [`../reviews/financial-connectivity/`](../reviews/financial-connectivity/); the links below point there.
+
 | Plan | Purpose |
 |---|---|
-| [External financial connectivity review: the order terms a broker connection accepts](financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
-| [External financial connectivity review: public reference-rate publishers](financial-connectivity-review-2026-12-07-reference-rates.md) | New York Fed rate fixings and ECB exchange fixings as credential-free sources, loan index fixings compared with and recorded from the publisher, FX rate-set quotes filled from a dated reference fixing; ranked follow-ups |
-| [External financial connectivity review: what a connection can do](financial-connectivity-review-2026-12-07.md) | One capability rule for router and operator report, order execution refused on read-only connections, unsupported REST paging refused; ranked follow-ups |
-| [External financial connectivity review: transfers between accounts](financial-connectivity-review-2026-12-06-cash-in-transit.md) | Cash in transit between a fund's own accounts, loan identification on servicer statements, and the opportunities ranked behind them |
-| [External financial connectivity review: treasury cash basis](financial-connectivity-review-2026-12-06.md) | Per-currency external cash, unobserved accounts and reported pending settlement; ranked follow-ups |
-| [External financial connectivity review](financial-connectivity-review-2026-12-05.md) | Account-scoped statement intake, ranked integration opportunities and financial review questions |
+| [External financial connectivity review: the order terms a broker connection accepts](../reviews/financial-connectivity/financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
+| [External financial connectivity review: public reference-rate publishers](../reviews/financial-connectivity/financial-connectivity-review-2026-12-07-reference-rates.md) | New York Fed rate fixings and ECB exchange fixings as credential-free sources, loan index fixings compared with and recorded from the publisher, FX rate-set quotes filled from a dated reference fixing; ranked follow-ups |
+| [External financial connectivity review: what a connection can do](../reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md) | One capability rule for router and operator report, order execution refused on read-only connections, unsupported REST paging refused; ranked follow-ups |
+| [External financial connectivity review: transfers between accounts](../reviews/financial-connectivity/financial-connectivity-review-2026-12-06-cash-in-transit.md) | Cash in transit between a fund's own accounts, loan identification on servicer statements, and the opportunities ranked behind them |
+| [External financial connectivity review: treasury cash basis](../reviews/financial-connectivity/financial-connectivity-review-2026-12-06.md) | Per-currency external cash, unobserved accounts and reported pending settlement; ranked follow-ups |
+| [External financial connectivity review](../reviews/financial-connectivity/financial-connectivity-review-2026-12-05.md) | Account-scoped statement intake, ranked integration opportunities and financial review questions |
 | [2026-08 W9 Close-Out Delivery Plan](w9-close-out-delivery-plan-2026-08.md) | Sequence for the W9 close-out rows (`DEC-W9-CLOSEOUT-001`) |
 | [2026-07 First-Order Improvement Slate](product-roadmap-priorities-2026-07.md) | Ranked W9 priority rationale (`DEC-PRIORITY-SLATE-001`) |
 | [2026-07 Depth Slate](w10-depth-slate-2026-07.md) | W10 rationale for deepening existing functionality (`DEC-DEPTH-SLATE-001`) |

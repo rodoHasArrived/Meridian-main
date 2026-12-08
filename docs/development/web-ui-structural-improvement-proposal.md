@@ -331,7 +331,7 @@ levels:
   panel in Strategy).
 - **Table density defaults to compact** — tables are the workstation's core, not an afterthought
   under posture cards.
-- Mechanics: all through `src/styles/index.css` (the ~440-var token sheet) and
+- Mechanics: all through `src/Meridian.Ui/dashboard/src/styles/index.css` (the ~440-var token sheet) and
   `tailwind.config.ts`, updated in lockstep with the `Meridian Design System/` package so
   `design-system-contract.test.ts` stays green.
 

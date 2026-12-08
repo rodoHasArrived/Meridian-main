@@ -990,7 +990,7 @@ items:
       - SRC-WPF
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: test
         path: tests/Meridian.Tests/Application/Composition/ProductionProhibitedDurableBindingTests.cs
       - type: source
@@ -1057,9 +1057,9 @@ items:
       - SRC-UI-DASHBOARD
     evidence:
       - type: status
-        path: docs/product/w9-demo-002-closure-2026-09-16.md
+        path: docs/product/history/w9-demo-002-closure-2026-09-16.md
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.Ui.Shared/Services/DemoTenantBlueprint.cs
       - type: source
@@ -1111,7 +1111,7 @@ items:
       - SRC-CONTRACTS
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs
       - type: source
@@ -1182,7 +1182,7 @@ items:
       - type: test
         path: tests/Meridian.Tests/Execution/UntrackedFillPositionContextTests.cs
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
     last_reviewed: 2026-09-02
 
   - id: W9-REPORT-005
@@ -1215,7 +1215,7 @@ items:
       - SRC-UI-SHARED
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.Ledger/PartnersCapitalStatementLayout.cs
       - type: source
@@ -1263,7 +1263,7 @@ items:
       - SRC-CONTRACTS
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.FSharp.Ledger/FundEconomics.fs
       - type: source
@@ -1432,7 +1432,7 @@ items:
       - SRC-APP
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-10-18.md
+        path: docs/product/history/w9-operator-acceptance-2026-10-18.md
     last_reviewed: 2026-10-18
 
   - id: W9-INGEST-009
@@ -1467,7 +1467,7 @@ items:
       - SRC-UI-SHARED
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-10-18.md
+        path: docs/product/history/w9-operator-acceptance-2026-10-18.md
       - type: test
         path: tests/Meridian.Tests/Integration/StatementImportCaseworkEvidenceTests.cs
     last_reviewed: 2026-10-18
@@ -1571,9 +1571,9 @@ items:
       - SRC-UI-SHARED
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-10-19.md
+        path: docs/product/history/w9-operator-acceptance-2026-10-19.md
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: doc
         path: docs/domain/corporate-action-case.md
       - type: source
@@ -2677,7 +2677,7 @@ items:
       - type: reference
         path: docs/product/meridian-design-document.md
       - type: source
-        path: src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs
+        path: src/Meridian.Reporting.ReadModels/CapitalAccountCertifiedAmountResolver.cs
       - type: source
         path: src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs
       - type: test
@@ -3380,11 +3380,11 @@ items:
       - type: reference
         path: docs/product/meridian-design-document.md
       - type: reference
-        path: docs/product/value-proposition-review-2026-11-01.md
+        path: docs/product/reviews/value-proposition-review-2026-11-01.md
       - type: reference
-        path: docs/product/single-principal-attestation-policy-proposal-2026-11-02.md
+        path: docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md
       - type: reference
-        path: docs/product/single-principal-attestation-acceptance-matrix-2026-11-02.md
+        path: docs/product/history/single-principal-attestation-acceptance-matrix-2026-11-02.md
       - type: reference
         path: src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs
       - type: reference

@@ -100,6 +100,17 @@ To retain a run, submit `{ "runId": "<uuid>", "projection": { ... } }` to
 `POST /api/loans/{subjectId}/projections/contractual-runs`. Retention requires Modify Security
 Master or Manage Direct Lending respectively, and loan writes retain the existing tenant gate.
 Read the same path with `/{runId}` appended using view permission.
+`GET` on the same runs path (view permission) lists the subject's retained runs, newest first, as
+`ContractualCashFlowRunSummary` rows read from each packet: actor and recording time, valuation date,
+knowledge cutoff, horizon, rate scenario, calculation profile, whether the contract was a hypothetical
+override, assumption counts, event count, signed total net cash in the contract currency and the
+retained output/source hashes. Nothing is recalculated. A packet that fails identity or output
+verification is listed as unverifiable with its failure and cannot be opened; runs bound to another
+tenant/company stay hidden, exactly as they are by identity. The browser workbench (asset detail
+**Cash-flow scenarios** tab and the loan book) and the WPF Security passport and Direct Lending scenario
+panels show this list, open a run, and compare the open run with another, so a retained run no longer
+depends on its identity being copied. For a Swap security the browser workbench also offers the
+explicit `vanilla-irs-v1` calculation method; the default keeps the generic retained-terms route.
 
 Packets under `<dataRoot>/contractual-cashflow-runs/<kind>/<subject>/<run>.json` retain normalized
 contract, exact request, source version/hash, results, authenticated actor and recording time.

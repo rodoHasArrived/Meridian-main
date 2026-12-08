@@ -14,6 +14,8 @@ public interface IWorkstationContractualCashFlowApiClient : IPreparerDraftCheckA
     /// <summary>A blocked projection comes back with <c>RunId == Guid.Empty</c> and no result; the caller previews again.</summary>
     Task<ApiResponse<ContractualCashFlowRun>> RetainRunAsync(string subjectKind, Guid subjectId, CreateContractualCashFlowRunRequest request, CancellationToken ct = default);
     Task<ApiResponse<ContractualCashFlowRun>> GetRunAsync(string subjectKind, Guid subjectId, Guid runId, CancellationToken ct = default);
+    /// <summary>Retained runs of the subject, newest first, read from their packets; unverifiable packets carry their failure.</summary>
+    Task<ApiResponse<ContractualCashFlowRunSummary[]>> ListRunsAsync(string subjectKind, Guid subjectId, CancellationToken ct = default);
     /// <summary>Pure read over two retained runs of the same subject; nothing is recalculated against current terms.</summary>
     Task<ApiResponse<ContractualCashFlowRunComparison>> CompareRunsAsync(string subjectKind, Guid subjectId, Guid runId, Guid otherRunId, CancellationToken ct = default);
 }
@@ -45,6 +47,12 @@ public sealed partial class WorkstationContractualCashFlowApiClient : IWorkstati
     {
         var template = Kind(subjectKind) == ContractualCashFlowSubjectKinds.Security ? UiApiRoutes.SecurityMasterCashFlowProjectionRun : UiApiRoutes.DirectLendingContractualRun;
         return _apiClient.GetWithResponseAsync<ContractualCashFlowRun>(Fill(template, subjectId, runId), ct);
+    }
+
+    public Task<ApiResponse<ContractualCashFlowRunSummary[]>> ListRunsAsync(string subjectKind, Guid subjectId, CancellationToken ct = default)
+    {
+        var template = Kind(subjectKind) == ContractualCashFlowSubjectKinds.Security ? UiApiRoutes.SecurityMasterCashFlowProjectionRuns : UiApiRoutes.DirectLendingContractualRuns;
+        return _apiClient.GetWithResponseAsync<ContractualCashFlowRunSummary[]>(Fill(template, subjectId), ct);
     }
 
     public Task<ApiResponse<ContractualCashFlowRunComparison>> CompareRunsAsync(string subjectKind, Guid subjectId, Guid runId, Guid otherRunId, CancellationToken ct = default)

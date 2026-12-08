@@ -11,6 +11,7 @@ import {
   compareContractualCashFlowRuns,
   getContractualCashFlowRun,
   isContractualCashFlowRun,
+  listContractualCashFlowRuns,
   previewContractualCashFlows,
   retainContractualCashFlowRun
 } from "@/lib/api/contractual-cash-flow.api";
@@ -27,6 +28,7 @@ import {
   type ContractualCashFlowResult,
   type ContractualCashFlowRun,
   type ContractualCashFlowRunComparison,
+  type ContractualCashFlowRunSummary,
   type ContractualCashFlowSubjectKind,
   type PrepaymentMethod,
   type RateScenario,
@@ -38,6 +40,32 @@ export interface ContractualCashFlowWorkbenchProps {
   subjectKind: ContractualCashFlowSubjectKind;
   subjectId: string;
   subjectLabel: string;
+  /** Security Master asset class; a Swap may opt into the bounded vanilla IRS calculation profile. */
+  assetClass?: string | null;
+}
+
+/** The only product profile the shared engine accepts; omitting it keeps the generic retained-terms route and its hashes. */
+const VANILLA_IRS_PROFILE = "vanilla-irs-v1" as const;
+type CalculationMethod = "retained-terms" | typeof VANILLA_IRS_PROFILE;
+
+type RetainedRunsState =
+  | { status: "loading" }
+  | { status: "ready"; runs: ContractualCashFlowRunSummary[] }
+  | { status: "denied"; detail: string }
+  | { status: "failed"; detail: string };
+
+const shortHash = (hash: string | null | undefined) => (hash ? `${hash.slice(0, 12)}…` : "Unavailable");
+
+function describeRunInputs(run: ContractualCashFlowRunSummary): string {
+  const parts = [
+    run.calculationProfile ? `profile ${run.calculationProfile}` : "retained terms",
+    run.hypotheticalContract ? "hypothetical contract" : null,
+    run.exerciseCount ? `${run.exerciseCount} exercise${run.exerciseCount === 1 ? "" : "s"}` : null,
+    run.prepaymentCount ? `${run.prepaymentCount} prepayment${run.prepaymentCount === 1 ? "" : "s"}` : null,
+    run.curvePinCount ? `${run.curvePinCount} curve pin${run.curvePinCount === 1 ? "" : "s"}` : null,
+    run.horizon ? `horizon ${run.horizon}` : null
+  ];
+  return parts.filter(Boolean).join(" · ");
 }
 
 interface ExerciseChoice {
@@ -80,7 +108,11 @@ const eventColumns: DenseDataTableColumn<ContractualCashFlowEvent>[] = [
  * verifies replay by comparing the retained output hash with a fresh preview of the retained request.
  * Nothing here changes terms or posts anything, and displayed amounts are never resubmitted.
  */
-export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLabel }: ContractualCashFlowWorkbenchProps) {
+export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLabel, assetClass }: ContractualCashFlowWorkbenchProps) {
+  const offersVanillaIrs = subjectKind === "Security" && assetClass === "Swap";
+  const [calculationMethod, setCalculationMethod] = useState<CalculationMethod>("retained-terms");
+  const [retainedRuns, setRetainedRuns] = useState<RetainedRunsState>({ status: "loading" });
+  const listInFlight = useRef<AbortController | null>(null);
   const [valuationDate, setValuationDate] = useState(todayUtc);
   const [knowledgeCutoff, setKnowledgeCutoff] = useState(nowLocalMinutes);
   const [horizon, setHorizon] = useState("");
@@ -103,6 +135,32 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
 
+  /** Lists retained packets for this subject; independent of the scenario request so a slow list never blocks a preview. */
+  async function refreshRetainedRuns() {
+    listInFlight.current?.abort();
+    const controller = new AbortController();
+    listInFlight.current = controller;
+    setRetainedRuns({ status: "loading" });
+    try {
+      const runs = await listContractualCashFlowRuns(subjectKind, subjectId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setRetainedRuns({ status: "ready", runs: Array.isArray(runs) ? runs : [] });
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (isApiError(failure) && (failure.status === 401 || failure.status === 403))
+        setRetainedRuns({ status: "denied", detail: `${viewPermission} is required to list retained runs.` });
+      else if (isApiError(failure) && (failure.status === 404 || failure.status === 503))
+        setRetainedRuns({ status: "failed", detail: "The selected record or cash-flow run store is unavailable. Check the record and service configuration, then retry." });
+      else setRetainedRuns({ status: "failed", detail: describeApiError(failure, "Retained runs could not be listed.").summary });
+    }
+  }
+
+  useEffect(() => {
+    void refreshRetainedRuns();
+    return () => listInFlight.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the subject changes
+  }, [subjectKind, subjectId]);
+
   useEffect(() => {
     inFlight.current?.abort();
     setBusy(null);
@@ -120,6 +178,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
     setExerciseChoices({});
     setStreams([]);
     setError(null);
+    setCalculationMethod("retained-terms");
     setRunId(newRunId());
     return () => inFlight.current?.abort();
   }, [subjectKind, subjectId]);
@@ -165,6 +224,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
     if (new Set(curvePins.map((pin) => pin.role.trim())).size !== curvePins.length)
       return "Curve benchmark keys must be unique.";
     return {
+      ...(offersVanillaIrs && calculationMethod === VANILLA_IRS_PROFILE ? { calculationProfile: VANILLA_IRS_PROFILE } : {}),
       valuationDate,
       knowledgeCutoff: utcInstantFromLocalInput(knowledgeCutoff),
       horizon: horizon || null,
@@ -224,6 +284,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
         if (next.subjectKind !== subjectKind || next.subjectId.toLowerCase() !== subjectId.toLowerCase()) throw new Error("The retained run names another subject. Refresh the selected record.");
         setRun(next);
         setResult(next.result);
+        void refreshRetainedRuns();
       } else {
         setResult(next);
         setError("The projection became blocked before it could be retained; review the blockers and preview again.");
@@ -231,8 +292,9 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
     }, "Cash-flow run could not be retained.");
   }
 
-  async function loadRun() {
-    const id = runIdInput.trim();
+  async function loadRun(chosenId?: string) {
+    const id = (chosenId ?? runIdInput).trim();
+    if (chosenId) setRunIdInput(chosenId);
     if (!id) { setError("Enter a retained run identity."); return; }
     setLoadedRun(null);
     setReplayStatus(null);
@@ -259,12 +321,14 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
     }, "Replay verification could not run.");
   }
 
-  async function compare() {
+  async function compare(chosenId?: string) {
     if (!loadedRun) return;
-    if (!compareRunId.trim()) { setError("Enter the other retained run identity to compare."); return; }
+    const otherId = (chosenId ?? compareRunId).trim();
+    if (chosenId) setCompareRunId(chosenId);
+    if (!otherId) { setError("Enter the other retained run identity to compare."); return; }
     setComparison(null);
     await guard("compare", async (signal) => {
-      const next = await compareContractualCashFlowRuns(subjectKind, subjectId, loadedRun.runId, compareRunId, { signal });
+      const next = await compareContractualCashFlowRuns(subjectKind, subjectId, loadedRun.runId, otherId, { signal });
       if (signal.aborted) return;
       setComparison(next);
     }, "Retained runs could not be compared.");
@@ -303,6 +367,23 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
             {RATE_SCENARIOS.map((scenario) => <option key={scenario} value={scenario}>{scenario}</option>)}
           </Select>
         </label>
+        {offersVanillaIrs ? (
+          <div className="grid gap-1 md:col-span-4">
+            <label className="grid gap-1 font-medium text-muted-foreground md:max-w-sm">Calculation method
+              <Select value={calculationMethod} aria-label="Scenario calculation method" onChange={(e) => edit(() => setCalculationMethod(e.target.value as CalculationMethod))}>
+                <option value="retained-terms">Retained swap terms (generic contract)</option>
+                <option value={VANILLA_IRS_PROFILE}>Vanilla IRS profile ({VANILLA_IRS_PROFILE})</option>
+              </Select>
+            </label>
+            {calculationMethod === VANILLA_IRS_PROFILE ? (
+              <p className="text-muted-foreground" role="note">
+                The vanilla IRS profile projects exactly two same-currency legs (one fixed, one floating) with equal notional, declared cadence,
+                day count and schedule conventions, and no principal exchange. Historical resets need dated fixings and future resets need a pinned
+                forward curve. Other shapes come back as calculation blockers; nothing is converted or inferred.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <fieldset className="grid gap-3 md:col-span-4">
           <legend className="font-medium text-muted-foreground">Prepayment assumptions</legend>
@@ -437,8 +518,17 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
       ) : null}
 
       <div className="grid gap-2 border-t border-border/60 pt-3">
+        <RetainedRunsList
+          state={retainedRuns}
+          subjectLabel={subjectLabel}
+          loadedRunId={loadedRun?.runId ?? null}
+          busy={busy !== null}
+          onRefresh={() => void refreshRetainedRuns()}
+          onOpen={(id) => void loadRun(id)}
+          onCompare={(id) => void compare(id)}
+        />
         <div className="flex flex-wrap items-end gap-2">
-          <label className="grid gap-1 font-medium text-muted-foreground">Retained run identity
+          <label className="grid gap-1 font-medium text-muted-foreground">Retained run identity (or open one above)
             <Input value={runIdInput} aria-label="Retained run identity" onChange={(e) => { inFlight.current?.abort(); setBusy(null); setLoadedRun(null); setReplayStatus(null); setComparison(null); setCompareRunId(""); setRunIdInput(e.target.value); }} className="min-w-[20rem]" />
           </label>
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "load"} onClick={() => void loadRun()}>
@@ -450,7 +540,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
         </div>
         {loadedRun ? (
           <p className="break-all font-mono" aria-label="Loaded retained run">
-            Run {loadedRun.runId} · {loadedRun.subjectKind} · recorded {loadedRun.recordedAt} by {loadedRun.actor} · valuation {loadedRun.request.valuationDate} · {loadedRun.request.rateScenario ?? "Base"} · {loadedRun.result.events.length} events · output {loadedRun.result.evidence.outputHash}
+            Run {loadedRun.runId} · {loadedRun.subjectKind} · recorded {loadedRun.recordedAt} by {loadedRun.actor} · valuation {loadedRun.request.valuationDate} · {loadedRun.request.rateScenario ?? "Base"}{loadedRun.request.calculationProfile ? ` · profile ${loadedRun.request.calculationProfile}` : ""} · {loadedRun.result.events.length} events · output {loadedRun.result.evidence.outputHash}
           </p>
         ) : null}
         {loadedRun ? <details className="rounded border border-border/60 p-2"><summary>Retained calculation inputs</summary><pre className="overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(loadedRun.request, null, 2)}</pre></details> : null}
@@ -489,6 +579,65 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
       </div>
       {subjectKind === "Security" && (loadedRun ?? run)?.subjectKind === "Security" && (loadedRun ?? run)?.result.isPostable === false ? (
         <PreparerDraftCheckPanel securityId={(loadedRun ?? run)!.subjectId} runId={(loadedRun ?? run)!.runId} />
+      ) : null}
+    </section>
+  );
+}
+
+interface RetainedRunsListProps {
+  state: RetainedRunsState;
+  subjectLabel: string;
+  loadedRunId: string | null;
+  busy: boolean;
+  onRefresh: () => void;
+  onOpen: (runId: string) => void;
+  onCompare: (runId: string) => void;
+}
+
+/**
+ * Retrieval path for retained replay packets: each row is read from its packet (who retained it, the request
+ * facts that distinguish it, the retained net cash and output identity). Opening loads the packet by identity;
+ * comparing pairs it with the run already open. Nothing is recalculated or re-retained from here.
+ */
+function RetainedRunsList({ state, subjectLabel, loadedRunId, busy, onRefresh, onOpen, onCompare }: RetainedRunsListProps) {
+  const sameId = (left: string, right: string | null) => right !== null && left.toLowerCase() === right.toLowerCase();
+  const columns: DenseDataTableColumn<ContractualCashFlowRunSummary>[] = [
+    { id: "recorded", label: "Retained", render: (row) => row.verified ? `${row.recordedAt ?? "Unavailable"} by ${row.actor || "unknown actor"}` : <span className="font-mono">{row.runId}</span> },
+    { id: "valuation", label: "Valuation / cutoff", render: (row) => row.verified ? `${row.valuationDate ?? "?"} · known by ${row.knowledgeCutoff ?? "?"}` : "Unverifiable" },
+    { id: "scenario", label: "Scenario", render: (row) => row.verified ? `${row.rateScenario ?? "Base"} · ${describeRunInputs(row)}` : row.verificationFailure ?? "The retained packet could not be verified." },
+    { id: "events", label: "Events", align: "right", render: (row) => row.verified ? String(row.eventCount ?? 0) : "" },
+    { id: "net", label: "Net cash", align: "right", render: (row) => row.verified ? `${bondDecimalText(row.totalNetCash)} ${row.currency ?? ""}`.trim() : "" },
+    { id: "output", label: "Output hash", render: (row) => row.verified ? <span className="font-mono" title={row.outputHash ?? undefined}>{shortHash(row.outputHash)}</span> : "" },
+    {
+      id: "actions", label: "", srLabel: "Actions", render: (row) => !row.verified ? null : (
+        <div className="flex gap-1">
+          <Button type="button" size="sm" variant="outline" disabled={busy || sameId(row.runId, loadedRunId)}
+            aria-label={`Open retained run ${row.runId}`} onClick={() => onOpen(row.runId)}>
+            {sameId(row.runId, loadedRunId) ? "Opened" : "Open"}
+          </Button>
+          {loadedRunId && !sameId(row.runId, loadedRunId) ? (
+            <Button type="button" size="sm" variant="outline" disabled={busy}
+              aria-label={`Compare open run with ${row.runId}`} onClick={() => onCompare(row.runId)}>Compare</Button>
+          ) : null}
+        </div>
+      )
+    }
+  ];
+  return (
+    <section className="grid gap-2" aria-label={`${subjectLabel} retained runs`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-semibold text-foreground">Retained runs</h4>
+        <Button type="button" size="sm" variant="ghost" disabled={state.status === "loading"} onClick={onRefresh}>
+          {state.status === "loading" ? "Loading…" : "Refresh list"}
+        </Button>
+      </div>
+      {state.status === "loading" ? <p className="text-muted-foreground" role="status">Loading retained runs…</p> : null}
+      {state.status === "denied" ? <StatusBanner tone="warning" title="Retained runs unavailable" detail={state.detail} /> : null}
+      {state.status === "failed" ? <StatusBanner tone="danger" role="alert" title="Retained runs could not be listed" detail={state.detail} /> : null}
+      {state.status === "ready" ? (
+        <DenseDataTable rows={state.runs} getRowId={(row) => row.runId} columns={columns}
+          ariaLabel={`${subjectLabel} retained cash-flow runs`} caption={null}
+          emptyText="No runs retained for this record yet. Preview a calculated scenario and retain it to keep a replayable packet." />
       ) : null}
     </section>
   );

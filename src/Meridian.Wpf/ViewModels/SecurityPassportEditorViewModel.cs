@@ -88,6 +88,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
             ? new CashFlows.ContractualCashFlowScenarioViewModel(_cashFlowClient, ContractualCashFlowSubjectKinds.Security, SecurityId,
                 string.IsNullOrWhiteSpace(Symbol) ? SecurityId.ToString("D") : Symbol)
             : null;
+        _ = CashFlowScenarios?.RefreshRunsCommand.ExecuteAsync(null);
 
         _ = LoadSchemaAsync(AssetClass);
     }

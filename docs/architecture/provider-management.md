@@ -202,16 +202,17 @@ public interface IProviderModule
 
 | Provider | Class | Location | Trades | Quotes | Depth | Transport |
 |----------|-------|----------|--------|--------|-------|-----------|
-| Alpaca | `AlpacaMarketDataClient` | `Streaming/Alpaca/` | Yes | Yes | No | WebSocket |
-| Polygon | `PolygonMarketDataClient` | `Streaming/Polygon/` | Yes | Yes | Yes | WebSocket |
-| Interactive Brokers | `IBMarketDataClient` | `Streaming/InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
-| NYSE | `NYSEDataSource` | `Streaming/NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
+| Alpaca | `AlpacaMarketDataClient` | `Alpaca/` | Yes | Yes | No | WebSocket |
+| Polygon | `PolygonMarketDataClient` | `Polygon/` | Yes | Yes | No (BBO quotes only) | WebSocket |
+| Interactive Brokers | `IBMarketDataClient` | `InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
+| NYSE | `NyseMarketDataClient` (shared streaming client, `nyse-streaming`); `NYSEDataSource` is the separate ProviderSdk compatibility source | `NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
 | StockSharp | _not implemented_ | _no such directory_ | — | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
-| IB Simulation | `IBSimulationClient` | `Streaming/InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
-| Failover | `FailoverAwareMarketDataClient` | `Streaming/Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
-| NoOp | `NoOpMarketDataClient` | `Infrastructure/` | N/A | N/A | N/A | Placeholder |
+| IB Simulation | `IBSimulationClient` | `InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
+| Failover | `FailoverAwareMarketDataClient` | `Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
+| NoOp | `NoOpMarketDataClient` | `src/Meridian.Infrastructure/` (outside `Adapters/`) | N/A | N/A | N/A | Placeholder |
 
-All locations relative to `src/Meridian.Infrastructure/Adapters/`.
+Unless stated otherwise, locations are relative to `src/Meridian.Infrastructure/Adapters/`; there is no
+`Streaming/` subfolder. Corrected against source on 2026-12-08.
 
 ---
 
@@ -246,6 +247,10 @@ All located under `src/Meridian.Infrastructure/Adapters/`.
 | Twelve Data | `TwelveDataSymbolSearchProvider` | Yes | `/symbol_search` results with client-side asset/exchange filtering | 8/min |
 | Finnhub | `FinnhubSymbolSearchProvider` | Yes | US, International | 60/min |
 | Polygon | `PolygonSymbolSearchProvider` | Yes | US | 5/min (free) |
+| SEC EDGAR | `EdgarSymbolSearchProvider` | Yes | SEC company/ticker associations | SEC fair-access guidance (10/s; the client paces at 8/s) |
+| Robinhood | `RobinhoodSymbolSearchProvider` | Yes | Enable-gated unofficial search | Unofficial |
+| FRED | `FredSymbolSearchProvider` | N/A | Economic series discovery, credential-gated | 120/min |
+| Nasdaq Data Link | `NasdaqDataLinkSymbolSearchProvider` | N/A | Exact `DATABASE/DATASET` code search | Varies |
 | OpenFIGI | `OpenFigiSymbolResolver` | N/A | Identifier mapping, not shared symbol search | Verify provider terms |
 | StockSharp | _not implemented_ | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
 

@@ -4312,6 +4312,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream"
     },
     {
@@ -25000,6 +25012,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException"
     },
     {
@@ -43115,6 +43151,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunComparison",
       "target": "contract:Meridian.Contracts.CashFlows.CashFlowDateDelta"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
     },
     {
       "kind": "contract-reference",
@@ -64911,6 +64959,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupRemediationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SinglePrincipalAttestationStateDto",
       "target": "contract:Meridian.Contracts.Workstation.PreparerAttestationReceiptDto"
     },
@@ -78770,7 +78842,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "69c1ef0e9d06e48ba7e9cc183dc9167a52d655ddd463500e37e28bc9cb8b1d14",
+  "fingerprint": "37ae67b78a47918d7108e56a0dac057ee3ff93adf6e19718854e7c47b91c9a25",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83130,6 +83202,18 @@
       "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunComparison",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunListing"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary"
     },
     {
       "classification": "record",
@@ -103820,6 +103904,30 @@
       "label": "Meridian.Contracts.Workstation.SetupRemediationDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeReadinessDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException",
       "kind": "contract-type",
@@ -115941,11 +116049,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4822,
-    "contract_set_memberships": 6441,
-    "edges": 13088,
+    "contract_references": 4828,
+    "contract_set_memberships": 6447,
+    "edges": 13100,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6454
+    "nodes": 6460
   }
 }

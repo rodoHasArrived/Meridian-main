@@ -263,7 +263,26 @@ public static partial class WorkstationServiceCollectionExtensions
                     return null;
                 var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
                 return status.IsComplete ? status.StarterKitId : null;
+            },
+            providers: async ct =>
+            {
+                var readiness = sp.GetService<ProviderReadinessService>();
+                if (readiness is null)
+                    return [];
+                var summary = await readiness.GetReadinessAsync(ct).ConfigureAwait(false);
+                return summary.Providers
+                    .Select(row => new Meridian.Application.Setup.SetupProviderEvidence(
+                        row.ProviderId,
+                        row.DisplayName,
+                        row.Status,
+                        row.CredentialState,
+                        row.VerificationState,
+                        row.LastVerifiedAt))
+                    .ToArray();
             }));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp));
         services.TryAddSingleton<DesktopWorkstationLaunchService>();
         services.TryAddSingleton<DesktopLaunchTicketService>();
         if (!isProductionComposition)
