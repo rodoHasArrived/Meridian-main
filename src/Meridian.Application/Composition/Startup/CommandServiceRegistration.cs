@@ -103,6 +103,7 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<StatementToleranceProfileStore>()));
 
         services.AddSingleton<ICliCommand, HelpCommand>();
+        services.AddSingleton<ICliCommand, ProviderCapabilitiesCommand>();
         services.AddSingleton<ICliCommand>(sp => new ConfigCommands(
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));
