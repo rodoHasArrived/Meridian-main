@@ -1,11 +1,11 @@
 {
-  "total_files": 1096,
+  "total_files": 1099,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 82,
-  "signal_digest": "sha256:80d63a337aa0385e9e7dd9c872104763f5275be30c0ffe5b31f1451adaa18a5f",
+  "signal_digest": "sha256:0cf18cd723efddb0b011b98fed10b2d8b8f2d4d5df4f434ac7f4b6ae321b1e9e",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3014,6 +3014,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/strategy-builder-discovery.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/strategy-builder-research-evidence.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4121,6 +4128,20 @@
     },
     {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
