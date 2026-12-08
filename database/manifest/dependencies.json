@@ -9868,6 +9868,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalBudget"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPlanDiagnostic"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPosition"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationDecision"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlan"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanner"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalTransfer"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveSummaryDto"
     },
     {
@@ -30562,6 +30622,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalBudget"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPlanDiagnostic"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPosition"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationDecision"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlan"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanner"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalTransfer"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveSummaryDto"
     },
     {
@@ -48491,6 +48611,48 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.ReviseIntercompanyAccountingArrangementRequest",
       "target": "contract:Meridian.Contracts.FundStructure.IntercompanyPartyMappingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationDecision",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlan",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPlanDiagnostic"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlan",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPosition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlan",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationDecision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalBudget"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalTransfer"
     },
     {
       "kind": "contract-reference",
@@ -79220,7 +79382,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "144660519d7902757811d911348b528166c8dc0558f291888e5ef2c4b8129f30",
+  "fingerprint": "b3c9b2e7e3762c6129a7f54db3e58b6636bf3b078e9bcb2939a16fe22a61828e",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -89136,6 +89298,66 @@
       "id": "contract:Meridian.Contracts.FundStructure.SecurityMasterAccessSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.SecurityMasterAccessSummaryDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalBudget",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalBudget"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPlanDiagnostic",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalPlanDiagnostic"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalPosition",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalPosition"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationDecision",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalReservationDecision"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalReservationOutcome"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlan",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalReservationPlan"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanner",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanner"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalReservationRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveCapitalTransfer",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveCapitalTransfer"
     },
     {
       "classification": "dto",
@@ -116553,11 +116775,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4855,
-    "contract_set_memberships": 6483,
-    "edges": 13163,
+    "contract_references": 4862,
+    "contract_set_memberships": 6503,
+    "edges": 13190,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6481
+    "nodes": 6491
   }
 }
