@@ -7924,7 +7924,31 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckInput"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPricingMath"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingMeasureComparison"
     },
     {
       "kind": "contract-set-member",
@@ -8291,6 +8315,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.IBondPortfolioRiskService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.IBondPricingIndependentCheck"
     },
     {
       "kind": "contract-set-member",
@@ -45760,6 +45790,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondAnalyticsResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondAnalyticsResult",
       "target": "contract:Meridian.Contracts.FixedIncome.BondYieldConvention"
     },
     {
@@ -46247,6 +46283,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskSnapshotDto",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPriceMeasures"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingCashFlow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondYieldConvention"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingMeasureComparison"
     },
     {
       "kind": "contract-reference",
@@ -78794,7 +78860,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "273e97e42dbcf01e40383efdd61d518cec25e25990165bdde6baf11cbb0f6544",
+  "fingerprint": "61db0d38c4abd1574d83746e5300f3170c58b6f8586796766faf729b6a84043d",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86768,10 +86834,34 @@
       "label": "Meridian.Contracts.FixedIncome.BondPricingCashFlow"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckInput",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPricingIndependentCheckInput"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPricingIndependentCheckResult"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPricingIndependentCheckStatus"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.FixedIncome.BondPricingMath",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.BondPricingMath"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPricingMeasureComparison",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPricingMeasureComparison"
     },
     {
       "classification": "dto",
@@ -87138,6 +87228,12 @@
       "id": "contract:Meridian.Contracts.FixedIncome.IBondPortfolioRiskService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.IBondPortfolioRiskService"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FixedIncome.IBondPricingIndependentCheck",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.IBondPricingIndependentCheck"
     },
     {
       "classification": "service_contract",
@@ -115977,11 +116073,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4824,
-    "contract_set_memberships": 6443,
-    "edges": 13092,
+    "contract_references": 4830,
+    "contract_set_memberships": 6448,
+    "edges": 13103,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6456
+    "nodes": 6461
   }
 }
