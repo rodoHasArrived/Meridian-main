@@ -165,10 +165,16 @@ inclusive session-date windows, so a ticker change is served correctly across th
 - Overlapping windows for one canonical symbol (`ambiguous-instrument-mapping`), one provider
   identifier claimed by two canonical symbols on the same sessions (`ambiguous-provider-identifier`),
   reversed windows and unsafe identifiers are rejected when the instance is discovered.
-- `DeclarativeInstrumentMap.FromSecurityMasterIdentifiers` turns Security Master
-  `ProviderSymbol` identifiers (whose provider is the instance or connector ID) into the same
-  windows. Security Master validity ends are exclusive, so adjacent identifiers do not overlap.
-  Hosts are not yet wired to load windows from Security Master automatically.
+- `InstrumentSource: "securityMaster"` also loads windows from Security Master on every
+  acquisition: the security is found by its canonical ticker, and its `ProviderSymbol`
+  identifiers whose provider is the instance ID or connector ID become windows
+  (`DeclarativeInstrumentMap.FromSecurityMasterIdentifiers`; validity ends are exclusive, so
+  adjacent identifiers do not overlap). Configured windows still apply; a Security Master window
+  that overlaps a configured one is refused with `ambiguous-instrument-mapping` and a `rejected`
+  receipt, and nothing is requested. The standard host registers the Security Master source; an
+  instance that asks for it in a host without one is not activated (`instrument-source-unavailable`).
+  Loading from Security Master is part of the instance revision; the identifiers actually used
+  are recorded per acquisition in the receipt's provider symbol.
 
 The mapping, the policy and the permitted uses below are part of the instance revision. Instances
 that keep the defaults keep the revision their earlier receipts cite; any change to them is a new
@@ -238,6 +244,47 @@ Non-blocking findings (`entitlement-undeclared`, `instrument-partially-mapped`,
 `instrument-pass-through`) are reported for context. Eligible sources are then ordered by pin
 order, priority and ID. A higher priority never overrides a blocking finding, and an empty eligible
 set is an explicit `unavailable` decision, not a fallback to an incompatible source.
+
+### Backfill under a source policy
+
+Manual and scheduled backfills accept an optional `HistoricalSourcePolicy` (`priceBasis`,
+`currency`, `use`, `market`, `pinnedSources`):
+
+- API: `POST /api/backfill/run` (and the other `BackfillRequestDto` routes) take a
+  `sourcePolicy` object; `BackfillRequest.SourcePolicy` in code.
+- Schedules: `BackfillSchedule.SourcePolicy` is copied into every job it creates
+  (`BackfillJobOptions.SourcePolicy`), and the queued-job worker serves those jobs through the
+  same gate.
+
+With a policy, the run is served by `SourcePolicyHistoricalDataProvider`: a named composite
+contributes its underlying providers, any other named provider is the only candidate (the policy
+confirms or refuses it). Only eligible sources are asked, returned bars are checked again, and a
+symbol no eligible source can serve fails with `HistoricalSourceUnavailableException` naming every
+excluded source and its blocking findings. Composite health ordering, rate-limit rotation and
+cross-validation do not apply to such runs, and coverage is recorded under the feed
+`policy:basis=...;currency=...;use=...`, so it never satisfies a resume without the policy (or the
+reverse). Without a policy, backfill behaves exactly as before. Policies apply to daily bars only.
+
+### Compiled providers: declared basis and operator declarations
+
+`IHistoricalDataProvider.DeclaredDailyPriceBasis` states the basis a compiled provider's daily bars
+are expected to have: Tiingo, Yahoo Finance and Alpha Vantage `FullyAdjusted` (their daily bars
+prefer the adjusted set; rows without it fall back to another basis and are then refused by a
+consumer that requires fully adjusted bars), Polygon, Finnhub and Twelve Data `SplitAdjusted`.
+Others declare nothing (`Unknown`) and are excluded whenever a basis is required. A declaration
+is an expectation, never trusted alone: every returned bar's basis is checked.
+
+Licences differ by organization, so permitted uses and currency for compiled providers are
+operator configuration, not code:
+
+```json
+{ "Backfill": { "SourceDeclarations": [
+  { "ProviderId": "tiingo", "PermittedUses": ["research", "backtest", "display"], "Currency": "USD" }
+] } }
+```
+
+An unreadable use is dropped rather than widening access; omitting `PermittedUses` keeps the
+internal-use default.
 
 `ResolvedHistoricalSourceReader` (in `Meridian.Infrastructure`) serves a requirement from native
 adapters and declarative instances: it asks eligible sources in order, fails over only inside the
@@ -329,9 +376,9 @@ do not change ledger or valuation authority.
   or compacted yet.
 - Instances are configured in `appsettings`, not through the provider-connection UI; the operator
   API is read-only and there is no browser or WPF screen over it yet.
-- Instrument windows are configured per instance; Security Master provider-symbol identifiers can
-  be converted to windows but are not loaded automatically. Source resolution is available as a
-  preview API and as `ResolvedHistoricalSourceReader`; the backfill path still uses composite
-  failover by priority and does not yet take a `HistoricalSourceRequirement`.
+- The resolve preview API covers configured declarative instances only; compiled providers are
+  evaluated when a backfill runs under a policy.
+- Backfills without a source policy still use composite priority failover; there is no default
+  policy per host yet.
 
 See `docs/architecture/universal-provider-connectivity-assessment.md` for the roadmap.

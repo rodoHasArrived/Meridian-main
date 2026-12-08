@@ -93,12 +93,12 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 18 | OAuth2 client-credentials authentication with refresh | Bearer/header only | 3.5 | P3 | Roadmap |
 | 19 | Out-of-process provider protocol (gRPC/stdio) using `Meridian.ProcessIsolation` | Untrusted or non-.NET providers | 3.8 | P3 | Roadmap |
 | 20 | Plugin manifest with SDK version negotiation and package integrity | Assembly plugins are unversioned | 3.5 | P3 | Roadmap |
-| 21 | Instrument-identity mapping via Security Master per instance | Provider-native identifiers | 4.0 | P2 | **Partly implemented** (batch 3: effective-dated windows per instance, explicit unresolved outcomes, Security Master `ProviderSymbol` conversion; automatic Security Master loading not wired) |
+| 21 | Instrument-identity mapping via Security Master per instance | Provider-native identifiers | 4.0 | P2 | **Implemented** (batch 3: effective-dated windows per instance, explicit unresolved outcomes, `InstrumentSource: securityMaster` loading at acquisition time) |
 | 22 | Upstream-lineage declaration to discount redistributed confirmations | False independent confirmation | 3.7 | P3 | Roadmap |
 | 23 | Cost model per request and pre-acquisition estimate | Unbounded spend | 3.6 | P3 | Roadmap |
-| 24 | Entitlement-by-use (research, redistribution, accounting) | Accessible ≠ licensed | 3.7 | P3 | **Partly implemented** (batch 3: `PermittedUses` per instance enforced by source resolution; not yet by backfill) |
+| 24 | Entitlement-by-use (research, redistribution, accounting) | Accessible ≠ licensed | 3.7 | P3 | **Implemented** for daily bars (batch 3: `PermittedUses` per declarative instance and `Backfill.SourceDeclarations` for compiled providers, enforced by resolution and by backfill under a source policy) |
 | 25 | Retained-data-first resolution (serve from stored coverage before calling out) | Duplicate acquisition | 3.8 | P2 | Partly existing (backfill skip-existing) |
-| 35 | Financially gated, explainable source resolution (basis, currency, use, market, identity, pinning before priority) | Priority-only failover can substitute an incompatible source | 4.3 | P1 | **Implemented** (batch 3: `HistoricalSourceResolver`, `ResolvedHistoricalSourceReader`, preview API; backfill not yet routed through it) |
+| 35 | Financially gated, explainable source resolution (basis, currency, use, market, identity, pinning before priority) | Priority-only failover can substitute an incompatible source | 4.3 | P1 | **Implemented** (batch 3: resolver, reader, preview API and browser panel; manual, queued and scheduled backfills when they carry a source policy) |
 | 26 | Adaptive routing from observed quality history | Static priorities | 3.3 | P4 | Roadmap |
 | 27 | Pinned-source reproducibility for research runs (instance + revision) | Source drift in backtests | 4.0 | P2 | **Partly implemented** (batch 2: `Verify(receipt, bars)`; batch 3: `PinnedSources` in resolution; research runs do not pin receipts yet) |
 | 28 | Contract test kit published for SDK authors | Repeated harness code | 3.6 | P2 | Roadmap |
@@ -270,11 +270,22 @@ backup and never contacts an excluded source; mislabelled observations are refus
 eligible source is asked; cancellation propagates; preview endpoint explains exclusions without
 returning secrets.
 
-Still open after batch 3: routing backfill requests through `HistoricalSourceRequirement`
-(including the intended use), loading instrument windows from Security Master, declared basis and
-entitlements for native adapters, binding instances to `ProviderConnectionService` (#12), browser
-and WPF screens (#14), pinning receipts into research runs (#27), and convergence with the manifest
-runtime (#34).
+Follow-up within batch 3 (same pull request):
+
+- Backfill source policy: `BackfillRequest.SourcePolicy`, `BackfillJobOptions.SourcePolicy` and
+  `BackfillSchedule.SourcePolicy` route manual, queued and scheduled backfills through
+  `SourcePolicyHistoricalDataProvider`, with an explained failure when no eligible source exists
+  and policy-specific coverage feeds.
+- Compiled providers declare an expected daily basis (`IHistoricalDataProvider.DeclaredDailyPriceBasis`;
+  six adapters, three covered by existing contract tests) and operators declare their permitted
+  uses and currency in `Backfill.SourceDeclarations`.
+- `InstrumentSource: "securityMaster"` loads provider-symbol windows from Security Master at
+  acquisition time (`SecurityMasterInstrumentWindowSource`), refusing conflicts with configured windows.
+- A browser workstation panel over the catalog and resolve endpoints (Data area).
+
+Still open: a host-wide default source policy, the resolve preview for compiled providers, WPF
+parity for the panel, binding instances to `ProviderConnectionService` (#12), pinning receipts into
+research runs (#27), and convergence with the manifest runtime (#34).
 
 ## 7. Roadmap
 
@@ -285,7 +296,7 @@ runtime (#34).
 | 3 | Runtime lifecycle: health per instance from acquisition evidence (durable receipts now exist) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
 | 4 | Declarative capabilities beyond bars (corporate actions, reference data, fixings) and file transports | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
 | 5 | Capability conformance kit for SDK authors | 4 | Same tests for C#, declarative and process providers | Kit published and used by built-ins | Test independence |
-| 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking (resolver, reader and preview API delivered in batch 3; backfill routing and native-adapter declarations remain) | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
+| 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking (delivered in batch 3 for daily bars, including backfill source policies and compiled-provider declarations; a host-wide default policy remains) | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
 | 7 | Reconciliation intelligence with upstream lineage | 6 | Real independent confirmation | Lineage-aware agreement scores | Statistical method |
 | 8 | Acquisition economics and entitlement-by-use | 2 | Cost estimate before acquisition | Budget enforcement tests | Licensing interpretation |
 | 9 | External provider processes and plugin manifests | 5 | Untrusted/non-.NET providers isolated | Process crash isolation, resource caps | Sandbox boundary |

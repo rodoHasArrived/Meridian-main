@@ -7,6 +7,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.Utilities;
+using Meridian.ProviderSdk;
 using Meridian.ProviderSdk.Declarative;
 using Serilog;
 
@@ -112,6 +113,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     private readonly TimeProvider _clock;
     private readonly DeclarativeEvidenceRecorder? _evidence;
     private readonly DeclarativeInstrumentMap _instruments;
+    private readonly IDeclarativeInstrumentWindowSource? _windowSource;
     private DeclarativeBarAcquisition? _lastAcquisition;
 
     internal DeclarativeHistoricalDataProvider(
@@ -127,7 +129,9 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         TimeProvider? timeProvider = null,
         bool enableResilience = true,
         DeclarativeEvidenceRecorder? evidence = null,
-        DeclarativeInstrumentMap? instruments = null)
+        DeclarativeInstrumentMap? instruments = null,
+        IDeclarativeInstrumentWindowSource? windowSource = null,
+        IReadOnlyList<HistoricalDataUse>? permittedUses = null)
         : base(http, log, enableResilience, timeProvider,
             new BackfillProviderRuntimeOptions(priority, spec.RateLimitRequests, spec.RateLimitWindow))
     {
@@ -140,6 +144,8 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         _clock = timeProvider ?? TimeProvider.System;
         _evidence = evidence;
         _instruments = instruments ?? DeclarativeInstrumentMap.PassThrough;
+        _windowSource = windowSource;
+        PermittedUses = permittedUses;
         Capabilities = new HistoricalDataCapabilities
         {
             AdjustedPrices = spec.PriceBasis != HistoricalPriceBasis.Raw,
@@ -188,6 +194,12 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     /// <summary>Identity and revision attached to every acquisition from this instance.</summary>
     public DeclarativeConnectorProvenance Provenance => _provenance;
 
+    /// <summary>Uses the operator entitled this instance for; null when undeclared.</summary>
+    public IReadOnlyList<HistoricalDataUse>? PermittedUses { get; }
+
+    /// <inheritdoc />
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => _spec.PriceBasis;
+
     /// <summary>Effective-dated instrument identity this instance presents to its provider.</summary>
     public DeclarativeInstrumentMap Instruments => _instruments;
 
@@ -231,7 +243,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             throw new ArgumentException("from must not be after to.", nameof(from));
 
         symbol = symbol.Trim();
-        var resolution = _instruments.Resolve(symbol, from, to);
+        var resolution = (await ResolveInstrumentMapAsync(symbol, from, to, ct).ConfigureAwait(false)).Resolve(symbol, from, to);
         var segments = resolution.Segments
             .Select(segment => new PresentedSegment(PresentSymbol(segment.ProviderSymbol), segment.From, segment.To))
             .ToArray();
@@ -517,6 +529,33 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
 
         error = $"{field} is not a number.";
         return null;
+    }
+
+    /// <summary>
+    /// The map for one acquisition: configured windows plus, when the instance loads them, windows
+    /// from the external source (for example Security Master). An ambiguous combination is refused
+    /// with evidence rather than reconciled.
+    /// </summary>
+    private async Task<DeclarativeInstrumentMap> ResolveInstrumentMapAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        if (_windowSource is null)
+            return _instruments;
+
+        var external = await _windowSource.GetWindowsAsync(symbol, [_provenance.InstanceId, _spec.ConnectorId], ct).ConfigureAwait(false);
+        var diagnostics = new List<DeclarativeConnectorDiagnostic>();
+        var combined = _instruments.Combine(
+            external.Select(w => w with { CanonicalSymbol = symbol }), diagnostics);
+        if (combined is not null)
+            return combined;
+
+        var message = $"{Name} cannot attribute {symbol}: {_windowSource.Name} identifiers conflict with configured windows ({diagnostics[0].Message}). Nothing was requested.";
+        var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, "(ambiguous)", from, to, 0, 0, 0,
+            _clock.GetUtcNow(), Array.Empty<HistoricalBar>(),
+            [new DeclarativeRowRejection(-1, from, diagnostics[0].Code, message)]);
+        Publish(acquisition);
+        if (_evidence is not null)
+            await RetainEvidenceAsync(acquisition, []).ConfigureAwait(false);
+        throw new DeclarativeResponseRejectedException(message, acquisition);
     }
 
     private sealed record PresentedSegment(string ProviderSymbol, DateOnly? From, DateOnly? To);

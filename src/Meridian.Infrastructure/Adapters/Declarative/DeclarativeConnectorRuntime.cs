@@ -113,6 +113,7 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
     private readonly TimeProvider _time;
     private readonly bool _enableResilience;
     private readonly IDeclarativeConnectorEvidenceStore? _evidence;
+    private readonly IDeclarativeInstrumentWindowSource? _instrumentWindows;
     private readonly ConcurrentDictionary<string, HttpMessageHandler> _handlers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
     private bool _disposed;
@@ -125,6 +126,10 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
     /// <param name="quotas">Registry for shared request budgets; the runtime creates its own when omitted.</param>
     /// <param name="timeProvider">Clock for budgets and evidence timestamps.</param>
     /// <param name="enableResilience">Whether providers retry transient HTTP failures.</param>
+    /// <param name="instrumentWindows">
+    /// External identifier windows (for example Security Master) for instances whose
+    /// <c>InstrumentSource</c> is <c>securityMaster</c>. Such instances are not activated without one.
+    /// </param>
     /// <param name="evidence">
     /// Durable store for configuration revisions and acquisition receipts. Without one, evidence
     /// is kept in memory only (<see cref="DeclarativeHistoricalDataProvider.LastAcquisition"/>).
@@ -135,9 +140,11 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
         RateLimiterRegistry? quotas = null,
         TimeProvider? timeProvider = null,
         bool enableResilience = true,
-        IDeclarativeConnectorEvidenceStore? evidence = null)
+        IDeclarativeConnectorEvidenceStore? evidence = null,
+        IDeclarativeInstrumentWindowSource? instrumentWindows = null)
     {
         _evidence = evidence;
+        _instrumentWindows = instrumentWindows;
         _secrets = secrets ?? new EnvironmentDeclarativeConnectorSecretResolver();
         _handlerFactory = handlerFactory ?? CreateGuardedHandler;
         _time = timeProvider ?? TimeProvider.System;
@@ -321,13 +328,21 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
             return null;
         }
 
+        var instruments = descriptor.InstrumentMap ?? DeclarativeInstrumentMap.PassThrough;
+        if (instruments.WindowSource is not null && _instrumentWindows is null)
+        {
+            failure = new(id, descriptor.Config.DefinitionPath, [new("instrumentSource", "instrument-source-unavailable",
+                $"The instance loads instrument windows from {instruments.WindowSource}, which this host does not provide. Configure windows in instrumentMap or register the source.")]);
+            return null;
+        }
+
         var allowPrivate = descriptor.Config.AllowPrivateNetwork;
         var handler = _handlers.GetOrAdd($"{spec.ConnectorId}|{(allowPrivate ? "private" : "public")}", _ => _handlerFactory(allowPrivate));
         var gate = _gates.GetOrAdd($"{spec.ConnectorId}|{spec.BaseUri.Host}", _ => new SemaphoreSlim(spec.MaxConcurrentRequests, spec.MaxConcurrentRequests));
         return new DeclarativeHistoricalDataProvider(spec, descriptor.Provenance, descriptor.Config.Priority,
             new HttpClient(handler, disposeHandler: false), gate, shared, descriptor.SecretReference, secret, log, _time, _enableResilience,
             _evidence is null ? null : new DeclarativeEvidenceRecorder(_evidence, descriptor, _time),
-            descriptor.InstrumentMap);
+            instruments, instruments.WindowSource is null ? null : _instrumentWindows, descriptor.PermittedUses);
     }
 
     /// <summary>Discovers and activates every enabled instance, isolating each instance's failure.</summary>
@@ -383,8 +398,9 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
     }
 
     private bool IsActivatable(DeclarativeConnectorInstanceDescriptor descriptor)
-        => descriptor.Spec.AuthenticationType == DeclarativeAuthenticationType.None ||
-           descriptor.SecretReference is not null && _secrets.Resolve(descriptor.SecretReference) is not null;
+        => (descriptor.InstrumentMap?.WindowSource is null || _instrumentWindows is not null) &&
+           (descriptor.Spec.AuthenticationType == DeclarativeAuthenticationType.None ||
+            descriptor.SecretReference is not null && _secrets.Resolve(descriptor.SecretReference) is not null);
 
     private static DeclarativeInstrumentMap? BuildInstrumentMap(
         DeclarativeConnectorInstanceConfig instance, List<DeclarativeConnectorDiagnostic> diagnostics)
@@ -412,7 +428,17 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
             windows.Add(new(entry.CanonicalSymbol ?? string.Empty, entry.ProviderSymbol ?? string.Empty, from, to));
         }
 
-        return diagnostics.Count > 0 ? null : DeclarativeInstrumentMap.Create(windows, policy.Value, diagnostics);
+        string? windowSource = null;
+        if (!string.IsNullOrWhiteSpace(instance.InstrumentSource) &&
+            !string.Equals(instance.InstrumentSource.Trim(), "configuration", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(instance.InstrumentSource.Trim(), "securityMaster", StringComparison.OrdinalIgnoreCase))
+                windowSource = DeclarativeInstrumentMap.SecurityMasterOrigin;
+            else
+                diagnostics.Add(new("instrumentSource", "invalid-instrument-source", "instrumentSource must be 'configuration' or 'securityMaster'."));
+        }
+
+        return diagnostics.Count > 0 ? null : DeclarativeInstrumentMap.Create(windows, policy.Value, diagnostics)?.WithWindowSource(windowSource);
 
         static DateOnly? ParseDate(string? value, string path, List<DeclarativeConnectorDiagnostic> diagnostics)
         {

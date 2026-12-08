@@ -177,6 +177,8 @@ public sealed class TiingoHistoricalDataProviderTests
         bar.Low.Should().Be(185.5500m);
         bar.Close.Should().Be(187.2500m);
         bar.Volume.Should().Be(4_360_000);
+        bars.Should().OnlyContain(b => b.PriceBasis == provider.DeclaredDailyPriceBasis,
+            "source resolution relies on the declared daily basis before any request is sent");
     }
 
     [Fact]

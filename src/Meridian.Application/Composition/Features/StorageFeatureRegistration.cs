@@ -145,7 +145,13 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         // data root; the provider factory resolves this runtime, so every activated instance records evidence.
         services.TryAddSingleton<IDeclarativeConnectorEvidenceStore>(sp =>
             new FileDeclarativeConnectorEvidenceStore(sp.GetRequiredService<StorageOptions>().RootPath));
-        services.TryAddSingleton(sp => new DeclarativeConnectorRuntime(evidence: sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>()));
+        // Instances with InstrumentSource=securityMaster load provider-symbol windows from Security
+        // Master when the host has it; without it they are refused at activation, never guessed.
+        services.TryAddSingleton(sp => new DeclarativeConnectorRuntime(
+            evidence: sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>(),
+            instrumentWindows: sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityIdentityQueryService>() is { } securities
+                ? new SecurityMasterInstrumentWindowSource(securities)
+                : null));
         services.TryAddSingleton(sp => new DeclarativeConnectorCatalogService(
             sp.GetRequiredService<DeclarativeConnectorRuntime>(), sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>()));
         services.TryAddSingleton<ProviderIntegrationTemplateCatalog>();

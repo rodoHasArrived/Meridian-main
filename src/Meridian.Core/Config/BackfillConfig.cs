@@ -49,8 +49,25 @@ public sealed record BackfillConfig(
     IReadOnlyDictionary<string, ProviderValidationProfile>? ValidationProfiles = null,
     ProviderValidationProfileAudit[]? ValidationProfileAudit = null,
     Dictionary<string, BackfillOperationalBudgetConfig>? OperationalBudgets = null,
-    DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null
+    DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null,
+    HistoricalSourceDeclarationConfig[]? SourceDeclarations = null
 );
+
+/// <summary>
+/// Operator declaration for a compiled (built-in) historical provider: what the organization's
+/// licence covers and, when known, the currency its prices are in. Source resolution uses it for
+/// requests that require a use or currency. It grants no technical capability.
+/// </summary>
+/// <param name="ProviderId">Provider name as used by backfill (for example <c>tiingo</c>).</param>
+/// <param name="PermittedUses">
+/// <c>research</c>, <c>backtest</c>, <c>display</c>, <c>redistribution</c>, <c>valuation</c>. When
+/// omitted, internal use only (research, backtest, display) is assumed.
+/// </param>
+/// <param name="Currency">ISO 4217 currency of the provider's prices for the instruments requested from it, when known.</param>
+public sealed record HistoricalSourceDeclarationConfig(
+    string ProviderId,
+    string[]? PermittedUses = null,
+    string? Currency = null);
 
 /// <summary>Shared historical backfill policy managed in the host configuration.</summary>
 public sealed record BackfillOperationalBudgetConfig(

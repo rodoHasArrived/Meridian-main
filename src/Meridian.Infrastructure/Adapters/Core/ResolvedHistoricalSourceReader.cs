@@ -1,4 +1,5 @@
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Declarative;
 using Meridian.ProviderSdk;
 using Serilog;
@@ -57,10 +58,12 @@ public sealed class ResolvedHistoricalSourceReader
     /// asked (disabled, rejected or inactive) so the decision explains their exclusion.
     /// </param>
     /// <param name="log">Logger.</param>
+    /// <param name="declarations">Operator declarations (permitted uses, currency) for compiled providers.</param>
     public ResolvedHistoricalSourceReader(
         IEnumerable<IHistoricalDataProvider> providers,
         IEnumerable<HistoricalSourceCandidate>? declared = null,
-        ILogger? log = null)
+        ILogger? log = null,
+        IEnumerable<HistoricalSourceDeclarationConfig>? declarations = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
         _log = log ?? Log.ForContext<ResolvedHistoricalSourceReader>();
@@ -71,6 +74,12 @@ public sealed class ResolvedHistoricalSourceReader
             if (provider is null || !_providers.TryAdd(provider.Name, provider))
                 continue;
             _candidates[provider.Name] = Describe(provider);
+        }
+
+        foreach (var declaration in declarations ?? [])
+        {
+            if (declaration?.ProviderId is { } id && _candidates.TryGetValue(id.Trim(), out var described) && described.Kind == "native")
+                _candidates[described.SourceId] = ApplyDeclaration(described, declaration);
         }
 
         foreach (var candidate in declared ?? [])
@@ -94,11 +103,32 @@ public sealed class ResolvedHistoricalSourceReader
         if (provider is DeclarativeHistoricalDataProvider declarative)
         {
             return new(declarative.Name, "declarative", "active", declarative.Priority, declarative.Provenance.PriceBasis,
-                declarative.Provenance.Currency, declarative.Capabilities.SupportedMarkets, null, declarative.Instruments);
+                declarative.Provenance.Currency, declarative.Capabilities.SupportedMarkets, declarative.PermittedUses, declarative.Instruments);
         }
 
-        return new(provider.Name, "native", "active", provider.Priority, null, null,
+        var basis = provider.DeclaredDailyPriceBasis;
+        return new(provider.Name, "native", "active", provider.Priority, basis == HistoricalPriceBasis.Unknown ? null : basis, null,
             provider.Capabilities?.SupportedMarkets ?? [], null);
+    }
+
+    /// <summary>
+    /// Applies an operator declaration to a compiled provider's description. Invalid values leave
+    /// the description unchanged for that field: an unreadable entitlement never widens access.
+    /// </summary>
+    public static HistoricalSourceCandidate ApplyDeclaration(HistoricalSourceCandidate candidate, HistoricalSourceDeclarationConfig declaration)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(declaration);
+        var uses = candidate.PermittedUses;
+        if (declaration.PermittedUses is { } declared)
+        {
+            var parsed = declared.Select(static u => string.IsNullOrWhiteSpace(u) || char.IsAsciiDigit(u.Trim()[0]) ? null : HistoricalSourceResolver.ParseUse(u)).ToArray();
+            // Any unreadable entry: declare nothing beyond what parsed cleanly.
+            uses = parsed.Where(static u => u is not null).Select(static u => u!.Value).Distinct().ToArray();
+        }
+
+        var currency = declaration.Currency is { Length: 3 } c && c.All(char.IsAsciiLetter) ? c.ToUpperInvariant() : candidate.DeclaredCurrency;
+        return candidate with { PermittedUses = uses, DeclaredCurrency = currency };
     }
 
     /// <summary>Resolves the requirement without contacting any provider.</summary>
@@ -170,5 +200,119 @@ public sealed class ResolvedHistoricalSourceReader
         }
 
         return null;
+    }
+}
+
+/// <summary>Raised when no eligible source could serve a requirement under a source policy.</summary>
+public sealed class HistoricalSourceUnavailableException(string message, HistoricalSourceReadResult result) : Exception(message)
+{
+    /// <summary>The decision and attempts that explain the outcome.</summary>
+    public HistoricalSourceReadResult Result { get; } = result;
+}
+
+/// <summary>
+/// Applies a <see cref="HistoricalSourcePolicy"/> to backfill: daily bars are served through
+/// <see cref="ResolvedHistoricalSourceReader"/> over the given sources, so only sources that satisfy
+/// the policy's price basis, currency, use, market and pinning are tried, and returned bars that
+/// contradict it are refused. When no eligible source serves, the request fails with
+/// <see cref="HistoricalSourceUnavailableException"/> instead of falling back to an incompatible source.
+/// </summary>
+/// <remarks>
+/// It replaces composite routing for the run it is used in: composite health ordering, rate-limit
+/// rotation and cross-validation do not apply, and observations from different sources are never
+/// merged for one symbol. Coverage is recorded under a feed that names the policy so it never
+/// mixes with coverage written without one.
+/// </remarks>
+public sealed class SourcePolicyHistoricalDataProvider : IHistoricalDataProvider
+{
+    private readonly ResolvedHistoricalSourceReader _reader;
+    private readonly HistoricalSourcePolicy _policy;
+    private readonly ILogger _log;
+
+    /// <param name="name">Provider name the run was requested under (kept so routing and receipts are unchanged).</param>
+    /// <param name="sources">Candidate sources. Composites are skipped; their underlying providers should be passed instead.</param>
+    /// <param name="policy">The policy every acquisition must satisfy.</param>
+    /// <param name="declarations">Operator declarations for compiled providers.</param>
+    /// <param name="log">Logger.</param>
+    public SourcePolicyHistoricalDataProvider(
+        string name,
+        IEnumerable<IHistoricalDataProvider> sources,
+        HistoricalSourcePolicy policy,
+        IEnumerable<HistoricalSourceDeclarationConfig>? declarations = null,
+        ILogger? log = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(policy);
+        var problems = policy.Validate();
+        if (problems.Count > 0)
+            throw new ArgumentException(string.Join(" ", problems), nameof(policy));
+
+        Name = name;
+        _policy = policy;
+        _log = log ?? Log.ForContext<SourcePolicyHistoricalDataProvider>();
+        _reader = new ResolvedHistoricalSourceReader(
+            sources.Where(static s => s is not null and not CompositeHistoricalDataProvider and not SourcePolicyHistoricalDataProvider),
+            log: _log, declarations: declarations);
+    }
+
+    /// <inheritdoc />
+    public string Name { get; }
+
+    /// <inheritdoc />
+    public string DisplayName => $"{Name} ({_policy.Describe()})";
+
+    /// <inheritdoc />
+    public string Description => $"Sources eligible for {_policy.Describe()}, tried in resolved order.";
+
+    /// <inheritdoc />
+    public string CoverageFeed => "policy:" + _policy.Describe();
+
+    /// <summary>The policy applied.</summary>
+    public HistoricalSourcePolicy Policy => _policy;
+
+    /// <summary>The sources resolution considers.</summary>
+    public IReadOnlyCollection<HistoricalSourceCandidate> Candidates => _reader.Candidates;
+
+    /// <summary>Raised after every symbol request with the decision and attempts.</summary>
+    public event Action<HistoricalSourceReadResult>? Resolved;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        var result = await _reader.ReadAsync(_policy.ToRequirement(symbol, from, to), ct).ConfigureAwait(false);
+        try
+        {
+            Resolved?.Invoke(result);
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Source policy observer failed for {Symbol}", symbol);
+        }
+
+        switch (result.Status)
+        {
+            case "served":
+                _log.Information("Source policy {Policy} served {Symbol} from {Source} ({Bars} bars)",
+                    _policy.Describe(), symbol, result.ServedBy, result.Bars.Count);
+                return result.Bars;
+            case "empty":
+                return [];
+            default:
+                throw new HistoricalSourceUnavailableException(Explain(symbol, result), result);
+        }
+    }
+
+    private string Explain(string symbol, HistoricalSourceReadResult result)
+    {
+        if (!result.Decision.IsResolved)
+        {
+            var reasons = result.Decision.Evaluations
+                .Select(e => $"{e.SourceId}: {string.Join(", ", e.Findings.Where(static f => f.Blocking).Select(static f => f.Code))}");
+            return $"No source satisfies {_policy.Describe()} for {symbol}. Excluded: {string.Join("; ", reasons)}.";
+        }
+
+        return $"Every source eligible under {_policy.Describe()} failed for {symbol}: " +
+               string.Join("; ", result.Attempts.Select(static a => $"{a.SourceId} {a.Outcome}"));
     }
 }

@@ -55,6 +55,70 @@ public sealed record HistoricalSourceRequirement(
     string? Market = null,
     IReadOnlyList<string>? PinnedSources = null);
 
+/// <summary>
+/// A persisted, symbol-independent source requirement for backfill requests, jobs and schedules.
+/// Values are names so the policy round-trips through JSON job and schedule files unchanged.
+/// </summary>
+public sealed record HistoricalSourcePolicy
+{
+    /// <summary><c>raw</c>, <c>splitAdjusted</c>, <c>dividendAdjusted</c> or <c>fullyAdjusted</c>; null accepts any declared basis.</summary>
+    public string? PriceBasis { get; init; }
+
+    /// <summary>Required ISO 4217 currency, when any.</summary>
+    public string? Currency { get; init; }
+
+    /// <summary><c>research</c> (default), <c>backtest</c>, <c>display</c>, <c>redistribution</c> or <c>valuation</c>.</summary>
+    public string? Use { get; init; }
+
+    /// <summary>Required market coverage, when any.</summary>
+    public string? Market { get; init; }
+
+    /// <summary>When set, only these sources may serve, in this order.</summary>
+    public IReadOnlyList<string>? PinnedSources { get; init; }
+
+    /// <summary>Every problem with the policy's values; empty when valid.</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var problems = new List<string>();
+        if (!string.IsNullOrWhiteSpace(PriceBasis) && DeclarativeConnectorDocument.ParsePriceBasis(PriceBasis) is null)
+            problems.Add("priceBasis must be raw, splitAdjusted, dividendAdjusted or fullyAdjusted.");
+        if (!string.IsNullOrWhiteSpace(Currency) && !(Currency.Trim().Length == 3 && Currency.Trim().All(char.IsAsciiLetter)))
+            problems.Add("currency must be an ISO 4217 code.");
+        if (!string.IsNullOrWhiteSpace(Use) && (char.IsAsciiDigit(Use.Trim()[0]) || HistoricalSourceResolver.ParseUse(Use) is null))
+            problems.Add("use must be research, backtest, display, redistribution or valuation.");
+        if (PinnedSources is { Count: > 32 })
+            problems.Add("At most 32 sources may be pinned.");
+        if (PinnedSources?.Any(string.IsNullOrWhiteSpace) == true)
+            problems.Add("Pinned source names cannot be empty.");
+        return problems;
+    }
+
+    /// <summary>The requirement for one symbol and range. Throws when the policy is invalid.</summary>
+    public HistoricalSourceRequirement ToRequirement(string symbol, DateOnly? from, DateOnly? to)
+    {
+        var problems = Validate();
+        if (problems.Count > 0)
+            throw new ArgumentException(string.Join(" ", problems));
+        return new(symbol, from, to,
+            string.IsNullOrWhiteSpace(PriceBasis) ? null : DeclarativeConnectorDocument.ParsePriceBasis(PriceBasis),
+            string.IsNullOrWhiteSpace(Currency) ? null : Currency.Trim().ToUpperInvariant(),
+            string.IsNullOrWhiteSpace(Use) ? HistoricalDataUse.Research : HistoricalSourceResolver.ParseUse(Use)!.Value,
+            string.IsNullOrWhiteSpace(Market) ? null : Market.Trim(),
+            PinnedSources is { Count: > 0 } ? PinnedSources.Select(static p => p.Trim()).ToArray() : null);
+    }
+
+    /// <summary>Short stable label, for example <c>basis=raw;currency=USD;use=research</c>.</summary>
+    public string Describe()
+        => string.Join(';', new[]
+        {
+            $"basis={(string.IsNullOrWhiteSpace(PriceBasis) ? "any" : PriceBasis.Trim())}",
+            $"currency={(string.IsNullOrWhiteSpace(Currency) ? "any" : Currency.Trim().ToUpperInvariant())}",
+            $"use={(string.IsNullOrWhiteSpace(Use) ? "research" : Use.Trim().ToLowerInvariant())}",
+            string.IsNullOrWhiteSpace(Market) ? null : $"market={Market.Trim()}",
+            PinnedSources is { Count: > 0 } ? $"pinned={string.Join(',', PinnedSources)}" : null,
+        }.Where(static p => p is not null));
+}
+
 /// <summary>What is known about one source without contacting it.</summary>
 /// <param name="SourceId">Provider or provider-instance identity (the <c>Source</c> of its bars).</param>
 /// <param name="Kind"><c>native</c> (compiled adapter) or <c>declarative</c> (configured instance).</param>

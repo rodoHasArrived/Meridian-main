@@ -49,6 +49,23 @@ public sealed record DeclarativeInstrumentResolution(
     public bool CanServe => Segments.Count > 0;
 }
 
+/// <summary>
+/// Supplies effective-dated identifier windows for a canonical symbol at acquisition time, for
+/// example from Security Master provider-symbol identifiers.
+/// </summary>
+public interface IDeclarativeInstrumentWindowSource
+{
+    /// <summary>Short name recorded in diagnostics, for example <c>security-master</c>.</summary>
+    string Name { get; }
+
+    /// <summary>
+    /// Windows for <paramref name="canonicalSymbol"/> whose provider is one of
+    /// <paramref name="providerKeys"/>; empty when the source knows none.
+    /// </summary>
+    Task<IReadOnlyList<DeclarativeInstrumentWindow>> GetWindowsAsync(
+        string canonicalSymbol, IReadOnlyCollection<string> providerKeys, CancellationToken ct = default);
+}
+
 /// <summary>What an instance does with a canonical symbol that has no mapping at all.</summary>
 public enum DeclarativeUnmappedInstrumentPolicy
 {
@@ -105,8 +122,36 @@ public sealed partial class DeclarativeInstrumentMap
     /// <summary>Policy for canonical symbols with no window.</summary>
     public DeclarativeUnmappedInstrumentPolicy UnmappedPolicy { get; }
 
+    /// <summary>
+    /// Name of the external window source consulted at acquisition time (for example
+    /// <c>security-master</c>), or null when only configured windows apply.
+    /// </summary>
+    public string? WindowSource { get; private init; }
+
     /// <summary>Whether this map is the default (no windows, pass-through), which leaves instance revisions unchanged.</summary>
-    public bool IsDefault => Windows.Count == 0 && UnmappedPolicy == DeclarativeUnmappedInstrumentPolicy.PassThrough;
+    public bool IsDefault => Windows.Count == 0 && UnmappedPolicy == DeclarativeUnmappedInstrumentPolicy.PassThrough && WindowSource is null;
+
+    /// <summary>A copy that also consults the named external window source at acquisition time.</summary>
+    public DeclarativeInstrumentMap WithWindowSource(string? windowSource)
+        => string.Equals(windowSource, WindowSource, StringComparison.Ordinal)
+            ? this
+            : new DeclarativeInstrumentMap(Windows, UnmappedPolicy) { WindowSource = windowSource };
+
+    /// <summary>
+    /// A map for one acquisition: this map's windows plus <paramref name="additional"/> windows
+    /// (for example from Security Master). Returns null with diagnostics when the combination is
+    /// ambiguous; configured and external windows are never silently reconciled.
+    /// </summary>
+    public DeclarativeInstrumentMap? Combine(
+        IEnumerable<DeclarativeInstrumentWindow> additional, ICollection<DeclarativeConnectorDiagnostic> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(additional);
+        var extra = additional.ToList();
+        if (extra.Count == 0)
+            return this;
+        var combined = Create(Windows.Concat(extra), UnmappedPolicy, diagnostics, "instrumentMap+" + (WindowSource ?? "external"));
+        return combined?.WithWindowSource(WindowSource);
+    }
 
     /// <summary>
     /// Validates windows and builds a map. Returns null and adds diagnostics when any window is
@@ -270,6 +315,8 @@ public sealed partial class DeclarativeInstrumentMap
     {
         var builder = new StringBuilder();
         builder.Append("unmapped=").Append(UnmappedPolicy == DeclarativeUnmappedInstrumentPolicy.Refuse ? "refuse" : "passThrough");
+        if (WindowSource is not null)
+            builder.Append("\nsource=").Append(WindowSource);
         foreach (var window in Windows)
         {
             builder.Append('\n')

@@ -34,6 +34,11 @@ namespace Meridian.Core.Config;
 /// <c>redistribution</c>, <c>valuation</c>. When omitted, internal use only (research, backtest,
 /// display) is assumed by source resolution.
 /// </param>
+/// <param name="InstrumentSource">
+/// <c>configuration</c> (default) uses only <paramref name="InstrumentMap"/>. <c>securityMaster</c>
+/// also loads provider-symbol identifiers recorded in Security Master for this instance or its
+/// connector at acquisition time; a conflict with configured windows is refused, not reconciled.
+/// </param>
 public sealed record DeclarativeConnectorInstanceConfig(
     string InstanceId,
     string? DefinitionPath = null,
@@ -45,7 +50,8 @@ public sealed record DeclarativeConnectorInstanceConfig(
     string? BaseUrlOverride = null,
     DeclarativeInstrumentMappingConfig[]? InstrumentMap = null,
     string? UnmappedInstruments = null,
-    string[]? PermittedUses = null);
+    string[]? PermittedUses = null,
+    string? InstrumentSource = null);
 
 /// <summary>One effective-dated identifier window of a declarative provider instance.</summary>
 /// <param name="CanonicalSymbol">Meridian symbol requested by consumers.</param>
