@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 655. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 656. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -389,10 +389,19 @@ classDiagram
         +CorporateActionCaseScopeDto? ScopeAssertion
         +string TenantId
     }
+    class Meridian_Contracts_SecurityMaster_PreferredDividendDimensions["PreferredDividendDimensions"] {
+        +string? Accumulation
+        +IReadOnlyList~string~ AccumulationValues
+        +string? Calculation
+        +IReadOnlyList~string~ CalculationValues
+        +IReadOnlyList~string~ LegacyValues
+    }
     class Meridian_Contracts_SecurityMaster_PreferredEquityTermsDto["PreferredEquityTermsDto"] {
         +decimal? AdditionalDividendThreshold
         +DateOnly? CallableDate
         +string? Classification
+        +string? DividendAccumulation
+        +string? DividendCalculation
         +decimal? DividendRate
         +string? DividendType
         +bool? IsCumulative
@@ -400,8 +409,6 @@ classDiagram
         +decimal? LiquidationPreferenceMultiple
         +bool? ParticipatesInCommonDividends
         +DateOnly? RedemptionDate
-        +decimal? RedemptionPrice
-        +Guid SecurityId
     }
     class Meridian_Contracts_SecurityMaster_PricingHierarchyEntryDto["PricingHierarchyEntryDto"] {
         +int MaxDaysStale
@@ -481,18 +488,6 @@ classDiagram
         +long ExpectedVersion
         +string Field
         +string IdempotencyKey
-        +CorporateActionCaseScopeDto? ScopeAssertion
-        +string TenantId
-    }
-    class Meridian_Contracts_SecurityMaster_RecordCorporateActionDeadlineRequestDto["RecordCorporateActionDeadlineRequestDto"] {
-        +Guid CaseId
-        +string CompanyId
-        +CorporateActionElectionDeadlineDto Deadline
-        +string EvidenceHash
-        +string EvidenceReference
-        +long ExpectedVersion
-        +string IdempotencyKey
-        +string Rationale
         +CorporateActionCaseScopeDto? ScopeAssertion
         +string TenantId
     }

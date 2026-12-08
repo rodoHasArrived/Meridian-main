@@ -16960,6 +16960,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PreferredDividendDimensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PreferredEquityTermsDto"
     },
     {
@@ -36899,6 +36905,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PostCorporateActionCaseAccountingRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PreferredDividendDimensions"
     },
     {
       "kind": "contract-set-member",
@@ -79394,7 +79406,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2534dd2b380f04369e01ea0cc5f83fffbd9bc4ccaa87cdc316eb92eadad96ddb",
+  "fingerprint": "ad9b9d64f841329b5b45c9ff3a918b9429412bfc9c8adffccf6b32375092bc04",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -96402,6 +96414,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.PostCorporateActionCaseAccountingRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.PostCorporateActionCaseAccountingRequestDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.PreferredDividendDimensions",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.PreferredDividendDimensions"
     },
     {
       "classification": "dto",
@@ -116794,10 +116812,10 @@
   ],
   "summary": {
     "contract_references": 4863,
-    "contract_set_memberships": 6504,
-    "edges": 13192,
+    "contract_set_memberships": 6506,
+    "edges": 13194,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6492
+    "nodes": 6493
   }
 }
