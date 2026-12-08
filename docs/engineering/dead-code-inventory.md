@@ -67,6 +67,27 @@ without them. See the [2026-12-07 review](repository-quality-review-2026-12-07.m
 No `#if false`, `#if LEGACY_*`, `#if DEPRECATED_*`, `TODO remove`, `FIXME remove`,
 `HACK remove`, or `NotImplementedException` candidates were found under `src/**` in this pass.
 
+### 2026-12-08 pass: removals
+
+Each type below had zero references outside its declaring file (C#, F#, XAML, configuration and
+docs searched), no attribute-based discovery, and no DI resolution. The solution was built without
+them.
+
+| Removed | Evidence | Notes |
+| --- | --- | --- |
+| `StartupRequest`, `WizardSummary`, `StatusSnapshot`, `FSharpInteropJsonContext`, `ScoreExplanationProjection` (with `ScoreReasonProjection`), `PositionExtensions`, `CompositeMarketDataStore` | 2026-12-07 candidates, re-verified. | Behavior unchanged: nothing constructed or called them. |
+| `ContractVerificationExtensions`, `ContractVerificationHostedService`, `ContractVerificationService` | `AddContractVerification` and `VerifyContracts` were never called by any host, so the service never ran. | `docs/reference/data-uniformity.md` claimed it validated providers; corrected. |
+| `CashSyncOrchestrationService`, `ICashSyncOrchestrationService` and its 14 records, plus `CashSyncOrchestrationServiceTests` | Registered in `WorkstationServiceCollectionExtensions` and never resolved; no endpoint or view used it. | The registration line was removed with it. The tests covered only this service. |
+| `DirectLendingWorkflowSupport` (internal) | None of its five static methods was called. | Mention removed from `.github/prompts/explain-architecture.prompt.yml`. |
+| WPF `Workstation/Primitives`, `Workstation/Layout` and `Workstation/Diagnostics` control files | No XAML maps those namespaces; each class is an empty subclass. The live controls of the same names are in `Workstation/Controls`. | 22 empty or slot-only control classes. |
+| WPF `AuditTimelineViewModel`, `RoutingMatrixViewModel`, `InspectorViewModel`, `LoadingStateViewModel`, `ValidationStateViewModel`, `DataQualityViewModelBase`, `DiagnosticsViewModel`, `ErrorStateViewModel`, `DetailWorkspaceViewModelBase`, `AsyncCommandViewModel`, `ConsoleEntryKindToBrushConverter` | Zero references, XAML included. | `WorkspaceViewModelBase`, `TableViewModel`, `FilterableTableViewModel`, `BatchedObservableCollection` and `CommandViewModel` are used and stay. |
+
+Checked and kept in this pass: `CashForecastSelection` (an extension class whose method is called in
+the same file), `CompositeProviderOptions` and `CollateralCall` (public options and contract records;
+see the rules below), `TemplateBrokerageGateway` (a copy-target scaffold with tests), and the
+`[Obsolete]` members of `IAggregatePortfolioService` (deprecated 2026-12-04 with a two-minor-release
+window recorded in `docs/reference/contract-compatibility-matrix.md`).
+
 ## Removal Rules
 
 - Remove only private members or unreachable branches after checking references, `nameof`, string

@@ -23,7 +23,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 | Orphaned files | 383 |
 | Files without headings | 231 |
 | Stale files (>90 days) | 0 |
-| TODO/FIXME markers | 297 |
+| TODO/FIXME markers | 296 |
 | **Health score** | **82/100** |
 
 Line counts (total, average and per file) change on every Markdown edit, so they are not
