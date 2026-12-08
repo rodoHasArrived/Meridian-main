@@ -240,6 +240,25 @@ How to read it:
 - **Events not tied to an account** come from a multi-account delivery whose event names no
   account, or names one with no account section in the same file. They are counted and excluded.
 
+### Borrow fee check
+
+Below the borrow positions, **Borrow fee check** compares two broker figures for each borrowed
+symbol: the daily cost stated on the latest statement, and the borrow fee charged on the latest
+fee date for that symbol within the selected dates. Fees from several rows on the same date are
+added together. Earlier dates are never added, because the position may have been a different
+size then. Meridian posts nothing and does not create a break.
+
+| Check | Meaning |
+| --- | --- |
+| `Matched` | The latest daily fee is within 5% of the stated cost (at least 0.01). |
+| `Differs` | It is not. Ask the broker about the rate, the quantity or a missed charge. |
+| `No fee charged` | A borrow with a stated cost had no charged fee in the dates. Widen the dates, or check activity paging. |
+| `Fee without borrow` | A fee was charged for a symbol with no borrow on the latest statement, often a short that has since closed. |
+| `Cost not reported` | The borrow states no daily cost, so there is nothing to compare; it is not compared as zero. |
+| `Dates too far apart` | The latest fee date is more than 5 days from the borrow statement date, so they describe different positions. |
+
+Only charged fees count. Accrued borrow lines and fees in another currency never match a borrow.
+
 ```powershell
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/financing-costs?from=2026-07-01&to=2026-07-31" -WebSession $operatorSession
 ```
