@@ -27,6 +27,20 @@ Capability coverage, runtime availability, and acceptance have different evidenc
 | Can the configured host construct and use the capability? | Descriptor/module factories, [provider credentials](../operators/provider-credentials.md), and [`ProviderReadinessService`](../../src/Meridian.Ui.Shared/Services/ProviderReadinessService.cs). |
 | What validation and sign-off does a use require? | [Provider Validation Matrix](provider-validation-matrix.md) and [validation evidence schema](provider-validation-evidence-schema.md). |
 
+### Checking from the command line
+
+`Meridian --provider-capabilities` prints the same per-instrument rules the browser Data
+workspace matrix uses, joined with whether the credentials each family's adapters declare
+(`[RequiresCredential]`) are set in the environment. Filter with `--instrument-type <type>` and
+`--capability <streaming|historical|search|corporate-actions|options-chain|brokerage>`, or add
+`--json` for automation. Unknown filters fail with the list of valid values; an empty result names
+the other capabilities available for that instrument type.
+
+The command reads environment variables only. It does not inspect configuration-file values, and
+"credentials set" is never authentication, entitlement or connectivity. Use
+`--validate-credentials` and `--test-connectivity` for those. `--help providers` is generated from
+the same catalog.
+
 The registry owns family readiness labels such as `complete`, `partial`, `experimental`, and
 `template-only`; this page does not maintain a second overall readiness inventory. A completed
 implementation or passing deterministic test does not establish account entitlement, live
@@ -62,6 +76,7 @@ currently enabled.
 | `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; observations are represented as synthetic OHLC bars. |
 | `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below. |
 | `NasdaqDataLink` (`nasdaq`) | — | Yes | Yes | — | Yes | — | Dataset history and exact `DATABASE/DATASET` search; review-only dividend/split projection depends on dataset fields. |
+| `NasdaqTrader` | — | — | — | — | — | — | Public symbol-directory files for Security Master reference ingest; no market-data provider capability. |
 | `NYSE` (`nyse`) | Yes | — | — | — | — | — | Shared streaming adapter plus a separate ProviderSdk compatibility data source. |
 | `NewYorkFed` (`nyfed`) | — | — | — | — | — | — | Published reference rates (for example SOFR) used for loan index fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `OpenFigi` (`openfigi`) | — | — | — | — | — | — | Catalogued identifier resolver; mapping/search uses `ISymbolResolver`, not `ISymbolSearchProvider`. |
@@ -114,6 +129,7 @@ These implemented paths explain why a family can have useful behavior beside a *
 | Family | Separate surface and limit |
 | --- | --- |
 | EDGAR | [`EdgarReferenceDataProvider`](../../src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs) and [`EdgarSecurityMasterIngestProvider`](../../src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityMasterIngestProvider.cs) serve reference/filing and Security Master ingestion. The catalog separately declares its shared symbol-search adapter; these ingestion paths do not implement `ICorporateActionProvider`. |
+| Nasdaq Trader | [`NasdaqTraderSecurityMasterIngestProvider`](../../src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs) reads `nasdaqlisted.txt` and `otherlisted.txt` for Security Master ingest. See [Nasdaq Trader Symbol Directory](nasdaq-trader-symbol-directory.md). These files are reference data, not quotes or trades. |
 | NYSE | [`NYSEDataSource`](../../src/Meridian.Infrastructure/Adapters/NYSE/NYSEDataSource.cs) implements ProviderSdk realtime/historical contracts, including compatibility dividend/split access. It is catalogued as `CompatibilityDataSource`; its historical helper is not an `IHistoricalDataProvider`. |
 | OpenFIGI | [`OpenFigiSymbolResolver`](../../src/Meridian.Infrastructure/Adapters/OpenFigi/OpenFigiSymbolResolver.cs) is catalogued as `SymbolResolver`. Its identifier mapping and search results do not implement the shared symbol-search contract. |
 | Plaid | [`PlaidHttpClient`](../../src/Meridian.Infrastructure/Adapters/Plaid/PlaidHttpClient.cs) and [`FilePlaidConnectionRepository`](../../src/Meridian.Infrastructure/Adapters/Plaid/FilePlaidConnectionRepository.cs) implement financial-connectivity ports. Use [Plaid operations](../operators/plaid-provider-operations.md); these are not market-data or brokerage-gateway registrations. |

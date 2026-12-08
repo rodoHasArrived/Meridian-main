@@ -105,7 +105,7 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     // sidebar as the single sub-route navigation it needs its own entry. Its own id: the
     // ingestion-operations entry above already owns "data-backfills".
     feature("dataBackfills", "Backfill queue", "Review historical repair jobs with their status, ranges, and result evidence.", ["backfill queue", "historical repair", "repair jobs"], { id: "data-backfill-queue" }),
-    feature("dataAssurance", "Storage assurance", "Review stored-data integrity, coverage, and assurance checks.", ["data quality", "storage checks", "data integrity"]),
+    feature("dataAssurance", "Storage assurance", "Review stored-data integrity, coverage, and assurance checks.", ["data quality", "storage checks", "data integrity", "retention", "preservation hold", "legal hold", "disposal receipts"]),
     feature("dataExports", "Exports", "Review and export retained market data for downstream use.", ["download data", "export market data", "data files"]),
     feature("dataQuery", "SQL query", "Query retained data with SQL and inspect the returned records.", ["sql", "query data", "database query"])
   ],

@@ -105,3 +105,9 @@ backticks on this page and on [Common Workflows](../start/common-workflows.md) e
 every `--option` used in a `Meridian.csproj` command on those pages is a documented host option.
 Its regression suite, `tests/scripts/test_check_guide_references.py`, runs in the docs lane
 through `build/scripts/ci/run-script-tests.py`.
+
+`build/scripts/docs/check-doc-path-references.py` applies the path half of that check to every
+canonical documentation lane (reference, operators, architecture, start, development, testing,
+security and domain), with a baseline for intentional legacy paths. Its suite,
+`tests/scripts/test_check_doc_path_references.py`, also asserts that the current tree has no new
+missing paths. It establishes that named paths exist, not that the surrounding text is accurate.

@@ -3646,12 +3646,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt"
     },
     {
@@ -5033,12 +5027,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto"
     },
     {
       "kind": "contract-set-member",
@@ -25024,6 +25012,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException"
     },
     {
@@ -42447,18 +42459,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate",
-      "target": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaReceipt",
-      "target": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaReceipt",
       "target": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate"
     },
@@ -43511,12 +43511,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Configuration.BackfillConfigDto",
       "target": "contract:Meridian.Contracts.Configuration.BackfillProvidersConfigDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Configuration.BackfillConfigDto",
-      "target": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto"
     },
     {
       "kind": "contract-reference",
@@ -64965,6 +64959,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupRemediationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SinglePrincipalAttestationStateDto",
       "target": "contract:Meridian.Contracts.Workstation.PreparerAttestationReceiptDto"
     },
@@ -78824,7 +78842,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c2a76cdf25eca20c6ed8ae4f7e38971e3548e45ebae410dffe6e730b70b0adbb",
+  "fingerprint": "37ae67b78a47918d7108e56a0dac057ee3ff93adf6e19718854e7c47b91c9a25",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -82521,12 +82539,6 @@
     },
     {
       "classification": "record",
-      "id": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Backfill.AcquisitionCostEstimate"
-    },
-    {
-      "classification": "record",
       "id": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillBatchReceipt"
@@ -83910,12 +83922,6 @@
       "id": "contract:Meridian.Contracts.Configuration.ProviderPresetConfigDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Configuration.ProviderPresetConfigDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Configuration.ProviderPricingPlanDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Configuration.ProviderPricingPlanDto"
     },
     {
       "classification": "dto",
@@ -103898,6 +103904,30 @@
       "label": "Meridian.Contracts.Workstation.SetupRemediationDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeReadinessDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException",
       "kind": "contract-type",
@@ -116019,11 +116049,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4827,
-    "contract_set_memberships": 6445,
-    "edges": 13097,
+    "contract_references": 4828,
+    "contract_set_memberships": 6447,
+    "edges": 13100,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6458
+    "nodes": 6460
   }
 }
