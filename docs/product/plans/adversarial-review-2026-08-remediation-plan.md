@@ -3,7 +3,7 @@
 **Status:** active working plan; not a governance or roadmap-status document
 **Owner:** core-team
 **Reviewed:** 2026-08-11
-**Source:** [Adversarial Program Review (2026-08)](../adversarial-program-review-2026-08.md)
+**Source:** [Adversarial Program Review (2026-08)](../reviews/adversarial-program-review-2026-08.md)
 
 > A prioritized ten-item production-readiness ordering of this estate — re-verified against
 > source on 2026-08-18, with corrections for stale claims and one new blocker finding — lives in

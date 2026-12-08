@@ -10,7 +10,7 @@
 > is left. It does not move a roadmap row. The roadmap registry (`docs/roadmap/README.md`,
 > `docs/roadmap/data/*.yml`) stays authoritative. File anchors may drift.
 
-It follows the [2026-12-03 brainstorm](strategy-oms-governance-brainstorm-2026-12-03.md) and
+It follows the [2026-12-03 brainstorm](../brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) and
 uses its idea numbers (F = formulation, O = orders, G = governed execution, X = cross-cutting).
 
 ## What changed since the 2026-12-03 brainstorm

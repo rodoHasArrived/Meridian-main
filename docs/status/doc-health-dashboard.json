@@ -3,9 +3,9 @@
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 296,
+  "todo_count": 297,
   "health_score": 82,
-  "signal_digest": "sha256:aab10da080055e3e74497f7322e34ef4c3c72c006daf5bb24c94c812a435d2f4",
+  "signal_digest": "sha256:33444a460554bfa0f0cf8faa7ab2c6f30a3c28152d6b4f2fc5736a2865ef12fe",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -351,7 +351,7 @@
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
-    "docs/product/adversarial-program-review-2026-08-25.md",
+    "docs/product/reviews/adversarial-program-review-2026-08-25.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -3840,42 +3840,49 @@
       "stale": false
     },
     {
-      "path": "docs/product/adversarial-program-review-2026-07.md",
-      "has_heading": true,
-      "todo_count": 3,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/adversarial-program-review-2026-08-18.md",
-      "has_heading": true,
-      "todo_count": 1,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/adversarial-program-review-2026-08-24.md",
+      "path": "docs/product/brainstorms/data-provider-accounting-brainstorm-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/adversarial-program-review-2026-08-25.md",
+      "path": "docs/product/brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/adversarial-program-review-2026-08.md",
+      "path": "docs/product/brainstorms/functionality-deepening-brainstorm-2026-07.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/data-provider-accounting-brainstorm-2026-07.md",
+      "path": "docs/product/brainstorms/high-value-code-brainstorm-2026-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/brainstorms/settings-preferences-brainstorm-2026-11-16.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/brainstorms/web-ui-improvements-brainstorm-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3889,34 +3896,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/excel-onboarding-workbook-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/financial-connectivity-review-2026-12-05.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/functionality-deepening-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/high-value-code-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/history/production-readiness-2026-11-14.md",
       "has_heading": true,
       "todo_count": 6,
@@ -3924,16 +3903,51 @@
       "stale": false
     },
     {
-      "path": "docs/product/implementation-todo-list.md",
+      "path": "docs/product/history/single-principal-attestation-acceptance-matrix-2026-11-02.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/lot-direction-product-review-2026-12-06.md",
+      "path": "docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md",
       "has_heading": true,
       "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/history/w9-demo-002-closure-2026-09-16.md",
+      "has_heading": true,
+      "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/history/w9-operator-acceptance-2026-08-29.md",
+      "has_heading": true,
+      "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/history/w9-operator-acceptance-2026-10-18.md",
+      "has_heading": true,
+      "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/history/w9-operator-acceptance-2026-10-19.md",
+      "has_heading": true,
+      "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/implementation-todo-list.md",
+      "has_heading": true,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -3955,48 +3969,6 @@
       "path": "docs/product/plans/certification-unblock-verification-2026-10-12.md",
       "has_heading": true,
       "todo_count": 1,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/financial-connectivity-review-2026-12-05.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/financial-connectivity-review-2026-12-06-cash-in-transit.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-broker-order-terms.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-reference-rates.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/financial-connectivity-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4059,21 +4031,7 @@
     {
       "path": "docs/product/README.md",
       "has_heading": true,
-      "todo_count": 4,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/recurring-opportunity-review-2026-12-03.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/reporting-operating-model-2026-09.md",
-      "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 5,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4085,77 +4043,119 @@
       "stale": false
     },
     {
-      "path": "docs/product/settings-preferences-brainstorm-2026-11-16.md",
+      "path": "docs/product/reviews/adversarial-program-review-2026-07.md",
+      "has_heading": true,
+      "todo_count": 3,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/adversarial-program-review-2026-08-18.md",
+      "has_heading": true,
+      "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/adversarial-program-review-2026-08-24.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/single-principal-attestation-acceptance-matrix-2026-11-02.md",
+      "path": "docs/product/reviews/adversarial-program-review-2026-08-25.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/single-principal-attestation-policy-proposal-2026-11-02.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/strategy-oms-governance-brainstorm-2026-12-03.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/strategy-oms-governance-review-2026-12-06.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/value-proposition-review-2026-11-01.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/w9-demo-002-closure-2026-09-16.md",
+      "path": "docs/product/reviews/adversarial-program-review-2026-08.md",
       "has_heading": true,
       "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/w9-operator-acceptance-2026-08-29.md",
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-05-statement-selection.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/w9-operator-acceptance-2026-10-18.md",
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-05.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/w9-operator-acceptance-2026-10-19.md",
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-06-cash-in-transit.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/product/web-ui-improvements-brainstorm-2026-07.md",
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-07-broker-order-terms.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-07-reference-rates.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/lot-direction-product-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/recurring-opportunity-review-2026-12-03.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/reporting-operating-model-2026-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/strategy-oms-governance-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/value-proposition-review-2026-11-01.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
