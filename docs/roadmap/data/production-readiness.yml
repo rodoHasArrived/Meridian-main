@@ -3,7 +3,7 @@ schema:
   version: 1.0.0
   minimum_renderer_version: 1.0.0
 registry:
-  reviewed: '2026-10-31'
+  reviewed: '2026-12-08'
   migration_snapshot: docs/product/history/production-readiness-2026-11-14.md
   baseline_commit: e0ecd952d24b1e8d09a8de282ed90c98cffe1bb3
   release_status: blocked
@@ -42,10 +42,11 @@ items:
   title: Eliminate plaintext provider credential persistence and unify credential ownership.
   status: in_progress
   release_status: open
-  remaining_gate: Finish browser and remaining WPF/setup/default-runtime credential ownership; prove legacy ownership/verification migration and rollback, then retain same-release-commit certification and operator evidence.
+  remaining_gate: Finish browser and remaining WPF/setup/default-runtime credential ownership; prove legacy ownership/verification migration and rollback, then retain same-release-commit certification and operator evidence. Adapter-declared credential names (#4043) are not ownership.
   decision_ids: []
   evidence_links: []
-  pr_references: []
+  pr_references:
+  - 4043
   detail_anchor: p0--release-blockers
 - id: PRD-003
   priority: P0
@@ -89,7 +90,8 @@ items:
   remaining_gate: Retain release-host integration and reconnect/execution-report evidence on the release commit.
   decision_ids: []
   evidence_links: []
-  pr_references: []
+  pr_references:
+  - 4032
   detail_anchor: p0--release-blockers
 - id: PRD-007
   priority: P0
@@ -500,6 +502,9 @@ items:
   pr_references: []
   detail_anchor: p2--cleanup-after-critical-migrations
 detail_sections:
+- heading: Merged-source follow-up (2026-12-08)
+  level: 3
+  anchor: merged-source-follow-up-2026-12-08
 - heading: Latest merged-source follow-up (2026-10-28)
   level: 3
   anchor: latest-merged-source-follow-up-2026-10-28
