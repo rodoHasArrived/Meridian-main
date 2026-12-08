@@ -270,7 +270,7 @@ function BorrowFinancingPanel({ borrow }: { borrow: MarginBorrowFinancing }) {
         <ul className="mt-2 flex flex-col gap-1" aria-label="Recalled or unavailable borrows">
           {borrow.recallsAndUnavailable.map((recall) => (
             <li key={`${recall.symbol}-${recall.urgency}`} className="flex flex-wrap items-center gap-2">
-              <Badge variant={recall.urgency === "Due" ? "danger" : "warning"}>{recall.urgency === "Due" ? "Recall due" : recall.urgency === "Upcoming" ? "Recall scheduled" : "Unavailable"}</Badge>
+              <Badge variant={recall.urgency === "Due" ? "danger" : "warning"}>{recall.urgency === "Due" ? "Recall due" : recall.urgency === "Upcoming" ? "Recall scheduled" : "Borrow unavailable"}</Badge>
               <span>{number(recall.quantity)} {recall.symbol} · {recall.status}{recall.recallDate ? ` · ${recall.recallDate}` : ""}</span>
             </li>
           ))}
