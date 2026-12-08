@@ -644,3 +644,43 @@ decisions:
       SecurityAssetClassModules.
     related_roadmap_items:
       - W11-PACK-002
+  - id: DEC-FOUNDATION-BOUND-001
+    title: Register bounded rows for asset-liability analysis, cash-flow scenarios and the arrangement builder
+    status: accepted
+    decided_on: 2026-12-08
+    owner_lane: Accounting and Ledger
+    summary: >-
+      The repository owner directed on 2026-12-08, in response to the design charter Version 1.8
+      review, that three foundations merged without roadmap anchors receive bounded rows rather than
+      stay unregistered: asset-liability analysis (PR 4020) as W10-ALM-001, contractual cash-flow
+      scenarios (PR 4017) as W10-CFSCEN-001, and the template-bounded financial arrangement builder
+      (PR 4028) as W10-ARRANGE-001. Each is registered in_progress and unranked with exit criteria that
+      keep its output Projected and never posted, restrict inputs to posted positions and declared
+      contractual terms, and require exact reproduction of retained runs. The rows do not reopen the
+      deferred enterprise-risk, forecasting or complex capital-structure lanes, change no other rank or
+      status, and record no acceptance; implementation presence confers none.
+    related_roadmap_items:
+      - W10-ALM-001
+      - W10-CFSCEN-001
+      - W10-ARRANGE-001
+  - id: DEC-DECIDE-ACT-PROVE-001
+    title: Adopt the decide-act-prove framing as Meridian's product direction
+    status: accepted
+    decided_on: 2026-12-08
+    owner_lane: Core Team
+    summary: >-
+      The repository owner adopted Strategy E from design charter Version 1.8 Section 0.7 on
+      2026-12-08. Meridian's value comes from evidence and reconciliation (the core) and research to
+      execution (a peer objective) sharing one model of instruments, economic events, evidence and
+      authority, so a decision's consequences are visible before it is made and provable after.
+      Fund operations remains a first-class specialization rather than the root model, and
+      whole-balance-sheet expansion beyond contract packs stays deferred. In prioritization, work that
+      completes a join between existing lifecycle stages is preferred over work that opens a new domain,
+      using the Section 0.9 decision principles. The decision registers no row and changes no rank,
+      status, acceptance, metric formula, deployment envelope or release authority, and it reopens no
+      deferred lane.
+    related_roadmap_items:
+      - W13-STRAT-001
+      - W13-OMS-001
+      - W11-PASSPORT-001
+      - W11-COVER-001
