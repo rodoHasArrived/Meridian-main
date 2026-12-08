@@ -125,16 +125,27 @@ public static class BlackScholesCalculator
 
     /// <summary>
     /// Solves for the implied volatility of a European call given a market price.
-    /// Uses Newton-Raphson iteration seeded with the Brenner-Subrahmanyam approximation.
+    /// Uses Newton-Raphson iteration seeded with the Brenner-Subrahmanyam approximation, safeguarded
+    /// by a bisection bracket on [<see cref="MinImpliedVolatility"/>, <see cref="MaxImpliedVolatility"/>]:
+    /// the call price is strictly increasing in volatility, so any Newton step that leaves the bracket
+    /// (or meets a vanishing vega, as for out-of-the-money calls seeded near the floor) is replaced by
+    /// a bisection step. A price outside the bracket's attainable prices returns <c>null</c>; the
+    /// solver never reports a clamp bound as an implied volatility it did not solve.
     /// </summary>
     /// <param name="marketPrice">Observed market price (use mid for fair value).</param>
     /// <param name="underlyingPrice">Current underlying price S.</param>
     /// <param name="strike">Strike price K.</param>
     /// <param name="riskFreeRate">Continuously compounded risk-free rate r.</param>
     /// <param name="timeToExpiryYears">Time to expiration in years T.</param>
-    /// <param name="tolerance">Convergence tolerance (default 1e-6).</param>
-    /// <param name="maxIterations">Maximum Newton-Raphson iterations (default 100).</param>
-    /// <returns>Implied volatility, or <c>null</c> when no convergence is achieved.</returns>
+    /// <param name="tolerance">Convergence tolerance on price (default 1e-6).</param>
+    /// <param name="maxIterations">Maximum safeguarded Newton iterations (default 100).</param>
+    /// <returns>Implied volatility, or <c>null</c> when no volatility in range reproduces the price.</returns>
+    /// <remarks>
+    /// Differentially verified against QLNet 1.13.2 <c>BlackCalculator</c> in
+    /// <c>tests/Meridian.Backtesting.Tests/IndependentVerification</c>; the previous unbracketed
+    /// Newton solve returned <c>null</c> for ordinary out-of-the-money calls and could report the
+    /// 0.001 clamp floor as a solved volatility.
+    /// </remarks>
     public static double? ImpliedVolatility(
         double marketPrice,
         double underlyingPrice,
@@ -144,7 +155,8 @@ public static class BlackScholesCalculator
         double tolerance = 1e-6,
         int maxIterations = 100)
     {
-        if (marketPrice <= 0 || underlyingPrice <= 0 || strike <= 0 || timeToExpiryYears <= 0)
+        if (marketPrice <= 0 || underlyingPrice <= 0 || strike <= 0 || timeToExpiryYears <= 0
+            || !double.IsFinite(marketPrice) || marketPrice >= underlyingPrice)
             return null;
 
         // Clamp market price to arbitrage bounds
@@ -152,30 +164,50 @@ public static class BlackScholesCalculator
         if (marketPrice <= intrinsic)
             return null;
 
+        double low = MinImpliedVolatility;
+        double high = MaxImpliedVolatility;
+        double lowDiff = CallPrice(underlyingPrice, strike, riskFreeRate, low, timeToExpiryYears) - marketPrice;
+        double highDiff = CallPrice(underlyingPrice, strike, riskFreeRate, high, timeToExpiryYears) - marketPrice;
+        if (Math.Abs(lowDiff) < tolerance)
+            return low;
+        if (Math.Abs(highDiff) < tolerance)
+            return high;
+        if (lowDiff > 0 || highDiff < 0)
+            return null;
+
         // Brenner-Subrahmanyam approximation as seed
         double sigma = Math.Sqrt(2.0 * Math.PI / timeToExpiryYears) * marketPrice / underlyingPrice;
-        sigma = Math.Clamp(sigma, 0.001, 10.0);
+        sigma = Math.Clamp(sigma, low, high);
 
         for (int i = 0; i < maxIterations; i++)
         {
-            double price = CallPrice(underlyingPrice, strike, riskFreeRate, sigma, timeToExpiryYears);
-            double diff = price - marketPrice;
-
+            double diff = CallPrice(underlyingPrice, strike, riskFreeRate, sigma, timeToExpiryYears) - marketPrice;
             if (Math.Abs(diff) < tolerance)
                 return sigma;
 
-            double vega = CallVega(underlyingPrice, strike, riskFreeRate, sigma, timeToExpiryYears);
-            if (Math.Abs(vega) < 1e-12)
-                break;
+            if (diff > 0)
+                high = sigma;
+            else
+                low = sigma;
 
-            sigma -= diff / vega;
-            sigma = Math.Clamp(sigma, 0.001, 10.0);
+            double vega = CallVega(underlyingPrice, strike, riskFreeRate, sigma, timeToExpiryYears);
+            double next = vega > 1e-12 ? sigma - diff / vega : double.NaN;
+            sigma = next > low && next < high ? next : 0.5 * (low + high);
+
+            if (high - low <= 1e-15 * Math.Max(1.0, high))
+                break;
         }
 
-        // Return last estimate if reasonably close
+        // Bracket exhausted at double resolution: accept only a price-consistent root.
         double finalPrice = CallPrice(underlyingPrice, strike, riskFreeRate, sigma, timeToExpiryYears);
-        return Math.Abs(finalPrice - marketPrice) < 0.01 ? sigma : null;
+        return Math.Abs(finalPrice - marketPrice) < Math.Max(tolerance, 1e-12 * marketPrice) ? sigma : null;
     }
+
+    /// <summary>Lowest volatility the implied-volatility solve searches (0.1 %).</summary>
+    public const double MinImpliedVolatility = 0.001;
+
+    /// <summary>Highest volatility the implied-volatility solve searches (1000 %).</summary>
+    public const double MaxImpliedVolatility = 10.0;
 
     // ------------------------------------------------------------------ //
     //  Mark-to-close helper                                               //
