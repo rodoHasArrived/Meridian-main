@@ -152,6 +152,12 @@ SDK placement, paper connectivity, and operational validation.
 `QuantConnectLeanVersion` in the central package manifest. Compiling the optional source is not
 proof of a configured Lean runtime or a release-ready deployment.
 
+**FIX drop copy (QuickFIX/n):** [`Meridian.Connectivity.Fix`](../src/Meridian.Connectivity.Fix/README.md)
+references `QuickFIXn.Core` and `QuickFIXn.FIX44` 1.14.1 (QuickFIX Software License 1.0) and copies
+the package's `FIX44.xml` data dictionary beside the assembly. The host always compiles it, but no
+session is created unless `Connectivity:FixDropCopy:Enabled` is true. Provenance, attribution and the
+upgrade procedure are in its [`THIRD-PARTY-NOTICES.md`](../src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md).
+
 **SFTP:** Infrastructure includes the `SSH.NET` reference and `SFTP` compilation symbol only when
 `EnableSftp=true`. Inspect that project condition when evaluating the build's dependency surface.
 

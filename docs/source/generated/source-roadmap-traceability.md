@@ -35,6 +35,7 @@ do_not_edit: true
 | `SRC-BACKTESTING` | Meridian backtesting | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
 | `SRC-BACKTESTING` | Meridian backtesting | `W10-PERF-001` | Portfolio and investor return measurement |
 | `SRC-BACKTESTING-SDK` | Backtesting SDK | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
+| `SRC-CONNECTIVITY-FIX` | FIX drop-copy connectivity | `W7-LIVE-001` | Live-readiness governance |
 | `SRC-CONTRACTS` | Meridian contracts | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-CONTRACTS` | Meridian contracts | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `SRC-CONTRACTS` | Meridian contracts | `W1-DATA-001` | Provider trust gate and data confidence baseline |

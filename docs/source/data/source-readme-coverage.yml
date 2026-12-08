@@ -69,6 +69,11 @@ modules:
     readme: src/Meridian.Execution.Sdk/README.md
     status: covered
     last_reviewed: 2026-05-20
+  - module_id: SRC-CONNECTIVITY-FIX
+    path: src/Meridian.Connectivity.Fix
+    readme: src/Meridian.Connectivity.Fix/README.md
+    status: covered
+    last_reviewed: 2026-12-08
   - module_id: SRC-RISK
     path: src/Meridian.Risk
     readme: src/Meridian.Risk/README.md

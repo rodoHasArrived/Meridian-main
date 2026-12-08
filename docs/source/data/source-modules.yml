@@ -378,6 +378,25 @@ modules:
     todos: []
     last_reviewed: 2026-05-20
 
+  - id: SRC-CONNECTIVITY-FIX
+    path: src/Meridian.Connectivity.Fix
+    name: FIX drop-copy connectivity
+    layer: Execution
+    status: active
+    owner_lane: Execution and Fund Accounts
+    purpose: Read-only FIX 4.4 drop-copy initiator on QuickFIX/n that admits execution reports with explicit refusal rules, applies bust/correction and ExecID idempotency, journals every received message, and serves fills through the brokerage activity seam. Never sends application messages.
+    readme: src/Meridian.Connectivity.Fix/README.md
+    roadmap_items:
+      - W7-LIVE-001
+    stage_gates:
+      - LiveReadiness
+    validation:
+      - dotnet test tests/Meridian.Connectivity.Fix.Tests/Meridian.Connectivity.Fix.Tests.csproj
+    diagrams:
+      - DIA-PAPER-SESSION-REPLAY
+    todos: []
+    last_reviewed: 2026-12-08
+
   - id: SRC-RISK
     path: src/Meridian.Risk
     name: Meridian risk

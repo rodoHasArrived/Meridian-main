@@ -19,11 +19,11 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 | Metric | Value |
 | -------- | ------- |
-| Total documentation files | 1097 |
+| Total documentation files | 1100 |
 | Orphaned files | 384 |
 | Files without headings | 231 |
 | Stale files (>90 days) | 0 |
-| TODO/FIXME markers | 293 |
+| TODO/FIXME markers | 294 |
 | **Health score** | **82/100** |
 
 Line counts (total, average and per file) change on every Markdown edit, so they are not
@@ -95,7 +95,7 @@ These files are not linked from any other Markdown file in the repository:
 
 | Date | Score | Files | Orphans | Stale |
 | ------ | ------- | ------- | --------- | ------- |
-| 1970-01-01 | 82 | 1097 | 384 | 0 |
+| 1970-01-01 | 82 | 1100 | 384 | 0 |
 
 ---
 

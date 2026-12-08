@@ -1,11 +1,11 @@
 {
-  "total_files": 1097,
+  "total_files": 1100,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 293,
+  "todo_count": 294,
   "health_score": 82,
-  "signal_digest": "sha256:a387fa8d445789eee5b923eb82a1d3997672701052b0dffaf8fdbe2e88f7c714",
+  "signal_digest": "sha256:f42113e3c69dd590de5b301ec86bf3a1ca69dd08f596a6a24926983ea608754a",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2764,6 +2764,13 @@
     },
     {
       "path": "docs/engineering/live-trading-engine.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -7862,6 +7869,20 @@
       "path": "src/Meridian.Backtesting/README.md",
       "has_heading": true,
       "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/README.md",
+      "has_heading": true,
+      "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
