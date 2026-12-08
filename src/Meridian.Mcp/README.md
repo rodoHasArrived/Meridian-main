@@ -201,6 +201,47 @@ dataset, an unknown project, or a request with no keyword match returns an expli
 inferred answer. Matching is keyword substring matching with the weights of
 `build/scripts/ai/context_budget.py`, not semantic search. Inputs are capped at 2,000 characters and
 50 target files.
+### Strategy-run reads
+
+`StrategyRunTools` lets an assistant follow a strategy from research into deployment without the
+workstation open: find the runs, ask whether a paper or live run is trading like the backtest it
+descends from, see what changed between strategy versions and whether that change was assessed,
+say which instruments drove a result, and read the review packet. They use the same session
+client, allowlist (`LedgerApiClient.OperationsReadRoutes`), credentials and refusal wording as the
+operations reads.
+
+#### Strategy-run tool routing
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which runs exist for a strategy, mode or status, and their identifiers and lineage | `list_strategy_runs` | none (`mode`, `status`, `strategyId`, `limit` optional) |
+| Is this paper or live run trading like its research (frequency, turnover, fill size, commission, drawdown) | `compare_run_with_research` | `runId` (`researchRunId` optional) |
+| Did the strategy version change between research and this run, and was the change assessed | `get_strategy_revision_assessment` | `runId` (`againstRunId` optional) |
+| Exactly which parameters or definition lines changed between two versions | `get_strategy_version_diff` | `runId` (`againstRunId` optional) |
+| Which instruments drove a run's realized and unrealized P&L and commissions | `get_strategy_run_attribution` | `runId` |
+| Everything a reviewer reads before acting on a run | `get_strategy_run_review_packet` | `runId` (`fundAccountId` optional) |
+
+A typical drift investigation: `list_strategy_runs` with `mode: "Paper,Live"` to find the deployed
+run, `compare_run_with_research` for its readings, then `get_strategy_revision_assessment` when the
+comparison reports a different strategy version, and `get_strategy_run_attribution` to name the
+instruments behind an out-of-range reading.
+
+Behavior an assistant can rely on, in addition to the operations-read guarantees:
+
+- **Read-only.** No tool starts, pauses, stops, promotes, approves or submits; those stay in the
+  workstation's governed flows. Per-run access is enforced by the same endpoint filter the
+  workstation uses, so another company's run reads exactly like an unknown one.
+- **Filters the server would ignore are refused.** The run history drops an unknown `mode` and
+  returns every run, so `mode` must be `Backtest`, `Paper` or `Live` (comma-separated for several);
+  `status` must be a `StrategyRunStatus` name. Run identifiers are single path segments.
+- **Financial meaning is relayed unchanged.** Comparison readings are arithmetic observations of
+  retained figures against stated ranges, not a statistical test and not a cause; `small-sample`
+  means too little was observed to read. Simulated (backtest, paper) and live results are different
+  evidence and must not be added together. A within-range reading says nothing about future
+  profitability.
+
+`StrategyRunToolsTests` covers routes, encoding, refusals and validation; the workstation endpoint
+tests run the tools through real operator sessions, including the company boundary.
 
 ### Preview-first repository edits
 
