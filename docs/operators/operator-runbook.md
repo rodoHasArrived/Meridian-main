@@ -31,7 +31,10 @@ Confirm these three things before acting on any alert:
 1. **Is the market open?** Several alerts are expected outside session hours. Check the trading
    calendar before treating an event gap as an incident.
 2. **What does the host say?** `GET /health/detailed` reports per-check state and is the fastest
-   discriminator between "process is unhealthy" and "one dependency is degraded".
+   discriminator between "process is unhealthy" and "one dependency is degraded". It needs a
+   signed-in principal with `ViewDiagnostics`, and `GET /health` needs an established principal;
+   only the probe routes (`/healthz`, `/readyz`, `/livez`, `/startupz`) and `/metrics` answer
+   anonymously.
 3. **Is this one alert or a cascade?** A provider disconnect produces freshness, gap, and quality
    alerts within minutes. Resolve the upstream cause, not each symptom.
 
@@ -93,7 +96,7 @@ supervisor commands, receipt locations, and state model.
 On an experimental container or systemd deployment — outside the supported envelope — the
 equivalent first two steps are `systemctl status meridian` and `journalctl -u meridian -n 200`.
 
-**Resolved when:** the health endpoint returns 200 within 30 seconds of restart and stays up for
+**Resolved when:** `GET /readyz` returns 200 within 30 seconds of restart and stays up for
 one full scrape interval.
 
 **Escalate if:** the process crashes again within 10 minutes of restart. Two crashes is a
@@ -240,8 +243,10 @@ rather than the feed.
 Alert: `MeridianProviderDisconnected` — severity warning, priority P2, objective
 [SLO-PC-001](./service-level-objectives.md#slo-pc-001).
 
-The global provider circuit breaker is open: resubscription has failed repeatedly and the client
-has backed off.
+The global provider circuit breaker is open: depth resubscription after integrity failures has
+failed repeatedly and the client has backed off. The breaker exists only in collector and desktop
+modes, so this alert cannot fire for a workstation-mode host, and a plain disconnect that never
+produces a depth integrity event does not trip it.
 
 **Probable causes:** API key expired or invalid; provider service outage; network connectivity;
 rate limit exceeded.
@@ -385,6 +390,16 @@ another process filling the volume.
    [Sink write failures](#sink-write-failures).
 3. Check retention settings (`Storage` `RetentionDays` / `MaxTotalBytes`) and the size of `_logs`
    and archive directories under the data root.
+4. To reclaim market data through retention, preview first. `GET
+   /api/storage/lifecycle/disposition-preview?retentionDays=<n>` (or the browser **Data → Storage
+   assurance → Market-data retention safety** panel) shows each file's decision and what keeps it:
+   a preservation hold, a retained backtest that read it, incomplete dependency coverage or an
+   unparseable partition. Then run `POST /api/admin/retention/apply` with `{ "dryRun": true }`, and
+   only then without it (`ManageStorage`). The apply route refuses with `409` when the host's sweep
+   is not guarded. Kept files are by design: do not release a hold or delete a run to free space
+   without the owner's decision. Receipts are at `GET /api/storage/lifecycle/disposition-receipts`;
+   they prove what was deleted but do not make it recoverable. Details:
+   [dependency-aware market-data disposal](../architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
 
 **Resolved when:** `mdc_disk_free_bytes` is back above 10 GiB and `mdc_sink_write_failures_total`
 is not increasing.
