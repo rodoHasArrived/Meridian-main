@@ -260,8 +260,8 @@ public sealed class PositionReconciliationService
             {
                 _consecutiveFailures++;
                 _logger.LogWarning(ex,
-                    "Position sync failed for provider={Provider} account={AccountId} (consecutive failures: {Count})",
-                    providerName, accountId, _consecutiveFailures);
+                    "Position sync failed for provider={Provider} (consecutive failures: {Count})",
+                    providerName, _consecutiveFailures);
             }
         }
 
