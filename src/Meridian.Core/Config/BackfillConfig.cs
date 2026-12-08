@@ -27,6 +27,10 @@ namespace Meridian.Core.Config;
 /// Configuration-only historical providers: each entry is a provider instance backed by a
 /// declarative connector definition file. See docs/development/declarative-connectors.md.
 /// </param>
+/// <param name="PricingPlans">
+/// Operator-declared commercial pricing plans keyed by historical provider ID. Used only to model
+/// acquisition cost in previews and receipts; never to purchase, change, or enforce a subscription.
+/// </param>
 public sealed record BackfillConfig(
     bool Enabled = false,
     string Provider = "composite",
@@ -49,14 +53,58 @@ public sealed record BackfillConfig(
     IReadOnlyDictionary<string, ProviderValidationProfile>? ValidationProfiles = null,
     ProviderValidationProfileAudit[]? ValidationProfileAudit = null,
     Dictionary<string, BackfillOperationalBudgetConfig>? OperationalBudgets = null,
-    DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null
+    DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null,
+    Dictionary<string, ProviderPricingPlanConfig[]>? PricingPlans = null
 );
 
 /// <summary>Shared historical backfill policy managed in the host configuration.</summary>
+/// <param name="EnforceDailyAllowance">
+/// When true, a workstation submission is refused if its estimate exceeds the provider's daily
+/// backfill allowance left after outstanding jobs for the same day. When false (the default),
+/// over-allowance jobs are queued and paced by the shared rate limiter.
+/// </param>
 public sealed record BackfillOperationalBudgetConfig(
     int ReserveHeadroomPercent = 0,
     int? MaxConcurrentRequests = null,
-    string[]? ApprovedEquivalentProviders = null);
+    string[]? ApprovedEquivalentProviders = null,
+    bool EnforceDailyAllowance = false);
+
+/// <summary>
+/// One operator-declared revision of a provider account's commercial terms. Every monetary field is in
+/// <paramref name="Currency"/>; no conversion is applied. A null allowance, usage, or overage price
+/// means "not known", never zero, and the modeled cost reports the gap instead of hiding it.
+/// </summary>
+/// <param name="PlanName">Operator label for the plan, for example the vendor tier name.</param>
+/// <param name="Currency">ISO 4217 currency code of every monetary amount in this plan.</param>
+/// <param name="BillingPeriod"><c>monthly</c> (UTC calendar month), <c>daily</c> (UTC day), or <c>annual</c> (UTC calendar year).</param>
+/// <param name="UsageUnit"><c>requests</c> or <c>credits</c>: the unit in which the allowance and overage are metered.</param>
+/// <param name="FixedFeePerPeriod">Recurring subscription fee. Never counted as the marginal cost of an acquisition.</param>
+/// <param name="IncludedUnitsPerPeriod">Units included in the fixed fee; null when unknown, 0 when none are included.</param>
+/// <param name="OverageUnitPrice">Price of each unit beyond the allowance; null when unknown.</param>
+/// <param name="OverageAllowed">False when the plan refuses usage beyond the allowance instead of billing it.</param>
+/// <param name="UnitsPerHistoricalRequest">Units consumed by one historical request (credits per call). Default 1.</param>
+/// <param name="UnitsUsedThisPeriod">Operator-entered usage already consumed in the current period, if known.</param>
+/// <param name="UsageAsOf">When <paramref name="UnitsUsedThisPeriod"/> was read. Usage read in an earlier period is ignored.</param>
+/// <param name="Verification"><c>verified</c>, <c>user-configured</c>, <c>vendor-documented</c>, <c>estimated</c>, or <c>unverified</c>.</param>
+/// <param name="SourceUrl">Where the terms came from, for example a vendor pricing page or contract reference.</param>
+/// <param name="EffectiveFrom">First UTC date on which these terms apply (inclusive).</param>
+/// <param name="EffectiveTo">Last UTC date on which these terms apply (inclusive).</param>
+public sealed record ProviderPricingPlanConfig(
+    string PlanName,
+    string Currency = "USD",
+    string BillingPeriod = "monthly",
+    string UsageUnit = "requests",
+    decimal? FixedFeePerPeriod = null,
+    long? IncludedUnitsPerPeriod = null,
+    decimal? OverageUnitPrice = null,
+    bool OverageAllowed = true,
+    int UnitsPerHistoricalRequest = 1,
+    long? UnitsUsedThisPeriod = null,
+    DateTimeOffset? UsageAsOf = null,
+    string Verification = "user-configured",
+    string? SourceUrl = null,
+    DateOnly? EffectiveFrom = null,
+    DateOnly? EffectiveTo = null);
 
 /// <summary>
 /// Host configuration for automatic, quality-triggered backfill remediation. Primitive time

@@ -75,7 +75,7 @@ change already touches it and the merge keeps that change simple.
 | --- | --- | --- |
 | `src/Meridian.ProcessIsolation/` | `Meridian.QuantScript` | Fold its one file into `Meridian.QuantScript`. |
 | `src/Meridian.Audit/` | `Meridian`, `Meridian.Ui.Shared` | Design module; see below. |
-| `src/Meridian.Entities/` | `Meridian.Application`, `Meridian.Workflow`, `Meridian.Ui.Shared` | Design module; see below. |
+| `src/Meridian.Entities/` | `Meridian.Application`, `Meridian.FinancialOperations`, `Meridian.Workflow`, `Meridian.Ui.Shared` | Design module; see below. |
 | `src/Meridian.ReferenceData/` | `Meridian.Application`, `Meridian.Ui.Shared` | Design module; see below. |
 
 `Meridian.Audit`, `Meridian.Entities`, and `Meridian.ReferenceData` are design-document modules.

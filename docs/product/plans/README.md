@@ -27,8 +27,8 @@ with retained evidence and carries no ranking.
 | Plan | Purpose | Status |
 |---|---|---|
 | [What To Work On Next (2026-11-01)](next-work-determination-2026-11-01.md) | Prioritization input: `rc.2` bar still not met; `Production Certification` no longer runs on `main` pushes, so the precondition must be dispatched; delivery-system backlog largely closed and the product lane is next. Opens on a `main` head red from generated-doc drift that #3354 repaired the same day. | Latest dated snapshot |
+| [What To Work On Next (2026-10-25)](https://github.com/rodoHasArrived/Meridian-main/blob/f988a9cd/docs/product/plans/next-work-determination-2026-10-25.md) | Prioritization input: `rc.2` bar not met; pins `zod` to clear the dashboard advisory. Superseded by 2026-11-01; removed from the tree 2026-12-08. | Historical snapshot |
 | [What To Work On Next (2026-10-27)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-27.md) | Prioritization input: the `rc.2` bar is not met (untagged, signing secrets unrefused) although its engineering half is green on `main`. | Historical snapshot |
-| [What To Work On Next (2026-10-25)](next-work-determination-2026-10-25.md) | Prioritization input: `rc.2` bar not met; pins `zod` to clear the dashboard advisory. | Historical snapshot |
 | [What To Work On Next (2026-10-24)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-24.md) | Prioritization input: `rc.1` exists; finds it uncertifiable and names the `rc.2` blockers. | Historical snapshot |
 | [What To Work On Next (2026-10-20)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-20.md) | Prioritization input: CI-green bar met, so the RC tag has a target; records W9 close-out drift. | Historical snapshot |
 | [What To Work On Next (2026-10-16)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-16.md) | Carries the unmerged 2026-10-15 ranking forward and adds delivery-system findings. | Historical snapshot |
@@ -40,14 +40,16 @@ with retained evidence and carries no ranking.
 
 ## Delivery Plans and Slates
 
+The external financial connectivity reviews that used to live here moved to [`../reviews/financial-connectivity/`](../reviews/financial-connectivity/); the links below point there.
+
 | Plan | Purpose |
 |---|---|
-| [External financial connectivity review: the order terms a broker connection accepts](financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
-| [External financial connectivity review: public reference-rate publishers](financial-connectivity-review-2026-12-07-reference-rates.md) | New York Fed rate fixings and ECB exchange fixings as credential-free sources, loan index fixings compared with and recorded from the publisher, FX rate-set quotes filled from a dated reference fixing; ranked follow-ups |
-| [External financial connectivity review: what a connection can do](financial-connectivity-review-2026-12-07.md) | One capability rule for router and operator report, order execution refused on read-only connections, unsupported REST paging refused; ranked follow-ups |
-| [External financial connectivity review: transfers between accounts](financial-connectivity-review-2026-12-06-cash-in-transit.md) | Cash in transit between a fund's own accounts, loan identification on servicer statements, and the opportunities ranked behind them |
-| [External financial connectivity review: treasury cash basis](financial-connectivity-review-2026-12-06.md) | Per-currency external cash, unobserved accounts and reported pending settlement; ranked follow-ups |
-| [External financial connectivity review](financial-connectivity-review-2026-12-05.md) | Account-scoped statement intake, ranked integration opportunities and financial review questions |
+| [External financial connectivity review: the order terms a broker connection accepts](../reviews/financial-connectivity/financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
+| [External financial connectivity review: public reference-rate publishers](../reviews/financial-connectivity/financial-connectivity-review-2026-12-07-reference-rates.md) | New York Fed rate fixings and ECB exchange fixings as credential-free sources, loan index fixings compared with and recorded from the publisher, FX rate-set quotes filled from a dated reference fixing; ranked follow-ups |
+| [External financial connectivity review: what a connection can do](../reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md) | One capability rule for router and operator report, order execution refused on read-only connections, unsupported REST paging refused; ranked follow-ups |
+| [External financial connectivity review: transfers between accounts](../reviews/financial-connectivity/financial-connectivity-review-2026-12-06-cash-in-transit.md) | Cash in transit between a fund's own accounts, loan identification on servicer statements, and the opportunities ranked behind them |
+| [External financial connectivity review: treasury cash basis](../reviews/financial-connectivity/financial-connectivity-review-2026-12-06.md) | Per-currency external cash, unobserved accounts and reported pending settlement; ranked follow-ups |
+| [External financial connectivity review](../reviews/financial-connectivity/financial-connectivity-review-2026-12-05.md) | Account-scoped statement intake, ranked integration opportunities and financial review questions |
 | [2026-08 W9 Close-Out Delivery Plan](w9-close-out-delivery-plan-2026-08.md) | Sequence for the W9 close-out rows (`DEC-W9-CLOSEOUT-001`) |
 | [2026-07 First-Order Improvement Slate](product-roadmap-priorities-2026-07.md) | Ranked W9 priority rationale (`DEC-PRIORITY-SLATE-001`) |
 | [2026-07 Depth Slate](w10-depth-slate-2026-07.md) | W10 rationale for deepening existing functionality (`DEC-DEPTH-SLATE-001`) |

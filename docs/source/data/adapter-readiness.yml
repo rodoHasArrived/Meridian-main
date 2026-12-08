@@ -653,6 +653,54 @@ adapters:
   owner: Data Confidence and Validation
   next_action: Select and verify a current entitled dataset and retain freshness/coverage evidence before operational
     acceptance.
+- folder: NasdaqTrader
+  provider_id: null
+  aliases: []
+  state: partial
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: No credentials; the public symbol-directory files are downloaded over HTTPS.
+    optional_sdk: None; implemented using the repository HTTP client and shared .NET contracts.
+  risks:
+  - Instrument kind is classified from the directory security name; results are proposals for Security Master review,
+    not prospectus terms.
+  - The directories are reference data only; preferred-share quotes and trades still require an equity market-data
+    provider.
+  degradation: A non-success response or a file without its File Creation Time trailer fails the run before any write,
+    so a truncated listing universe is never ingested. Already-mastered securities are skipped and per-row failures are
+    reported without stopping the run.
+  registration:
+  - path: src/Meridian.Application/Commands/SecurityMasterCommands.cs
+    symbol: SecurityMasterCommands
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs
+    symbol: NasdaqTraderSecurityMasterIngestProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs
+    symbol: NasdaqTraderIngestCreateValidationTests
+    kind: test
+  - path: src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs
+    symbol: NasdaqTraderSecurityMasterIngestProvider
+    kind: source
+  owner: Data Confidence and Validation
+  next_action: Review classifier accuracy against each directory refresh and add a scheduled ingest once preferred
+    coverage is confirmed.
 - folder: NewYorkFed
   provider_id: null
   aliases: []

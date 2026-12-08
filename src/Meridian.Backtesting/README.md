@@ -82,7 +82,16 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   SDK backtest results.
 - `BacktestPreflightService.cs` - backtest-scoped preflight checks for date range, replay-data
   coverage, execution-model compatibility, and optional Security Master validation.
-- Runtime and replay implementation files for historical simulation.
+- `Engine/` - `BacktestEngine`, the multi-symbol merge, contingent orders, delisting and universe
+  discovery.
+- `FillModels/` - `IFillModel` with bar-midpoint, market-impact and order-book fill models and the
+  shared order fill rules.
+- `Portfolio/` - `SimulatedPortfolio` and commission models.
+- `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
+- `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
+  strategy-builder routes.
+- `WalkForward/` - `WalkForwardService`.
+- `Plugins/` - `StrategyPluginLoader` for strategy plugins.
 
 ## Important workflows
 

@@ -62,6 +62,8 @@ STANDALONE_MODULES = {
     "execution-audit.types",
     "family-office.types",
     "execution-blotter.types",
+    # Options chain explorer contracts, imported by path from the options screen and its API client.
+    "options-chain.types",
     "banking-payments.types",
     "statement-run-detail.types",
     "reconciliation-readiness.types",
@@ -71,6 +73,9 @@ STANDALONE_MODULES = {
     # Its `StatementToleranceProfile` is the versioned catalog entry, while account-oversight's
     # barrelled `StatementToleranceProfile` is the flat profile sent with a cash reconciliation run.
     "statement-tolerance-profiles",
+    # Market-data lifecycle (holds, disposition preview, receipts), imported by path from the
+    # retention-safety panel and its API client only.
+    "market-data-lifecycle.types",
 }
 
 # A trailing `// note` is allowed: without it the whole entry failed to match, so the module

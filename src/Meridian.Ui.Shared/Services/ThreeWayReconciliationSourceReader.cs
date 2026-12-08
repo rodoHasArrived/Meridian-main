@@ -87,7 +87,9 @@ public sealed class ThreeWayReconciliationSourceReader(
             if (provider.FundAccountId != scope.FinancialAccountId || provider.Link.FundAccountId != scope.FinancialAccountId ||
                 !string.Equals(provider.Link.ProviderId, scope.ProviderId, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(provider.Link.ExternalAccountId, scope.ExternalAccountId, StringComparison.Ordinal) ||
-                provider.Status.Health != WorkstationBrokerageSyncHealth.Healthy || provider.Balance.MarginBalance != 0m ||
+                provider.Status.Health != WorkstationBrokerageSyncHealth.Healthy ||
+                // Only a broker-reported zero debit confirms the cash-only convention; unknown is not zero.
+                provider.Balance.MarginBalance is not 0m ||
                 !string.Equals(provider.Balance.Currency, scope.Currency, StringComparison.OrdinalIgnoreCase))
                 failures.Add("Broker account identity, coverage, cash convention or currency is unavailable.");
             var positions = new List<ThreeWayPositionDto>();

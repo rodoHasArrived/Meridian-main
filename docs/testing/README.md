@@ -2,13 +2,14 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-18
+**Reviewed:** 2026-12-08
 
 Use [Engineering](../engineering/README.md#buildtestrun) for current build and test commands.
 This folder owns scenario-specific acceptance procedures and retained evidence.
 
 | Task | Document | Scope |
 | --- | --- | --- |
+| Decide what a check, review or acceptance proves | [Validation and evidence map](validation-evidence-map.md) | Every validation layer, what a pass establishes and what it does not. |
 | Run the paper-cockpit regression slice | [Wave 2 acceptance tests](WAVE2_ACCEPTANCE_TESTS.md) | Automated checks and failure diagnosis. |
 | Capture paper-session continuity evidence | [Wave 2 reliability runbook](wave2-cockpit-reliability-evidence-runbook.md) | Automated and manual evidence sequence. |
 | Understand the original Wave 2 gates | [Wave 2 gate checklist](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/summaries/WAVE2_ACCEPTANCE_GATE_CHECKLIST.md) | Historical requirements and implementation snapshot. |

@@ -680,10 +680,14 @@ internal sealed record NumericOrderRule(
     string UpperFieldPath,
     string Code,
     string Title,
-    string Message) : ISecurityValidationRule
+    string Message,
+    SecurityValidationSeverityDto Severity = SecurityValidationSeverityDto.Error) : ISecurityValidationRule
 {
     public static NumericOrderRule Optional(string lowerFieldPath, string upperFieldPath, string code, string title, string message)
         => new(lowerFieldPath, upperFieldPath, code, title, message);
+
+    public static NumericOrderRule Optional(string lowerFieldPath, string upperFieldPath, SecurityValidationSeverityDto severity, string code, string title, string message)
+        => new(lowerFieldPath, upperFieldPath, code, title, message, severity);
 
     public SecurityValidationIssueDto? Validate(SecurityValidationContext context)
     {
@@ -699,7 +703,7 @@ internal sealed record NumericOrderRule(
 
     private SecurityValidationIssueDto Issue()
         => SecurityValidationIssueFactory.Create(
-            SecurityValidationSeverityDto.Error,
+            Severity,
             Code,
             Title,
             Message,

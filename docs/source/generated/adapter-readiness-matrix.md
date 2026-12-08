@@ -32,7 +32,6 @@ The six capability columns mean implementations of the shared streaming, histori
 | [Alpaca](#alpaca) | `alpaca` | partial | Yes | Yes | Yes | Yes | Yes | Yes |
 | [AlphaVantage](#alphavantage) | `alphavantage` | partial | No | Yes | Yes | No | Yes | No |
 | [Core](#core) | n/a | complete | No | No | No | No | No | No |
-| [Declarative](#declarative) | n/a | experimental | No | No | No | No | No | No |
 | [Ecb](#ecb) | n/a | partial | No | No | No | No | No | No |
 | [Edgar](#edgar) | `edgar` | partial | No | No | Yes | No | No | No |
 | [Failover](#failover) | n/a | complete | No | No | No | No | No | No |
@@ -41,6 +40,7 @@ The six capability columns mean implementations of the shared streaming, histori
 | [InteractiveBrokers](#interactivebrokers) | `ibkr` | partial | Yes | Yes | No | No | No | Yes |
 | [NYSE](#nyse) | `nyse` | partial | Yes | No | No | No | No | No |
 | [NasdaqDataLink](#nasdaqdatalink) | `nasdaq` | partial | No | Yes | Yes | No | Yes | No |
+| [NasdaqTrader](#nasdaqtrader) | n/a | partial | No | No | No | No | No | No |
 | [NewYorkFed](#newyorkfed) | n/a | partial | No | No | No | No | No | No |
 | [OpenFigi](#openfigi) | `openfigi` | partial | No | No | No | No | No | No |
 | [Plaid](#plaid) | `plaid` | partial | No | No | No | No | No | No |
@@ -181,41 +181,6 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [CompositeProviderStaleDataTests](../../../tests/Meridian.Tests/Infrastructure/Providers/CompositeProviderStaleDataTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/CompositeProviderStaleDataTests.cs`)
 - Test: [ProviderRateLimitTrackerTests](../../../tests/Meridian.Tests/Infrastructure/Providers/ProviderRateLimitTrackerTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/ProviderRateLimitTrackerTests.cs`)
 - Test: [ProviderCapabilityDescriptorCatalogTests](../../../tests/Meridian.Tests/Providers/ProviderCapabilityDescriptorCatalogTests.cs) (`tests/Meridian.Tests/Providers/ProviderCapabilityDescriptorCatalogTests.cs`)
-
-## Declarative
-
-**Owner:** Data Confidence and Validation
-
-**Next action:** Persist acquisition evidence and definition revisions, then converge with ProviderIntegrationManifest templates before adding capabilities beyond daily bars.
-
-**Aliases:** None.
-
-**Credentials:** Each configured instance names a secret reference resolved at activation (default MERIDIAN_CONNECTOR_SECRET__<REFERENCE>); definitions never contain credentials.
-
-**Optional SDK:** None; definitions are data executed by the shared HTTP provider base.
-
-**Risks and external dependencies:**
-
-- Each instance's financial meaning is only as accurate as its declared price basis, currency and timestamp semantics.
-- Schema version 1 covers daily historical bars over REST/JSON only; acquisition evidence is held in memory, not persisted.
-- Vendor terms, entitlements and quotas must be checked by the operator for each configured instance.
-
-**Degradation / fail-closed behavior:** Rows with missing, non-numeric, inconsistent, foreign-instrument or foreign-currency values are rejected with reason codes rather than coerced; a non-empty response with no admissible row fails so composite routing tries another provider. Requests are host-confined, never follow redirects and are bounded by timeout, size, page, budget and concurrency limits.
-
-**Implementation types:**
-
-- No catalogued provider implementation is listed; see the scoped evidence below.
-
-**Registration path:**
-
-- [ProviderFactory](../../../src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs) (`src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs`)
-- [DeclarativeConnectorRuntime](../../../src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs) (`src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs`)
-
-**Targeted evidence:**
-
-- Test: [DeclarativeHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs`)
-- Test: [DeclarativeConnectorRegistrationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs`)
-- Test: [DeclarativeConnectorDocumentTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs`)
 
 ## Ecb
 
@@ -504,6 +469,39 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [NasdaqDataLinkHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs`)
 - Test: [NasdaqDataLinkSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs`)
 - Test: [NasdaqDataLinkCorporateActionProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs`)
+
+## NasdaqTrader
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Review classifier accuracy against each directory refresh and add a scheduled ingest once preferred coverage is confirmed.
+
+**Aliases:** None.
+
+**Credentials:** No credentials; the public symbol-directory files are downloaded over HTTPS.
+
+**Optional SDK:** None; implemented using the repository HTTP client and shared .NET contracts.
+
+**Risks and external dependencies:**
+
+- Instrument kind is classified from the directory security name; results are proposals for Security Master review, not prospectus terms.
+- The directories are reference data only; preferred-share quotes and trades still require an equity market-data provider.
+
+**Degradation / fail-closed behavior:** A non-success response or a file without its File Creation Time trailer fails the run before any write, so a truncated listing universe is never ingested. Already-mastered securities are skipped and per-row failures are reported without stopping the run.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [SecurityMasterCommands](../../../src/Meridian.Application/Commands/SecurityMasterCommands.cs) (`src/Meridian.Application/Commands/SecurityMasterCommands.cs`)
+
+**Targeted evidence:**
+
+- Test: [NasdaqTraderSecurityMasterIngestProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs`)
+- Test: [NasdaqTraderIngestCreateValidationTests](../../../tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs) (`tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs`)
+- Source: [NasdaqTraderSecurityMasterIngestProvider](../../../src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs) (`src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs`)
 
 ## NewYorkFed
 

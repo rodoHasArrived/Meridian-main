@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { ArchiveMaintenanceOperations } from "@/screens/data-operations-maintenance";
+import { MarketDataRetentionSafety } from "@/screens/data-operations-retention-safety";
 import { DataQualityWatch } from "@/screens/data-quality-watch";
 import {
   applyIngestionOperationAction,
@@ -182,6 +183,7 @@ export function StorageAssuranceWorkstream() {
         </div>
         <DataQualityWatch />
         <ArchiveMaintenanceOperations />
+        <MarketDataRetentionSafety />
       </CardContent>
     </section>
   );

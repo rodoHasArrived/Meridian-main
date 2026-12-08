@@ -841,6 +841,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
 
         EnsureApproverIsIndependentOfSubmitter(request, revision);
         await EnsureRevisionWorkflowPurposeAsync(revision, request.WorkflowId, ct).ConfigureAwait(false);
+        // Refuse a stale proposal BEFORE the irreversible gate decision below.
+        await EnsureRevisionBaseIsCurrentAsync(revision, ct).ConfigureAwait(false);
 
         var dto = new OperationsApprovalDecisionRequestDto(
             ExpectedVersion: request.ExpectedWorkflowVersion,

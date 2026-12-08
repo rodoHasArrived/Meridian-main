@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-30
+**Reviewed:** 2026-12-08
 
 This sub-document covers the REST API endpoints and application service catalogue for Meridian.
 Load this when working on endpoints, API clients, monitoring services, backtesting, portfolio tracking, or strategy management.
@@ -11,17 +11,29 @@ Load this when working on endpoints, API clients, monitoring services, backtesti
 
 ## HTTP API Reference
 
-The application exposes a REST API when running with `--mode desktop`.
+The local HTTP API is hosted by `--mode workstation` (API plus the served browser workstation, no
+streaming collector) and `--mode desktop` (collector plus the desktop-local API used by WPF). The
+default headless collector and `--backfill` runs do not serve it. See
+[CLI Reference: run modes](../../reference/cli-reference.md#run-modes).
 
-**Implementation note (current-source authority):** The old count of 300 route constants and 38 endpoint files was a June 2026 snapshot and must not be used for coverage or completeness decisions. The expanded [`UiApiRoutes`](../../../src/Meridian.Contracts/Api/UiApiRoutes.cs), endpoint implementations under [`Meridian.Ui.Shared/Endpoints`](../../../src/Meridian.Ui.Shared/Endpoints/), and the maintained [API reference](../../reference/api-reference.md) own active route behavior. Some endpoints expressly reject unsupported operations. The tables below are navigation examples from the earlier guide, **not** a complete audited list or a guarantee that every operation is active, authenticated, and backed by durable services. Verify route, HTTP method, permission, host registration, and the specific response path in source and tests before calling it.
+**Route authority.** [`UiApiRoutes`](../../../src/Meridian.Contracts/Api/UiApiRoutes.cs), the
+endpoint files under [`Meridian.Ui.Shared/Endpoints`](../../../src/Meridian.Ui.Shared/Endpoints/)
+and the maintained [API reference](../../reference/api-reference.md) own route behavior. The tables
+below are a navigation subset of roughly 1,600 mapped routes, not a complete list. Every route and
+method below was checked against the mapping calls on 2026-12-08, and
+`build/scripts/docs/check-doc-route-citations.py` fails if one stops resolving. A mapped route is
+not proof that the operation is permitted, durable or complete: confirm the permission, host
+registration and response path in source and tests before relying on it. Most routes need an
+authenticated principal; only the probe routes (`/healthz`, `/readyz`, `/livez`, `/startupz`) and
+`/metrics` are exempt.
 
 ### Core Endpoints
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/status` | GET | Full status with metrics |
-| `/api/health` | GET | Comprehensive health status |
-| `/healthz`, `/readyz`, `/livez` | GET | Kubernetes health probes |
-| `/api/metrics` | GET | Prometheus metrics |
+| `/api/health`, `/api/health/detailed` | GET | Health status (requires a signed-in principal) |
+| `/healthz`, `/readyz`, `/livez`, `/startupz` | GET | Anonymous probe routes |
+| `/metrics` | GET | Prometheus metrics (not under `/api`) |
 | `/api/errors` | GET | Error log with filtering |
 | `/api/backpressure` | GET | Backpressure status |
 
@@ -29,19 +41,23 @@ The application exposes a REST API when running with `--mode desktop`.
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/config` | GET | Full configuration |
-| `/api/config/data-source` | POST | Update active data source |
+| `/api/config/effective` | GET | Effective configuration after overrides |
+| `/api/config/datasource` | POST | Update active data source |
 | `/api/config/symbols` | POST | Add/update symbol |
 | `/api/config/symbols/{symbol}` | DELETE | Remove symbol |
-| `/api/config/data-sources` | GET/POST | Manage data sources |
-| `/api/config/data-sources/{id}/toggle` | POST | Toggle source enabled |
+| `/api/config/datasources` | GET/POST | Manage data sources |
+| `/api/config/datasources/{id}` | DELETE | Remove a data source |
+| `/api/config/datasources/{id}/toggle` | POST | Toggle source enabled |
+
+Configuration routes need `ViewConfig`; mutations also need `ModifyConfig`.
 
 ### Provider API (`/api/providers/`)
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/providers/status` | GET | All provider status |
-| `/api/providers/metrics` | GET | Provider metrics |
 | `/api/providers/latency` | GET | Latency metrics |
 | `/api/providers/catalog` | GET | Provider catalog with metadata |
+| `/api/providers/capabilities` | GET | Declared provider capabilities |
 | `/api/providers/comparison` | GET | Feature comparison |
 | `/api/connections` | GET | Connection health |
 
@@ -61,7 +77,8 @@ The application exposes a REST API when running with `--mode desktop`.
 | `/api/backfill/run` | POST | Execute backfill |
 | `/api/backfill/run/preview` | POST | Preview backfill |
 | `/api/backfill/schedules` | GET/POST | Manage schedules |
-| `/api/backfill/schedules/{id}/trigger` | POST | Trigger schedule |
+| `/api/backfill/schedules/{id}/run` | POST | Run a schedule now |
+| `/api/backfill/schedules/{id}/history` | GET | Schedule run history |
 | `/api/backfill/executions` | GET | Execution history |
 | `/api/backfill/gap-fill` | POST | Immediate gap fill |
 | `/api/backfill/statistics` | GET | Backfill statistics |
@@ -86,6 +103,7 @@ The application exposes a REST API when running with `--mode desktop`.
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/sla/status` | GET | SLA compliance status |
+| `/api/sla/status/{symbol}` | GET | SLA status for one symbol |
 | `/api/sla/violations` | GET | SLA violations |
 | `/api/sla/health` | GET | SLA health |
 | `/api/sla/metrics` | GET | SLA metrics |
@@ -94,7 +112,7 @@ The application exposes a REST API when running with `--mode desktop`.
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/maintenance/schedules` | GET/POST | Manage schedules |
-| `/api/maintenance/schedules/{id}/trigger` | POST | Trigger maintenance |
+| `/api/maintenance/schedules/{scheduleId}/trigger` | POST | Trigger maintenance |
 | `/api/maintenance/executions` | GET | Execution history |
 | `/api/maintenance/execute` | POST | Immediate execution |
 | `/api/maintenance/task-types` | GET | Available task types |
@@ -106,43 +124,59 @@ The application exposes a REST API when running with `--mode desktop`.
 | `/api/packaging/import` | POST | Import package |
 | `/api/packaging/validate` | POST | Validate package |
 | `/api/packaging/list` | GET | List packages |
+| `/api/packaging/contents` | GET | List a package's contents |
 | `/api/packaging/download/{fileName}` | GET | Download package |
 
-### Backtesting API (`/api/backtesting/`)
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/backtesting/strategies` | GET | List registered strategies |
-| `/api/backtesting/run` | POST | Execute backtest |
-| `/api/backtesting/status/{runId}` | GET | Get backtest status |
-| `/api/backtesting/results/{runId}` | GET | Get backtest results |
-| `/api/backtesting/results/{runId}/metrics` | GET | Performance metrics (Sharpe, drawdown, XIRR) |
-| `/api/backtesting/results/{runId}/fills` | GET | Fill tape |
-| `/api/backtesting/results/{runId}/portfolio` | GET | Portfolio snapshots |
-| `/api/backtesting/compare` | POST | Compare multiple backtests |
-| `/api/backtesting/history` | GET | Backtest execution history |
+All packaging routes confine paths to the packages root.
 
-### Strategy Execution API (`/api/strategies/`)
+### Market-Data Retention (`/api/admin/retention/`, `/api/storage/lifecycle/`)
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/api/strategies/list` | GET | List registered strategies |
-| `/api/strategies/register` | POST | Register new strategy |
-| `/api/strategies/{id}/start` | POST | Start strategy |
-| `/api/strategies/{id}/pause` | POST | Pause strategy |
-| `/api/strategies/{id}/stop` | POST | Stop strategy |
-| `/api/strategies/{id}/status` | GET | Get strategy status |
-| `/api/strategies/{id}/parameters` | GET/POST | Get/update strategy parameters |
+| `/api/storage/lifecycle/disposition-preview` | GET | What a retention run would delete and what holds keep |
+| `/api/storage/lifecycle/holds` | GET/POST | Preservation holds on the host register |
+| `/api/storage/lifecycle/holds/{holdId}/release` | POST | Release a hold |
+| `/api/storage/lifecycle/disposition-receipts` | GET | Receipts from completed runs |
+| `/api/admin/retention/apply` | POST | Run guarded retention enforcement (supports `dryRun`) |
 
-### Portfolio Tracking API (`/api/portfolio/`)
+See [storage design: retention](../../architecture/storage-design.md) for the guard rules.
+
+### Strategy Lifecycle (`/api/strategies/`)
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/api/portfolio/snapshot` | GET | Current portfolio snapshot |
-| `/api/portfolio/snapshot/{timestamp}` | GET | Historical portfolio snapshot |
-| `/api/portfolio/positions` | GET | Current positions |
-| `/api/portfolio/pnl` | GET | PnL summary |
-| `/api/portfolio/metrics` | GET | Performance metrics |
-| `/api/portfolio/metrics/{strategyId}` | GET | Strategy-specific metrics |
-| `/api/portfolio/history` | GET | Historical portfolio data |
-| `/api/portfolio/comparison` | POST | Compare multiple runs |
+| `/api/strategies/status` | GET | Status of registered strategies |
+| `/api/strategies/{strategyId}/status` | GET | One strategy's status |
+| `/api/strategies/{strategyId}/intervention-preview` | GET | Preview an operator intervention |
+| `/api/strategies/{strategyId}/pause` | POST | Pause strategy |
+| `/api/strategies/{strategyId}/resume` | POST | Resume strategy |
+| `/api/strategies/{strategyId}/stop` | POST | Stop strategy |
+| `/api/strategies/{strategyId}/runs` | GET | Runs recorded for a strategy |
+
+There is no HTTP route that registers a strategy or edits its parameters.
+
+### Backtests and Run Results
+There is no `/api/backtesting/*` family. Backtests start from the workstation strategy surfaces and
+their results are read through the shared run read model:
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/api/workstation/strategy/builder/run-backtest` | POST | Run a Strategy Builder backtest |
+| `/api/workstation/strategy/designer/run-backtest` | POST | Run a Strategy Designer backtest |
+| `/api/lean/backtest/start` | POST | Start a LEAN engine backtest (LEAN integration) |
+| `/api/workstation/runs/history` | GET | Run history |
+| `/api/workstation/runs/compare` | POST | Compare runs |
+| `/api/workstation/runs/{runId}/fills` | GET | Fill tape |
+| `/api/workstation/runs/{runId}/equity-curve` | GET | Equity curve |
+| `/api/workstation/runs/{runId}/attribution` | GET | Performance attribution |
+| `/api/workstation/runs/{runId}/ledger/trial-balance` | GET | The run's ledger trial balance |
+
+### Portfolio (`/api/portfolio/`)
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/api/portfolio/aggregate` | GET | Aggregated portfolio across runs and accounts |
+| `/api/portfolio/exposure` | GET | Exposure summary |
+| `/api/portfolio/symbols/{symbol}/exposure` | GET | Exposure for one symbol |
+| `/api/portfolio/{runId}/cash-flows` | GET | Cash flows for a run |
+| `/api/portfolio/cash-ladder` | GET | Cash ladder projection |
 
 ---
 
@@ -184,10 +218,16 @@ Located in `src/Meridian.DataIntegration/Monitoring/DataQuality/`.
 | `ConfigurationWizard` | Interactive configuration setup |
 | `AutoConfigurationService` | Auto-config from environment |
 | `PreflightChecker` | Pre-startup validation |
-| `GracefulShutdownService` | Graceful shutdown coordination |
 | `DryRunService` | Dry-run validation mode |
-| `DiagnosticBundleService` | Comprehensive diagnostics |
-| `TradingCalendar` | Market hours and holidays |
+
+### Platform Services (`src/Meridian.Platform/`)
+| Service | Location | Purpose |
+|---------|----------|---------|
+| `GracefulShutdownService` | `Runtime/` | Graceful shutdown coordination |
+| `DiagnosticBundleService` | `Diagnostics/` | Comprehensive diagnostics |
+| `ErrorTracker` | `Diagnostics/` | Error categorization |
+| `BackpressureAlertService` | `Monitoring/` | Backpressure alerts |
+| `TradingCalendar` | `Scheduling/` | Market hours and holidays |
 
 ### Provider Monitoring Services (`src/Meridian.DataIntegration/Monitoring/`)
 | Service | Purpose |
@@ -199,11 +239,9 @@ Located in `src/Meridian.DataIntegration/Monitoring/DataQuality/`.
 | `DataLossAccounting` | Provider pipeline data-loss reconciliation |
 | `ProviderDegradationScorer` | Composite provider health scoring |
 
-### Application Monitoring Adapters (`src/Meridian.Application/Monitoring/`)
+### Application Monitoring (`src/Meridian.Application/Monitoring/`)
 | Service | Purpose |
 |---------|---------|
-| `BackpressureAlertService` | Backpressure alerts |
-| `ErrorTracker` | Error categorization |
 | `PrometheusMetrics` | Metrics export |
 
 ### Storage Services

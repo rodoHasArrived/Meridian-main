@@ -402,10 +402,16 @@ public sealed record ProviderBackfillProgress(
 /// <summary>
 /// Result container for historical quotes with pagination support.
 /// </summary>
+/// <param name="Coverage">
+/// Per-instrument coverage, when the provider reports it. A bounded multi-symbol retrieval can
+/// stop before reaching some requested instruments, so an absent instrument proves no activity
+/// only when its coverage is <see cref="HistoricalInstrumentCoverageStatus.Complete"/>.
+/// </param>
 public sealed record HistoricalQuotesResult(
     IReadOnlyList<HistoricalQuote> Quotes,
     string? NextPageToken = null,
-    int TotalCount = 0
+    int TotalCount = 0,
+    IReadOnlyList<HistoricalInstrumentCoverage>? Coverage = null
 )
 {
     public bool HasMore => !string.IsNullOrEmpty(NextPageToken);
@@ -414,13 +420,42 @@ public sealed record HistoricalQuotesResult(
 /// <summary>
 /// Result container for historical trades with pagination support.
 /// </summary>
+/// <param name="Coverage">
+/// Per-instrument coverage, when the provider reports it. A bounded multi-symbol retrieval can
+/// stop before reaching some requested instruments, so an absent instrument proves no activity
+/// only when its coverage is <see cref="HistoricalInstrumentCoverageStatus.Complete"/>.
+/// </param>
 public sealed record HistoricalTradesResult(
     IReadOnlyList<HistoricalTrade> Trades,
     string? NextPageToken = null,
-    int TotalCount = 0
+    int TotalCount = 0,
+    IReadOnlyList<HistoricalInstrumentCoverage>? Coverage = null
 )
 {
     public bool HasMore => !string.IsNullOrEmpty(NextPageToken);
+}
+
+/// <summary>Whether a retrieval examined all of one requested instrument's observations.</summary>
+public enum HistoricalInstrumentCoverageStatus
+{
+    /// <summary>Every observation in the window was retrieved; zero observations means no activity.</summary>
+    Complete,
+
+    /// <summary>
+    /// The retrieval stopped early (a limit or a remaining continuation token). The instrument may
+    /// have more observations, or may not have been reached at all, so zero proves nothing.
+    /// </summary>
+    Truncated
+}
+
+/// <summary>Coverage evidence for one requested instrument in a historical tick retrieval.</summary>
+public sealed record HistoricalInstrumentCoverage(
+    string Symbol,
+    int ObservationCount,
+    HistoricalInstrumentCoverageStatus Status)
+{
+    /// <summary>True only when the whole window was examined and it held no observations.</summary>
+    public bool ProvesNoActivity => Status == HistoricalInstrumentCoverageStatus.Complete && ObservationCount == 0;
 }
 
 /// <summary>
