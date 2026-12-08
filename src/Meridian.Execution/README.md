@@ -379,6 +379,13 @@ identity fallback. Host registrations can provide each narrow service independen
 - `Services/` - execution services and orchestration.
 - `Models/`, `Events/`, and `Serialization/` - execution payloads and event contracts.
 - `Allocation/`, `Margin/`, `Derivatives/`, and `TaxLotAccounting/` - execution support domains.
+- `Adapters/` - `BaseBrokerageGateway`, `BrokerageGatewayAdapter` (bridges `IBrokerageGateway` to
+  `IOrderGateway`) and `OmsGovernedExecutionOrderGateway`, plus paper-gateway support.
+- `PaperMatching/` - the paper order-matching policy, observation freshness and the paper cost model
+  (`PaperTradingCostModel`, `PaperCostRates`).
+- `Live/` - `LiveMarketEventHub` and the `ILiveMarketEventFeed` contract.
+- `MultiCurrency/` - FX rate contracts (`IFxRateProvider`, `InMemoryFxRateProvider`) and
+  multi-currency cash balances.
 
 ## OMS ownership
 
@@ -701,10 +708,10 @@ choice.
 so `cs/log-forging` recognizes a sanitized call site and no query filter is needed. The invariant is
 additionally enforced by `build/scripts/check-execution-log-sanitization.py`, which fails on any
 caller-supplied value reaching a logger unsanitized — it catches a *missing* sanitizer call, which is
-the direction the query cannot check. It is **not** wired into `scripts/ci.sh` or any workflow yet:
-this module's phase scope does not cover the CI entrypoint, so wiring it needs a change that does.
-Until then it is a reviewer's tool, not a gate — treat the convention as enforced by review. Run it
-after touching logging in this module; `--list` prints the patterns it checks. A hand-written grep was
+the direction the query cannot check. It runs in CI through
+`tests/scripts/test_check_execution_log_sanitization.py`, which the script-test step of
+`scripts/ci.sh` executes, so a raw caller value in a new log call fails the build. Run it after
+touching logging in this module; `--list` prints the patterns it checks. A hand-written grep was
 declared clean twice during PR #2554 and was wrong both times, because its pattern list was narrower
 than the code — the list belongs in review, not in someone's shell history.
 Broker-backed order placement fails closed unless `BrokerageConfiguration` names the active

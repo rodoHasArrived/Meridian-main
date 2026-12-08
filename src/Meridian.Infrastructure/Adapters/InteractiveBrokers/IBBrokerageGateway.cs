@@ -531,7 +531,10 @@ public sealed partial class IBBrokerageGateway :
                     ["gatewayId"] = GatewayId,
                     ["executionMode"] = ExecutionMode.ToString()
                 }),
-            new BrokerageBalanceSnapshotDto(account.Cash, account.Equity, account.BuyingPower, account.Currency),
+            // Negative reported base cash is a debit. Otherwise the debit is unknown, not zero: a
+            // multi-currency account can owe in another currency while base cash is positive.
+            new BrokerageBalanceSnapshotDto(account.Cash, account.Equity, account.BuyingPower, account.Currency,
+                MarginBalance: summary.Cash is < 0m and { } debit ? -debit : null),
             positions.Select(position => new BrokeragePositionSnapshotDto(
                 position.Position.Symbol,
                 position.Position.Quantity,

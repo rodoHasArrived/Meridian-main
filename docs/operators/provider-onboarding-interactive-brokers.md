@@ -57,6 +57,18 @@ After saving credentials, open `Accounting` -> `Import statement` -> `Scheduled 
 broker-classified schedule. One Flex query may return multiple accounts; Meridian keeps account and
 provider-prime scope on the retained evidence and Margin Control Center rollup.
 
+### Margin debit from the live TWS account summary
+
+The TWS account summary reports `TotalCashValue` as one net base-currency figure. Meridian reads
+a negative value as a margin debit of that size. A positive value does not prove there is no loan,
+because the account can still owe in another currency. In that case the debit is shown as not
+reported, not as zero. The scheduled broker-to-book reconciliation then lists "Margin loan was not
+compared" as a coverage gap instead of matching it against the book. Import a Flex statement with
+the Cash Report to get per-currency evidence.
+
+Accounting position snapshots still record an unreported debit as zero. Their stored record has no
+not-reported state yet.
+
 ## Setup modes
 
 - Default: no official SDK; the standard market-data client uses its simulator. This does not

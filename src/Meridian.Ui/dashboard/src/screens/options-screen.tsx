@@ -10,6 +10,7 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import { screenOptions } from "@/lib/api/option-visualization.api";
 import { describeApiError } from "@/lib/api-errors";
 import { OptionAssessmentPanel } from "@/screens/options-screen.assessments";
+import { OptionsChainPanel } from "@/screens/options-screen.chain";
 import { candidateLeg, comparableBasket, DEFAULT_OPTION_CRITERIA, EMPTY_OPTION_BASKET, newEquityLeg, optionCoincidentGroups } from "@/screens/options-screen.view-model";
 import type { OptionAssessmentBasket, OptionBasketLeg, OptionScreenCandidate, OptionScreenCriteria, OptionScreenResult } from "@/types/option-visualization.types";
 
@@ -108,8 +109,23 @@ export function OptionsScreen() {
       ? { ...candidateLeg(selected, leg.legId), side: leg.side, positionIntent: leg.positionIntent, ratio: leg.ratio } : leg) }));
   }
 
-  return <ScreenLayout title="Options screening" scope="Market data" description="Explore call and put contracts, assemble a proposed basket, and inspect dated imported broker assessments.">
-    <Card><CardHeader><CardTitle>Contract criteria</CardTitle><CardDescription>Pass means these neutral criteria match. Account permission and the complete strategy basket are separate.</CardDescription></CardHeader>
+  function recordChainSelection(selection: { symbol: string; expiration: string }) {
+    const next = new URLSearchParams(params);
+    if (selection.symbol) next.set("chainSymbol", selection.symbol); else next.delete("chainSymbol");
+    if (selection.expiration) next.set("chainExpiration", selection.expiration); else next.delete("chainExpiration");
+    // Chain keys do not change screening criteria; mark the query as ours so screening state survives.
+    if (next.toString() !== params.toString()) { ownQuery.current = next.toString(); setParams(next, { replace: true }); }
+  }
+  function screenUnderlying(symbol: string, strikeRange: number) {
+    // Routes through the URL so the screening form restores from the same shareable criteria.
+    const next = new URLSearchParams(params); next.set("symbol", symbol); next.set("optionStrikes", String(Math.min(strikeRange, 100)));
+    setParams(next, { replace: true });
+    document.getElementById("option-screening-criteria")?.scrollIntoView?.({ block: "start" });
+  }
+
+  return <ScreenLayout title="Options screening" scope="Market data" description="Inspect provider option chains, screen call and put contracts, assemble a proposed basket, and inspect dated imported broker assessments.">
+    <OptionsChainPanel symbol={params.get("chainSymbol") ?? ""} expiration={params.get("chainExpiration") ?? ""} onSelectionChange={recordChainSelection} onScreenUnderlying={screenUnderlying} />
+    <Card id="option-screening-criteria"><CardHeader><CardTitle>Contract criteria</CardTitle><CardDescription>Pass means these neutral criteria match. Account permission and the complete strategy basket are separate.</CardDescription></CardHeader>
       <CardContent><form onSubmit={submit} className="grid gap-3 md:grid-cols-4" aria-label="Option screening criteria">
         <label className="grid gap-1 text-xs">Underlying<Input required value={criteria.underlyingSymbol} onChange={event => edit("underlyingSymbol", event.target.value)} /></label>
         <label className="grid gap-1 text-xs">Right<Select aria-label="Right" value={criteria.right} onChange={event => edit("right", event.target.value as OptionScreenCriteria["right"])}><option>Both</option><option>Call</option><option>Put</option></Select></label>

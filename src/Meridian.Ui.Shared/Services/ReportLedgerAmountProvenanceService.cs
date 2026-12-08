@@ -2,6 +2,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
+using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Evidence;
 
 namespace Meridian.Ui.Shared.Services;
@@ -80,15 +81,17 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         var accountingAttestations = new List<AccountingPreparerAttestationDisclosureDto>();
         var passportSources = new List<AmountPassportRecordDto>();
         var staleSupport = false;
+        var contributingJournals = IndexContributingJournals(population.Journals, amount.LedgerEntryIds);
+        var journalEntryIds = amount.JournalEntryIds.ToHashSet();
         foreach (var entryId in amount.LedgerEntryIds)
         {
-            var records = population.Journals.Where(record => record.Entry.Lines.Any(line => line.EntryId == entryId)).ToArray();
-            if (records.Length != 1 || !amount.JournalEntryIds.Contains(records[0].Entry.JournalEntryId))
+            if (!contributingJournals.TryGetValue(entryId, out var match) || match.Count != 1
+                || !journalEntryIds.Contains(match.Record.Entry.JournalEntryId))
             {
                 warnings.Add("A contributing journal or line is missing or ambiguous in the retained report population.");
                 continue;
             }
-            var record = records[0];
+            var record = match.Record;
             var line = record.Entry.Lines.Single(item => item.EntryId == entryId);
             var postedSubject = $"{record.Entry.JournalEntryId:D}:{line.EntryId:D}:{(line.Debit > 0m ? "debit" : "credit")}";
             // Historical balances may legitimately include earlier periods in the same book.
@@ -159,6 +162,35 @@ public sealed partial class ReportLedgerAmountProvenanceService(
             source, amount.Amount, passportSources, history ?? [],
             amount.LedgerEntryIds.Count > 0 && passportSources.Count == amount.LedgerEntryIds.Count, staleSupport);
         return WithRetainedChange(withPassport, runId, amount, population, source);
+    }
+
+    /// <summary>
+    /// For each requested line id, the first retained journal holding that line and how many
+    /// journals hold it, read in one pass over the population. A count other than one is missing
+    /// or ambiguous support, exactly as a per-line scan of every journal would find it.
+    /// </summary>
+    internal static Dictionary<Guid, (LedgerJournalEntryRecord Record, int Count)> IndexContributingJournals(
+        IReadOnlyList<LedgerJournalEntryRecord> journals, IReadOnlyList<Guid> entryIds)
+    {
+        var index = new Dictionary<Guid, (LedgerJournalEntryRecord Record, int Count)>(entryIds.Count);
+        if (entryIds.Count == 0)
+            return index;
+        var requested = entryIds.ToHashSet();
+        var seenInRecord = new HashSet<Guid>();
+        foreach (var record in journals)
+        {
+            seenInRecord.Clear();
+            foreach (var line in record.Entry.Lines)
+            {
+                // A record counts once per line id, however many of its lines carry that id.
+                if (!requested.Contains(line.EntryId) || !seenInRecord.Add(line.EntryId))
+                    continue;
+                index[line.EntryId] = index.TryGetValue(line.EntryId, out var existing)
+                    ? (existing.Record, existing.Count + 1)
+                    : (record, 1);
+            }
+        }
+        return index;
     }
 
     private ReportingOutputManifest? AuthorizedManifest(string runId, ReportAccessQueryContext access)

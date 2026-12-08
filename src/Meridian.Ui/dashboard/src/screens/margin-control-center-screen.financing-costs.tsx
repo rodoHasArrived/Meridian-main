@@ -7,7 +7,7 @@ import { PanelReload } from "@/components/ui/panel-reload";
 import { getFinancingCosts } from "@/lib/api";
 import { formatCurrency, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
-import type { FinancingBorrowPosition, FinancingCostAccount, FinancingCostCenter, FinancingCostCurrency } from "@/types";
+import type { FinancingBorrowFeeCheck, FinancingBorrowPosition, FinancingCostAccount, FinancingCostCenter, FinancingCostCurrency } from "@/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** One account in one currency, or an account with no financing events at all (`row` is null). */
@@ -72,6 +72,8 @@ export function FinancingCostPanel() {
       : account.currencies.map((row) => ({ account, row })));
   const borrowRows: BorrowRow[] = (data?.accounts ?? []).flatMap((account) =>
     account.borrowPositions.map((position, index) => ({ account, position, index })));
+  const feeChecks = (data?.accounts ?? []).flatMap((account) =>
+    (account.borrowFeeChecks ?? []).map((check) => ({ account, check })));
   const notes = (data?.accounts ?? []).flatMap((account) =>
     account.notes.map((note) => ({ key: `${account.providerId}:${account.accountId}:${note}`, label: `${account.providerId} · ${account.accountId}`, note })));
 
@@ -229,10 +231,54 @@ export function FinancingCostPanel() {
                 />
               </div>
             ) : null}
+            {feeChecks.length > 0 ? <BorrowFeeCheckTable rows={feeChecks} /> : null}
           </>
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+const FEE_CHECK_LABELS: Record<string, string> = {
+  Matched: "Matched",
+  Differs: "Differs",
+  NoFeeCharged: "No fee charged",
+  FeeWithoutBorrow: "Fee without borrow",
+  CostNotReported: "Cost not reported",
+  DatesTooFarApart: "Dates too far apart"
+};
+
+/** The provider's stated daily borrow cost against the fee it charged on its latest fee day. */
+function BorrowFeeCheckTable({ rows }: { rows: { account: FinancingCostAccount; check: FinancingBorrowFeeCheck }[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <p className="mb-2 text-xs text-muted-foreground">
+        Borrow fee check: the stated daily cost from the latest statement against the fee charged on the latest fee day
+        for the symbol. A difference is something to ask the broker about; Meridian posts and adjusts nothing.
+      </p>
+      <TableWorkbench<{ account: FinancingCostAccount; check: FinancingBorrowFeeCheck }>
+        workbenchId="financing-cost-borrow-fee-checks"
+        sourceKey={JSON.stringify(rows.map(item => [item.account.providerId, item.account.accountId, item.check.symbol, item.check.currency, item.check.status]))}
+        rows={rows}
+        columns={[
+          { id: "account", label: "Account", exportValue: item => `${item.account.providerId} ${item.account.accountId}`, render: item => <>{item.account.providerId} · {item.account.accountId}</> },
+          { id: "symbol", label: "Symbol", exportValue: item => item.check.symbol, render: item => <>{item.check.symbol}</> },
+          { id: "status", label: "Check", exportValue: item => item.check.status, render: item => <Badge variant={item.check.status === "Matched" ? "success" : item.check.status === "Differs" || item.check.status === "NoFeeCharged" ? "warning" : "outline"}>{FEE_CHECK_LABELS[item.check.status] ?? item.check.status}</Badge> },
+          { id: "stated", label: "Stated daily cost", exportValue: item => item.check.reportedDailyCost, render: item => <>{money(item.check.reportedDailyCost, item.check.currency, "Not reported")}</> },
+          { id: "charged", label: "Latest daily fee", exportValue: item => item.check.latestDailyFee, render: item => <>{money(item.check.latestDailyFee, item.check.currency, "None charged")}</> },
+          { id: "fee-date", label: "Fee date", exportValue: item => item.check.latestFeeDate, render: item => <>{item.check.latestFeeDate ?? VALUE_STATE_LABELS.unavailable}</> },
+          { id: "variance", label: "Variance", exportValue: item => item.check.variance, render: item => <>{money(item.check.variance, item.check.currency)}</> },
+          { id: "snapshot", label: "Borrow as of", defaultHidden: true, exportValue: item => item.check.snapshotDate, render: item => <>{item.check.snapshotDate ?? VALUE_STATE_LABELS.unavailable}</> },
+          { id: "days", label: "Fee days", defaultHidden: true, exportValue: item => item.check.chargedFeeDays, render: item => <>{item.check.chargedFeeDays}</> }
+        ]}
+        getRowId={item => `${item.account.providerId}:${item.account.accountId}:${item.check.symbol}:${item.check.currency ?? ""}`}
+        getSearchText={item => `${item.account.providerId} ${item.account.accountId} ${item.check.symbol} ${item.check.status}`}
+        completePopulation
+        sourceDescription="Provider-stated daily borrow cost against charged borrow fees on the latest fee date within 5 days of the borrow snapshot; both are the provider's own figures."
+        ariaLabel="Borrow fee check"
+        emptyText="No borrow positions or borrow fees are retained."
+      />
+    </div>
   );
 }
 

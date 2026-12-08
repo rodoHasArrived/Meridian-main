@@ -26,8 +26,8 @@ public sealed class TradierExecutionReconciliationTests
         registry.Register("run-tradier", portfolio);
 
         var sync = new StubPositionSync(_ =>
-            Task.FromResult<IReadOnlyList<BrokeragePositionDto>>([new(symbol, 2m, 4.20m)]));
-        var sut = CreateService([("Tradier", (IBrokeragePositionSync)sync)], registry);
+            Task.FromResult<IReadOnlyList<StubPosition>>([new(symbol, 2m, 4.20m)]), registry);
+        var sut = CreateService([("Tradier", (IBrokeragePortfolioSync)sync)], registry);
 
         var partialTransition = TradierCanonicalMappers.MapOrderTransition(
             new TradierOrderStatusPayload("open", OrderQuantity: 2m, FilledQuantity: 1m));
@@ -90,11 +90,11 @@ public sealed class TradierExecutionReconciliationTests
         registry.Register("run-tradier", portfolio);
 
         var sync = new StubPositionSync(accountId =>
-            Task.FromResult<IReadOnlyList<BrokeragePositionDto>>([
+            Task.FromResult<IReadOnlyList<StubPosition>>([
                 new("AAPL  260620C00210000", 2m, 4.20m)
-            ]));
+            ]), registry);
 
-        var sut = CreateService([("Tradier", (IBrokeragePositionSync)sync)], registry);
+        var sut = CreateService([("Tradier", (IBrokeragePortfolioSync)sync)], registry);
 
         var firstPass = await sut.ReconcileAsync();
         firstPass.Should().ContainSingle();
@@ -133,10 +133,10 @@ public sealed class TradierExecutionReconciliationTests
 
         var rateLimited = new StubPositionSync(_ => throw new HttpRequestException("429 Too Many Requests from Tradier"));
         var backup = new StubPositionSync(_ =>
-            Task.FromResult<IReadOnlyList<BrokeragePositionDto>>([new("MSFT", 10m, 100m)]));
+            Task.FromResult<IReadOnlyList<StubPosition>>([new("MSFT", 10m, 100m)]), registry);
 
         var sut = CreateService(
-            [("Tradier", (IBrokeragePositionSync)rateLimited), ("AlpacaBackup", backup)],
+            [("Tradier", (IBrokeragePortfolioSync)rateLimited), ("AlpacaBackup", backup)],
             registry,
             providerPriority: ["Tradier", "AlpacaBackup"]);
 
@@ -161,7 +161,7 @@ public sealed class TradierExecutionReconciliationTests
         var transientB = new StubPositionSync(_ => throw new HttpRequestException("503 service unavailable"));
 
         var sut = CreateService(
-            [("Tradier", (IBrokeragePositionSync)transientA), ("Failover", transientB)],
+            [("Tradier", (IBrokeragePortfolioSync)transientA), ("Failover", transientB)],
             registry);
 
         var reports = await sut.ReconcileAsync();
@@ -171,7 +171,7 @@ public sealed class TradierExecutionReconciliationTests
     }
 
     private static PositionReconciliationService CreateService(
-        IEnumerable<(string Name, IBrokeragePositionSync Sync)> providers,
+        IEnumerable<(string Name, IBrokeragePortfolioSync Sync)> providers,
         PortfolioRegistry registry,
         IReadOnlyList<string>? providerPriority = null)
     {
@@ -218,15 +218,33 @@ public sealed class TradierExecutionReconciliationTests
             Timestamp = timestamp
         };
 
-    private sealed class StubPositionSync(Func<string, Task<IReadOnlyList<BrokeragePositionDto>>> getPositions) : IBrokeragePositionSync
+    private sealed record StubPosition(string Symbol, decimal Quantity, decimal AverageEntryPrice);
+
+    /// <summary>
+    /// A broker that agrees with the local book on cash and reports no margin debit, so these
+    /// scenarios isolate position divergence and failover.
+    /// </summary>
+    private sealed class StubPositionSync(
+        Func<string, Task<IReadOnlyList<StubPosition>>> getPositions,
+        PortfolioRegistry? cashSource = null) : IBrokeragePortfolioSync
     {
-        public Task<IReadOnlyList<BrokeragePositionDto>> GetCurrentPositionsAsync(string accountId, CancellationToken ct = default)
-            => getPositions(accountId);
+        public string ProviderId => "stub";
 
-        public Task<BrokerageAccountSummaryDto> GetAccountSummaryAsync(string accountId, CancellationToken ct = default)
-            => Task.FromResult(new BrokerageAccountSummaryDto(accountId, "stub", 0m));
-
-        public Task<IReadOnlyList<string>> GetAllAccountsAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<string>>([]);
+        public async Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+        {
+            var positions = await getPositions(externalAccountId).ConfigureAwait(false);
+            var cash = cashSource?.GetAll().Values
+                .Select(portfolio => portfolio.GetAccount(externalAccountId)?.TakeSnapshot())
+                .FirstOrDefault(account => account is not null)?.Cash ?? 0m;
+            var asOf = DateTimeOffset.UtcNow;
+            return new BrokeragePortfolioSnapshotDto(
+                new("stub", externalAccountId, "stub", "active", "USD", asOf),
+                new(cash, cash, cash, "USD", MarginBalance: 0m),
+                positions.Select(static position => new BrokeragePositionSnapshotDto(
+                    position.Symbol, position.Quantity, position.AverageEntryPrice,
+                    position.AverageEntryPrice, position.Quantity * position.AverageEntryPrice, 0m, "us_equity")).ToArray(),
+                asOf,
+                IsComplete: true);
+        }
     }
 }
