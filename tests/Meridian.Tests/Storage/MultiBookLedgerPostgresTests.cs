@@ -100,6 +100,110 @@ public sealed class MultiBookLedgerPostgresTests
         second.ContentHash.Should().Be(first.ContentHash, "the same retained population reproduces the same result");
     }
 
+    // A posted book's basis, currency and scope are frozen; the other book is untouched.
+    [LedgerDatabaseFact]
+    public async Task PostedBook_BasisCurrencyAndScopeAreFrozen_AndTheOtherBookIsUnaffected()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var purchase = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 100m));
+        var primaryBefore = await fixture.Store.GetLedgerBookAsync(fixture.Primary.LedgerBookId);
+
+        var relabel = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingBasis = AccountingBasisKindDto.Statutory });
+        var recurrency = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { BaseCurrency = "EUR" });
+        var rescope = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { FundStructureNodeId = Guid.NewGuid() });
+
+        await relabel.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookIdentityRules.FrozenCode}*accounting basis*");
+        await recurrency.Should().ThrowAsync<LedgerBookValidationException>().WithMessage("*functional currency*");
+        await rescope.Should().ThrowAsync<LedgerBookValidationException>().WithMessage("*fund-structure node*");
+
+        var gaapAfter = await fixture.Store.GetLedgerBookAsync(fixture.Gaap.LedgerBookId);
+        gaapAfter.Should().Be(fixture.Gaap, "a refused save leaves the retained book unchanged");
+        (await fixture.Store.GetLedgerBookAsync(fixture.Primary.LedgerBookId)).Should().Be(primaryBefore);
+        (await fixture.Store.GetByPeriodAsync(fixture.GaapPeriod.PeriodId)).Should().ContainSingle()
+            .Which.AccountingBasis.Should().Be(AccountingBasisKindDto.Gaap);
+        var history = await fixture.Store.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId);
+        history.Should().ContainSingle().Which.ChangeKind.Should().Be(LedgerBookIdentityChangeKind.Created);
+
+        // A rename is presentation only: it is saved and adds no identity revision.
+        var renamed = await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { DisplayName = "Synthetic GAAP book (renamed)" });
+        renamed.DisplayName.Should().Be("Synthetic GAAP book (renamed)");
+        (await fixture.Store.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId)).Should().ContainSingle();
+    }
+
+    // Before its first posting a book's identity may still be corrected, and the correction is retained.
+    [LedgerDatabaseFact]
+    public async Task UnpostedBook_CanBeCorrectedOnce_ThenFreezesAtItsFirstPosting()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var corrected = await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingBasis = AccountingBasisKindDto.Tax });
+        corrected.AccountingBasis.Should().Be(AccountingBasisKindDto.Tax);
+
+        await fixture.Store.AppendAsync(fixture.Write(corrected, fixture.GaapPeriod, Guid.NewGuid(), 25m));
+        var revert = () => fixture.Store.SaveLedgerBookAsync(corrected with { AccountingBasis = AccountingBasisKindDto.Gaap });
+        await revert.Should().ThrowAsync<LedgerBookValidationException>();
+
+        var history = await fixture.Store.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId);
+        history.Select(revision => (revision.RevisionNo, revision.ChangeKind, revision.AccountingBasis, revision.RetainedJournalCount))
+            .Should().Equal(
+                (1, LedgerBookIdentityChangeKind.Created, AccountingBasisKindDto.Gaap, 0L),
+                (2, LedgerBookIdentityChangeKind.IdentityRevised, AccountingBasisKindDto.Tax, 0L));
+    }
+
+    // Fixture E — a policy revision is retained append-only and earlier postings keep version 1.
+    [LedgerDatabaseFact]
+    public async Task PolicyRevision_IsRetainedAppendOnly_AndEarlierPostingsStayAttributedToVersionOne()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var purchase = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 100m));
+
+        await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
+
+        var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
+        var history = await restarted.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId);
+        history.Should().HaveCount(2);
+        history[0].Should().Match<LedgerBookIdentityRevisionRecord>(r =>
+            r.ChangeKind == LedgerBookIdentityChangeKind.Created && r.AccountingPolicyVersion == "synthetic-v1"
+            && r.PriorAccountingPolicyVersion == null && r.RetainedJournalCount == 0);
+        history[1].Should().Match<LedgerBookIdentityRevisionRecord>(r =>
+            r.ChangeKind == LedgerBookIdentityChangeKind.PolicyRevised && r.AccountingPolicyVersion == "synthetic-v2"
+            && r.PriorAccountingPolicyId == "synthetic-fair-value" && r.PriorAccountingPolicyVersion == "synthetic-v1"
+            && r.RetainedJournalCount == 1 && r.AccountingBasis == AccountingBasisKindDto.Gaap);
+        (await restarted.GetByPeriodAsync(fixture.GaapPeriod.PeriodId)).Should().ContainSingle()
+            .Which.AccountingPolicyVersion.Should().Be("synthetic-v1", "a policy revision never restamps a retained posting");
+        (await restarted.ListLedgerBookIdentityRevisionsAsync(fixture.Primary.LedgerBookId)).Should().ContainSingle()
+            .Which.AccountingPolicyVersion.Should().Be("synthetic-v1", "revising one book's policy does not revise the other book");
+
+        await using var connection = new Npgsql.NpgsqlConnection(fixture.Database.Options.ConnectionString);
+        await connection.OpenAsync();
+        foreach (var sql in new[]
+        {
+            $"update \"{fixture.Database.Options.SchemaName}\".ledger_book_identity_revisions set accounting_policy_version = 'rewritten'",
+            $"delete from \"{fixture.Database.Options.SchemaName}\".ledger_book_identity_revisions",
+        })
+        {
+            await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+            var mutate = () => command.ExecuteNonQueryAsync();
+            await mutate.Should().ThrowAsync<Npgsql.PostgresException>().WithMessage("*immutable*");
+        }
+    }
+
+    // Missing basis or policy is refused at the store, never defaulted.
+    [LedgerDatabaseFact]
+    public async Task BookWithoutASupportedBasisOrPolicy_IsRefused_AndNothingIsRetained()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var id = Guid.NewGuid();
+        var unsupported = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { LedgerBookId = id, AccountingBasis = (AccountingBasisKindDto)42 });
+        var noPolicy = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { LedgerBookId = id, AccountingPolicyId = "" });
+
+        await unsupported.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookIdentityRules.IncompleteCode}*");
+        await noPolicy.Should().ThrowAsync<LedgerBookValidationException>();
+        (await fixture.Store.GetLedgerBookAsync(id)).Should().BeNull();
+        (await fixture.Store.ListLedgerBookIdentityRevisionsAsync(id)).Should().BeEmpty();
+    }
+
     [LedgerDatabaseFact]
     public async Task Reconciliation_ForAnotherTenant_IsRefused()
     {

@@ -102,11 +102,21 @@ accounting-policy id and version, periods, close status and postings.
 
 - **Book scope.** A journal belongs to a book only through a period that book owns. Storage rejects
   a journal whose basis, policy id/version or functional currency differs from its retained book.
-- **Book identity after posting (open gap).** `PostgresLedgerJournalStore.SaveLedgerBookAsync` is an
-  upsert and still accepts a change of basis, functional currency or fund scope on a book that already
-  holds journals; existing corporate-action test fixtures rely on that to reuse one book across bases.
-  Retained journals keep their own basis column, so the cross-basis reconciliation fails closed on a
-  relabelled book rather than mixing bases. Fixing the book identity is a tracked follow-up.
+- **Book identity is frozen once the book holds a journal.** `PostgresLedgerJournalStore.SaveLedgerBookAsync`
+  applies `LedgerBookIdentityRules` inside its save transaction. A book must declare a fund profile,
+  fund-structure node, functional currency, supported basis and policy id/version
+  (`ledger-book.identity-incomplete`; nothing is inferred). Once the book holds a retained journal, its
+  basis, functional currency, fund profile and fund-structure node (and kind) cannot change
+  (`ledger-book.identity-frozen`); a different representation is a separate book. Before the first
+  posting the identity may still be corrected. Display name and description are presentation only.
+- **Book identity history is append-only.** Every creation, pre-posting identity correction and policy
+  revision appends a row to `ledger_book_identity_revisions` (migration `V_ledger_091`, update/delete
+  refused by trigger) with the prior policy id/version and the journal count at that moment. Books that
+  existed before the migration start at a `LegacyBaseline` revision; earlier changes were never retained
+  and are not reconstructed. The history is served read-only at
+  `GET /api/ledger/books/{ledgerBookId}/identity-revisions`. Revisions record what and when, not who:
+  there is no governed book-revision command yet, and whether a policy revision needs an effective date
+  or approval record is an open policy decision.
 - **Policy revisions are forward-only.** Revising a book's policy version applies to later postings;
   each retained journal keeps the policy id and version it was posted under, and nothing is restated.
 - **Shared economic event, separate postings.** One economic event may be posted once per book. The

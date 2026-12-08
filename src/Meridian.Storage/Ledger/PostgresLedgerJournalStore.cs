@@ -900,11 +900,21 @@ public sealed partial class PostgresLedgerJournalStore :
             throw new ArgumentException("Ledger book id is required.", nameof(book));
         }
 
+        LedgerBookIdentityRules.EnsureComplete(book);
+
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
         await CashDividendEntitlementLock.AcquireAsync(connection, transaction, book.LedgerBookId, false, ct).ConfigureAwait(false);
         await EnsureFundWriteAuthorityAsync(connection, transaction, book.FundProfileId, ct).ConfigureAwait(false);
         await EnsureTenantRowAsync(connection, transaction, "ledger_books", "ledger_book_id", book.LedgerBookId, true, ct).ConfigureAwait(false);
+
+        // A book's basis, currency and reporting scope are frozen once it holds a journal; its policy
+        // may be revised, and every identity change is retained (append-only) before it is applied.
+        var retainedBook = await LoadLedgerBookForUpdateAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false);
+        var retainedJournalCount = retainedBook is null
+            ? 0L
+            : await CountLedgerBookJournalsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false);
+        var identityChange = LedgerBookIdentityRules.Classify(retainedBook, book, retainedJournalCount);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
@@ -998,6 +1008,12 @@ public sealed partial class PostgresLedgerJournalStore :
 
         var saved = ReadLedgerBook(reader);
         await reader.DisposeAsync().ConfigureAwait(false);
+        if (identityChange is { } change)
+        {
+            await AppendLedgerBookIdentityRevisionAsync(connection, transaction, saved, retainedBook, change,
+                retainedJournalCount, ct).ConfigureAwait(false);
+        }
+
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return saved;
     }
