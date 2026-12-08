@@ -32,6 +32,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
 - **Seeded synthetic financial test scenarios:** [Generator, independent oracle and reproduction](synthetic-financial-scenarios.md)
+- **Open-source financial technology acquisition:** [2026-12-07 assessment, candidate register and QLNet verification batch](open-source-financial-technology-assessment-2026-12-07.md) *(dated; third-party provenance in [Third-Party Component Records](../reference/third-party-components.md))*
 - **Docs regeneration automation constraints:** [Docs Regeneration Automation — Design Constraints](docs-regeneration-automation-design.md)
 - **Browser/docs regeneration and generated merge conflicts:** [Prepare an isolated repair and reviewed-hash merge](generated-merge-recovery.md)
 - **Free development tools:** [Free Development Tools](free-development-tools.md)
