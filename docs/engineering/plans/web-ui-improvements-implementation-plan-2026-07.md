@@ -1,6 +1,7 @@
 # Browser Workstation UI Improvements — Implementation Plan (2026-07)
 
-> **Status:** Proposed · **Created:** 2026-07-02 · **Owner lane:** Workstation Shell and UX
+> **Status:** Superseded (2026-12-08) by the [Browser Workstation UX Review and Improvement Plan (2026-11)](web-workstation-ux-review-plan-2026-11.md)
+> and its [plan set](README.md#plan-sets). Kept for its brainstorm-to-phase mapping; do not start work from it. · **Created:** 2026-07-02 · **Owner lane:** Workstation Shell and UX
 > **Source:** [Browser Workstation UI Improvements Brainstorm (2026-07)](../../product/brainstorms/web-ui-improvements-brainstorm-2026-07.md)
 > **Depth:** phased implementation plan (all nine brainstorm ideas), code-ready anchors, no code in this change
 

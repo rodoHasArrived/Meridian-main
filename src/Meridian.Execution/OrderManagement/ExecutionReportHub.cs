@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.Channels;
 using Meridian.Core.Pipeline;
+using Meridian.Execution.Logging;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Microsoft.Extensions.Logging;
@@ -256,8 +257,8 @@ internal sealed class ExecutionReportHub
 
         _logger.LogError(
             "Execution report for order {OrderId} could not reach an authoritative subscriber; durable recovery evidence was retained: {Reason}",
-            orderId,
-            reason);
+            LogSanitizer.Sanitize(orderId),
+            LogSanitizer.Sanitize(reason));
     }
 
     internal sealed class Subscriber(

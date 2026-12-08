@@ -14,11 +14,11 @@ This is a source inventory of public DTOs and related contract objects. Database
 | `catalog` | 14 |
 | `class` | 452 |
 | `configuration` | 21 |
-| `dto` | 2138 |
+| `dto` | 2137 |
 | `enum` | 591 |
 | `event` | 7 |
 | `payload` | 64 |
-| `record` | 627 |
+| `record` | 628 |
 | `record_struct` | 10 |
 | `request` | 279 |
 | `response` | 99 |
@@ -28,7 +28,7 @@ This is a source inventory of public DTOs and related contract objects. Database
 
 ## Database-adjacent diagrams
 
-- [`ledger-contracts`](contracts/ledger-contracts.md): 635 objects; mapped schemas: `ledger`.
+- [`ledger-contracts`](contracts/ledger-contracts.md): 633 objects; mapped schemas: `ledger`.
 - [`security-master-contracts`](contracts/security-master-contracts.md): 655 objects; mapped schemas: `security_master`.
 - [`direct-lending-contracts`](contracts/direct-lending-contracts.md): 140 objects; mapped schemas: `security_master`.
 - [`asset-operations-contracts`](contracts/asset-operations-contracts.md): 154 objects; mapped schemas: `asset_operations`.
