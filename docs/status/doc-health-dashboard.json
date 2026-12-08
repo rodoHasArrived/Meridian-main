@@ -1,11 +1,11 @@
 {
-  "total_files": 1096,
+  "total_files": 1094,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 296,
+  "todo_count": 293,
   "health_score": 82,
-  "signal_digest": "sha256:80d63a337aa0385e9e7dd9c872104763f5275be30c0ffe5b31f1451adaa18a5f",
+  "signal_digest": "sha256:a456583c5c075964756ebaef66558db0922e1320772524e24a5be8a03f120c00",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2694,7 +2694,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 6,
+      "todo_count": 3,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
