@@ -15,7 +15,7 @@ This is a source inventory of public DTOs and related contract objects. Database
 | `class` | 454 |
 | `configuration` | 21 |
 | `dto` | 2150 |
-| `enum` | 595 |
+| `enum` | 596 |
 | `event` | 7 |
 | `payload` | 64 |
 | `record` | 629 |
