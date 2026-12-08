@@ -39,14 +39,34 @@ class ValidateTests(unittest.TestCase):
             instrument={"symbol": "ESZ6", "currency": "USD", "kind": "future", "multiplier": "50"},
             barSpec="1-HOUR",
             startingCash=[{"currency": "EUR", "amount": "1"}],
-            orders=[{"barIndex": 0, "side": "buy", "quantity": "1.5", "type": "limit"}],
+            orders=[{"barIndex": 0, "side": "buy", "quantity": "1.5", "type": "stop"}],
             fees={"kind": "maker_taker"},
             fill={"slippageProbability": "0.5"},
         ))
         joined = " | ".join(unsupported)
-        for fragment in ("kind 'future'", "multiplier", "bar spec", "currency differs", "type 'limit'",
+        for fragment in ("kind 'future'", "multiplier", "bar spec", "currency differs", "type 'stop'",
                          "positive whole number", "fee model", "slippage"):
             self.assertIn(fragment, joined)
+
+    def test_gtc_limit_on_the_price_grid_is_supported(self):
+        orders = [{"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "100.60",
+                   "timeInForce": "gtc"}]
+        self.assertEqual(worker._validate(request(orders=orders)), [])
+
+    def test_limit_orders_the_worker_cannot_honour_are_listed(self):
+        orders = [
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "100.605"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "100", "timeInForce": "day"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "0"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "market", "limitPrice": "100"},
+        ]
+        joined = " | ".join(worker._validate(request(orders=orders)))
+        for fragment in ("price grid", "time in force 'day'", "not positive", "market order cannot carry a limit price"):
+            self.assertIn(fragment, joined)
+
+    def test_limit_without_a_price_raises(self):
+        with self.assertRaises(ValueError):
+            worker._validate(request(orders=[{"barIndex": 0, "side": "buy", "quantity": "1", "type": "limit"}]))
 
     def test_non_decimal_values_raise(self):
         with self.assertRaises(ValueError):

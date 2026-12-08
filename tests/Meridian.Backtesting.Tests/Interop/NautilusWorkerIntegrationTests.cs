@@ -85,4 +85,35 @@ public sealed class NautilusWorkerIntegrationTests
             .ReproducedBy(EngineRunManifest.Create("b", scenario, second, ExternalComponentCatalog.NautilusTrader, "test", recordedAt))
             .Should().BeTrue();
     }
+
+    [Fact]
+    public async Task RealEngine_LimitLadder_MatchesTheObservedConvention_AndIsReproducible()
+    {
+        var scenario = SyntheticEngineScenarios.LimitLadder();
+        if (Python is null)
+        {
+            Console.WriteLine($"[nautilus-integration] {NautilusWorkerOptions.PythonEnvironmentVariable} not set; real-engine limit path NOT exercised.");
+            return;
+        }
+
+        var first = await Client().RunAsync(scenario);
+        first.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", first.Errors.Concat(first.Unsupported)));
+        Console.WriteLine($"[nautilus-integration] real engine {first.Engine} exercised on the limit ladder.");
+        first.EffectiveAssumptions[EngineAssumptionKeys.LimitFillConvention]
+            .Should().Be(LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit);
+
+        var reference = ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.SubmissionBarClose,
+            LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit);
+        var reconciliation = CrossEngineReconciler.Reconcile(reference, first);
+        reconciliation.Agrees.Should().BeTrue(string.Join("; ", reconciliation.Discrepancies));
+        // 100,000 − (300 × 100.50 + 3) − (100.50 × 100 + 1) − (99.80 × 100 + 1) + (101.50 × 100 − 1) + (102.00 × 100 − 1)
+        first.EndingCash["USD"].Should().Be(70_163m);
+        first.Positions["SYNTH"].Should().Be(300m);
+
+        var second = await Client().RunAsync(scenario);
+        var at = DateTimeOffset.UnixEpoch;
+        EngineRunManifest.Create("a", scenario, first, ExternalComponentCatalog.NautilusTrader, "test", at)
+            .ReproducedBy(EngineRunManifest.Create("b", scenario, second, ExternalComponentCatalog.NautilusTrader, "test", at))
+            .Should().BeTrue();
+    }
 }

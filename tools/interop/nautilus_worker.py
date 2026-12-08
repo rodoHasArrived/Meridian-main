@@ -11,7 +11,8 @@ environment (``pip install nautilus_trader``). See docs/integrations/external-en
 The worker is deliberately narrow. It supports:
 - one cash-account equity instrument in one currency, whole-share quantities,
 - daily or minute LAST bars that Meridian supplies (synthetic or reconciled),
-- market orders scheduled by bar index (submitted when that bar closes),
+- market orders and good-til-cancelled limit orders scheduled by bar index (submitted when that
+  bar closes), with limit prices on the instrument's price grid,
 - a per-unit commission or no commission, and zero-slippage fills.
 
 Everything else is rejected with an explicit ``unsupported`` entry; nothing is substituted.
@@ -28,8 +29,12 @@ from decimal import Decimal, InvalidOperation
 
 REQUEST_SCHEMA = "meridian.engine-run-request/v1"
 RESULT_SCHEMA = "meridian.engine-run-result/v1"
-ADAPTER_VERSION = "1.0.0"
+ADAPTER_VERSION = "1.1.0"
 SUPPORTED_BAR_SPECS = {"1-DAY": "1-DAY", "1-MINUTE": "1-MINUTE"}
+# The limit execution the adapter configures and reports. Meridian maps it to a named convention
+# only when every one of these settings is exactly as declared here.
+LIMIT_FILL_MODEL = "l1-bar-marketable-at-submission-close-else-touch-at-limit"
+PROB_FILL_ON_LIMIT = "1"
 
 
 def _emit(document: dict) -> None:
@@ -79,9 +84,21 @@ def _validate(request: dict) -> list[str]:
         unsupported.append("starting cash in more than one currency")
     elif cash[0].get("currency") != instrument.get("currency"):
         unsupported.append("starting cash currency differs from the instrument quote currency")
+    price_precision = int(instrument.get("pricePrecision", 2))
     for index, order in enumerate(request.get("orders") or []):
-        if order.get("type", "market") != "market":
-            unsupported.append(f"order {index}: type '{order.get('type')}' (only 'market')")
+        order_type = order.get("type", "market")
+        if order_type not in ("market", "limit"):
+            unsupported.append(f"order {index}: type '{order_type}' (only 'market' or 'limit')")
+        elif order_type == "limit":
+            limit = _decimal(order.get("limitPrice"), f"orders[{index}].limitPrice")
+            if limit <= 0:
+                unsupported.append(f"order {index}: limit price {limit} is not positive")
+            elif limit.normalize().as_tuple().exponent < -price_precision:
+                unsupported.append(f"order {index}: limit price {limit} is not on the {price_precision}-decimal price grid")
+            if order.get("timeInForce", "gtc") != "gtc":
+                unsupported.append(f"order {index}: time in force '{order.get('timeInForce')}' (only 'gtc')")
+        elif "limitPrice" in order:
+            unsupported.append(f"order {index}: a market order cannot carry a limit price")
         quantity = _decimal(order.get("quantity"), f"orders[{index}].quantity")
         if quantity <= 0 or quantity != quantity.to_integral_value():
             unsupported.append(f"order {index}: quantity {quantity} is not a positive whole number")
@@ -103,7 +120,7 @@ def _run(request: dict, engine_version: str) -> dict:
     from nautilus_trader.config import LoggingConfig, StrategyConfig
     from nautilus_trader.model.currencies import Currency
     from nautilus_trader.model.data import Bar, BarType
-    from nautilus_trader.model.enums import AccountType, OmsType, OrderSide
+    from nautilus_trader.model.enums import AccountType, LiquiditySide, OmsType, OrderSide, TimeInForce
     from nautilus_trader.model.identifiers import InstrumentId, Symbol, TraderId, Venue
     from nautilus_trader.model.instruments import Equity
     from nautilus_trader.model.objects import Money, Price, Quantity
@@ -150,7 +167,7 @@ def _run(request: dict, engine_version: str) -> dict:
         instrument_id: InstrumentId
         bar_type: BarType
 
-    submitted: dict[str, int] = {}
+    submitted: dict[str, tuple[int, str, str | None]] = {}
 
     class ScheduledOrders(Strategy):
         def __init__(self, config: ScheduledOrdersConfig) -> None:
@@ -163,12 +180,24 @@ def _run(request: dict, engine_version: str) -> dict:
         def on_bar(self, bar: Bar) -> None:
             self._bar_index += 1
             for planned in schedule.get(self._bar_index, []):
-                order = self.order_factory.market(
-                    instrument_id=self.config.instrument_id,
-                    order_side=OrderSide.BUY if planned["side"] == "buy" else OrderSide.SELL,
-                    quantity=Quantity.from_str(str(planned["quantity"])),
-                )
-                submitted[order.client_order_id.value] = self._bar_index
+                side = OrderSide.BUY if planned["side"] == "buy" else OrderSide.SELL
+                quantity = Quantity.from_str(str(planned["quantity"]))
+                order_type = planned.get("type", "market")
+                if order_type == "limit":
+                    order = self.order_factory.limit(
+                        instrument_id=self.config.instrument_id,
+                        order_side=side,
+                        quantity=quantity,
+                        price=Price(_decimal(planned["limitPrice"], "limitPrice"), price_precision),
+                        time_in_force=TimeInForce.GTC,
+                    )
+                else:
+                    order = self.order_factory.market(
+                        instrument_id=self.config.instrument_id,
+                        order_side=side,
+                        quantity=quantity,
+                    )
+                submitted[order.client_order_id.value] = (self._bar_index, order_type, planned.get("limitPrice"))
                 self.submit_order(order)
 
     fees = request.get("fees") or {"kind": "none"}
@@ -200,9 +229,12 @@ def _run(request: dict, engine_version: str) -> dict:
             account_type=AccountType.CASH,
             base_currency=currency,
             starting_balances=[Money(_decimal(cash["amount"], "startingCash.amount"), currency)],
-            fill_model=FillModel(prob_fill_on_limit=1.0, prob_slippage=0.0, random_seed=seed),
+            fill_model=FillModel(prob_fill_on_limit=float(PROB_FILL_ON_LIMIT), prob_slippage=0.0, random_seed=seed),
             fee_model=fee_model,
             bar_execution=True,
+            # Stated explicitly so a change in an upstream default cannot alter fills silently.
+            bar_adaptive_high_low_ordering=False,
+            liquidity_consumption=False,
         )
         engine.add_instrument(instrument)
         engine.add_data(bars)
@@ -214,11 +246,16 @@ def _run(request: dict, engine_version: str) -> dict:
             for event in order.events:
                 if type(event).__name__ != "OrderFilled":
                     continue
+                bar_index, order_type, limit_price = submitted.get(event.client_order_id.value, (None, None, None))
                 fills.append(
                     {
                         "clientOrderId": event.client_order_id.value,
                         "tradeId": event.trade_id.value,
-                        "barIndex": submitted.get(event.client_order_id.value),
+                        "barIndex": bar_index,
+                        "orderType": order_type,
+                        "limitPrice": None if limit_price is None else str(_decimal(limit_price, "limitPrice")),
+                        "liquiditySide": "maker" if event.liquidity_side == LiquiditySide.MAKER else
+                        "taker" if event.liquidity_side == LiquiditySide.TAKER else "none",
                         "eventTimeUtcNanos": str(event.ts_event),
                         "side": "buy" if event.order_side == OrderSide.BUY else "sell",
                         "quantity": str(event.last_qty.as_decimal()),
@@ -259,6 +296,11 @@ def _run(request: dict, engine_version: str) -> dict:
                 "feeModel": fees.get("kind"),
                 "requestedFeePerUnit": str(requested_per_unit),
                 "effectiveFeePerUnit": str(effective_per_unit),
+                "limitFillModel": LIMIT_FILL_MODEL,
+                "probFillOnLimit": PROB_FILL_ON_LIMIT,
+                "liquidityConsumption": False,
+                "barAdaptiveHighLowOrdering": False,
+                "limitTimeInForce": "gtc",
             },
         )
     finally:

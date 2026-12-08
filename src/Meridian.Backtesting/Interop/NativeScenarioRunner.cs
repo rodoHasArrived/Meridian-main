@@ -13,15 +13,28 @@ namespace Meridian.Backtesting.Interop;
 /// Runs an <see cref="EngineScenario"/> on Meridian's own <see cref="BacktestEngine"/>, through the
 /// same storage replay path a normal backtest uses: the scenario's bars are written as raw-price
 /// JSONL to a private temporary data root, replayed with zero slippage, a per-share commission
-/// with no minimum, no financing, and the default next-bar fill timing. The temporary root is
-/// deleted afterwards; nothing touches the operator's data root, ledger or Security Master.
+/// with no minimum, no financing, and the default next-bar fill timing. Limit orders are placed as
+/// good-til-cancelled with the requested <see cref="FillConservatism"/>, and the run declares the
+/// matching <see cref="LimitFillConventions"/> value. The temporary root is deleted afterwards;
+/// nothing touches the operator's data root, ledger or Security Master.
 /// </summary>
 public static class NativeScenarioRunner
 {
-    public const string AdapterVersion = "1.0.0";
+    public const string AdapterVersion = "1.1.0";
     private const string Source = "engine-scenario";
 
-    public static async Task<EngineRunResult> RunAsync(EngineScenario scenario, CancellationToken ct = default)
+    /// <summary>The limit convention the native bar fill model implements for a conservatism setting.</summary>
+    public static string LimitConventionFor(FillConservatism conservatism) => conservatism switch
+    {
+        FillConservatism.Conservative => LimitFillConventions.OpenAtOrThroughElseTradeThrough,
+        FillConservatism.Optimistic => LimitFillConventions.TouchAtLimit,
+        _ => throw new ArgumentOutOfRangeException(nameof(conservatism), conservatism, "Unknown fill conservatism.")
+    };
+
+    public static Task<EngineRunResult> RunAsync(EngineScenario scenario, CancellationToken ct = default)
+        => RunAsync(scenario, FillConservatism.Conservative, ct);
+
+    public static async Task<EngineRunResult> RunAsync(EngineScenario scenario, FillConservatism conservatism, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         var identity = new EngineIdentity(ExternalComponentCatalog.MeridianNative.Id,
@@ -31,8 +44,8 @@ public static class NativeScenarioRunner
             unsupported.Add($"Instrument kind {scenario.Instrument.Kind}: this adapter replays cash equities only.");
         if (scenario.Instrument.ContractMultiplier != 1m)
             unsupported.Add("Contract multipliers other than 1 need Security Master lot conventions; not passed by this adapter.");
-        if (scenario.Orders.Any(o => o.Type != ScenarioOrderType.Market || o.Quantity != decimal.Truncate(o.Quantity)))
-            unsupported.Add("This adapter submits whole-share market orders only.");
+        if (scenario.Orders.Any(o => o.Type is not (ScenarioOrderType.Market or ScenarioOrderType.Limit) || o.Quantity != decimal.Truncate(o.Quantity)))
+            unsupported.Add("This adapter submits whole-share market and limit orders only.");
         if (!string.Equals(scenario.Instrument.Currency, "USD", StringComparison.OrdinalIgnoreCase))
             unsupported.Add("The native engine's legacy single account is USD-denominated.");
         if (unsupported.Count > 0)
@@ -58,7 +71,8 @@ public static class NativeScenarioRunner
                 CommissionRate: scenario.PerUnitCommission,
                 CommissionMinimum: 0m,
                 AdjustForCorporateActions: false,
-                FillTiming: FillTiming.NextBar)
+                FillTiming: FillTiming.NextBar,
+                FillConservatism: conservatism)
             {
                 ApplyStoredCorporateActions = false
             };
@@ -70,16 +84,16 @@ public static class NativeScenarioRunner
             var fills = new List<NormalizedFill>();
             foreach (var fill in result.Fills)
             {
-                if (!strategy.SubmittedBarByOrder.TryGetValue(fill.OrderId, out var submittedBar))
+                if (!strategy.SubmittedByOrder.TryGetValue(fill.OrderId, out var submitted))
                     return EngineRunResult.NotRun(identity, EngineRunStatus.Failed, [$"Fill {fill.FillId} belongs to no scheduled order."]);
                 // Report the fill at the scenario's close time for the bar it filled on, so event time
                 // is comparable with other engines instead of the storage layer's session-date stamp.
                 var session = DateOnly.FromDateTime(fill.FilledAt.UtcDateTime);
                 DateTimeOffset? eventTime = barBySession.TryGetValue(session, out var filledBar) ? filledBar.CloseTimeUtc : fill.FilledAt;
-                fills.Add(new NormalizedFill(submittedBar,
+                fills.Add(new NormalizedFill(submitted.BarIndex,
                     fill.FilledQuantity > 0 ? ScenarioOrderSide.Buy : ScenarioOrderSide.Sell,
                     Math.Abs(fill.FilledQuantity), fill.FillPrice, fill.Commission,
-                    scenario.Instrument.Currency.ToUpperInvariant(), eventTime, fill.FillId.ToString("N")));
+                    scenario.Instrument.Currency.ToUpperInvariant(), eventTime, fill.FillId.ToString("N"), submitted.Order.Type, submitted.Order.LimitPrice));
             }
 
             var last = result.Snapshots.Count > 0 ? result.Snapshots[^1] : null;
@@ -96,6 +110,35 @@ public static class NativeScenarioRunner
             var warnings = new List<string>();
             foreach (var order in scenario.Orders.Where(o => o.BarIndex == scenario.Bars.Count - 1))
                 warnings.Add($"Order at bar {order.BarIndex} is on the last bar; next-bar timing leaves it unfilled.");
+            foreach (var (orderId, submitted) in strategy.SubmittedByOrder)
+            {
+                if (submitted.Order.Type != ScenarioOrderType.Limit || submitted.BarIndex == scenario.Bars.Count - 1)
+                    continue;
+                var filled = result.Fills.Where(f => f.OrderId == orderId).Sum(f => Math.Abs(f.FilledQuantity));
+                if (filled < submitted.Order.Quantity)
+                {
+                    warnings.Add($"Limit {submitted.Order.Side.ToString().ToLowerInvariant()} at bar {submitted.BarIndex} "
+                        + $"({CanonicalDecimal.Format(submitted.Order.LimitPrice!.Value)}) filled {CanonicalDecimal.Format(filled)} of "
+                        + $"{CanonicalDecimal.Format(submitted.Order.Quantity)} before the scenario ended.");
+                }
+            }
+
+            var assumptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [EngineAssumptionKeys.FillConvention] = BarFillConventions.NextBarOpenCloseMidpoint,
+                [EngineAssumptionKeys.FeePerUnit] = CanonicalDecimal.Format(scenario.PerUnitCommission),
+                [EngineAssumptionKeys.SlippageBps] = "0",
+                [EngineAssumptionKeys.AccountType] = "cash",
+                [EngineAssumptionKeys.Currency] = scenario.Instrument.Currency.ToUpperInvariant(),
+                ["meridian.executionModel"] = nameof(ExecutionModel.BarMidpoint),
+                ["meridian.fillTiming"] = nameof(FillTiming.NextBar)
+            };
+            if (scenario.HasLimitOrders)
+            {
+                assumptions[EngineAssumptionKeys.LimitFillConvention] = LimitConventionFor(conservatism);
+                assumptions["meridian.fillConservatism"] = conservatism.ToString();
+                assumptions["meridian.limitTimeInForce"] = nameof(TimeInForce.GoodTilCancelled);
+            }
 
             return new EngineRunResult(
                 identity,
@@ -106,16 +149,7 @@ public static class NativeScenarioRunner
                     [scenario.Instrument.Currency.ToUpperInvariant()] = last?.Cash ?? scenario.StartingCash
                 },
                 positions,
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    [EngineAssumptionKeys.FillConvention] = BarFillConventions.NextBarOpenCloseMidpoint,
-                    [EngineAssumptionKeys.FeePerUnit] = CanonicalDecimal.Format(scenario.PerUnitCommission),
-                    [EngineAssumptionKeys.SlippageBps] = "0",
-                    [EngineAssumptionKeys.AccountType] = "cash",
-                    [EngineAssumptionKeys.Currency] = scenario.Instrument.Currency.ToUpperInvariant(),
-                    ["meridian.executionModel"] = nameof(ExecutionModel.BarMidpoint),
-                    ["meridian.fillTiming"] = nameof(FillTiming.NextBar)
-                },
+                assumptions,
                 warnings,
                 [],
                 []);
@@ -156,7 +190,7 @@ public static class NativeScenarioRunner
     {
         private int _barIndex = -1;
 
-        public Dictionary<Guid, int> SubmittedBarByOrder { get; } = [];
+        public Dictionary<Guid, (int BarIndex, ScheduledOrder Order)> SubmittedByOrder { get; } = [];
 
         public override string Name => "engine-scenario:" + scenario.ScenarioId;
 
@@ -168,8 +202,12 @@ public static class NativeScenarioRunner
             foreach (var order in scenario.Orders.Where(o => o.BarIndex == _barIndex))
             {
                 var quantity = (long)order.Quantity;
-                var id = ctx.PlaceMarketOrder(scenario.Instrument.Symbol, order.Side == ScenarioOrderSide.Buy ? quantity : -quantity);
-                SubmittedBarByOrder[id] = _barIndex;
+                var signed = order.Side == ScenarioOrderSide.Buy ? quantity : -quantity;
+                var id = order.Type == ScenarioOrderType.Limit
+                    ? ctx.PlaceOrder(new OrderRequest(scenario.Instrument.Symbol, signed, OrderType.Limit,
+                        LimitPrice: order.LimitPrice, TimeInForce: TimeInForce.GoodTilCancelled))
+                    : ctx.PlaceMarketOrder(scenario.Instrument.Symbol, signed);
+                SubmittedByOrder[id] = (_barIndex, order);
             }
         }
     }

@@ -47,7 +47,7 @@ public sealed record EngineAvailability(
 /// </summary>
 public sealed class NautilusWorkerClient
 {
-    public const string AdapterVersion = "1.0.0";
+    public const string AdapterVersion = "1.1.0";
     private const string RequestSchema = "meridian.engine-run-request/v1";
     private const string ResultSchema = "meridian.engine-run-result/v1";
 
@@ -77,8 +77,8 @@ public sealed class NautilusWorkerClient
             unsupported.Add("Contract multipliers other than 1 are not passed to the worker.");
         foreach (var order in scenario.Orders)
         {
-            if (order.Type != ScenarioOrderType.Market)
-                unsupported.Add($"Order at bar {order.BarIndex}: {order.Type} orders are not supported by the worker; market only.");
+            if (order.Type is not (ScenarioOrderType.Market or ScenarioOrderType.Limit))
+                unsupported.Add($"Order at bar {order.BarIndex}: {order.Type} orders are not supported by the worker; market and limit only.");
             if (order.Quantity != decimal.Truncate(order.Quantity))
                 unsupported.Add($"Order at bar {order.BarIndex}: fractional quantity {CanonicalDecimal.Format(order.Quantity)}; whole shares only.");
         }
@@ -187,13 +187,20 @@ public sealed class NautilusWorkerClient
         var orders = new JsonArray();
         foreach (var order in scenario.Orders)
         {
-            orders.Add(new JsonObject
+            var node = new JsonObject
             {
                 ["barIndex"] = order.BarIndex,
                 ["side"] = order.Side == ScenarioOrderSide.Buy ? "buy" : "sell",
                 ["quantity"] = CanonicalDecimal.Format(order.Quantity),
-                ["type"] = "market"
-            });
+                ["type"] = order.Type == ScenarioOrderType.Limit ? "limit" : "market"
+            };
+            if (order.Type == ScenarioOrderType.Limit)
+            {
+                node["limitPrice"] = CanonicalDecimal.Format(order.LimitPrice!.Value);
+                node["timeInForce"] = "gtc";
+            }
+
+            orders.Add(node);
         }
 
         var request = new JsonObject
@@ -274,7 +281,7 @@ public sealed class NautilusWorkerClient
         var problems = new List<string>();
         var fills = new List<NormalizedFill>();
         var seenFillIds = new HashSet<string>(StringComparer.Ordinal);
-        var orderBars = scenario.Orders.Select(o => (o.BarIndex, o.Side)).ToHashSet();
+        var orderKeys = scenario.Orders.Select(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice)).ToHashSet();
         foreach (var node in document["fills"]?.AsArray() ?? [])
         {
             var fillId = node?["tradeId"]?.GetValue<string>();
@@ -285,7 +292,26 @@ public sealed class NautilusWorkerClient
                 "sell" => ScenarioOrderSide.Sell,
                 _ => (ScenarioOrderSide?)null
             };
-            if (fillId is null || barIndex is null || side is null
+            // Adapter 1.0 workers did not report the order type; they could only run market orders.
+            var orderType = (node?["orderType"]?.GetValue<string>() ?? "market") switch
+            {
+                "market" => ScenarioOrderType.Market,
+                "limit" => ScenarioOrderType.Limit,
+                _ => (ScenarioOrderType?)null
+            };
+            decimal? limitPrice = null;
+            if (node?["limitPrice"]?.GetValue<string>() is { } limitText)
+            {
+                if (!CanonicalDecimal.TryParse(limitText, out var parsedLimit))
+                {
+                    problems.Add($"A fill's limit price could not be read: {node.ToJsonString()}");
+                    continue;
+                }
+
+                limitPrice = parsedLimit;
+            }
+
+            if (fillId is null || barIndex is null || side is null || orderType is null
                 || !CanonicalDecimal.TryParse(node!["quantity"]?.GetValue<string>(), out var quantity)
                 || !CanonicalDecimal.TryParse(node["price"]?.GetValue<string>(), out var price)
                 || !CanonicalDecimal.TryParse(node["fee"]?.GetValue<string>(), out var fee)
@@ -302,9 +328,17 @@ public sealed class NautilusWorkerClient
                 continue;
             }
 
-            if (!orderBars.Contains((barIndex.Value, side.Value)))
+            if (!orderKeys.Contains((barIndex.Value, side.Value, orderType.Value, limitPrice)))
             {
-                problems.Add($"Fill {fillId} does not match any scheduled order (bar {barIndex}, {side}).");
+                problems.Add($"Fill {fillId} does not match any scheduled order (bar {barIndex}, {side}, {orderType}"
+                    + (limitPrice is { } l ? $" @ {CanonicalDecimal.Format(l)}" : string.Empty) + ").");
+                continue;
+            }
+
+            // A limit fill worse than its own limit is impossible on a real venue; refuse the run rather than report it.
+            if (limitPrice is { } limit && !LimitFillConventions.IsMarketable(side.Value, limit, price))
+            {
+                problems.Add($"Fill {fillId} at {CanonicalDecimal.Format(price)} is worse than its order's limit price {CanonicalDecimal.Format(limit)}.");
                 continue;
             }
 
@@ -312,14 +346,17 @@ public sealed class NautilusWorkerClient
                 CultureInfo.InvariantCulture, out var nanos)
                 ? DateTimeOffset.UnixEpoch.AddTicks(nanos / 100)
                 : null;
-            fills.Add(new NormalizedFill(barIndex.Value, side.Value, quantity, price, fee, feeCurrency.ToUpperInvariant(), eventTime, fillId));
+            fills.Add(new NormalizedFill(barIndex.Value, side.Value, quantity, price, fee, feeCurrency.ToUpperInvariant(), eventTime, fillId,
+                orderType.Value, limitPrice));
         }
 
-        foreach (var order in scenario.Orders)
+        foreach (var group in scenario.Orders.GroupBy(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice)))
         {
-            var filled = fills.Where(f => f.SubmittedBarIndex == order.BarIndex && f.Side == order.Side).Sum(f => f.Quantity);
-            if (filled > order.Quantity)
-                problems.Add($"Order at bar {order.BarIndex} filled {CanonicalDecimal.Format(filled)}, more than the {CanonicalDecimal.Format(order.Quantity)} ordered.");
+            var ordered = group.Sum(o => o.Quantity);
+            var filled = fills.Where(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice) == group.Key)
+                .Sum(f => f.Quantity);
+            if (filled > ordered)
+                problems.Add($"Order at bar {group.Key.BarIndex} filled {CanonicalDecimal.Format(filled)}, more than the {CanonicalDecimal.Format(ordered)} ordered.");
         }
 
         if (problems.Count > 0)
@@ -360,6 +397,26 @@ public sealed class NautilusWorkerClient
             ["nautilus.barExecution"] = engineAssumptions?["barExecution"]?.ToJsonString() ?? "unknown",
             ["nautilus.randomSeed"] = engineAssumptions?["randomSeed"]?.ToJsonString() ?? "unknown"
         };
+        if (scenario.HasLimitOrders)
+        {
+            // Map the engine's declared limit execution settings to a convention only when they are
+            // exactly the ones the convention was observed under; anything else stays "unknown" and
+            // can never look comparable.
+            var limitModel = engineAssumptions?["limitFillModel"]?.GetValue<string>();
+            var probFillOnLimit = engineAssumptions?["probFillOnLimit"]?.GetValue<string>();
+            var liquidityConsumption = engineAssumptions?["liquidityConsumption"]?.ToJsonString();
+            var adaptiveOrdering = engineAssumptions?["barAdaptiveHighLowOrdering"]?.ToJsonString();
+            assumptions[EngineAssumptionKeys.LimitFillConvention] =
+                limitModel == "l1-bar-marketable-at-submission-close-else-touch-at-limit"
+                && CanonicalDecimal.TryParse(probFillOnLimit, out var probability) && probability == 1m
+                && liquidityConsumption == "false" && adaptiveOrdering == "false"
+                    ? LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit
+                    : "unknown";
+            assumptions["nautilus.probFillOnLimit"] = probFillOnLimit ?? "unknown";
+            assumptions["nautilus.liquidityConsumption"] = liquidityConsumption ?? "unknown";
+            assumptions["nautilus.barAdaptiveHighLowOrdering"] = adaptiveOrdering ?? "unknown";
+            assumptions["nautilus.limitTimeInForce"] = engineAssumptions?["limitTimeInForce"]?.GetValue<string>() ?? "unknown";
+        }
 
         return new EngineRunResult(identity, EngineRunStatus.Completed, fills, cash, positions, assumptions, warnings, [], []);
     }

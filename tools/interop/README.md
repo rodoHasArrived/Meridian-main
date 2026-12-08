@@ -13,8 +13,11 @@ dotnet run --project src/Meridian -- --cross-engine-check --output artifacts/cro
 ```
 
 The worker accepts only what it can run faithfully (one cash equity, one currency, whole-share
-market orders, per-unit or no commission, zero slippage) and rejects everything else with an
-explicit `unsupported` list. It reports the commission rate NautilusTrader actually applied, which
+market orders and good-til-cancelled limit orders on the price grid, per-unit or no commission,
+zero slippage) and rejects everything else with an explicit `unsupported` list. It fixes and
+declares the limit execution settings (`prob_fill_on_limit=1`, no liquidity consumption, no
+adaptive high/low ordering) and reports each fill's order type, limit price and maker/taker side.
+Use `--cross-engine-check --scenario limit-ladder` to compare limit fills across engines. It reports the commission rate NautilusTrader actually applied, which
 can differ from the requested rate because NautilusTrader rounds `Money` to currency precision.
 
 See [docs/integrations/external-engine-interop.md](../../docs/integrations/external-engine-interop.md).

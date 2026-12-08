@@ -63,6 +63,22 @@ public static class ExternalComponentCatalog
         RequiresOperatorInstall: false);
 
     /// <summary>
+    /// LEAN's equity limit-fill rule (<c>EquityFillModel.LimitFill</c>), ported as the
+    /// <see cref="LimitFillConventions.TradeThroughGapAtOpen"/> reference convention.
+    /// </summary>
+    public static ExternalComponentDescriptor LeanEquityLimitFill { get; } = new(
+        Id: "quantconnect.lean.equity-limit-fill",
+        DisplayName: "QuantConnect LEAN equity limit-fill rule",
+        UpstreamRepository: "https://github.com/QuantConnect/Lean",
+        UpstreamPath: LeanEquityLimitFillRule.UpstreamPath,
+        PinnedVersion: null,
+        UpstreamCommit: "0ab297a8e6fe1f5468a13e4d4a4d4c7a47cd01f9",
+        License: "Apache-2.0",
+        Mechanism: ExternalIntegrationMechanism.SelectiveSourcePort,
+        ModifiedByMeridian: true,
+        RequiresOperatorInstall: false);
+
+    /// <summary>
     /// NautilusTrader's backtest engine, run unmodified in an isolated Python worker the operator
     /// installs. Meridian ships only the worker script (<c>tools/interop/nautilus_worker.py</c>).
     /// </summary>
@@ -91,5 +107,5 @@ public static class ExternalComponentCatalog
         ModifiedByMeridian: false,
         RequiresOperatorInstall: false);
 
-    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, NautilusTrader];
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanEquityLimitFill, NautilusTrader];
 }

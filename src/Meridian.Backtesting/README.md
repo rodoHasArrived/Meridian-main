@@ -88,8 +88,11 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `Interop/` - engine-neutral `EngineScenario`, normalized `EngineRunResult`, the independent
   `ReferenceScenarioCalculator`, `CrossEngineReconciler`, `EngineRunManifest`,
   `NativeScenarioRunner` and the isolated `NautilusWorkerClient` (worker in
-  `tools/interop/nautilus_worker.py`). Results are simulation observations and never post to the
-  ledger. See `docs/integrations/external-engine-interop.md`.
+  `tools/interop/nautilus_worker.py`). Market and good-til-cancelled limit orders are supported;
+  each run declares its bar-level `LimitFillConventions` value, one of which is LEAN's
+  `EquityFillModel` limit rule ported in `LeanEquityLimitFillRule.cs` (Apache-2.0, modified).
+  Results are simulation observations and never post to the ledger. See
+  `docs/integrations/external-engine-interop.md`.
 - Runtime and replay implementation files for historical simulation.
 
 ## Important workflows

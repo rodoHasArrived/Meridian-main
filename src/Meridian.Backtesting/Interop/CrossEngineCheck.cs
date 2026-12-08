@@ -38,7 +38,69 @@ public static class SyntheticEngineScenarios
             IsSynthetic: true,
             DataProvenance: "meridian:SyntheticEngineScenarios.RoundTrip");
     }
+
+    /// <summary>
+    /// Six daily bars built so every <see cref="LimitFillConventions"/> value fills the same four
+    /// good-til-cancelled limit orders differently. At bar 0's close: market buy 300, then limit buy
+    /// A @ 100.60 (marketable at the 100.50 close), limit buy B @ 99.80 (touched on bar 1, traded
+    /// through on bar 3), limit sell C @ 101.50 (bar 2 opens exactly at it, bar 4 gaps through it) and
+    /// limit sell D @ 102.00 (bar 4 gaps through it). $0.01 per share, so fee precision plays no part.
+    /// <list type="table">
+    ///   <listheader><term>Convention</term><description>A / B / C / D fills</description></listheader>
+    ///   <item><term>LEAN trade-through</term><description>b1 100.60 / b3 99.80 / b4 102.50 / b4 102.50</description></item>
+    ///   <item><term>Meridian conservative</term><description>b1 100.60 / b3 99.80 / b2 101.50 / b4 102.50</description></item>
+    ///   <item><term>Touch at limit</term><description>b1 100.60 / b1 99.80 / b2 101.50 / b4 102.00</description></item>
+    ///   <item><term>NautilusTrader L1</term><description>b0 100.50 / b1 99.80 / b2 101.50 / b4 102.00</description></item>
+    /// </list>
+    /// </summary>
+    public static EngineScenario LimitLadder()
+    {
+        static ScenarioBar Bar(int day, decimal open, decimal high, decimal low, decimal close)
+        {
+            var session = new DateOnly(2026, 2, 2).AddDays(day);
+            return new ScenarioBar(session, new DateTimeOffset(session.ToDateTime(new TimeOnly(21, 0)), TimeSpan.Zero),
+                open, high, low, close, 100_000);
+        }
+
+        return new EngineScenario(
+            "synthetic.limit-ladder",
+            "1",
+            new ScenarioInstrument("SYNTH", null, "USD"),
+            [
+                Bar(0, 100.00m, 100.80m, 99.90m, 100.50m),
+                Bar(1, 100.70m, 101.20m, 99.80m, 100.90m),
+                Bar(2, 101.50m, 101.50m, 101.00m, 101.20m),
+                Bar(3, 101.00m, 101.40m, 99.50m, 99.90m),
+                Bar(4, 102.50m, 103.00m, 102.20m, 102.80m),
+                Bar(5, 102.60m, 102.90m, 102.10m, 102.40m)
+            ],
+            [
+                new ScheduledOrder(0, ScenarioOrderSide.Buy, 300m),
+                new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.Limit, 100.60m),
+                new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.Limit, 99.80m),
+                new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.Limit, 101.50m),
+                new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.Limit, 102.00m)
+            ],
+            StartingCash: 100_000m,
+            PerUnitCommission: 0.01m,
+            IsSynthetic: true,
+            DataProvenance: "meridian:SyntheticEngineScenarios.LimitLadder");
+    }
+
+    /// <summary>Built-in scenarios by CLI name.</summary>
+    public static IReadOnlyDictionary<string, Func<EngineScenario>> ByName { get; } =
+        new Dictionary<string, Func<EngineScenario>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["round-trip"] = () => RoundTrip(),
+            ["limit-ladder"] = LimitLadder
+        };
 }
+
+/// <summary>
+/// The independent expectation for one scenario under one limit convention, so an operator can see
+/// how much the outcome depends on an assumption bars cannot settle.
+/// </summary>
+public sealed record LimitConventionOutcome(string LimitFillConvention, EngineRunResult Reference);
 
 /// <summary>One engine's run and how it compares with the independent expectation for its convention.</summary>
 public sealed record CrossEngineCheckEntry(
@@ -50,7 +112,14 @@ public sealed record CrossEngineCheckEntry(
 public sealed record CrossEngineCheckReport(
     EngineScenario Scenario,
     IReadOnlyList<CrossEngineCheckEntry> Entries,
-    CrossEngineReconciliation? NativeVersusNautilus);
+    CrossEngineReconciliation? NativeVersusNautilus)
+{
+    /// <summary>
+    /// Reference outcomes under every limit convention, with the native market-order convention;
+    /// empty when the scenario has no limit orders.
+    /// </summary>
+    public IReadOnlyList<LimitConventionOutcome> LimitConventionSensitivity { get; init; } = [];
+}
 
 /// <summary>
 /// Runs a scenario on Meridian's native engine and, when available, NautilusTrader; checks each
@@ -60,10 +129,19 @@ public sealed record CrossEngineCheckReport(
 /// </summary>
 public static class CrossEngineCheck
 {
+    public static Task<CrossEngineCheckReport> RunAsync(
+        EngineScenario scenario,
+        NautilusWorkerClient? nautilus,
+        TimeProvider clock,
+        CancellationToken ct = default)
+        => RunAsync(scenario, nautilus, clock, FillConservatism.Conservative, ct);
+
+    /// <param name="nativeConservatism">Limit/stop semantics for the native engine run.</param>
     public static async Task<CrossEngineCheckReport> RunAsync(
         EngineScenario scenario,
         NautilusWorkerClient? nautilus,
         TimeProvider clock,
+        FillConservatism nativeConservatism,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scenario);
@@ -71,7 +149,7 @@ public static class CrossEngineCheck
         var runtime = $"{RuntimeInformation.FrameworkDescription}; {RuntimeInformation.OSDescription}";
         var entries = new List<CrossEngineCheckEntry>();
 
-        var native = await NativeScenarioRunner.RunAsync(scenario, ct).ConfigureAwait(false);
+        var native = await NativeScenarioRunner.RunAsync(scenario, nativeConservatism, ct).ConfigureAwait(false);
         entries.Add(Entry(scenario, native, ExternalComponentCatalog.MeridianNative, runtime, clock));
 
         EngineRunResult? external = null;
@@ -84,7 +162,13 @@ public static class CrossEngineCheck
         var pair = external is { Status: EngineRunStatus.Completed } && native.Status == EngineRunStatus.Completed
             ? CrossEngineReconciler.Reconcile(native, external)
             : null;
-        return new CrossEngineCheckReport(scenario, entries, pair);
+        var sensitivity = scenario.HasLimitOrders
+            ? LimitFillConventions.All
+                .Select(convention => new LimitConventionOutcome(convention,
+                    ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.NextBarOpenCloseMidpoint, convention)))
+                .ToList()
+            : [];
+        return new CrossEngineCheckReport(scenario, entries, pair) { LimitConventionSensitivity = sensitivity };
     }
 
     private static CrossEngineCheckEntry Entry(EngineScenario scenario, EngineRunResult result,
@@ -94,7 +178,8 @@ public static class CrossEngineCheck
         if (result.Status == EngineRunStatus.Completed
             && result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.FillConvention, out var convention))
         {
-            var reference = ReferenceScenarioCalculator.Calculate(scenario, convention);
+            result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.LimitFillConvention, out var limitConvention);
+            var reference = ReferenceScenarioCalculator.Calculate(scenario, convention, limitConvention);
             if (reference.Status == EngineRunStatus.Completed)
                 check = CrossEngineReconciler.Reconcile(reference, result);
         }
@@ -126,26 +211,44 @@ public static class CrossEngineCheck
             written.Add(path);
         }
 
+        if (report.LimitConventionSensitivity.Count > 0)
+        {
+            var sensitivity = new JsonArray();
+            foreach (var outcome in report.LimitConventionSensitivity)
+            {
+                sensitivity.Add(new JsonObject
+                {
+                    ["limitFillConvention"] = outcome.LimitFillConvention,
+                    ["status"] = outcome.Reference.Status.ToString(),
+                    ["resultContentHash"] = outcome.Reference.ContentHash(),
+                    ["fills"] = Fills(outcome.Reference.Fills),
+                    ["endingCash"] = Cash(outcome.Reference.EndingCash),
+                    ["warnings"] = new JsonArray(outcome.Reference.Warnings.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray())
+                });
+            }
+
+            var path = Path.Combine(directory, "limit-convention-sensitivity.json");
+            var document = new JsonObject
+            {
+                ["schema"] = "meridian.limit-convention-sensitivity/v1",
+                ["provenance"] = EngineRunResult.Provenance,
+                ["scenarioId"] = report.Scenario.ScenarioId,
+                ["scenarioContentHash"] = report.Scenario.ContentHash(),
+                ["marketFillConvention"] = BarFillConventions.NextBarOpenCloseMidpoint,
+                ["outcomes"] = sensitivity
+            };
+            await AtomicFileWriter.WriteAsync(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct)
+                .ConfigureAwait(false);
+            written.Add(path);
+        }
+
         return written;
     }
 
     private static JsonObject ToJson(CrossEngineCheckEntry entry)
     {
         var m = entry.Manifest;
-        var fills = new JsonArray();
-        foreach (var fill in entry.Result.Fills)
-        {
-            fills.Add(new JsonObject
-            {
-                ["submittedBarIndex"] = fill.SubmittedBarIndex,
-                ["side"] = fill.Side.ToString().ToLowerInvariant(),
-                ["quantity"] = CanonicalDecimal.Format(fill.Quantity),
-                ["price"] = CanonicalDecimal.Format(fill.Price),
-                ["fee"] = CanonicalDecimal.Format(fill.Fee),
-                ["feeCurrency"] = fill.FeeCurrency,
-                ["eventTimeUtc"] = fill.EventTimeUtc?.ToString("O")
-            });
-        }
+        var fills = Fills(entry.Result.Fills);
 
         return new JsonObject
         {
@@ -182,8 +285,7 @@ public static class CrossEngineCheck
             ["status"] = m.Status.ToString(),
             ["resultContentHash"] = m.ResultContentHash,
             ["fills"] = fills,
-            ["endingCash"] = new JsonObject(entry.Result.EndingCash.Select(p =>
-                KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(CanonicalDecimal.Format(p.Value))))),
+            ["endingCash"] = Cash(entry.Result.EndingCash),
             ["warnings"] = new JsonArray(m.Warnings.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray()),
             ["unsupported"] = new JsonArray(m.Unsupported.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray()),
             ["errors"] = new JsonArray(m.Errors.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray()),
@@ -192,6 +294,31 @@ public static class CrossEngineCheck
             ["recordedAtUtc"] = m.RecordedAtUtc.ToString("O")
         };
     }
+
+    private static JsonArray Fills(IReadOnlyList<NormalizedFill> source)
+    {
+        var fills = new JsonArray();
+        foreach (var fill in source)
+        {
+            fills.Add(new JsonObject
+            {
+                ["submittedBarIndex"] = fill.SubmittedBarIndex,
+                ["orderType"] = fill.OrderType.ToString().ToLowerInvariant(),
+                ["limitPrice"] = fill.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) : null,
+                ["side"] = fill.Side.ToString().ToLowerInvariant(),
+                ["quantity"] = CanonicalDecimal.Format(fill.Quantity),
+                ["price"] = CanonicalDecimal.Format(fill.Price),
+                ["fee"] = CanonicalDecimal.Format(fill.Fee),
+                ["feeCurrency"] = fill.FeeCurrency,
+                ["eventTimeUtc"] = fill.EventTimeUtc?.ToString("O")
+            });
+        }
+
+        return fills;
+    }
+
+    private static JsonObject Cash(IReadOnlyDictionary<string, decimal> cash)
+        => new(cash.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(CanonicalDecimal.Format(p.Value)))));
 
     private static JsonObject ToJson(CrossEngineReconciliation reconciliation)
     {

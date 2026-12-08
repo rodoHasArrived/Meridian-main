@@ -1,11 +1,11 @@
 {
-  "total_files": 1095,
+  "total_files": 1097,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 82,
-  "signal_digest": "sha256:33444a460554bfa0f0cf8faa7ab2c6f30a3c28152d6b4f2fc5736a2865ef12fe",
+  "signal_digest": "sha256:a329ef07c2ca5c8b11e62473afb1053a900d2725e9dd19cbf38d655bb55ede15",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3491,6 +3491,13 @@
     },
     {
       "path": "docs/HELP.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/integrations/external-engine-interop.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -8230,6 +8237,13 @@
     },
     {
       "path": "tests/setup-script-tests.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "tools/interop/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

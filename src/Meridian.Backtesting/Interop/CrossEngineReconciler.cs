@@ -68,13 +68,26 @@ public static class CrossEngineReconciler
             [EngineDiscrepancyCategory.ExtraFill] = [EngineAssumptionKeys.FillConvention],
             [EngineDiscrepancyCategory.Fee] = [EngineAssumptionKeys.FeePerUnit],
             [EngineDiscrepancyCategory.FeeCurrency] = [EngineAssumptionKeys.Currency],
-            [EngineDiscrepancyCategory.Position] = [EngineAssumptionKeys.FillConvention],
+            [EngineDiscrepancyCategory.Position] = [EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention],
             [EngineDiscrepancyCategory.EndingCash] =
             [
-                EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.FeePerUnit, EngineAssumptionKeys.SlippageBps,
-                EngineAssumptionKeys.Currency
+                EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention, EngineAssumptionKeys.FeePerUnit,
+                EngineAssumptionKeys.SlippageBps, EngineAssumptionKeys.Currency
             ],
             [EngineDiscrepancyCategory.FillQuantity] = []
+        };
+
+    /// <summary>
+    /// For a limit order's fills, timing and price follow the limit convention instead of the
+    /// market-order convention; a limit price takes no slippage.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> LimitOrderExplainedBy =
+        new Dictionary<EngineDiscrepancyCategory, string[]>
+        {
+            [EngineDiscrepancyCategory.FillPrice] = [EngineAssumptionKeys.LimitFillConvention],
+            [EngineDiscrepancyCategory.FillTime] = [EngineAssumptionKeys.LimitFillConvention],
+            [EngineDiscrepancyCategory.MissingFill] = [EngineAssumptionKeys.LimitFillConvention],
+            [EngineDiscrepancyCategory.ExtraFill] = [EngineAssumptionKeys.LimitFillConvention]
         };
 
     /// <param name="left">Run treated as the baseline.</param>
@@ -96,7 +109,9 @@ public static class CrossEngineReconciler
         var discrepancies = new List<EngineDiscrepancy>();
 
         var differingAssumptions = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var key in EngineAssumptionKeys.Comparable)
+        var compared = EngineAssumptionKeys.Comparable.Concat(EngineAssumptionKeys.ComparableWhenDeclared.Where(key =>
+            left.EffectiveAssumptions.ContainsKey(key) || right.EffectiveAssumptions.ContainsKey(key)));
+        foreach (var key in compared)
         {
             left.EffectiveAssumptions.TryGetValue(key, out var leftValue);
             right.EffectiveAssumptions.TryGetValue(key, out var rightValue);
@@ -114,17 +129,23 @@ public static class CrossEngineReconciler
             return new CrossEngineReconciliation(left.Engine, right.Engine, false, differingAssumptions.Count == 0, discrepancies);
         }
 
+        var orderType = ScenarioOrderType.Market;
+
         string? Attribute(EngineDiscrepancyCategory category)
-            => ExplainedBy[category].FirstOrDefault(differingAssumptions.Contains);
+            => (orderType == ScenarioOrderType.Limit && LimitOrderExplainedBy.TryGetValue(category, out var limitKeys) ? limitKeys : ExplainedBy[category])
+                .FirstOrDefault(differingAssumptions.Contains);
 
         void Add(EngineDiscrepancyCategory category, string subject, string? l, string? r, decimal? difference)
             => discrepancies.Add(new EngineDiscrepancy(category, subject, l, r, difference, Attribute(category)));
 
         var leftFills = Group(left.Fills);
         var rightFills = Group(right.Fills);
-        foreach (var key in leftFills.Keys.Union(rightFills.Keys).OrderBy(k => k.BarIndex).ThenBy(k => k.Side))
+        foreach (var key in leftFills.Keys.Union(rightFills.Keys).OrderBy(k => k.BarIndex).ThenBy(k => k.Side).ThenBy(k => k.Type).ThenBy(k => k.LimitPrice))
         {
-            var subject = $"order at bar {key.BarIndex} ({key.Side.ToString().ToLowerInvariant()})";
+            orderType = key.Type;
+            var subject = key.LimitPrice is { } limit
+                ? $"{key.Type.ToString().ToLowerInvariant()} {key.Side.ToString().ToLowerInvariant()} @ {Format(limit)} submitted at bar {key.BarIndex}"
+                : $"order at bar {key.BarIndex} ({key.Side.ToString().ToLowerInvariant()})";
             var hasLeft = leftFills.TryGetValue(key, out var l);
             var hasRight = rightFills.TryGetValue(key, out var r);
             if (!hasRight)
@@ -151,6 +172,7 @@ public static class CrossEngineReconciler
                 Add(EngineDiscrepancyCategory.Fee, subject, Format(l.Fee), Format(r.Fee), r.Fee - l.Fee);
         }
 
+        orderType = ScenarioOrderType.Market;
         foreach (var currency in left.EndingCash.Keys.Union(right.EndingCash.Keys, StringComparer.OrdinalIgnoreCase)
                      .Select(c => c.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal))
         {
@@ -178,9 +200,9 @@ public static class CrossEngineReconciler
 
     private sealed record FillGroup(decimal Quantity, decimal AveragePrice, decimal Fee, string FeeCurrency, DateTimeOffset? LastEventTimeUtc);
 
-    private static Dictionary<(int BarIndex, ScenarioOrderSide Side), FillGroup> Group(IReadOnlyList<NormalizedFill> fills)
+    private static Dictionary<(int BarIndex, ScenarioOrderSide Side, ScenarioOrderType Type, decimal? LimitPrice), FillGroup> Group(IReadOnlyList<NormalizedFill> fills)
         => fills
-            .GroupBy(f => (f.SubmittedBarIndex, f.Side))
+            .GroupBy(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice))
             .ToDictionary(
                 g => g.Key,
                 g =>
