@@ -656,6 +656,18 @@ public static class BackfillEndpoints
             req.From,
             req.To,
             granularity,
-            ResumeFromCheckpoint: req.ResumeFromCheckpoint);
+            ResumeFromCheckpoint: req.ResumeFromCheckpoint)
+        {
+            SourcePolicy = req.SourcePolicy is not { } policy
+                ? null
+                : new Meridian.ProviderSdk.HistoricalSourcePolicy
+                {
+                    PriceBasis = policy.PriceBasis,
+                    Currency = policy.Currency,
+                    Use = policy.Use,
+                    Market = policy.Market,
+                    PinnedSources = policy.PinnedSources
+                }
+        };
     }
 }

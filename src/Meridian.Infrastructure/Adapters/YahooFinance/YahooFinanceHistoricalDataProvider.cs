@@ -85,6 +85,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         }
     }
 
+    /// <summary>Daily bars prefer the adjusted-close set (fully adjusted); rows without it fall back to split-adjusted prices and are refused by consumers that require fully adjusted bars.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
+
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol,
         DateOnly? from,

@@ -101,6 +101,15 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
     HistoricalDataCapabilities Capabilities => HistoricalDataCapabilities.None;
 
     /// <summary>
+    /// The price basis this provider's <see cref="GetDailyBarsAsync(string, DateOnly?, DateOnly?, CancellationToken)"/>
+    /// is expected to return, declared before any request so source resolution can exclude it when
+    /// a consumer requires another basis. <see cref="HistoricalPriceBasis.Unknown"/> (the default)
+    /// declares nothing. It is an expectation, not a guarantee: consumers that gate on it still
+    /// check the <see cref="HistoricalBar.PriceBasis"/> of every returned bar.
+    /// </summary>
+    HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.Unknown;
+
+    /// <summary>
     /// Whether this provider returns split/dividend adjusted prices.
     /// </summary>
     /// <remarks>Delegates to <see cref="Capabilities"/>. Kept for backwards compatibility.</remarks>

@@ -136,6 +136,60 @@ bars and every rejection with its reason.
 - `AllowPrivateNetwork` is an operator permission for local test servers. It is never part of a
   shareable definition.
 
+### Instrument identity (effective-dated)
+
+An instance can map Meridian's canonical symbols to the identifiers its provider uses, with
+inclusive session-date windows, so a ticker change is served correctly across the change date:
+
+```json
+{ "InstanceId": "acme-us", "DefinitionPath": "config/connectors/acme.json",
+  "UnmappedInstruments": "passThrough",
+  "InstrumentMap": [
+    { "CanonicalSymbol": "META", "ProviderSymbol": "FB",   "EffectiveFrom": "2012-05-18", "EffectiveTo": "2022-06-08" },
+    { "CanonicalSymbol": "META", "ProviderSymbol": "META", "EffectiveFrom": "2022-06-09" }
+  ] }
+```
+
+- A request for `META` from 2022-06-01 to 2022-06-30 is sent as two requests, `FB` for
+  2022-06-01..2022-06-08 and `META` for 2022-06-09..2022-06-30. Every admitted bar carries the
+  canonical symbol (`META`). Rows outside a part's sessions are ignored, and a row whose mapped
+  instrument field names another identifier is rejected with `instrument-mismatch`.
+- A canonical symbol that has any window is authoritative. Sessions outside its windows are
+  **unresolved**: they are not requested, and the acquisition records an `unresolved-instrument`
+  rejection for each uncovered range (outcome `partial`). The canonical symbol is never presented
+  there instead, because it could name another instrument on those dates.
+- `UnmappedInstruments`: `passThrough` (default) presents a symbol with no window unchanged, which
+  is the batch 1 behavior. `refuse` answers with `DeclarativeInstrumentUnresolvedException`, sends
+  nothing, and retains a receipt with outcome `unresolved`, so composite failover can try another
+  source.
+- Overlapping windows for one canonical symbol (`ambiguous-instrument-mapping`), one provider
+  identifier claimed by two canonical symbols on the same sessions (`ambiguous-provider-identifier`),
+  reversed windows and unsafe identifiers are rejected when the instance is discovered.
+- `InstrumentSource: "securityMaster"` also loads windows from Security Master on every
+  acquisition: the security is found by its canonical ticker, and its `ProviderSymbol`
+  identifiers whose provider is the instance ID or connector ID become windows
+  (`DeclarativeInstrumentMap.FromSecurityMasterIdentifiers`; validity ends are exclusive, so
+  adjacent identifiers do not overlap). Configured windows still apply; a Security Master window
+  that overlaps a configured one is refused with `ambiguous-instrument-mapping` and a `rejected`
+  receipt, and nothing is requested. The standard host registers the Security Master source; an
+  instance that asks for it in a host without one is not activated (`instrument-source-unavailable`).
+  Loading from Security Master is part of the instance revision; the identifiers actually used
+  are recorded per acquisition in the receipt's provider symbol.
+
+The mapping, the policy and the permitted uses below are part of the instance revision. Instances
+that keep the defaults keep the revision their earlier receipts cite; any change to them is a new
+revision, retained as a revision record with an `instanceSettings` field and attributed as
+`configuration-changed` by observation-revision analysis.
+
+### Permitted uses (entitlement)
+
+`PermittedUses` records what the operator's licence covers: `research`, `backtest`, `display`,
+`redistribution`, `valuation`. When omitted, source resolution assumes internal use only
+(research, backtest, display); `redistribution` and `valuation` must be declared. An empty list
+entitles nothing. Declaring a use grants no technical capability and does not make observations
+authoritative: a `valuation` entitlement permits the data as an input, never as an approved
+accounting valuation or ledger entry.
+
 ## 3. Supply credentials
 
 The default resolver reads `MERIDIAN_CONNECTOR_SECRET__<REFERENCE>`, with the reference upper-cased
@@ -168,6 +222,78 @@ The same information is available over the read-only operator API (workstation t
 | `GET /api/providers/declarative-connectors/{instanceId}/revisions` | ViewConfig or ManageProviders | Retained configuration revisions, each with the definition in force |
 | `GET /api/providers/declarative-connectors/{instanceId}/receipts?symbol=&limit=` | ViewConfig or ManageProviders | The newest acquisition receipts (default 100, max 1000) and observation revisions between them |
 
+| `GET /api/providers/declarative-connectors/resolve?symbol=&from=&to=&priceBasis=&currency=&use=&market=&pin=` | ViewConfig or ManageProviders | Which configured instances may serve a historical-bar requirement, in order, and why every other instance is excluded. Contacts no provider and never returns a secret value |
+
+## 4a. Source resolution
+
+`HistoricalSourceResolver` (in `Meridian.ProviderSdk`) decides which sources may serve a
+`HistoricalSourceRequirement` (symbol, sessions, required price basis, currency, intended use,
+market, optional pinned sources). Mandatory constraints are checked **before** any ranking:
+
+| Finding code | Excludes when |
+| --- | --- |
+| `source-disabled`, `source-inactive`, `source-rejected` | The instance is disabled, could not be activated (for example a missing secret) or its configuration is invalid |
+| `not-pinned` | The request is pinned to other sources (historical reproducibility) |
+| `use-not-entitled` | The intended use is not in the source's permitted uses (or, when undeclared, is not an internal use) |
+| `price-basis-mismatch`, `price-basis-undeclared` | A basis is required and the source declares another one, or none before acquisition |
+| `currency-mismatch`, `currency-undeclared` | A currency is required and the source declares another one, or none |
+| `market-not-covered` | A market is required and the source declares other markets |
+| `instrument-unresolved` | The source's instrument map has no identifier for any requested session |
+
+Non-blocking findings (`entitlement-undeclared`, `instrument-partially-mapped`,
+`instrument-pass-through`) are reported for context. Eligible sources are then ordered by pin
+order, priority and ID. A higher priority never overrides a blocking finding, and an empty eligible
+set is an explicit `unavailable` decision, not a fallback to an incompatible source.
+
+### Backfill under a source policy
+
+Manual and scheduled backfills accept an optional `HistoricalSourcePolicy` (`priceBasis`,
+`currency`, `use`, `market`, `pinnedSources`):
+
+- API: `POST /api/backfill/run` (and the other `BackfillRequestDto` routes) take a
+  `sourcePolicy` object; `BackfillRequest.SourcePolicy` in code.
+- Schedules: `BackfillSchedule.SourcePolicy` is copied into every job it creates
+  (`BackfillJobOptions.SourcePolicy`), and the queued-job worker serves those jobs through the
+  same gate.
+
+With a policy, the run is served by `SourcePolicyHistoricalDataProvider`: a named composite
+contributes its underlying providers, any other named provider is the only candidate (the policy
+confirms or refuses it). Only eligible sources are asked, returned bars are checked again, and a
+symbol no eligible source can serve fails with `HistoricalSourceUnavailableException` naming every
+excluded source and its blocking findings. Composite health ordering, rate-limit rotation and
+cross-validation do not apply to such runs, and coverage is recorded under the feed
+`policy:basis=...;currency=...;use=...`, so it never satisfies a resume without the policy (or the
+reverse). Without a policy, backfill behaves exactly as before. Policies apply to daily bars only.
+
+### Compiled providers: declared basis and operator declarations
+
+`IHistoricalDataProvider.DeclaredDailyPriceBasis` states the basis a compiled provider's daily bars
+are expected to have: Tiingo, Yahoo Finance and Alpha Vantage `FullyAdjusted` (their daily bars
+prefer the adjusted set; rows without it fall back to another basis and are then refused by a
+consumer that requires fully adjusted bars), Polygon, Finnhub and Twelve Data `SplitAdjusted`.
+Others declare nothing (`Unknown`) and are excluded whenever a basis is required. A declaration
+is an expectation, never trusted alone: every returned bar's basis is checked.
+
+Licences differ by organization, so permitted uses and currency for compiled providers are
+operator configuration, not code:
+
+```json
+{ "Backfill": { "SourceDeclarations": [
+  { "ProviderId": "tiingo", "PermittedUses": ["research", "backtest", "display"], "Currency": "USD" }
+] } }
+```
+
+An unreadable use is dropped rather than widening access; omitting `PermittedUses` keeps the
+internal-use default.
+
+`ResolvedHistoricalSourceReader` (in `Meridian.Infrastructure`) serves a requirement from native
+adapters and declarative instances: it asks eligible sources in order, fails over only inside the
+eligible set, takes bars from one source per request (never merging sources), and checks returned
+bars again. Bars for another symbol, another basis than required, or sessions outside the request
+are refused as `refused-observations` and the next eligible source is asked. Native adapters do not
+declare a basis before acquisition, so a request that requires a basis excludes them unless the
+host supplies a declared candidate for them. Cancellation propagates to the source being asked.
+
 ## 5. Provenance and reproducibility
 
 When the host registers an `IDeclarativeConnectorEvidenceStore` (the standard host does, under
@@ -180,8 +306,9 @@ When the host registers an `IDeclarativeConnectorEvidenceStore` (the standard ho
   settings must hash to the instance revision.
 - **A sealed receipt per acquisition**: `receipts/<instanceId>/<yyyy-MM>.jsonl`, appended and
   flushed before the request returns. A receipt names the instance, connector, both revisions,
-  the requested and provider symbols and range, the outcome (`complete`, `partial`, `empty` or
-  `rejected`), row counts, rejection counts per reason code with up to 20 samples, the first and
+  the requested and provider symbols and range (a request that spans an identifier change records
+  every part as `SYMBOL@from..to` joined by `;`), the outcome (`complete`, `partial`, `empty`,
+  `rejected` or `unresolved`), row counts, rejection counts per reason code with up to 20 samples, the first and
   last admitted session, the declared basis and currency, a digest of the admitted bars and a digest
   of the raw response pages. Response bodies themselves are not retained (licensing). Refused
   responses are retained too, so an operator can see why a source supplied nothing.
@@ -249,5 +376,9 @@ do not change ledger or valuation authority.
   or compacted yet.
 - Instances are configured in `appsettings`, not through the provider-connection UI; the operator
   API is read-only and there is no browser or WPF screen over it yet.
+- The resolve preview API covers configured declarative instances only; compiled providers are
+  evaluated when a backfill runs under a policy.
+- Backfills without a source policy still use composite priority failover; there is no default
+  policy per host yet.
 
 See `docs/architecture/universal-provider-connectivity-assessment.md` for the roadmap.

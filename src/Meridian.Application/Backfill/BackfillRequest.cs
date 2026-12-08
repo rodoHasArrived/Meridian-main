@@ -44,6 +44,14 @@ public sealed record BackfillRequest(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? GapRepairReference { get; init; }
 
+    /// <summary>
+    /// Optional source requirement (price basis, currency, intended use, market, pinned sources).
+    /// When set, daily bars come only from sources that satisfy it, in resolved order; a request
+    /// that no eligible source can serve fails explicitly instead of using an incompatible source.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.ProviderSdk.HistoricalSourcePolicy? SourcePolicy { get; init; }
+
     public static BackfillRequest FromConfig(AppConfig cfg)
     {
         var defaults = cfg.Backfill;

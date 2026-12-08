@@ -86,7 +86,27 @@ public record BackfillRequestDto(string? Provider, string[] Symbols, DateOnly? F
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ResumeFromCheckpoint { get; init; }
+
+    /// <summary>
+    /// Optional daily-bar source requirement. When set, only sources that satisfy it serve the
+    /// backfill, and a symbol no eligible source can serve fails instead of using another source.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BackfillSourcePolicyDto? SourcePolicy { get; init; }
 }
+
+/// <summary>Source requirement for a backfill: values are names, validated by the server.</summary>
+/// <param name="PriceBasis"><c>raw</c>, <c>splitAdjusted</c>, <c>dividendAdjusted</c> or <c>fullyAdjusted</c>; null accepts any declared basis.</param>
+/// <param name="Currency">Required ISO 4217 currency.</param>
+/// <param name="Use"><c>research</c> (default), <c>backtest</c>, <c>display</c>, <c>redistribution</c> or <c>valuation</c>.</param>
+/// <param name="Market">Required market coverage.</param>
+/// <param name="PinnedSources">Only these sources, in this order.</param>
+public sealed record BackfillSourcePolicyDto(
+    string? PriceBasis = null,
+    string? Currency = null,
+    string? Use = null,
+    string? Market = null,
+    string[]? PinnedSources = null);
 
 /// <summary>Request to generate a dry-run backfill plan.</summary>
 public record DryRunPlanRequest(string[] Symbols);
