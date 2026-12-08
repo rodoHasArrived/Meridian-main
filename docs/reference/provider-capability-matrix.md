@@ -5,7 +5,7 @@
 **Reviewed:** 2026-11-11
 
 Use this reference to identify the shared provider contracts implemented in Meridian and the
-boundaries of their runtime exposure. The matrix covers all 22 direct folders under
+boundaries of their runtime exposure. The matrix covers the 24 direct folders under
 [`src/Meridian.Infrastructure/Adapters/`](../../src/Meridian.Infrastructure/Adapters/).
 The source and test definitions were inspected at `fcd72ec33307770b3f432e48daaf22bff25c2f8f`;
 this review does not establish a successful live-provider session or operator acceptance.
@@ -55,6 +55,7 @@ currently enabled.
 | `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Feed, asset class, credentials, and paper/live environment are separately selected; all 16 Market Data corporate-action families are mapped to review-only observations with bounded coverage and retained raw evidence. |
 | `AlphaVantage` (`alphavantage`) | — | Yes | Yes | — | Yes | — | Credential/enable-gated history and keyword search; adjusted-daily dividend/split projection is review-only. |
 | `Core` | — | — | — | — | — | — | Shared factories, contracts, pacing, and orchestration; not an independent provider family. |
+| `Ecb` (`ecb`) | — | — | — | — | — | — | Euro reference FX publisher for dated fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `Edgar` (`edgar`) | — | — | Yes | — | — | — | SEC company/ticker discovery; filing and Security Master ingestion use separate contracts. |
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |
 | `Finnhub` (`finnhub`) | — | Yes | Yes | — | Yes | — | Daily/intraday candles and symbol search; dividend/split endpoint projection is review-only. |
@@ -62,6 +63,7 @@ currently enabled.
 | `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below. |
 | `NasdaqDataLink` (`nasdaq`) | — | Yes | Yes | — | Yes | — | Dataset history and exact `DATABASE/DATASET` search; review-only dividend/split projection depends on dataset fields. |
 | `NYSE` (`nyse`) | Yes | — | — | — | — | — | Shared streaming adapter plus a separate ProviderSdk compatibility data source. |
+| `NewYorkFed` (`nyfed`) | — | — | — | — | — | — | Published reference rates (for example SOFR) used for loan index fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `OpenFigi` (`openfigi`) | — | — | — | — | — | — | Catalogued identifier resolver; mapping/search uses `ISymbolResolver`, not `ISymbolSearchProvider`. |
 | `Plaid` | — | — | — | — | — | — | Financial-connectivity client and connection persistence under Plaid-specific contracts. |
 | `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Corporate actions use hosted Security Master ingestion; streaming coverage is narrower than overall family coverage. |
@@ -160,7 +162,10 @@ explicit source-review work. All families remain `ReviewOnly`, with live compati
 
 [`HostedBrokerageGatewayServiceCollectionExtensions`](../../src/Meridian/HostedBrokerageGatewayServiceCollectionExtensions.cs)
 registers Alpaca, Interactive Brokers (`ibkr`, with `ib` compatibility alias), and Robinhood gateways
-and their account/portfolio/activity synchronization surfaces. Robinhood uses a read-only adapter
+and their account/portfolio/activity synchronization surfaces. It also contains an optional
+`stocksharp` registration hook that resolves `StockSharpBrokerageGateway` by reflection. No such
+type exists in this repository, so default builds register no `stocksharp` gateway; if one were
+supplied, the hook adds no account, portfolio or activity synchronization. Robinhood uses a read-only adapter
 for synchronization; its gateway is a separate execution surface. Supported order operations still
 vary by gateway. Tradier and TradeStation remain mapper-only and unregistered, as checked by
 [`HostedBrokerageGatewayRegistrationTests`](../../tests/Meridian.Tests/Execution/HostedBrokerageGatewayRegistrationTests.cs).

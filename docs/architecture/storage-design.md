@@ -94,7 +94,7 @@ The storage layer currently delivers:
 - File metadata tagging (`MetadataTagService`)
 - Archive maintenance scheduling with cron support (`ScheduledArchiveMaintenanceService`)
 - Portable data packaging with import/export scripts (`PortableDataPackager`)
-- 6 built-in export profiles for Python, R, QuantConnect Lean, Excel, PostgreSQL, Arrow (`ExportProfile`)
+- 7 built-in export profiles for Python, R, QuantConnect Lean, Excel, PostgreSQL, Arrow and RunMat (`ExportProfile.GetBuiltInProfiles()`)
 - File maintenance and health checking (`FileMaintenanceService`)
 - Storage search service (`StorageSearchService`)
 - Parquet conversion pipeline (`ParquetConversionService`)
@@ -2761,6 +2761,7 @@ Six built-in profiles are registered in `ExportProfile.GetBuiltInProfiles()`:
 | `excel` | Microsoft Excel | XLSX | Row limit enforced, human-readable |
 | `postgresql` | PostgreSQL | CSV | Includes DDL + COPY statements |
 | `arrow-feather` | Apache Arrow | Arrow Feather v2 | Zero-copy IPC format |
+| `runmat` | RunMat | CSV | Unix-millisecond timestamps; MATLAB-style `.m` loader script |
 
 Current shared UI export wizard behavior is intentionally conservative while optional native
 writers are not referenced by `Meridian.Ui.Services`: JSONL inputs are flattened to CSV with a

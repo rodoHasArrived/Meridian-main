@@ -4,7 +4,7 @@
 **Owner:** core-team
 **Reviewed:** 2026-09-23
 
-Current source: [Program-state summary](program-state-summary.md), [implementation and readiness tracker](../product/implementation-todo-list.md), and [DK1 pilot parity runbook](evidence/dk1-pilot-parity-runbook.md).
+Current source: Program-state summary (`program-state-summary.md`), [implementation and readiness tracker](../product/implementation-todo-list.md), and [DK1 pilot parity runbook](evidence/dk1-pilot-parity-runbook.md).
 
 Pilot-readiness, evidence-continuity, and governance generators still expect this path. This page supplies navigation only; it contains no independent delivery,
 test, provider sign-off, or release-readiness claim. Update the canonical source and regenerate

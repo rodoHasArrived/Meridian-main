@@ -14,7 +14,7 @@
 > **Continuity:** prior sessions covered provider *lifecycle management* (setup wizard, hot-reload,
 > credential vault — 2026-06-25) and market-researched product lanes (TCA, statement connectors,
 > reconciliation agent, DuckDB, Python client — 2026-07-01,
-> `docs/product/high-value-code-brainstorm-2026-07.md`). This session deliberately targets the
+> `docs/product/brainstorms/high-value-code-brainstorm-2026-07.md`). This session deliberately targets the
 > layer underneath those lanes: structural correctness, consistency, and integration gaps found in
 > the code itself. Every idea below anchors to a specific verified finding.
 

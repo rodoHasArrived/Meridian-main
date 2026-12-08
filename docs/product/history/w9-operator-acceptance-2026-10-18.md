@@ -5,16 +5,16 @@
 **Accepting operator:** `rodoHasArrived` (repository owner)
 **Decided on:** 2026-10-18
 **Registry decision:** `DEC-W9-ACCEPTANCE-006` in
-[`docs/roadmap/data/decision-log.yml`](../roadmap/data/decision-log.yml)
+[`docs/roadmap/data/decision-log.yml`](../../roadmap/data/decision-log.yml)
 
 ## What this record is
 
-The roadmap [status taxonomy](../roadmap/status-taxonomy.md) moves a row to `accepted` only when
+The roadmap [status taxonomy](../../roadmap/status-taxonomy.md) moves a row to `accepted` only when
 acceptance evidence exists and is linked from the roadmap item. This file is that evidence for two
 rows. It records who decided, what they accepted, and the reservations carried with the decision.
 
 It is not a release certification. Neither row moves to `done`, and the P0 release-certification
-gate in [`implementation-todo-list.md`](implementation-todo-list.md) remains open.
+gate in [`implementation-todo-list.md`](../implementation-todo-list.md) remains open.
 
 ## The decision
 

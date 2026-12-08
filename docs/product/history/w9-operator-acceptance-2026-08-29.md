@@ -5,14 +5,14 @@
 **Accepting operator:** `rodoHasArrived` (repository owner)
 **Decided on:** 2026-08-29
 **Original registry decision:** `DEC-W9-ACCEPTANCE-001` in
-[`docs/roadmap/data/decision-log.yml`](../roadmap/data/decision-log.yml)
+[`docs/roadmap/data/decision-log.yml`](../../roadmap/data/decision-log.yml)
 **Reassessment decision:** `DEC-W9-ACCEPTANCE-002` in the same decision log
 **Hold-closure decision:** `DEC-W9-ACCEPTANCE-003` in the same decision log (2026-09-01)
 **W9-TRUTH-001 owner-exception decision:** `DEC-W9-ACCEPTANCE-005` in the same decision log (2026-09-26)
 
 ## What this record is
 
-The roadmap [status taxonomy](../roadmap/status-taxonomy.md) separates `ready_for_acceptance`
+The roadmap [status taxonomy](../../roadmap/status-taxonomy.md) separates `ready_for_acceptance`
 ("implementation evidence exists, but operator or governance acceptance is not complete") from
 `accepted` ("acceptance evidence exists and is linked from the roadmap item"). On 2026-08-29, six
 W9 rows were accepted under `DEC-W9-ACCEPTANCE-001` and `W9-ALPACA-004` was deliberately held.
@@ -23,7 +23,7 @@ decision, the later reassessment, and the closure of the Alpaca hold: six rows a
 `DEC-W9-ACCEPTANCE-003` once its three caveats were closed in source.
 
 It is not a release certification. Acceptance of a bounded roadmap row does not close the P0
-release-certification gate in [`implementation-todo-list.md`](implementation-todo-list.md), and none
+release-certification gate in [`implementation-todo-list.md`](../implementation-todo-list.md), and none
 of these rows moves to `done` here — `done` additionally requires the release or status
 documentation each row's lane owns.
 

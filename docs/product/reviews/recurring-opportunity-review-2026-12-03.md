@@ -12,9 +12,9 @@
 
 | Prior input | What it recommended | State now |
 | --- | --- | --- |
-| [Next-work determination 2026-11-01](plans/next-work-determination-2026-11-01.md) | Delivery-system backlog closed; move to the product lane; `PRD-014` signing secrets are the sole human blocker | Product lane is moving fast (≈155 commits since 2026-11-01). `PRD-014` not re-checked here; unchanged argument, not repeated |
+| [Next-work determination 2026-11-01](../plans/next-work-determination-2026-11-01.md) | Delivery-system backlog closed; move to the product lane; `PRD-014` signing secrets are the sole human blocker | Product lane is moving fast (≈155 commits since 2026-11-01). `PRD-014` not re-checked here; unchanged argument, not repeated |
 | [Value-proposition review 2026-11-01](value-proposition-review-2026-11-01.md) | Bond accrual has no production caller; browser-local lot record beside the ledger | Lot tracker now labelled "Browser only · not in ledger" (#3893); `W10-LOT-002` in progress. Not repeated |
-| [Settings brainstorm 2026-11-16](settings-preferences-brainstorm-2026-11-16.md) | Server-side preferences, shared preference contract, profiles | Partly delivered via config review: cost/fill presets 1–4 (#3887, #3907, #3908, #3910), env overrides (#3871). Not repeated |
+| [Settings brainstorm 2026-11-16](../brainstorms/settings-preferences-brainstorm-2026-11-16.md) | Server-side preferences, shared preference contract, profiles | Partly delivered via config review: cost/fill presets 1–4 (#3887, #3907, #3908, #3910), env overrides (#3871). Not repeated |
 | 2026-11-29 agent-effectiveness review | Regen-at-push, PR size and overlap rules | Landed (#3834). Not repeated |
 | 2026-12-01 full-product review, Phase 0 | Honest data-plane figures, WPF hygiene | Part 1/3 landed (#3893); WPF hygiene open (#3894) |
 | Observability review (`performance-001`…`-008`) | Metric writers, P99, logging | Landed (#3855, #3882) |

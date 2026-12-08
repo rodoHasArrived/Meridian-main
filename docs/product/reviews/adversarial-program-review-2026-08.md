@@ -480,7 +480,7 @@ The 14,000-test headline materially overstates delivered assurance:
 ## Prioritized improvement list (by end-user value uplift)
 
 > Every finding below is broken into tracked todos with code-ready implementation plans in
-> [Adversarial Review 2026-08 — Remediation Todos and Implementation Plans](plans/adversarial-review-2026-08-remediation-plan.md).
+> [Adversarial Review 2026-08 — Remediation Todos and Implementation Plans](../plans/adversarial-review-2026-08-remediation-plan.md).
 
 1. **Ship the first mile.** Close PRD-013/014/016 (publish → sign → install evidence, required-check
    activation), add `--create-user`/`--hash-password`, fix or archive `deploy/`, one-line
