@@ -1,5 +1,5 @@
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 
 namespace Meridian.Storage.Export;
@@ -128,7 +128,7 @@ public sealed partial class AnalysisExportService
 
         // Write to Parquet file
         await using var fileStream = File.Create(path);
-        using var parquetWriter = await ParquetWriter.CreateAsync(schema, fileStream);
+        await using var parquetWriter = await ParquetWriter.CreateAsync(schema, fileStream);
         using var rowGroupWriter = parquetWriter.CreateRowGroup();
 
         for (int i = 0; i < columns.Count; i++)
@@ -153,9 +153,9 @@ public sealed partial class AnalysisExportService
         );
 
         await using var fileStream = File.Create(path);
-        using var parquetWriter = await ParquetWriter.CreateAsync(schema, fileStream);
+        await using var parquetWriter = await ParquetWriter.CreateAsync(schema, fileStream);
         using var rowGroupWriter = parquetWriter.CreateRowGroup();
-        await rowGroupWriter.WriteColumnAsync(new DataColumn(schema.DataFields[0], System.Array.Empty<string>()));
+        await rowGroupWriter.WriteColumnAsync(new ParquetDataColumn(schema.DataFields[0], System.Array.Empty<string>()));
     }
 
     /// <summary>
@@ -171,28 +171,29 @@ public sealed partial class AnalysisExportService
             double => new DataField<double?>(columnName),
             decimal => new DataField<decimal?>(columnName),
             bool => new DataField<bool?>(columnName),
-            DateTime => new DataField<DateTimeOffset?>(columnName),
-            DateTimeOffset => new DataField<DateTimeOffset?>(columnName),
+            // Parquet.Net no longer accepts DateTimeOffset fields; timestamps are stored as UTC DateTime.
+            DateTime => new DataField<DateTime?>(columnName),
+            DateTimeOffset => new DataField<DateTime?>(columnName),
             _ => new DataField<string>(columnName) // Default to string for unknown types
         };
     }
 
     /// <summary>
-    /// Creates a DataColumn from a list of values, converting them to the appropriate type.
+    /// Creates a ParquetDataColumn from a list of values, converting them to the appropriate type.
     /// </summary>
-    private static DataColumn CreateDataColumn(DataField dataField, List<object?> values) =>
+    private static ParquetDataColumn CreateDataColumn(DataField dataField, List<object?> values) =>
         dataField.ClrType switch
         {
             // Parquet.Net DataField.ClrType returns the non-nullable base type even for
             // nullable fields (e.g. DataField<double?>.ClrType == typeof(double)).
-            var t when t == typeof(int) => new DataColumn(dataField, values.Select(ConvertToInt).ToArray()),
-            var t when t == typeof(long) => new DataColumn(dataField, values.Select(ConvertToLong).ToArray()),
-            var t when t == typeof(float) => new DataColumn(dataField, values.Select(ConvertToFloat).ToArray()),
-            var t when t == typeof(double) => new DataColumn(dataField, values.Select(ConvertToDouble).ToArray()),
-            var t when t == typeof(decimal) => new DataColumn(dataField, values.Select(ConvertToDecimal).ToArray()),
-            var t when t == typeof(bool) => new DataColumn(dataField, values.Select(ConvertToBool).ToArray()),
-            var t when t == typeof(DateTimeOffset) => new DataColumn(dataField, values.Select(ConvertToDateTimeOffset).ToArray()),
-            _ => new DataColumn(dataField, values.Select(v => v?.ToString() ?? string.Empty).ToArray())
+            var t when t == typeof(int) => new ParquetDataColumn(dataField, values.Select(ConvertToInt).ToArray()),
+            var t when t == typeof(long) => new ParquetDataColumn(dataField, values.Select(ConvertToLong).ToArray()),
+            var t when t == typeof(float) => new ParquetDataColumn(dataField, values.Select(ConvertToFloat).ToArray()),
+            var t when t == typeof(double) => new ParquetDataColumn(dataField, values.Select(ConvertToDouble).ToArray()),
+            var t when t == typeof(decimal) => new ParquetDataColumn(dataField, values.Select(ConvertToDecimal).ToArray()),
+            var t when t == typeof(bool) => new ParquetDataColumn(dataField, values.Select(ConvertToBool).ToArray()),
+            var t when t == typeof(DateTime) => new ParquetDataColumn(dataField, values.Select(ConvertToUtcDateTime).ToArray()),
+            _ => new ParquetDataColumn(dataField, values.Select(v => v?.ToString() ?? string.Empty).ToArray())
         };
 
     private static int? ConvertToInt(object? v) => v switch
@@ -250,6 +251,6 @@ public sealed partial class AnalysisExportService
         _ => Convert.ToBoolean(v)
     };
 
-    private static DateTimeOffset? ConvertToDateTimeOffset(object? value) =>
-        value is not null && TryParseTimestamp(value, out var timestamp) ? timestamp : null;
+    private static DateTime? ConvertToUtcDateTime(object? value) =>
+        value is not null && TryParseTimestamp(value, out var timestamp) ? timestamp.UtcDateTime : null;
 }
