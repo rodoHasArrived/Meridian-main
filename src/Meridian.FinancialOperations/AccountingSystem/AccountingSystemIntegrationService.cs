@@ -90,6 +90,8 @@ public sealed partial class AccountingSystemIntegrationService
             _mappingProfiles[key] = value;
         foreach (var (key, value) in stateStore.Load<ExternalGlExportPackageDto>(ExportPackagesCollection, JsonOptions))
             _exportPackages[key] = value;
+        foreach (var (key, value) in stateStore.Load<TrialBalanceFileReceiptDto>(TrialBalanceReceiptsCollection, JsonOptions))
+            _trialBalanceReceipts[key] = value;
     }
 
     public async Task<IReadOnlyList<AccountingSystemProviderDto>> ListProvidersAsync(CancellationToken ct = default)

@@ -1,11 +1,11 @@
 {
-  "total_files": 1095,
+  "total_files": 1096,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 82,
-  "signal_digest": "sha256:f0c678d53a65d0943caea60223aeb141c0fcb11a79ae1e3c26530e59c3a57b11",
+  "signal_digest": "sha256:15d56a1f956b48afbdbdd32843dc9a301f70da5dc07aaca03b68511b11b54982",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3225,6 +3225,13 @@
     },
     {
       "path": "docs/generated/database/contracts/ledger-contracts-page-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/generated/database/contracts/ledger-contracts-page-09.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

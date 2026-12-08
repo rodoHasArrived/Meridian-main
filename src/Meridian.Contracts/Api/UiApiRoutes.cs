@@ -171,6 +171,10 @@ public static class UiApiRoutes
     public const string AccountingSystemImportPreview = "/api/accounting-system/import/preview";
     public const string AccountingSystemImportLatest = "/api/accounting-system/import/latest";
     public const string AccountingSystemReconciliationLatest = "/api/accounting-system/reconciliation/latest";
+    public const string AccountingSystemTrialBalanceFilePreview = "/api/accounting-system/trial-balance-files/preview";
+    public const string AccountingSystemTrialBalanceFileAccept = "/api/accounting-system/trial-balance-files/accept";
+    public const string AccountingSystemTrialBalanceFileReceipts = "/api/accounting-system/trial-balance-files/receipts";
+    public const string AccountingSystemTrialBalanceFileExport = "/api/accounting-system/trial-balance-files/export";
     public const string AccountingSystemMappingProfiles = "/api/accounting-system/mapping-profiles";
     public const string ExternalGlPosting = "/api/accounting-system/posting/{fundProfileId}/{ledgerBookId:guid}";
     public const string AccountingSystemExportPackages = "/api/accounting-system/export-packages";
