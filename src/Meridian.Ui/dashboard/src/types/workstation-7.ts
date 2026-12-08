@@ -1198,6 +1198,9 @@ export interface BackfillQuotaEstimate {
   observedDailyRemaining?: number | null;
   dailyResetAt?: string | null;
   queuedCommitment?: BackfillQuotaCommitment | null;
+  /** Modeled (never invoiced) cost under the declared pricing plan in effect at estimate time. */
+  modeledCost?: AcquisitionCostEstimate | null;
+  modeledCostUnavailableReason?: string | null;
 }
 
 /** Allowance committed by outstanding workstation jobs for the same provider in one UTC day. Estimates, not provider-confirmed usage. */
@@ -1213,6 +1216,41 @@ export interface BackfillQuotaCommitment {
   basis: string;
 }
 
+export interface AcquisitionCostEstimate {
+  providerId: string;
+  planName: string;
+  currency: string;
+  billingPeriod: string;
+  usageUnit: string;
+  verification: string;
+  sourceUrl: string | null;
+  planEffectiveFrom: string | null;
+  planEffectiveTo: string | null;
+  proposedRequests: number;
+  unitsPerRequest: number;
+  proposedUnits: number;
+  includedUnitsPerPeriod: number | null;
+  unitsUsedBeforeAcquisition: number | null;
+  usageSource: string;
+  usageAsOf: string | null;
+  includedUnitsRemaining: number | null;
+  unitsBeyondAllowanceMinimum: number;
+  unitsBeyondAllowanceMaximum: number;
+  overageAllowed: boolean;
+  fixedFeePerPeriod: number | null;
+  overageUnitPrice: number | null;
+  incrementalCharge: number | null;
+  incrementalChargeLowerBound: number;
+  incrementalChargeUpperBound: number | null;
+  unpricedUnits: number;
+  modeledPeriodTotal: number | null;
+  modeledPeriodTotalKnownPortion: number;
+  exceedsPlanAllowance: boolean;
+  mayExceedPlanAllowance: boolean;
+  isComplete: boolean;
+  assumptions: string[];
+}
+
 export interface BackfillQuotaReceipt {
   estimate: BackfillQuotaEstimate;
   observedProviders: string[];
@@ -1223,6 +1261,7 @@ export interface BackfillQuotaReceipt {
   throttlingEventCount: number;
   throttlingEvents: { provider: string; reason: string; observedAt: string; waitSeconds: number | null }[];
   providersThatReturnedBars?: string[] | null;
+  observedModeledCost?: AcquisitionCostEstimate | null;
 }
 
 export interface BackfillProviderAlternative {

@@ -2,10 +2,10 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-08
 
 This page keeps the high-traffic local operator and developer commands in one stable target for
-docs links. For roadmap status and product direction, start with
+docs links. The complete flag list, grouped by task, is the [CLI Reference](reference/cli-reference.md). For roadmap status and product direction, start with
 `docs/product/meridian-design-document.md`, then use
 [`docs/roadmap/README.md`](roadmap/README.md) and the registry-backed generated views.
 
@@ -63,8 +63,17 @@ dotnet run --project src/Meridian/Meridian.csproj -- --show-config
 dotnet run --project src/Meridian/Meridian.csproj -- --check-config
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-config
 dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
-dotnet run --project src/Meridian/Meridian.csproj -- --recommend-providers
+dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --instrument-type Bond --capability historical
 ```
+
+`--check-config` is `--dry-run --offline`: it validates configuration without network checks.
+`--quickstart`, `--setup` and `--first-run` always write `config/appsettings.json` under the current
+directory; they do not honor `--config` or `MDC_CONFIG_PATH`. Other configuration verbs
+(`--wizard`, `--auto-config`, `--generate-config`, `--generate-config-schema`, `--list-presets`,
+`--preset <name>`) are listed in the [CLI reference](reference/cli-reference.md).
+
+`--recommend-providers` appears in `--help` but is not implemented: the flag is parsed and nothing
+acts on it, so the host continues with normal startup. Use `--detect-providers` instead.
 
 `--setup` and `--first-run` are friendly aliases for the existing `--quickstart` path. They
 auto-detect provider credentials from the environment, generate a practical starter config, validate

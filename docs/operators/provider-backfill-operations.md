@@ -126,6 +126,63 @@ adapter reports a daily limit. Synthetic example: the daily allowance is 1,000 r
 queued job has committed 700. A 500-request plan is refused because only 300 remain. A
 300-request plan is admitted.
 
+### Modeled acquisition cost
+
+Operators can declare each provider account's commercial terms in `Backfill.PricingPlans`, keyed by
+runtime historical provider ID. The backfill preview, the estimate retained at submission, and the
+completion receipt then show a modeled cost for the planned and observed requests. Meridian never
+buys, changes, or enforces a subscription from these values, and planning dispatches no requests.
+
+```json
+{
+  "Backfill": {
+    "PricingPlans": {
+      "provider-id": [
+        {
+          "PlanName": "Example monthly tier",
+          "Currency": "USD",
+          "BillingPeriod": "monthly",
+          "UsageUnit": "requests",
+          "FixedFeePerPeriod": 100.00,
+          "IncludedUnitsPerPeriod": 10000,
+          "OverageUnitPrice": 0.01,
+          "OverageAllowed": true,
+          "UnitsUsedThisPeriod": 8000,
+          "UsageAsOf": "2026-12-06T17:00:00Z",
+          "Verification": "user-configured",
+          "SourceUrl": "contract or pricing page reference",
+          "EffectiveFrom": "2026-07-01"
+        }
+      ]
+    }
+  }
+}
+```
+
+The values above are a synthetic example, not any vendor's price list.
+
+- Methodology: proposed units = requests × `UnitsPerHistoricalRequest` (credits per call; a
+  `requests` plan is always 1). Only units beyond the remaining included allowance are priced. The
+  fixed fee appears in the period total and is never part of the incremental charge. With the
+  example, 5,000 requests leave 3,000 beyond the 2,000 remaining: $30 incremental, $130 period total.
+- Unknown is not zero. A null allowance, usage, overage price, or fee widens the result into a
+  range, counts unpriced units, and marks the estimate incomplete.
+- `OverageAllowed: false` declares a hard plan cap: excess units are flagged as expected to be
+  refused, not billed.
+- `UnitsUsedThisPeriod` is ignored without `UsageAsOf`, or when it was read in an earlier billing
+  period (UTC calendar month, UTC day, or UTC year). For a `daily` plan in the adapter's unit, the
+  host's own daily count is used when no current entry exists and the adapter resets at UTC midnight;
+  other clients sharing the account are not included.
+- Every dispatched request is assumed billable, including retries and failures. Receipts reprice the
+  observed request count with the terms retained at submission, and only when every observed request
+  came from the priced provider. Later plan edits never recalculate a retained estimate.
+- Add a new array entry with `EffectiveFrom`/`EffectiveTo` when terms change. Overlapping entries
+  disable the modeled cost until corrected.
+- `Verification` records how the terms are known: `verified`, `user-configured`,
+  `vendor-documented` (public terms not confirmed for this account), `estimated`, or `unverified`.
+  It is shown beside every modeled amount. Modeled cost is an estimate, not an invoice or a
+  statement of contractual rights.
+
 ## Key endpoints
 
 - `GET /api/backfill/providers`

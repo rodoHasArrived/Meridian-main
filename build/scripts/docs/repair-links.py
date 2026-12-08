@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from urllib.parse import unquote
 
 
 # ---------------------------------------------------------------------------
@@ -421,6 +422,11 @@ def _scan_file(  # noqa: C901
             # ``[text](#anchor)`` which we already skipped above via
             # ``_is_external_or_special``.
             path_part = path_part.strip()
+            # Markdown renderers percent-decode link destinations, so a link
+            # such as ``Meridian%20Design%20System/README.md`` names a
+            # directory with spaces. Resolve the decoded path; auto-fix
+            # suggestions still use the raw target text.
+            path_part = unquote(path_part)
 
             location = LinkLocation(
                 file=md_file,

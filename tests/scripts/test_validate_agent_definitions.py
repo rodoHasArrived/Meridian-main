@@ -96,7 +96,7 @@ class TrackedAgentDefinitionsTests(unittest.TestCase):
                     self.assertIn(writer, heads, f"{stem} inherits {writer} undenied")
 
     def test_repo_navigation_keeps_session_mcp_reachable(self) -> None:
-        # Its skill directs it to prefer mdc://repo-navigation/* and find-subsystem
+        # Its skill directs it to prefer mdc://repo-navigation/* and find_subsystem
         # when the session provides them; an allow-list would suppress all of them,
         # and they cannot be allow-listed because MCP servers are a session property.
         path = module.AGENTS_ROOT / "meridian-repo-navigation.md"

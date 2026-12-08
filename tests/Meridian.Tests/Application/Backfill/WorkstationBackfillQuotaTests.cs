@@ -41,7 +41,10 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
             .AddSharedResiliencePolicy();
         using var httpServices = services.BuildServiceProvider();
         using var client = httpServices.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientNames.StooqHistorical);
-        var store = await CreateConfigAsync(new(ReserveHeadroomPercent: 50, MaxConcurrentRequests: 1));
+        // Synthetic plan: $10 fixed, nothing included, $0.50 per request beyond the allowance.
+        var store = await CreateConfigAsync(new(ReserveHeadroomPercent: 50, MaxConcurrentRequests: 1),
+            pricing: [new ProviderPricingPlanConfig("Synthetic metered", FixedFeePerPeriod: 10m,
+                IncludedUnitsPerPeriod: 0, OverageUnitPrice: 0.50m, Verification: "estimated")]);
         var clock = new QuotaClock();
         var window = TimeSpan.FromMinutes(1);
         using var budget = new RateLimiter(2, window, timeProvider: clock);
@@ -60,6 +63,11 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
         preview.Quota.BackfillRemainingRequests.Should().Be(1);
         preview.Quota.MaxConcurrentRequests.Should().Be(1);
         preview.Quota.ExceedsBudget.Should().BeTrue();
+        // 2 planned requests × $0.50 = $1.00; the $10 fee is not part of the incremental charge.
+        preview.Quota.ModeledCost.Should().NotBeNull();
+        preview.Quota.ModeledCost!.ProposedRequests.Should().Be(2);
+        preview.Quota.ModeledCost.IncrementalCharge.Should().Be(1.00m);
+        preview.Quota.ModeledCost.Verification.Should().Be("estimated");
 
         var submissionId = Guid.NewGuid();
         var submitted = await queue.SubmitAsync(submissionId, Tenant, plan, null, null);
@@ -120,6 +128,10 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
         receipt.ProvidersThatReturnedBars.Should().Equal("quota-test");
         receipt.ActualRequests.Should().Be(3);
         receipt.RequestVariance.Should().Be(1);
+        // The retried request is counted: 3 observed requests × $0.50 = $1.50 under the retained terms.
+        receipt.Estimate.ModeledCost!.IncrementalCharge.Should().Be(1.00m);
+        receipt.ObservedModeledCost!.ProposedRequests.Should().Be(3);
+        receipt.ObservedModeledCost.IncrementalCharge.Should().Be(1.50m);
         receipt.DurationVarianceSeconds.Should().Be(receipt.ActualDurationSeconds - submitted.Quota.EstimatedDurationSeconds);
         receipt.ThrottlingEvents.Should().ContainSingle(e => e.Reason == "provider-rate-limit")
             .Which.WaitSeconds.Should().Be(1);
@@ -265,12 +277,13 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
     private string HistoryPath => Path.Combine(_root, "backfill-history.json");
 
     private async Task<ConfigStore> CreateConfigAsync(BackfillOperationalBudgetConfig meteredBudget,
-        BackfillOperationalBudgetConfig? stooqBudget = null)
+        BackfillOperationalBudgetConfig? stooqBudget = null, ProviderPricingPlanConfig[]? pricing = null)
     {
         var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
         await store.SaveAsync(new AppConfig(DataRoot: Path.Combine(_root, "data"),
             Backfill: new BackfillConfig(EnableSymbolResolution: false,
-                OperationalBudgets: new() { ["quota-test"] = meteredBudget, ["stooq"] = stooqBudget ?? new() })));
+                OperationalBudgets: new() { ["quota-test"] = meteredBudget, ["stooq"] = stooqBudget ?? new() },
+                PricingPlans: pricing is null ? null : new() { ["quota-test"] = pricing })));
         return store;
     }
 

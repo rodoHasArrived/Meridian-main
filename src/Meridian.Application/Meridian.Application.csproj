@@ -17,15 +17,12 @@
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="Serilog.Extensions.Logging" />
-    <PackageReference Include="Serilog.Settings.Configuration" />
 
     <!-- Monitoring and Metrics -->
     <PackageReference Include="prometheus-net" />
-    <PackageReference Include="prometheus-net.AspNetCore" />
 
     <!-- Resilience -->
     <PackageReference Include="Polly" />
-    <PackageReference Include="Polly.Extensions" />
 
     <!-- ASP.NET Core (for web dashboard) -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

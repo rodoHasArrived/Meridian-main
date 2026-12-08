@@ -263,7 +263,26 @@ public static partial class WorkstationServiceCollectionExtensions
                     return null;
                 var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
                 return status.IsComplete ? status.StarterKitId : null;
+            },
+            providers: async ct =>
+            {
+                var readiness = sp.GetService<ProviderReadinessService>();
+                if (readiness is null)
+                    return [];
+                var summary = await readiness.GetReadinessAsync(ct).ConfigureAwait(false);
+                return summary.Providers
+                    .Select(row => new Meridian.Application.Setup.SetupProviderEvidence(
+                        row.ProviderId,
+                        row.DisplayName,
+                        row.Status,
+                        row.CredentialState,
+                        row.VerificationState,
+                        row.LastVerifiedAt))
+                    .ToArray();
             }));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp));
         services.TryAddSingleton<DesktopWorkstationLaunchService>();
         services.TryAddSingleton<DesktopLaunchTicketService>();
         if (!isProductionComposition)
@@ -441,6 +460,8 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, XeroFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, NetSuiteFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, QuickBooksOnlineAccountingProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider,
+            Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange.TrialBalanceFileAccountingProvider>());
         services.AddHttpClient("external-gl-read-only")
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.TryAddSingleton<XeroAccountingProvider>(sp => new XeroAccountingProvider(
@@ -632,8 +653,6 @@ public static partial class WorkstationServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(sp =>
             sp.GetRequiredService<StatementToleranceProfileStore>()));
         services.TryAddSingleton<FundAccountCloseReadinessService>();
-
-        services.TryAddSingleton<ICashSyncOrchestrationService, CashSyncOrchestrationService>();
 
         services.AddPromotionTrustEvidenceServices();
         services.TryAddSingleton<TradingOperatorReadinessService>();

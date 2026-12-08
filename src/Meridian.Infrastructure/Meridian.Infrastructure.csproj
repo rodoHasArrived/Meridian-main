@@ -41,7 +41,6 @@
   <ItemGroup>
     <!-- Resilience and Retry -->
     <PackageReference Include="Polly" />
-    <PackageReference Include="Polly.Extensions" />
 
     <!-- HttpClientFactory -->
     <PackageReference Include="Microsoft.Extensions.Http" />
@@ -61,7 +60,6 @@
     <PackageReference Include="FluentValidation" />
 
     <!-- Performance -->
-    <PackageReference Include="Microsoft.Extensions.ObjectPool" />
     <PackageReference Include="SSH.NET" Condition="'$(EnableSftp)' == 'true'" />
 
   </ItemGroup>

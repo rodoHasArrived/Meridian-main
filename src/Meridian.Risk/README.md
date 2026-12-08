@@ -53,7 +53,14 @@ This layer owns risk decision logic and reusable rules. It should stay independe
 
 - `Rules/` - individual risk rules: position limit, drawdown circuit breaker, order-rate
   throttle, the order-entry fat-finger gate, the price collar, the bracket child-limb price
-  gate, and the portfolio-aware gross-exposure, symbol-concentration, and order-notional gates.
+  gate, the portfolio-aware gross-exposure, symbol-concentration, and order-notional gates, and
+  `AccountEntitlementRule` (priority -90), which refuses short, option and margin-dependent orders
+  the synchronized brokerage account is not entitled to. An unreported or stale permission is
+  unknown: it refuses on a live account and only warns on a paper account.
+- `Scenarios/` - margin stress scenarios (`MarginStressScenarioService`, `LinearAccountStressModel`,
+  `MarginStressRunStore`).
+- `KillSwitchSweepTripHandler.cs` - the production circuit-breaker trip handler: sweeps open orders
+  through the order manager's kill-switch cancel-all and audits the sweep's actual outcome.
 - `PortfolioExposure.cs` - `IPortfolioExposureProvider` and the exposure snapshot the
   portfolio-aware rules consume (fed from `IAggregatePortfolioService` by the host).
 - Risk interfaces and shared validation primitives.
