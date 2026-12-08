@@ -9,8 +9,9 @@ namespace Meridian.Backtesting.Interop;
 /// <remarks>
 /// Runs declare a liquidity convention only when it can change the outcome: when Meridian's native
 /// engine caps participation, or when <see cref="EngineScenario.HasOrdersAboveQuarterBarVolume"/>
-/// holds. Below a quarter of every bar's volume all three conventions fill each order in full at the
-/// rule's price, so declaring one would change no number and would alter earlier evidence hashes.
+/// holds (a market order larger than its submission bar's last print, or a limit or stop order larger
+/// than a quarter of a bar it could fill on). Otherwise all three conventions fill each order in full
+/// at the rule's price, so declaring one would change no number and would alter earlier evidence hashes.
 /// </remarks>
 public static class BarLiquidityConventions
 {

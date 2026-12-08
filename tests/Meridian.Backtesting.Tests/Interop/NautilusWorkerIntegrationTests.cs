@@ -147,7 +147,7 @@ public sealed class NautilusWorkerIntegrationTests
         var pair = CrossEngineReconciler.Reconcile(native, first);
         pair.Unexplained.Should().BeEmpty(string.Join("; ", pair.Unexplained));
         pair.Discrepancies.Should().Contain(d => d.Category == EngineDiscrepancyCategory.FillQuantity
-            && d.AttributedTo == EngineAssumptionKeys.BarLiquidityConvention);
+            && d.AttributedTo == EngineAssumptionKeys.ParticipationRate);
 
         var second = await Client().RunAsync(scenario);
         var at = DateTimeOffset.UnixEpoch;

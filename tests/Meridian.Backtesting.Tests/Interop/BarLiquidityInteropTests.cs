@@ -129,7 +129,7 @@ public sealed class BarLiquidityInteropTests
 
         comparison.AssumptionsComparable.Should().BeFalse();
         comparison.Discrepancies.Should().Contain(d => d.Category == EngineDiscrepancyCategory.FillQuantity
-            && d.AttributedTo == EngineAssumptionKeys.BarLiquidityConvention);
+            && d.AttributedTo == EngineAssumptionKeys.ParticipationRate);
         comparison.Unexplained.Should().BeEmpty();
     }
 
@@ -152,6 +152,69 @@ public sealed class BarLiquidityInteropTests
         CrossEngineReconciler.Reconcile(undeclared, lastPrintStripped).Unexplained
             .Should().Contain(d => d.Category == EngineDiscrepancyCategory.FillPrice);
         CrossEngineReconciler.Reconcile(undeclared, lastPrint).Unexplained.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void LiquidityTrigger_UsesTheLastPrintAMarketOrderMeets_IncludingOneAFlatBarCarriesOver()
+    {
+        // Bar 0 (volume 4) ends on a one-share print; bar 1 is flat at the same price, emits nothing
+        // and keeps that print, although it reports 1,000,000 volume. A 10-share market buy at bar 1
+        // is split by NautilusTrader (1 at the close, 9 one tick higher), so it must be declared.
+        var carried = Thin with
+        {
+            Bars = [Bar(0, 100.00m, 100.00m, 100.00m, 100.00m, 4), Bar(1, 100.00m, 100.00m, 100.00m, 100.00m, 1_000_000), Bar(2, 100.00m, 100.10m, 99.90m, 100.00m, 1_000_000)],
+            Orders = [new ScheduledOrder(1, ScenarioOrderSide.Buy, 10m)]
+        };
+        carried.HasOrdersAboveQuarterBarVolume.Should().BeTrue();
+        ReferenceScenarioCalculator.Calculate(carried, BarFillConventions.SubmissionBarClose,
+                barLiquidityConvention: BarLiquidityConventions.LastPrintSizeThenOneTickThrough)
+            .Fills.Select(f => (f.Quantity, f.Price)).Should().Equal((1m, 100.00m), (9m, 100.01m));
+
+        // A thin bar after a market order's fill bars does not make the order liquidity-sensitive.
+        var thinLater = carried with
+        {
+            Bars = [Bar(0, 100.00m, 100.10m, 99.90m, 100.00m, 100_000), Bar(1, 100.00m, 100.10m, 99.90m, 100.05m, 100_000), Bar(2, 100.00m, 100.10m, 99.90m, 100.00m, 0)],
+            Orders = [new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m)]
+        };
+        thinLater.HasOrdersAboveQuarterBarVolume.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LastPrintRuleDifference_NeverExplainsAQuantityShortfall()
+    {
+        // The last-print rule moves the remainder's price, never the quantity. A run that filled less
+        // than the reference under that rule is a genuine disagreement, not a liquidity effect.
+        var reference = ReferenceScenarioCalculator.Calculate(Thin, BarFillConventions.SubmissionBarClose,
+            barLiquidityConvention: BarLiquidityConventions.Unlimited);
+        var lastPrint = ReferenceScenarioCalculator.Calculate(Thin, BarFillConventions.SubmissionBarClose,
+            barLiquidityConvention: BarLiquidityConventions.LastPrintSizeThenOneTickThrough);
+        var shortfall = lastPrint with { Fills = lastPrint.Fills.Where(f => f.Price != 100.41m).ToList() };
+
+        CrossEngineReconciler.Reconcile(reference, shortfall).Unexplained
+            .Should().Contain(d => d.Category == EngineDiscrepancyCategory.FillQuantity);
+
+        // A participation cap does explain one.
+        var capped = await NativeScenarioRunner.RunAsync(Thin, FillConservatism.Conservative, 0.10m);
+        var uncapped = await NativeScenarioRunner.RunAsync(Thin);
+        CrossEngineReconciler.Reconcile(uncapped, capped).Discrepancies
+            .Where(d => d.Category == EngineDiscrepancyCategory.FillQuantity)
+            .Should().NotBeEmpty().And.OnlyContain(d => d.AttributedTo == EngineAssumptionKeys.ParticipationRate);
+    }
+
+    [Fact]
+    public void UncappedReference_KeepsItsEarlierOutcomeWhenSameBarFillsCrossZero()
+    {
+        // A marketable limit sell fills at bar 0's close under NautilusTrader's limit rule while the
+        // market buy fills on bar 1: the position dips below zero between them. Uncapped runs computed
+        // this before batch 4 and still do; only liquidity-limited runs refuse short sales.
+        var scenario = Thin with
+        {
+            Bars = [Bar(0, 100.00m, 100.10m, 99.90m, 100.00m, 100_000), Bar(1, 100.00m, 100.10m, 99.90m, 100.05m, 100_000)],
+            Orders = [new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m), new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.Limit, 99.50m)]
+        };
+
+        ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.NextBarOpenCloseMidpoint,
+            LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit).Status.Should().Be(EngineRunStatus.Completed);
     }
 
     [Fact]

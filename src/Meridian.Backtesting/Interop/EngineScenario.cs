@@ -197,14 +197,26 @@ public sealed record EngineScenario(
         => decimal.Round(price, Instrument.PricePrecision, MidpointRounding.ToEven) == price;
 
     /// <summary>
-    /// True when some order is larger than a quarter of the volume of a bar it could fill on (its
-    /// submission bar or any later one). Below that size every characterised liquidity convention
-    /// fills the order in full at its rule's price; above it, the bar's volume can change fills, so
-    /// runs must declare a <see cref="EngineAssumptionKeys.BarLiquidityConvention"/>.
+    /// True when a bar's volume could change some order's fill under a characterised liquidity
+    /// convention: a market order larger than the last trade print its submission bar leaves (the
+    /// only print NautilusTrader fills it against, which a flat bar can carry over from an earlier,
+    /// thinner bar), or a limit or stop order larger than a quarter of a bar it could fill on. Below
+    /// that, every characterised convention fills the order in full at its rule's price, so runs
+    /// declare no <see cref="EngineAssumptionKeys.BarLiquidityConvention"/> and keep their earlier hashes.
     /// </summary>
-    public bool HasOrdersAboveQuarterBarVolume => Orders.Any(order =>
-        order.BarIndex >= 0 && order.BarIndex < Bars.Count
-        && Bars.Skip(order.BarIndex).Any(bar => order.Quantity > BarLiquidityConventions.QuarterPrintSizes(Math.Max(bar.Volume, 0)).Quarter));
+    public bool HasOrdersAboveQuarterBarVolume
+    {
+        get
+        {
+            if (Bars.Count == 0 || Bars.Any(bar => bar.Volume < 0))
+                return false;
+            var lastPrints = BarLiquidityConventions.LastPrintSizes(Bars);
+            return Orders.Any(order => order.BarIndex >= 0 && order.BarIndex < Bars.Count
+                && (order.Type == ScenarioOrderType.Market
+                    ? order.Quantity > lastPrints[order.BarIndex]
+                    : Bars.Skip(order.BarIndex).Any(bar => order.Quantity > BarLiquidityConventions.QuarterPrintSizes(bar.Volume).Quarter)));
+        }
+    }
 
     /// <summary>True when any scheduled order is a (plain) limit order.</summary>
     public bool HasLimitOrders => Orders.Any(order => order.Type == ScenarioOrderType.Limit);

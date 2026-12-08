@@ -150,7 +150,8 @@ internal static class ExternalEngineCli
         }
 
         var participation = 0m;
-        if (CliArguments.GetValue(args, "--native-max-participation") is { } participationText
+        var participationText = CliArguments.GetValue(args, "--native-max-participation");
+        if (CliArguments.HasFlag(args, "--native-max-participation")
             && (!decimal.TryParse(participationText, NumberStyles.Number, CultureInfo.InvariantCulture, out participation)
                 || participation is < 0m or > 1m))
         {

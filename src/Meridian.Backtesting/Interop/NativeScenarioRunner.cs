@@ -158,12 +158,13 @@ public static class NativeScenarioRunner
                 var filled = result.Fills.Where(f => f.OrderId == orderId).Sum(f => Math.Abs(f.FilledQuantity));
                 if (submitted.Order.Type == ScenarioOrderType.Market)
                 {
-                    // Uncapped market orders always fill on the next bar; a shortfall means the cap held it back.
                     if (filled < submitted.Order.Quantity)
                     {
+                        var reason = maxParticipationRate > 0m
+                            ? $"under the {CanonicalDecimal.Format(maxParticipationRate)} participation cap; the day order's remainder expired"
+                            : "on its next bar; the engine filled no more of it";
                         warnings.Add($"Market {submitted.Order.Side.ToString().ToLowerInvariant()} at bar {submitted.BarIndex} filled "
-                            + $"{CanonicalDecimal.Format(filled)} of {CanonicalDecimal.Format(submitted.Order.Quantity)} under the "
-                            + $"{CanonicalDecimal.Format(maxParticipationRate)} participation cap; the day order's remainder expired.");
+                            + $"{CanonicalDecimal.Format(filled)} of {CanonicalDecimal.Format(submitted.Order.Quantity)} {reason}.");
                     }
 
                     continue;

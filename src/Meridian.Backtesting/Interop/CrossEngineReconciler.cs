@@ -86,8 +86,9 @@ public static class CrossEngineReconciler
                 EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention,
                 EngineAssumptionKeys.FeePerUnit, EngineAssumptionKeys.SlippageBps, EngineAssumptionKeys.Currency, .. Liquidity
             ],
-            // Only a liquidity assumption can change how much of a market order fills.
-            [EngineDiscrepancyCategory.FillQuantity] = Liquidity
+            // Only a participation cap changes how much of a market order fills; the last-print rule
+            // moves the remainder's price, never the quantity, so it explains no shortfall.
+            [EngineDiscrepancyCategory.FillQuantity] = [EngineAssumptionKeys.ParticipationRate]
         };
 
     /// <summary>
@@ -159,7 +160,12 @@ public static class CrossEngineReconciler
                 ScenarioOrderType.StopLimit => StopLimitOrderExplainedBy,
                 _ => null
             };
-            return (specific is not null && specific.TryGetValue(category, out var keys) ? keys : ExplainedBy[category])
+            if (specific is not null && specific.TryGetValue(category, out var keys))
+                return keys.FirstOrDefault(differingAssumptions.Contains);
+            // Liquidity conventions are characterised for market orders only; they never explain a
+            // limit or stop order's difference.
+            return ExplainedBy[category]
+                .Where(key => orderType == ScenarioOrderType.Market || !Liquidity.Contains(key))
                 .FirstOrDefault(differingAssumptions.Contains);
         }
 

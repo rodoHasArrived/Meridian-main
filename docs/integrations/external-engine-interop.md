@@ -361,14 +361,17 @@ and out of process.
 - `BarLiquidityConventions`: the three values, plus `QuarterPrintSizes` and `LastPrintSizes`, which
   replay a scenario's bars exactly as the engine does, and `ParticipationCap`.
 - `EngineAssumptionKeys.BarLiquidityConvention` and `ParticipationRate`, which are compared whenever
-  either run declares them. Fill quantity, fee, position and cash differences can now be
-  attributed to them.
+  either run declares them. For market orders, price, fee, position and cash differences can be
+  attributed to them. A fill-quantity difference is explained only by `participationRate`: the
+  last-print rule moves the remainder's price, never the quantity, so a shortfall stays
+  unexplained. Liquidity keys never explain a limit or stop order's difference.
 - `ReferenceScenarioCalculator` 1.3.0 evaluates all three conventions. It **refuses** combinations
   that are not characterised:
   - a cap with limit or stop orders;
   - the last-print rule with next-bar fills;
   - limit and stop orders larger than a quarter of a bar's volume under the last-print rule.
-  It also refuses any schedule whose capped fills would leave a sell larger than the holding.
+  It also refuses any schedule whose liquidity-limited fills would leave a sell larger than the
+  holding. Uncapped runs keep their earlier behaviour.
 - `NativeScenarioRunner` 1.3.0 accepts a participation cap. It passes the cap as
   `BacktestRequest.MaxParticipationRate` and declares it. It refuses a cap with limit or stop orders
   and a cap that would cause a short sale, both before the engine runs, and it warns for every
@@ -381,10 +384,12 @@ and out of process.
 - The `thin-liquidity` scenario, `--native-max-participation <0..1>`, and a
   `liquidity-convention-sensitivity.json` evidence file. The file shows the expected outcome under
   all four market-fill and liquidity pairings.
-- **Earlier evidence is unchanged.** A run declares a liquidity convention only when the native run is capped or
-  `EngineScenario.HasOrdersAboveQuarterBarVolume` holds. Below a quarter of every bar's volume all
-  three conventions fill in full at the rule's price, so batches 1–3 keep their assumption and
-  result hashes.
+- **Earlier evidence is unchanged.** A run declares a liquidity convention only in two cases. The
+  first is when the native run is capped. The second is when `EngineScenario.HasOrdersAboveQuarterBarVolume`
+  holds: a market order is larger than the last print its submission bar leaves (which a flat bar
+  can carry over from a thinner bar), or a limit or stop order is larger than a quarter of a bar it
+  could fill on. Otherwise all three conventions fill in full at the rule's price, so batches 1–3
+  keep their assumption and result hashes.
 
 ### Observed output (abridged, this container)
 
@@ -669,6 +674,10 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 - Batch 4: liquidity conventions cover market orders. A native participation cap is refused with
   limit or stop orders. NautilusTrader limit and stop orders larger than a quarter of a bar's volume
   are refused (#42). The native cap is per order, not per bar (#43).
+- Same-bar fills (existing behaviour, made more likely by a cap): the native engine processes
+  pending orders newest first, so a sell listed after a buy on one bar is tried first. The
+  reference applies buys before sells. A schedule that sells on the same bar it first buys can
+  therefore differ; the built-in scenarios avoid it.
 - The NautilusTrader limit convention was observed on 1.231.0 with L1 bars; another version or
   setting maps to `unknown` until it is observed and named.
 - Fee schedules are not yet selectable from backtest presets or the workstation (opportunity #7).

@@ -106,10 +106,10 @@ public static class ReferenceScenarioCalculator
                 position -= fill.Quantity;
             }
 
-            // Scenario validation keeps full-size schedules long-only; a liquidity cap that fills a buy
-            // only in part could still leave a later sell larger than the holding. Refuse rather than
-            // model a short sale in a cash account.
-            if (position < 0)
+            // A liquidity cap that fills a buy only in part can leave a later sell larger than the
+            // holding. Refuse rather than model a short sale in a cash account. Uncapped runs keep their
+            // earlier behaviour (and hashes): their schedules are already checked by Validate.
+            if (position < 0 && liquidity != BarLiquidityConventions.Unlimited)
             {
                 return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported:
                     [$"Under {liquidity} the sell submitted at bar {fill.SubmittedBarIndex} exceeds the shares held; scenarios model a cash account and never sell short."]);
