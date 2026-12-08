@@ -82,7 +82,10 @@ class CentralPackageVersionTests(unittest.TestCase):
 
     def test_json_stack_pins_match_system_text_json_transitives(self) -> None:
         self.assertEqual(self.versions["System.Text.Json"], "10.0.7")
-        self.assertEqual(self.versions["System.IO.Pipelines"], "10.0.7")
+        # K4os.Compression.LZ4.Streams 1.3.9 requires System.IO.Pipelines >= 11.0.0 (NU1109 below
+        # it); System.Text.Json 10.0.7 only needs >= 10.0.7, so the higher pin satisfies both.
+        self.assertEqual(self.versions["System.IO.Pipelines"], "11.0.0")
+        self.assertEqual(self.versions["K4os.Compression.LZ4.Streams"], "1.3.9")
 
     def test_quantconnect_lean_stays_on_net9_compatible_line(self) -> None:
         self.assertEqual(self.properties["QuantConnectLeanVersion"], "2.5.17414")

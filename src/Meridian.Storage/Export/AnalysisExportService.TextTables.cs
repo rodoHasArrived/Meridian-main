@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
+using Meridian.Storage.Columnar;
 
 namespace Meridian.Storage.Export;
 
@@ -20,7 +21,7 @@ public sealed partial class AnalysisExportService
 
         var fields = columns.Select(static name => new Parquet.Schema.DataField<string>(name)).ToArray();
         using var output = new MemoryStream();
-        using (var writer = await Parquet.ParquetWriter.CreateAsync(new Parquet.Schema.ParquetSchema(fields), output,
+        await using (var writer = await Parquet.ParquetWriter.CreateAsync(new Parquet.Schema.ParquetSchema(fields), output,
                    cancellationToken: ct).ConfigureAwait(false))
         {
             using var group = writer.CreateRowGroup();
@@ -28,7 +29,7 @@ public sealed partial class AnalysisExportService
             {
                 ct.ThrowIfCancellationRequested();
                 var values = rows.Select(row => row[index]).ToArray();
-                await group.WriteColumnAsync(new Parquet.Data.DataColumn(fields[index], values), ct).ConfigureAwait(false);
+                await group.WriteColumnAsync(new ParquetDataColumn(fields[index], values), ct).ConfigureAwait(false);
             }
         }
         return output.ToArray();
@@ -99,10 +100,10 @@ public sealed partial class AnalysisExportService
     {
         var fields = columns.Select(column => new Parquet.Schema.DataField<string>(column)).ToArray();
         using var stream = File.Create(path);
-        using var writer = await Parquet.ParquetWriter.CreateAsync(new Parquet.Schema.ParquetSchema(fields), stream, cancellationToken: ct);
+        await using var writer = await Parquet.ParquetWriter.CreateAsync(new Parquet.Schema.ParquetSchema(fields), stream, cancellationToken: ct);
         using var group = writer.CreateRowGroup();
         foreach (var field in fields)
-            await group.WriteColumnAsync(new Parquet.Data.DataColumn(field, Array.Empty<string>()), ct);
+            await group.WriteColumnAsync(new ParquetDataColumn(field, Array.Empty<string>()), ct);
     }
 
     private static async Task WriteEmptyTextArrowAsync(string path, string[] columns, CancellationToken ct)
