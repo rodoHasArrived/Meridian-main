@@ -46,7 +46,8 @@ finding into implementation work.
 - [Design charter Version 1.8 modernization (2026-12-08)](meridian-design-document.md#08-adversarial-findings-version-18-review) —
   evidence-based review of charter Version 1.7 against registry and source at `cd586881`. Adds
   Section 0 (identity tiers, lifecycle, maturity map, strategic alternatives, decision principles,
-  invariants), finds seventeen registry rows missing from and eight statuses stale in Section 5.3,
+  invariants) and restructures the charter into seven parts with dated history moved to
+  [the charter version history](history/design-charter-version-history.md); finds seventeen registry rows missing from and eight statuses stale in Section 5.3,
   and flags unregistered asset-liability, cash-flow-scenario, and contract-economics foundations
   near deferred lanes. Registers no row and changes no status
 - [Adversarial Value-Proposition Review (2026-11-01)](reviews/value-proposition-review-2026-11-01.md) —
