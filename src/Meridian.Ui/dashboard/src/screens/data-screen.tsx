@@ -73,6 +73,7 @@ import { BackfillBatchReceipts } from "@/screens/data-screen.backfill-batch-rece
 import { BackfillSchedulesRegion } from "@/screens/data-screen.backfill-schedules";
 import { ProviderActivationPanel } from "@/components/data/provider-activation-panel";
 import { DataRoutingPreviewPanel } from "@/screens/data-screen.routing-preview";
+import { DeclarativeSourceResolutionRegion } from "@/screens/data-screen.declarative-resolution";
 import { ProviderValidationPanel } from "@/screens/data-screen.provider-validation";
 import { RateLimitHistoryPanel } from "@/screens/data-screen.rate-limit-history";
 import { SettingsChangeImpactBanner } from "@/screens/settings-change-impact";
@@ -557,6 +558,7 @@ function DataScreenContent({
             <AlpacaFeedRegion />
             <BackfillProviderEditorRegion />
             <DataRoutingPreviewPanel />
+            <DeclarativeSourceResolutionRegion />
             <RateLimitHistoryPanel />
           </>
         ) : null}
