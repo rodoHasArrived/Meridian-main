@@ -300,7 +300,7 @@ These tools read the checked-out repository under `MDC_REPO_ROOT`; none calls th
 Resources: `mdc://adrs` and `mdc://adrs/{id}` (ADRs), `mdc://conventions` (coding conventions),
 `mdc://known-errors` (the known-errors registry), `mdc://guides/{name}` (`providers`, `testing`,
 `storage`, `fsharp`, `code-review` or `provider-implementation`) and `mdc://templates/{type}`
-(provider scaffolds), alongside the two `mdc://repo-navigation/*` resources above.
+(provider scaffolds), alongside the two repository-navigation resources above.
 
 ## Audit hardening (2026-11)
 
