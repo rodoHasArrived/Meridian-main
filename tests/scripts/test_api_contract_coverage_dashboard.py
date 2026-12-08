@@ -272,6 +272,44 @@ class CoverageCorpusExclusionTests(_CoverageModuleTestCase):
             )
 
 
+class CommittedReportStabilityTests(_CoverageModuleTestCase):
+    """The committed report must not change when a fully documented type is added.
+
+    It printed absolute item counts, so every pull request that added or removed a public
+    type rewrote the same lines and the file conflicted between most open pull requests.
+    """
+
+    def _report(self, types: int, undocumented: int = 0):
+        items = [
+            self.cov.SourceItem(name=f"Type{i}", file_path="src/X.cs", documented=i >= undocumented)
+            for i in range(types)
+        ]
+        category = self.cov.CategoryResult(
+            category="Public Classes / Interfaces",
+            total=types,
+            documented=types - undocumented,
+            items=items,
+        )
+        return self.cov.CoverageReport(categories=[category], generated_at=self.cov.STABLE_GENERATED_AT)
+
+    def test_adding_a_documented_type_leaves_the_markdown_unchanged(self) -> None:
+        self.assertEqual(
+            self.cov.generate_markdown(self._report(12394)),
+            self.cov.generate_markdown(self._report(12395)),
+        )
+
+    def test_markdown_omits_counts_but_the_step_summary_keeps_them(self) -> None:
+        report = self._report(12394)
+        self.assertNotIn("12394", self.cov.generate_markdown(report))
+        self.assertIn("12394/12394", self.cov.generate_summary(report))
+
+    def test_a_coverage_drop_still_changes_the_markdown(self) -> None:
+        markdown = self.cov.generate_markdown(self._report(1000, undocumented=10))
+        self.assertIn("99.0%", markdown)
+        self.assertIn("`Type0`", markdown)
+        self.assertNotEqual(markdown, self.cov.generate_markdown(self._report(1000)))
+
+
 class AutoSyncSectionPreservationTests(_CoverageModuleTestCase):
     """Two producers share docs/status/coverage-report.md.
 

@@ -166,6 +166,32 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertTrue(expected.issubset(profile.PROFILE_CONFIG["core"]))
         self.assertEqual(1, profile.PROFILE_CONFIG["core"].count("generate-workflow-manifest"))
 
+    def test_example_validation_cannot_force_an_extra_generation_pass(self) -> None:
+        path = SCRIPT.parent / "docs/run-docs-automation.py"
+        spec = importlib.util.spec_from_file_location("docs_profile_order_under_test", path)
+        profile = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = profile
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(profile)
+        # It scans every docs/**/*.md, so it must follow every Markdown producer in the profile.
+        self.assertEqual("validate-examples", profile.PROFILE_CONFIG["core"][-1])
+
+        path = SCRIPT.parent / "docs/validate-examples.py"
+        spec = importlib.util.spec_from_file_location("validate_examples_under_test", path)
+        validator = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = validator
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(validator)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            (root / "docs/status").mkdir(parents=True)
+            (root / "docs/guide.md").write_text("```json\n{}\n```\n", encoding="utf-8")
+            report = root / "docs/status/example-validation.md"
+            first = validator.run_validation(root, "docs/", report).scanned_files
+            report.write_text("# previous report\n", encoding="utf-8")
+            # A previous copy of the report is not an input to the next one.
+            self.assertEqual(first, validator.run_validation(root, "docs/", report).scanned_files)
+
     def test_late_producer_reaches_fixed_point_and_second_invocation_is_empty(self) -> None:
         self.write(STRUCTURE, "old registry\n")
         self.write(OVERVIEW, "old overview\n")

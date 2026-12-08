@@ -363,6 +363,10 @@ jobs:
       - name: Run workflow hygiene lane
         id: workflows
         if: ${{ !cancelled() }}
+        env:
+          # The suite is ~800 module-seconds led by one ~250 s module. Two processes took about
+          # seven minutes; four approach that floor on the four-core hosted runner.
+          MERIDIAN_CI_SCRIPT_TEST_WORKERS: "4"
         run: bash scripts/ci.sh --lane verify-workflows
 
       - name: Upload workflow lane artifacts

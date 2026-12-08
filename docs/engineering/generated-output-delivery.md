@@ -24,7 +24,7 @@ authority and cannot encompass handwritten blocks or reviewed baselines.
 | `docs/source/generated/source-hashes/` | Committed reviewed source/README baseline, one file per module; regeneration must never mint review evidence. Module-specific review and freshness checks remain. |
 | `docs/status/doc-health-dashboard.{md,json}` | Committed reviewed health-score baseline; keeps the severe-regression comparison available. |
 | Roadmap/source narrative, database docs, public references, diagrams and generated blocks in authored docs | Committed for review, with deterministic freshness checks. Generated content does not authorize changes to surrounding prose. |
-| `docs/status/coverage-report.md` | Committed hybrid document; handwritten suffix remains protected. |
+| `docs/status/coverage-report.md` | Committed hybrid document; handwritten suffix remains protected. It reports percentages, grades and undocumented items but no absolute item counts: the counts changed with every added public type and made the file conflict between most open pull requests. Counts stay in the generator's `--summary` output. |
 
 ## One local command
 
