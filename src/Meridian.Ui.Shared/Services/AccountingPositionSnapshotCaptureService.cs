@@ -179,7 +179,10 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
                 projection.Link.DisplayName.Trim(),
                 projection.Link.AccountKind.ToString(),
                 balance.Cash,
-                balance.MarginBalance,
+                // The stored record has no "not reported" state. Recording an unreported debit as zero
+                // is the behaviour this capture has always had; refusing it would stop capture for any
+                // broker that cannot show "no loan" (IB with a net credit). Kept pending that decision.
+                balance.MarginBalance ?? 0m,
                 positions.Sum(static position => position.UnrealisedPnl),
                 0m,
                 positions,
