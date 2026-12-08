@@ -1,11 +1,11 @@
 {
-  "total_files": 1091,
+  "total_files": 1092,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 82,
-  "signal_digest": "sha256:23c87ac3d1f95f57fb8383b0ab4e08c9c6682f947c54b445c7f8d5fb6a1a7117",
+  "signal_digest": "sha256:cec484731f7dc5a1a9b60dd19cbbbf69dbbf8c3a5250490017d97671030abf99",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4324,6 +4324,13 @@
     },
     {
       "path": "docs/reference/lifecycle-control-plane.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/nasdaq-trader-symbol-directory.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

@@ -46,7 +46,7 @@ class ReadmeRoadmapSnapshotTests(unittest.TestCase):
     def test_update_rewrites_only_marked_region(self):
         program = {"program": {"snapshot_date": "2026-01-02"}}
         roadmap = {"items": [{"id": "W1-A-001", "wave": "W1", "status": "done"}]}
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
             root = Path(temp)
             readme = root / "README.md"
             readme.write_text(
@@ -61,7 +61,7 @@ class ReadmeRoadmapSnapshotTests(unittest.TestCase):
             self.assertFalse(renderer.update_readme_snapshot(root, program, roadmap))
 
     def test_missing_markers_leave_readme_untouched(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
             readme = Path(temp) / "README.md"
             readme.write_text("no markers\n", encoding="utf-8")
             self.assertFalse(renderer.update_readme_snapshot(Path(temp), {}, {"items": []}))
