@@ -117,7 +117,7 @@ instead of copying accounting records into tests or `web-screenshot-fixtures.jso
    `method`, `path`, and a response containing `status` and `body`; use `delayMs` for delayed reads
    and `headers` when the contract needs them. Declare readiness text in `waitForTexts` and,
    optionally, stale text that must disappear in `waitForAbsentTexts`.
-3. Register the scenario in `src/scenarios/index.ts`. Import its payload in consumer assertions,
+3. Register the scenario in `src/Meridian.Ui/dashboard/src/scenarios/index.ts`. Import its payload in consumer assertions,
    and use its ID through the URL selector, `installScenario`, and `--scenario` capture flag.
 4. Add behavior coverage for the new state and run strict capture. An unexpected request names
    the missing method and URL; add a deliberate route instead of broadening a pathname match.
