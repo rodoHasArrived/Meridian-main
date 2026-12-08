@@ -987,7 +987,7 @@ W9-TRUTH-001: accepted; health green; evidence complete. Acceptance uses an expl
 - Decisions: DEC-W9-ACCEPTANCE-001, DEC-W9-ACCEPTANCE-005
 - PR references (not inferred acceptance): [#3000](https://github.com/rodoHasArrived/Meridian-main/pull/3000), [#3003](https://github.com/rodoHasArrived/Meridian-main/pull/3003)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-TRUTH-001.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [tests/Meridian.Tests/Application/Composition/ProductionProhibitedDurableBindingTests.cs](../../../tests/Meridian.Tests/Application/Composition/ProductionProhibitedDurableBindingTests.cs)
 - Evidence: [src/Meridian.Ui/dashboard/src/app.tsx](../../../src/Meridian.Ui/dashboard/src/app.tsx)
 - Evidence: [src/Meridian.Ui/dashboard/src/components/meridian/data-provenance-banner.tsx](../../../src/Meridian.Ui/dashboard/src/components/meridian/data-provenance-banner.tsx)
@@ -1043,8 +1043,8 @@ W9-DEMO-002: done; health green; evidence complete. Bounded closure uses the ret
 - Decisions: DEC-W9-ACCEPTANCE-001, DEC-W9-DONE-001
 - PR references (not inferred acceptance): [#2972](https://github.com/rodoHasArrived/Meridian-main/pull/2972)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-DEMO-002.md)
-- Evidence: [docs/product/w9-demo-002-closure-2026-09-16.md](../../product/w9-demo-002-closure-2026-09-16.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
+- Evidence: [docs/product/history/w9-demo-002-closure-2026-09-16.md](../../product/history/w9-demo-002-closure-2026-09-16.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [src/Meridian.Ui.Shared/Services/DemoTenantBlueprint.cs](../../../src/Meridian.Ui.Shared/Services/DemoTenantBlueprint.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/DemoTenantProvisioner.cs](../../../src/Meridian.Ui.Shared/Services/DemoTenantProvisioner.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/DemoWorkspaceSeeder.cs](../../../src/Meridian.Ui.Shared/Services/DemoWorkspaceSeeder.cs)
@@ -1090,7 +1090,7 @@ W9-PAPER-003: accepted; health green; evidence complete. Retained correction and
 - Decisions: DEC-W9-ACCEPTANCE-001
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-PAPER-003.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs](../../../src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs)
 - Evidence: [src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs](../../../src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs)
 - Evidence: [src/Meridian.Execution/PaperTradingGateway.cs](../../../src/Meridian.Execution/PaperTradingGateway.cs)
@@ -1147,7 +1147,7 @@ W9-ALPACA-004: accepted; health green; evidence complete. Bounded fill-stream ac
 - Evidence: [tests/Meridian.Tests/Execution/AlpacaStreamedFillLoopTests.cs](../../../tests/Meridian.Tests/Execution/AlpacaStreamedFillLoopTests.cs)
 - Evidence: [tests/Meridian.Tests/Execution/OrderManagementSystemDurableHandoffOrderingTests.cs](../../../tests/Meridian.Tests/Execution/OrderManagementSystemDurableHandoffOrderingTests.cs)
 - Evidence: [tests/Meridian.Tests/Execution/UntrackedFillPositionContextTests.cs](../../../tests/Meridian.Tests/Execution/UntrackedFillPositionContextTests.cs)
-- Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 
 
 ### Exit Criteria
@@ -1182,7 +1182,7 @@ W9-REPORT-005: accepted; health green; evidence complete. Bounded client-report 
 - Decisions: DEC-W9-ACCEPTANCE-001
 - PR references (not inferred acceptance): [#2525](https://github.com/rodoHasArrived/Meridian-main/pull/2525)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-REPORT-005.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs](../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs)
 - Evidence: [src/Meridian.Documents/FinancialReportDocumentRenderer.cs](../../../src/Meridian.Documents/FinancialReportDocumentRenderer.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/ReportingCertifiedArtifactProducer.cs](../../../src/Meridian.Ui.Shared/Services/ReportingCertifiedArtifactProducer.cs)
@@ -1225,7 +1225,7 @@ W9-NAV-006: accepted; health green; evidence complete. Bounded economics accepta
 - Decisions: DEC-W9-ACCEPTANCE-001
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-NAV-006.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [src/Meridian.FSharp.Ledger/FundEconomics.fs](../../../src/Meridian.FSharp.Ledger/FundEconomics.fs)
 - Evidence: [src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs](../../../src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs)
 - Evidence: [src/Meridian.Ledger/NavPerUnitCalculator.cs](../../../src/Meridian.Ledger/NavPerUnitCalculator.cs)
@@ -1345,7 +1345,7 @@ W9-GOV-008: accepted; health green; evidence complete. Owner-reported real-insta
 - Decisions: DEC-W9-ACCEPTANCE-006
 - PR references (not inferred acceptance): [#3190](https://github.com/rodoHasArrived/Meridian-main/pull/3190)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-GOV-008.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-10-18.md](../../product/w9-operator-acceptance-2026-10-18.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-10-18.md](../../product/history/w9-operator-acceptance-2026-10-18.md)
 
 
 ### Exit Criteria
@@ -1387,7 +1387,7 @@ W9-INGEST-009: accepted; health green; evidence complete. Acceptance retains sha
 - Decisions: DEC-W9-ACCEPTANCE-006
 - PR references (not inferred acceptance): [#2948](https://github.com/rodoHasArrived/Meridian-main/pull/2948)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-INGEST-009.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-10-18.md](../../product/w9-operator-acceptance-2026-10-18.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-10-18.md](../../product/history/w9-operator-acceptance-2026-10-18.md)
 - Evidence: [tests/Meridian.Tests/Integration/StatementImportCaseworkEvidenceTests.cs](../../../tests/Meridian.Tests/Integration/StatementImportCaseworkEvidenceTests.cs)
 
 
@@ -1475,8 +1475,8 @@ W9-CORPACT-011: accepted; health green; evidence complete. Unsupported branches 
 - Decisions: DEC-W9-ACCEPTANCE-001, DEC-W9-ACCEPTANCE-002, DEC-W9-ACCEPTANCE-007
 - PR references (not inferred acceptance): [#2852](https://github.com/rodoHasArrived/Meridian-main/pull/2852), [#2858](https://github.com/rodoHasArrived/Meridian-main/pull/2858)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-CORPACT-011.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-10-19.md](../../product/w9-operator-acceptance-2026-10-19.md)
-- Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-10-19.md](../../product/history/w9-operator-acceptance-2026-10-19.md)
+- Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [docs/domain/corporate-action-case.md](../../domain/corporate-action-case.md)
 - Evidence: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionOperationsService.cs](../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionOperationsService.cs)
 - Evidence: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionIngestOrchestrator.cs](../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionIngestOrchestrator.cs)
@@ -2370,7 +2370,7 @@ W11-PASSPORT-001: planned; health green; evidence planned_evidence. Number Passp
 - PR references (not inferred acceptance): [#3704](https://github.com/rodoHasArrived/Meridian-main/pull/3704)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W11-PASSPORT-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
-- Evidence: [src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs](../../../src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs)
+- Evidence: [src/Meridian.Reporting.ReadModels/CapitalAccountCertifiedAmountResolver.cs](../../../src/Meridian.Reporting.ReadModels/CapitalAccountCertifiedAmountResolver.cs)
 - Evidence: [src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs](../../../src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs)
 - Evidence: [tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs](../../../tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs](../../../tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs)
@@ -3628,9 +3628,9 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W14-ATTEST-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
-- Evidence: [docs/product/value-proposition-review-2026-11-01.md](../../product/value-proposition-review-2026-11-01.md)
-- Evidence: [docs/product/single-principal-attestation-policy-proposal-2026-11-02.md](../../product/single-principal-attestation-policy-proposal-2026-11-02.md)
-- Evidence: [docs/product/single-principal-attestation-acceptance-matrix-2026-11-02.md](../../product/single-principal-attestation-acceptance-matrix-2026-11-02.md)
+- Evidence: [docs/product/reviews/value-proposition-review-2026-11-01.md](../../product/reviews/value-proposition-review-2026-11-01.md)
+- Evidence: [docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md](../../product/history/single-principal-attestation-policy-proposal-2026-11-02.md)
+- Evidence: [docs/product/history/single-principal-attestation-acceptance-matrix-2026-11-02.md](../../product/history/single-principal-attestation-acceptance-matrix-2026-11-02.md)
 - Evidence: [src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs](../../../src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs)
 - Evidence: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs](../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs)
 - Evidence: [src/Meridian.Storage/SecurityMaster/PostgresCorporateActionOperationsStore.CashDividendAttestations.cs](../../../src/Meridian.Storage/SecurityMaster/PostgresCorporateActionOperationsStore.CashDividendAttestations.cs)

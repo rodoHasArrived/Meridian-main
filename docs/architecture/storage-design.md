@@ -94,7 +94,7 @@ The storage layer currently delivers:
 - File metadata tagging (`MetadataTagService`)
 - Archive maintenance scheduling with cron support (`ScheduledArchiveMaintenanceService`)
 - Portable data packaging with import/export scripts (`PortableDataPackager`)
-- 6 built-in export profiles for Python, R, QuantConnect Lean, Excel, PostgreSQL, Arrow (`ExportProfile`)
+- 7 built-in export profiles for Python, R, QuantConnect Lean, Excel, PostgreSQL, Arrow and RunMat (`ExportProfile.GetBuiltInProfiles()`)
 - File maintenance and health checking (`FileMaintenanceService`)
 - Storage search service (`StorageSearchService`)
 - Parquet conversion pipeline (`ParquetConversionService`)
@@ -540,6 +540,61 @@ Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 | `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
 
 A service constructed without an assessor (the legacy constructor) keeps the age-only behaviour.
+
+### 2b. Research Working Sets for Offline Research (Implemented)
+
+A self-hosted Meridian already keeps its market data on local disk, but nothing said which local
+data a piece of research depended on, whether it was still the same data, or kept it from the
+retention sweep. A **research working set** is a bounded, sealed selection of stored market data:
+named symbols over a closed date range, optionally restricted to event types. Research can then run
+against exactly that data with no provider or network connection, and a run records which data it
+read.
+
+| Property | Behaviour |
+|---|---|
+| Authority | The host's `FileResearchWorkingSetStore`, one manifest per working set at `{root}/_lifecycle/research-working-sets/{id}.json` (schema v1, atomic write, content hash over the whole manifest). Unknown schema versions and failed hashes are refused, never reinterpreted. |
+| State class | Immutable artifact. After sealing, only retirement (actor, time, reason) is recorded; partitions, scope and identity never change. A new selection is a new working set. |
+| Content identity | `datasetIdentity` = SHA-256 over the layout and every sealed partition's relative path, size and SHA-256. Two seals of the same bytes share it; any rewritten byte changes it. |
+| Selection | Partitions outside system (`_`/`.`) and record-store directories whose path period overlaps the range, partitions of a selected symbol with no date in the path, and the latest earlier partition per symbol and event type (paths name a partition's first day, so an imported multi-session file named before the range can still hold observations in it). Partitions whose symbol cannot be read from the path are counted, not sealed. |
+| Settled data only | The range must end before the current UTC day, because today's partitions may still be written. |
+| Completeness | Per symbol: weekdays expected, weekdays with a dated partition, and the missing weekdays. Holidays are not excluded and a covered day is not proof of a complete day; the manifest says so. The backtest's own input coverage remains the session-level evidence. |
+| Usage rights | `NotEstablished`. Meridian does not record provider licensing terms, so sealing grants no export or sharing right, and no endpoint exports a working set. |
+| Retention | `ResearchWorkingSetMarketDataDependencySource` reports each active working set (symbols, from the earliest sealed partition's day to the range end, every event type) as a dependent, so section 2a keeps its data. An unreadable manifest makes the source `Unavailable`, which preserves every candidate. Retiring a working set keeps its manifest and stops the protection. |
+
+**Replay gate.** `BacktestRequest.ResearchWorkingSetId` (and `StrategyBuilderBacktestRequest.WorkingSetId`)
+binds a run to a working set. Before replay the engine calls `FileResearchWorkingSetStore.CheckReplayAsync`
+under the run's own data root and refuses the run unless the working set is active, names every
+requested symbol, contains the requested range, and every partition the run could read for those
+symbols and dates, of any event type, is sealed and unchanged (re-hashed). A replay reads every
+stored event type for its symbols, so a working set restricted to trades is refused for a replay
+when quotes are also stored. On success the result carries `ResearchWorkingSetEvidence`
+(working-set id, dataset identity, sealed and verified times, partitions verified, weekday gaps,
+usage rights). The gate also refuses a run when:
+
+- any market-data file the engine would read for the symbols has no symbol in its path (the engine
+  reads `{root}/{SYMBOL}`, or the whole root when that directory does not exist, and keeps events by
+  their content symbol);
+- a stored rename adds successor symbols to the replay that the check did not cover.
+
+The gate recognises every format the replayer reads (`.jsonl`, `.jsonl.gz`, `.jsonl.gzip`,
+`.jsonl.zst`, `.jsonl.lz4`, `.jsonl.br`) plus `.parquet`. Symbols must be safe path segments.
+
+Known limits: the gate verifies immediately before replay, so a file rewritten between the check and
+the read is outside what it can prove (the result's input coverage is the content-level evidence).
+Partitions are assumed not to overlap: only the latest earlier partition per symbol and event type
+is treated as carrying into the range.
+
+| Route | Permission | Effect |
+|---|---|---|
+| `GET /api/storage/working-sets` | ViewHistoricalData, ViewStrategies or ManageStorage | Summaries (no partition lists) and any unreadable manifest |
+| `POST /api/storage/working-sets` | ManageStorage | Hashes the partitions in scope and retains a sealed manifest (`name`, `symbols`, `from`, `to`, optional `eventTypes`, `purpose`). 400 invalid, 422 nothing stored, 409 a partition changed or the manifest could not be written; nothing partial is retained. |
+| `GET /api/storage/working-sets/{id}` | ViewHistoricalData, ViewStrategies or ManageStorage | Full manifest including every sealed partition |
+| `POST /api/storage/working-sets/{id}/verify` | ViewHistoricalData, ViewStrategies or ManageStorage | Read-only re-hash: `Intact` or `Changed` with missing, modified and unsealed partitions |
+| `POST /api/storage/working-sets/{id}/retire` | ManageStorage | Retires with a required `reason`; the manifest is kept |
+
+Not provided (deliberately): copying a working set to another installation, exporting it, or
+treating it as current market data. A working set is historical research input; it carries no
+authority over orders, positions or accounting.
 
 ### 3. Compression Policy Matrix
 
@@ -2706,6 +2761,7 @@ Six built-in profiles are registered in `ExportProfile.GetBuiltInProfiles()`:
 | `excel` | Microsoft Excel | XLSX | Row limit enforced, human-readable |
 | `postgresql` | PostgreSQL | CSV | Includes DDL + COPY statements |
 | `arrow-feather` | Apache Arrow | Arrow Feather v2 | Zero-copy IPC format |
+| `runmat` | RunMat | CSV | Unix-millisecond timestamps; MATLAB-style `.m` loader script |
 
 Current shared UI export wizard behavior is intentionally conservative while optional native
 writers are not referenced by `Meridian.Ui.Services`: JSONL inputs are flattened to CSV with a

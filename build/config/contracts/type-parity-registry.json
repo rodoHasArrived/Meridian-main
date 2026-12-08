@@ -1010,6 +1010,18 @@
       "csharp_record": "PortfolioWatchEvaluationRunDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
       "typescript_interface": "PortfolioWatchEvaluationRun"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupUpgradeCheckDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupUpgradeCheckDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupUpgradeReadinessDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupUpgradeReadinessDto"
     }
   ],
   "known_divergences": [
