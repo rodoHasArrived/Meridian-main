@@ -230,7 +230,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             }
 
             var url = BuildUrl(normalizedSymbol, from, to, nextPageToken);
-            Log.Information("Requesting Alpaca history for {Symbol} ({Url})", normalizedSymbol, url);
+            Log.Information("Requesting Alpaca history for {Symbol} ({Url})", SanitizeLogText(normalizedSymbol), SanitizeLogText(url));
 
             using var response = await ExecuteGetAsync(url, normalizedSymbol, "history", ct).ConfigureAwait(false);
             await HandleHttpResponseOrThrowAsync(response, normalizedSymbol, "bars", ct).ConfigureAwait(false);
@@ -260,7 +260,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
         ct.ThrowIfCancellationRequested();
         if (sessions.Count == 0)
-            Log.Warning("No data returned from Alpaca for {Symbol}", normalizedSymbol);
+            Log.Warning("No data returned from Alpaca for {Symbol}", SanitizeLogText(normalizedSymbol));
 
         // Alpaca returns adjusted prices when an adjustment is requested.
         var isAdjusted = _adjustment != "raw";
@@ -285,7 +285,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             AdjustedPriceBasis: isAdjusted ? RequestedPriceBasis : HistoricalPriceBasis.Unknown
         )).ToList();
 
-        Log.Information("Fetched {Count} bars for {Symbol} from Alpaca", allBars.Count, normalizedSymbol);
+        Log.Information("Fetched {Count} bars for {Symbol} from Alpaca", allBars.Count, SanitizeLogText(normalizedSymbol));
         return allBars;
     }
 
@@ -430,7 +430,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             // Each page asks only for what the limit still allows, so nothing fetched is discarded
             // and the page token returned to the caller continues exactly where the result ends.
             var url = buildUrl(symbolList, RemainingLimit(observations.Count, limit), nextPageToken);
-            Log.Information("Requesting Alpaca {Dataset} for {Symbols} ({Url})", dataset, scope, url);
+            Log.Information("Requesting Alpaca {Dataset} for {Symbols} ({Url})", dataset, SanitizeLogText(scope), SanitizeLogText(url));
 
             using var response = await ExecuteGetAsync(url, symbolList[0], dataset, ct).ConfigureAwait(false);
             await HandleHttpResponseOrThrowAsync(response, symbolList[0], dataset, ct).ConfigureAwait(false);
@@ -455,7 +455,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         } while (!string.IsNullOrEmpty(nextPageToken) && !ReachedLimit(observations.Count, limit));
 
         ct.ThrowIfCancellationRequested();
-        Log.Information("Fetched {Count} {Dataset} for {Symbols} from Alpaca", observations.Count, dataset, scope);
+        Log.Information("Fetched {Count} {Dataset} for {Symbols} from Alpaca", observations.Count, dataset, SanitizeLogText(scope));
         return (observations, nextPageToken, symbolList);
     }
 
@@ -516,7 +516,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             pagination.Visit(nextPageToken);
 
             var url = BuildAuctionsUrl(symbolList, start, end, nextPageToken);
-            Log.Information("Requesting Alpaca auctions for {Symbols} ({Url})", string.Join(",", symbolList), url);
+            Log.Information("Requesting Alpaca auctions for {Symbols} ({Url})", SanitizeLogText(string.Join(",", symbolList)), SanitizeLogText(url));
 
             try
             {
@@ -581,13 +581,13 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             }
             catch (JsonException ex)
             {
-                Log.Error(ex, "Failed to parse Alpaca auctions response for {Symbols}", string.Join(",", symbolList));
+                Log.Error(ex, "Failed to parse Alpaca auctions response for {Symbols}", SanitizeLogText(string.Join(",", symbolList)));
                 throw new InvalidOperationException($"Failed to parse Alpaca auctions data", ex);
             }
 
         } while (!string.IsNullOrEmpty(nextPageToken));
 
-        Log.Information("Fetched {Count} auction days for {Symbols} from Alpaca", allAuctions.Count, string.Join(",", symbolList));
+        Log.Information("Fetched {Count} auction days for {Symbols} from Alpaca", allAuctions.Count, SanitizeLogText(string.Join(",", symbolList)));
         return new HistoricalAuctionsResult(allAuctions.OrderBy(a => a.SessionDate).ToList(), null, allAuctions.Count);
     }
 
@@ -610,6 +610,11 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     }
 
 
+
+    // Symbols and URLs come from callers; strip line breaks so they cannot forge extra lines in
+    // the plain-text log file (same rule as BackfillCoordinator and HistoricalBackfillService).
+    private static string SanitizeLogText(string? value) =>
+        (value ?? string.Empty).Replace('\r', '_').Replace('\n', '_');
 
     private static bool ReachedLimit(int count, int? limit) => limit is > 0 && count >= limit.Value;
 
