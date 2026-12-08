@@ -105,6 +105,55 @@ public sealed class BondCanonicalProjectionTests
     }
 
     [Theory]
+    [InlineData(0, 8, null)]
+    [InlineData(5, 3, "The floating bond declares a floor above its cap; an inverted collar has no coherent coupon.")]
+    public async Task CanonicalFloatingCoupon_WithAnInvertedCollar_BlocksInsteadOfPayingTheFloor(
+        int floorPercent, int capPercent, string? expectedBlock)
+    {
+        // Clamping applies the cap and then the floor, so an inverted collar (floor 5% above cap 3%)
+        // used to project every coupon at the floor and silently discard the cap. Bond analytics and
+        // the contractual engine already refuse it (InvalidRateBounds); projection now agrees. The
+        // ordinary collar is the control: same declared units, same curve, projects normally.
+        var security = Detail(JsonSerializer.SerializeToElement(new
+        {
+            assetClassTermsVersion = 2,
+            issueDate = "2026-01-15",
+            maturity = "2027-01-15",
+            couponType = "Floating",
+            floatingIndex = "SOFR",
+            spreadBps = 100m,
+            capRate = (decimal)capPercent,
+            floorRate = (decimal)floorPercent,
+            dayCount = "30/360",
+            par = 100m,
+            paymentFrequency = "SemiAnnual",
+            isCallable = false,
+            subclass = "FloatingRate",
+            resetSchedule = new[] { new { resetDate = "2026-01-15", fixingRate = 4m } },
+            scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Percent", couponCashBasis = "Level" }
+        }));
+        var curve = new InMemorySecurityForwardCurveProvider();
+        curve.Publish(new SecurityForwardCurve("SOFR", new DateOnly(2026, 1, 15),
+            [new(new DateOnly(2026, 1, 15), 0.04m), new(new DateOnly(2027, 1, 15), 0.04m)]));
+
+        var projection = await Service(security, curve).GetProjectionAsOfAsync(
+            security.SecurityId, StructuredCashFlowScenario.Base, AsOf);
+
+        if (expectedBlock is null)
+        {
+            projection!.BlockedReason.Should().BeNull();
+            // (4% observed SOFR + 100bp) inside the 0%-8% collar, level semi-annual on 100 par.
+            projection.Schedule.Should().NotBeEmpty();
+            projection.Schedule[0].InterestAmount.Should().Be(2.5m);
+        }
+        else
+        {
+            projection!.BlockedReason.Should().Be(expectedBlock);
+            projection.Schedule.Should().BeEmpty("no coupon is projected at a rate the contract does not define");
+        }
+    }
+
+    [Theory]
     [InlineData("2026-01-31", "2027-01-31", "Quarterly", 0.5, 4, 0.125)]
     [InlineData("2026-01-15", "2029-01-15", "AtMaturity", 5, 1, 15)]
     public async Task DeclaredAssetOperations_UsesCanonicalAmountsAndStableIdentities(

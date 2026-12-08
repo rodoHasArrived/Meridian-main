@@ -69,6 +69,9 @@ public sealed partial class SecurityMasterCashFlowService
             {
                 return Blocked(ex.Message);
             }
+            // An inverted collar has no coherent coupon: clamping would silently discard the cap.
+            if (leg.CapRate is not null && leg.FloorRate is not null && floorFraction > capFraction)
+                return Blocked("The floating bond declares a floor above its cap; an inverted collar has no coherent coupon.");
             var rate = indexFraction + leg.SpreadBps.GetValueOrDefault() / 10_000m + (alreadyReset ? 0m : ScenarioRateShift(scenario));
             if (leg.CapRate is not null)
                 rate = Math.Min(rate, capFraction);
