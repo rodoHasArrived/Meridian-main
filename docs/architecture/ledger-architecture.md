@@ -267,15 +267,31 @@ accrual adjustments while preserving the existing total revenue, expense, and ne
 ### `LedgerReportPackBuilder`
 
 `LedgerReportPackBuilder` packages point-in-time financial statements into export-ready ledger
-artifacts. Given a `LedgerReportPackRequest`, it builds trial-balance, income-statement,
-balance-sheet, financial-statements JSON, tax-lot realized-gains CSV, line-provenance, and
-manifest artifacts, computes SHA-256 checksums for each artifact, and signs the report-pack
-payload with a deterministic integrity checksum plus the generator identity and timestamp. The
-request can carry a matching `LockedAccountingPeriod` so report manifests preserve period-lock
-evidence without making the ledger domain responsible for persistence, workflow approval, or
-endpoint routing. When account-level tax-lot relief projections are supplied, the tax export
-records sale date, account scope, relief method, relieved lots, proceeds, cost basis, and
-per-lot realized gain/loss; otherwise the artifact remains header-only for stable pack shape.
+artifacts. Every pack built from a `LedgerReportPackRequest` contains:
+
+| Artifact | Content |
+| --- | --- |
+| `trial-balance.csv`, `income-statement.csv`, `balance-sheet.csv` | Statement rows (the income statement uses period income when the request supplies one) |
+| `cash-flow-statement.csv` | Cash-flow lines by category; header only when no cash-flow statement was built |
+| `partners-capital-statement.csv` | Beginning capital, contributions, distributions, allocations and ending capital per partner account; header only when none was built |
+| `financial-statements.json` | The statements above as one JSON document, with preparer attestations when present |
+| `tax-lot-realized-gains.csv` | Per-lot sale date, account scope, relief method, proceeds, cost basis and realized gain or loss; header only when no relief projections were supplied |
+| `line-provenance.csv` | Which journal lines support each trial-balance, income-statement and balance-sheet row |
+| `gl-detail.csv` | General-ledger journal lines in the pack's scope |
+| `pnl-by-strategy-symbol.csv` | Profit and loss attributed by strategy and symbol, excluding closing transfers |
+| `manifest.csv` | `ledger-report-pack-manifest-v1`: report, fund and period identity; statement totals and accounting-equation variance; GL-detail line, entry and debit/credit control totals; period-lock evidence when supplied; and the artifact list. Built last |
+
+Four more artifacts are added only when their evidence exists: `statement-controls.json` (the
+request carries statement controls), `accounting-preparer-attestations.json` (journals in scope
+carry preparer attestations), `canonical-open-lot-evidence.json` (relief used canonical open lots)
+and `corporate-action-lot-evidence.json` (corporate-action lot reports were supplied). Header-only
+artifacts keep the pack shape stable; an empty file means "nothing supplied", not "zero".
+
+Each artifact carries a SHA-256 checksum. The pack signature is the SHA-256 of the sorted
+`name:checksum` lines, plus the generator identity and timestamp, so changing, adding or removing
+any artifact changes the signature. The request can carry a matching `LockedAccountingPeriod` so
+report manifests preserve period-lock evidence without making the ledger domain responsible for
+persistence, workflow approval, or endpoint routing.
 
 ### `LedgerReportSchedulePlanner`
 
@@ -313,12 +329,16 @@ so legacy legs stay currency-blind and back-compatible.
 
 ### `MultiCurrencyJournalProjector`
 
-`MultiCurrencyJournalProjector` handles the posting side of multi-currency accounting. It accepts
-local-currency debit/credit lines, local currency codes, and FX rates to the reporting currency,
-rounds converted amounts to currency precision, verifies that the converted base-currency debits
-and credits balance, and exposes both the posting lines and local-currency evidence. The output can
-be passed to `Ledger.PostLines`, while local amount, currency, and FX-rate evidence remain attached
-to the projection for audit and close review.
+`MultiCurrencyJournalProjector` is **superseded and must not be connected to posting**; the class
+carries a `[PostingCalculationNotYetConnected("Superseded, do not connect…")]` marker. It converts
+local-currency lines with FX rates to a base currency, rounds each converted line independently to
+2 decimals, requires an exact base balance with no rounding line, and drops line dimensions, so it
+would reject valid FX journals and lose dimensional scope.
+
+Multi-currency journals post through manual journal workbench drafts instead. Their lines carry the
+functional amount plus transaction currency, transaction amount and FX rate, and `LedgerEntry`
+rejects a leg more than one functional minor unit (at least one cent) away from transaction amount
+times rate. Corrected against `src/Meridian.Ledger/MultiCurrencyJournalProjector.cs` on 2026-12-08.
 
 ### `DailyPortfolioPricingProjector`
 
@@ -362,7 +382,8 @@ the same validation path: the sale quantity must be positive, sale price cannot 
 open lots must cover the requested relief quantity. SpecificId requires explicit lot identifiers
 and rejects unknown or duplicate selections.
 
-The projector permits partial-lot relief, rounds per-lot cost basis to currency precision, debits
+The projector permits partial-lot relief, rounds proceeds, per-lot cost basis and wash-sale
+disallowed amounts to **2 decimal places** (half away from zero) whatever the lot currency, debits
 scoped cash for proceeds, credits the security carrying account for cost basis, and posts the
 realized gain or loss to the scoped gain/loss account. It is intentionally deterministic and
 in-memory; persistence and approval remain responsibilities of the storage and workflow layers,
@@ -424,6 +445,10 @@ lock owner, lock timestamp, and reason, then guards `Post` and `PostLines` calls
 ledger mutates. Locks are scoped by `LedgerBookKey`, so a published actuals period can reject late
 May journals while a separate shadow-NAV or scenario ledger remains available for independent
 validation. Overlapping locks for the same book are rejected to keep close evidence unambiguous.
+
+`ReopenPeriod` removes a lock only with `PeriodReopenEvidence`. It refuses a reopen dated before its
+authorizing approval or before the lock it unwinds, refuses a period that is not locked, and keeps
+each reopen in `ReopenHistory` so the lock, the approval and the reopen remain auditable.
 
 ### `ShadowNavValidator`
 
@@ -676,9 +701,16 @@ reconciliation.
 `LedgerInterop.ValidateJournalEntry` runs before every `Post` call and enforces:
 
 - Debit/credit balance within 0.000001 tolerance
+- At least one line, and a non-blank entry description that every line repeats exactly
+- At most one functional currency across lines that declare one (legacy currency-blind lines remain
+  accepted)
+- Every line references the journal entry it is posted under
 - Journal entry ID uniqueness within the ledger
 - Ledger entry ID uniqueness
 - Consistent timestamps across all lines in an entry
+
+`Ledger` and `JournalEntry` additionally require transaction-currency balance when every line
+declares the same single transaction currency.
 
 ### AccrualTypes
 

@@ -10,6 +10,9 @@ import type { OptionScreenCandidate, OptionScreenResult, RetainedOptionAssessmen
 const mocks = vi.hoisted(() => ({ screen: vi.fn(), history: vi.fn(), preview: vi.fn(), accept: vi.fn() }));
 vi.mock("@/lib/api/option-visualization.api", () => ({ screenOptions: mocks.screen, listOptionAssessments: mocks.history,
   previewOptionAssessment: mocks.preview, acceptOptionAssessment: mocks.accept, optionAssessmentSourceUrl: () => "/source" }));
+vi.mock("@/lib/api/options-chain.api", () => ({ getOptionsSummary: vi.fn().mockReturnValue(new Promise(() => undefined)),
+  getTrackedOptionUnderlyings: vi.fn().mockReturnValue(new Promise(() => undefined)), getOptionExpirations: vi.fn(),
+  getOptionChain: vi.fn(), refreshOptionChain: vi.fn() }));
 const call: OptionScreenCandidate = { id: "call", symbol: "XYZ-C100", underlyingSymbol: "XYZ", right: "Call", expiration: "2027-01-15",
   daysToExpiration: 64, strike: "100", delta: "0.3", bid: "1", ask: "1.1", mid: "1.05", spreadFraction: "0.095",
   openInterest: 1000, volume: 200, multiplier: "100", currency: "USD", exchange: "SMART", style: "American",

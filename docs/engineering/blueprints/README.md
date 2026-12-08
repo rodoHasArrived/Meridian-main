@@ -266,5 +266,6 @@ inferred. Current recorded contract:
 4. Check the shared conventions before claiming a migration ordinal, route prefix, or enum ordinal.
 5. Re-check delivery state when the lane ships; a blueprint that still says "design-only" after its
    code has landed is a defect in this register.
-6. When a plan is finished or superseded, `git mv` it to `archive/docs/plans/`, move its row to
-   [Archived plans](#archived-plans), and add it to the archive index.
+6. When a plan is finished or superseded, mark its status and replacement in the file, or delete it
+   with explicit approval and move its row to [Archived plans](#archived-plans) with a commit-pinned
+   permalink to its last version. There is no in-tree `archive/` folder.

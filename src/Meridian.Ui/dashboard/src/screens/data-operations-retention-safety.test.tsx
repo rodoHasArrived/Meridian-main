@@ -1,0 +1,236 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-errors";
+import * as lifecycleApi from "@/lib/api/market-data-lifecycle.api";
+import { MarketDataRetentionSafety } from "@/screens/data-operations-retention-safety";
+import type {
+  MarketDataDispositionPreview,
+  MarketDataDispositionReceiptLog,
+  MarketDataPreservationHold,
+  MarketDataPreservationHoldRegister
+} from "@/types/market-data-lifecycle.types";
+
+vi.mock("@/lib/api/market-data-lifecycle.api", () => ({
+  getMarketDataDispositionPreview: vi.fn(),
+  getMarketDataPreservationHolds: vi.fn(),
+  placeMarketDataPreservationHold: vi.fn(),
+  releaseMarketDataPreservationHold: vi.fn(),
+  getMarketDataDispositionReceipts: vi.fn()
+}));
+
+const api = vi.mocked(lifecycleApi);
+
+const activeHold: MarketDataPreservationHold = {
+  holdId: "hold-gld",
+  reason: "Vendor price challenge",
+  symbols: ["GLD"],
+  from: "2024-01-01",
+  to: "2024-03-31",
+  eventTypes: [],
+  placedBy: "ops-lead",
+  placedAtUtc: "2026-12-01T09:00:00Z",
+  releasedBy: null,
+  releasedAtUtc: null,
+  releaseReason: null
+};
+
+const releasedHold: MarketDataPreservationHold = {
+  ...activeHold,
+  holdId: "hold-old",
+  reason: "Year-end audit",
+  releasedBy: "controller",
+  releasedAtUtc: "2026-11-01T09:00:00Z",
+  releaseReason: "Audit closed"
+};
+
+function register(holds: MarketDataPreservationHold[], revision = 4): MarketDataPreservationHoldRegister {
+  return { revision, activeCount: holds.filter((hold) => !hold.releasedAtUtc).length, holds };
+}
+
+const hostPreview: MarketDataDispositionPreview = {
+  generatedAtUtc: "2026-12-07T12:00:00Z",
+  policy: { retentionDays: 365, authority: "ImplicitDefault", explanation: "365 days is the maintenance sweep's built-in fallback; no retention period is configured on the host." },
+  cutoffUtc: "2025-12-07T12:00:00Z",
+  holdRevision: 4,
+  holdRegisterProblem: null,
+  activeHoldCount: 1,
+  coverage: [{ sourceName: "Retained backtests", status: "Complete", dependencyCount: 1, detail: null }],
+  dependencyCoverageComplete: true,
+  basisFingerprint: "basis-abc",
+  candidateCount: 3,
+  truncated: false,
+  eligibleCount: 1,
+  eligibleBytes: 1024,
+  blockedCount: 2,
+  blockedBytes: 3072,
+  items: [
+    {
+      relativePath: "IWM/Trade/2024-01-03.jsonl", sizeBytes: 1024, lastWriteUtc: "2024-01-03T21:00:00Z",
+      scope: { symbol: "IWM", eventType: "Trade", periodStart: "2024-01-03", periodEnd: "2024-01-03" },
+      decision: "Eligible", blockingReferences: [], explanation: "No hold or retained dependent covers this file.", fileFingerprint: "f1"
+    },
+    {
+      relativePath: "GLD/Trade/2024-01-02.jsonl", sizeBytes: 1024, lastWriteUtc: "2024-01-02T21:00:00Z",
+      scope: { symbol: "GLD", eventType: "Trade", periodStart: "2024-01-02", periodEnd: "2024-01-02" },
+      decision: "BlockedByPreservationHold", blockingReferences: ["hold-gld"], explanation: "Preserved by 1 active preservation hold(s).", fileFingerprint: "f2"
+    },
+    {
+      relativePath: "SPY/Trade/2024-01-02.jsonl", sizeBytes: 2048, lastWriteUtc: "2024-01-02T21:00:00Z",
+      scope: { symbol: "SPY", eventType: "Trade", periodStart: "2024-01-02", periodEnd: "2024-01-02" },
+      decision: "BlockedByRetainedDependency", blockingReferences: ["strategy-run:run-7"], explanation: "Read by 1 retained record(s).", fileFingerprint: "f3"
+    }
+  ],
+  limitations: ["Receipts do not make deleted files recoverable."]
+};
+
+const receiptLog: MarketDataDispositionReceiptLog = {
+  totalReceipts: 2,
+  interruptedReceiptIds: ["r-9"],
+  receipts: [
+    {
+      schemaVersion: 1, receiptId: "r-9", executionId: "exec-9", phase: "Intent", recordedAtUtc: "2026-12-06T02:00:00Z",
+      policy: { retentionDays: 365, authority: "ImplicitDefault", explanation: "" }, basisFingerprint: "b", holdRevision: 3, coverage: [],
+      preservedCount: 2, files: [{ relativePath: "QQQ/Trade/2023-01-03.jsonl", sizeBytes: 512, contentSha256: "abc123", outcome: "Planned", detail: null }], note: ""
+    },
+    {
+      schemaVersion: 1, receiptId: "r-8", executionId: "exec-8", phase: "Outcome", recordedAtUtc: "2026-12-05T02:00:00Z",
+      policy: { retentionDays: 365, authority: "ImplicitDefault", explanation: "" }, basisFingerprint: "b", holdRevision: 3, coverage: [],
+      preservedCount: 1, files: [{ relativePath: "DIA/Trade/2023-01-03.jsonl", sizeBytes: 256, contentSha256: "def456", outcome: "Deleted", detail: null }], note: ""
+    }
+  ]
+};
+
+function primeReads(holds: MarketDataPreservationHold[] = [activeHold, releasedHold]) {
+  api.getMarketDataDispositionPreview.mockResolvedValue(hostPreview);
+  api.getMarketDataPreservationHolds.mockResolvedValue(register(holds));
+  api.getMarketDataDispositionReceipts.mockResolvedValue(receiptLog);
+}
+
+function renderPanel() {
+  return render(<MemoryRouter><MarketDataRetentionSafety /></MemoryRouter>);
+}
+
+afterEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("MarketDataRetentionSafety", () => {
+  it("shows the host's decisions with their authority, and links a preserved file to the backtest that needs it", async () => {
+    primeReads();
+    renderPanel();
+
+    const summary = await screen.findByLabelText("Retention disposition summary");
+    expect(within(summary).getByText("365 days")).toBeInTheDocument();
+    expect(within(summary).getByText("Built-in fallback (not configured)")).toBeInTheDocument();
+    expect(within(summary).getByText("Complete")).toBeInTheDocument();
+
+    const table = screen.getByLabelText("Expired market-data files and their retention decisions");
+    expect(within(table).getByText("Eligible for disposal")).toBeInTheDocument();
+    expect(within(table).getByText("Preserved by hold")).toBeInTheDocument();
+    expect(within(table).getByText("Hold: Vendor price challenge")).toBeInTheDocument();
+    const runLink = within(table).getByRole("link", { name: "Retained backtest run" });
+    expect(runLink).toHaveAttribute("href", "/strategy/runs?runId=run-7");
+    expect(runLink.closest("li")).toHaveAttribute("title", "strategy-run:run-7");
+    expect(screen.getByText("Receipts do not make deleted files recoverable.")).toBeInTheDocument();
+    expect(api.getMarketDataDispositionPreview).toHaveBeenCalledWith(undefined);
+  });
+
+  it("previews a what-if period without treating it as host policy, then returns to the host's policy", async () => {
+    const user = userEvent.setup();
+    primeReads();
+    renderPanel();
+    await screen.findByLabelText("Retention disposition summary");
+
+    const period = screen.getByLabelText("What-if period (days)");
+    await user.type(period, "0");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("at least 1");
+    expect(api.getMarketDataDispositionPreview).toHaveBeenCalledTimes(1);
+
+    await user.clear(period);
+    await user.type(period, "30");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(api.getMarketDataDispositionPreview).toHaveBeenLastCalledWith(30));
+
+    await user.click(screen.getByRole("button", { name: "Use host policy" }));
+    await waitFor(() => expect(api.getMarketDataDispositionPreview).toHaveBeenLastCalledWith(undefined));
+  });
+
+  it("places a hold the host records, then refreshes the preview against the new register", async () => {
+    const user = userEvent.setup();
+    primeReads();
+    api.placeMarketDataPreservationHold.mockResolvedValue({ ...activeHold, holdId: "hold-new", reason: "Audit request", symbols: ["IWM"], from: null, to: null, placedBy: "ops-lead" });
+    renderPanel();
+    await screen.findByLabelText("Retention disposition summary");
+
+    const form = screen.getByRole("form", { name: "Place a preservation hold" });
+    await user.click(within(form).getByRole("button", { name: "Place hold" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("Give a reason");
+    expect(api.placeMarketDataPreservationHold).not.toHaveBeenCalled();
+
+    await user.type(within(form).getByLabelText("Reason"), "Audit request");
+    await user.type(within(form).getByLabelText("Symbols"), "iwm");
+    expect(within(form).getByText("Covers: IWM · every event type · all dates")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Place hold" }));
+
+    await waitFor(() => expect(api.placeMarketDataPreservationHold).toHaveBeenCalledWith({
+      reason: "Audit request", symbols: ["IWM"], from: null, to: null, eventTypes: []
+    }));
+    expect(await screen.findByText(/Hold placed by ops-lead on IWM/)).toBeInTheDocument();
+    expect(api.getMarketDataDispositionPreview).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires a release reason, keeps the released record, and explains a refused release", async () => {
+    const user = userEvent.setup();
+    primeReads();
+    api.releaseMarketDataPreservationHold.mockRejectedValueOnce(new ApiError({ path: "/api/storage/lifecycle/holds/hold-gld/release", status: 403 }));
+    renderPanel();
+
+    const active = await screen.findByLabelText("Active preservation holds");
+    await user.click(within(active).getByRole("button", { name: "Release…" }));
+    expect(within(active).getByRole("button", { name: "Release hold" })).toBeDisabled();
+    await user.type(within(active).getByLabelText("Release reason"), "Challenge resolved");
+    await user.click(within(active).getByRole("button", { name: "Release hold" }));
+
+    expect(await screen.findByText(/needs the Manage storage permission/)).toBeInTheDocument();
+    expect(api.releaseMarketDataPreservationHold).toHaveBeenCalledWith("hold-gld", "Challenge resolved");
+    // The operator's reason is still there to retry with.
+    expect(within(active).getByLabelText("Release reason")).toHaveValue("Challenge resolved");
+
+    await user.click(screen.getByRole("button", { name: "Show 1 released hold" }));
+    const released = screen.getByLabelText("Released preservation holds");
+    expect(within(released).getByText(/Released by controller/)).toHaveTextContent("Audit closed");
+  });
+
+  it("flags an intent receipt without an outcome and lists each deleted file with its hash", async () => {
+    const user = userEvent.setup();
+    primeReads();
+    renderPanel();
+
+    expect(await screen.findByText("1 retention run did not record an outcome")).toBeInTheDocument();
+    const receipts = screen.getByLabelText("Retained disposal receipts");
+    expect(within(receipts).getByText("Intent · no outcome")).toBeInTheDocument();
+    expect(within(receipts).getByText(/1 of 1 files deleted/)).toBeInTheDocument();
+
+    const showButtons = within(receipts).getAllByRole("button", { name: "Show files" });
+    await user.click(showButtons[1]);
+    expect(within(receipts).getByText(/DIA\/Trade\/2023-01-03.jsonl .* Deleted · sha256 def456/)).toBeInTheDocument();
+  });
+
+  it("says the capability is unavailable instead of showing empty results when the host does not register it", async () => {
+    const unavailable = new ApiError({ path: "/api/storage/lifecycle/holds", status: 503 });
+    api.getMarketDataDispositionPreview.mockRejectedValue(unavailable);
+    api.getMarketDataPreservationHolds.mockRejectedValue(unavailable);
+    api.getMarketDataDispositionReceipts.mockRejectedValue(unavailable);
+    renderPanel();
+
+    expect(await screen.findByText("The disposition preview is not available on this host")).toBeInTheDocument();
+    expect(screen.getByText("The hold register is not available on this host")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Retention disposition summary")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No retention run has deleted/)).not.toBeInTheDocument();
+    // Unavailable is not a failed read, so there is nothing to retry.
+    expect(screen.queryByRole("button", { name: "Retry loading market-data retention safety" })).not.toBeInTheDocument();
+  });
+});

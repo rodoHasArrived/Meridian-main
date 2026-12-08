@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-12-08
 
 Start here for Meridian's product direction, delivery evidence, and release-readiness questions.
 This page routes stakeholders to the owning document; it does not maintain a second status tracker.
@@ -25,6 +25,18 @@ for every strategy or order-management capability.
 | Where is a technical plan or blueprint? | [Plans and Blueprints Register](../engineering/blueprints/README.md) |
 | What evidence is needed before expanding scope? | [Deferred Expansion Boundaries](deferred-expansion-boundaries.md) |
 | How do I operate or deploy the product? | [Operators](../operators/README.md) |
+
+## Folder Layout
+
+| Location | Contents |
+| --- | --- |
+| `docs/product/` (top level) | Canonical sources only: this page, the [design document](meridian-design-document.md), the [readiness tracker](implementation-todo-list.md), [deferred expansion boundaries](deferred-expansion-boundaries.md), and the [review history index](review-history.md) |
+| [`plans/`](plans/README.md) | Delivery plans, priority slates, remediation plans, and next-work determinations |
+| `reviews/` | Dated program, product, and strategy reviews; `reviews/financial-connectivity/` holds the external financial connectivity review series |
+| `brainstorms/` | Dated brainstorm and ideation inputs |
+| `history/` | Acceptance, closure, attestation, and production-readiness records |
+
+All dated documents are indexed in [Review History](review-history.md) or the [Product Plans index](plans/README.md).
 
 ## Current Project Snapshot
 

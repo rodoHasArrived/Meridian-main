@@ -3,7 +3,8 @@
 `buildctl.py push-readiness` answers, before `git push`, the questions a developer or agent
 otherwise answers by trial and error: will the tracked pre-push hook block on stale generated
 files or whitespace, is the branch publishable, are the hooks installed, does the PR stay under
-the hand-authored file budget, and which focused checks cover the change.
+the hand-authored file budget, and which focused checks cover the change. With --open-prs (or
+--pulls-json) it also runs the read-only `pr-overlap` comparison with other open pull requests.
 
 Nothing here edits files, the index, refs or configuration. The only side effect is that
 comparing the working tree with the regeneration stamp may write unreferenced Git objects,
@@ -50,6 +51,10 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help="Also run the tracked .githooks/pre-push hook against HEAD (read-only)")
     parser.add_argument("--no-recommendations", action="store_true",
                         help="Skip focused validation recommendations (faster)")
+    parser.add_argument("--open-prs", action="store_true",
+                        help="Also compare the change with open pull requests on GitHub (rules 11 and 13; read-only network call)")
+    parser.add_argument("--pulls-json", type=Path,
+                        help="Compare with open pull requests saved by `pr-overlap --save-pulls` instead of fetching")
 
 
 def _git(root: Path, *arguments: str, check: bool = True, env: dict | None = None) -> str:
@@ -117,8 +122,57 @@ def _read_stamp(root: Path) -> str | None:
     return tree if isinstance(tree, str) and tree else None
 
 
+def gated_check(gated: dict | None, check, local: dict | None = None) -> None:
+    """Report database/Docker-gated tests that reference the change and whether they run here."""
+    if not gated or not gated.get("classes"):
+        return
+    from validation_plan import _gated_tests_module
+    module = _gated_tests_module()
+    local = module.availability() if local is None else local
+    classes = [c for c in gated["classes"] if c.get("kind") in ("database", "docker")]
+    if not classes:
+        return
+    skipping = [c for c in classes if not module.runs_here(c["kind"], c["variables"], None, local)]
+    tests = sum(c["tests"] for c in classes)
+    rehearsal = next(iter(gated.get("rehearsals") or []), None)
+    remedy = shlex.join(rehearsal["argv"]) if rehearsal else "python build/python/cli/buildctl.py gated-tests --base origin/main"
+    if gated.get("unlaned"):
+        check("gated-tests", "attention",
+              f"{len(gated['unlaned'])} database-gated class(es) referencing the change run in no hosted lane: "
+              + ", ".join(gated["unlaned"][:3]),
+              "Add [Trait(\"Category\", \"Integration\")] so integration-gate runs them, and run them locally: " + remedy)
+    elif skipping:
+        check("gated-tests", "attention",
+              f"{tests} database-gated test(s) in {len(classes)} class(es) reference the change and skip on this machine "
+              "(no Docker or connection string); a local pass did not exercise them",
+              remedy)
+    else:
+        check("gated-tests", "info",
+              f"{tests} database-gated test(s) in {len(classes)} class(es) reference the change; a database is available "
+              "here, so a focused run executes them", remedy)
+
+
+def overlap_check(root: Path, base: str, pulls: list[dict], source: str, check) -> dict:
+    """Add the rule 11/13 open-PR comparison from pr_overlap as one readiness check."""
+    from pr_overlap import build_report
+    overlap = build_report(root, base, pulls, source=source, repo=None, committed_only=True)
+    conflicts = [f"#{item['number']}" for item in overlap["removalConflicts"]]
+    if conflicts:
+        check("pr-overlap", "attention",
+              f"Open PR(s) {', '.join(conflicts)} add uses of names this change removes, or their diff could not be read",
+              "python build/python/cli/buildctl.py pr-overlap; rule 13: merge current main and get a green run before merging")
+    elif overlap["overlaps"]:
+        check("pr-overlap", "attention",
+              f"{len(overlap['overlaps'])} open PR(s) touch the same src/<Project>/ directories or files",
+              f"Build on that branch, or put this in the PR body: {overlap['overlapsLine']}")
+    else:
+        check("pr-overlap", "pass", f"No overlap with {overlap['pullsInspected']} open PR(s) ({source})")
+    return overlap
+
+
 def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_push: bool = False,
-                           recommendations: bool = True) -> dict:
+                           recommendations: bool = True, pulls: list[dict] | None = None,
+                           pulls_source: str = "") -> dict:
     if not base or base.startswith("-") or any(char in base for char in "\0\n\r"):
         raise ReadinessError("--base must be a ref name, not an option")
     root = Path(_git(Path(root), "rev-parse", "--show-toplevel")).resolve()
@@ -220,6 +274,8 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
     else:
         check("pr-size", "pass", f"{authored} hand-authored and {len(generated)} generated file(s) changed vs {base}")
 
+    overlap = overlap_check(root, base, pulls, pulls_source, check) if pulls is not None else None
+
     report: dict = {
         "schemaVersion": 1,
         "base": base,
@@ -228,6 +284,7 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
         "branch": branch or None,
         "checks": checks,
         "recommendations": None,
+        "overlapsLine": overlap["overlapsLine"] if overlap else None,
         "policy": ("Advisory and read-only. Focused checks are not complete validation; "
                    "Meridian CI / quality-gate and integration-gate remain the authoritative merge gates."),
     }
@@ -241,6 +298,7 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
                 "coverageWarnings": plan["coverageWarnings"],
                 "finalChecks": plan["requiredFinalChecks"],
             }
+            gated_check(plan.get("gatedTests"), check)
         except (OSError, ValueError, ImportError) as exc:
             check("recommendations", "attention", f"Focused validation could not be computed: {exc}",
                   "python build/python/cli/buildctl.py recommend-validation --base " + shlex.quote(base))
@@ -289,6 +347,9 @@ def render(report: dict) -> str:
         finals = [(item.get("name") or shlex.join(item.get("argv", []))) + ("" if item.get("required", True) else " (optional)")
                   for item in plan["finalChecks"]]
         lines.append("Final checks: " + "; ".join(finals))
+    if report.get("overlapsLine"):
+        lines.append("")
+        lines.append("PR body: " + report["overlapsLine"])
     lines.append("")
     lines.append(report["policy"])
     return "\n".join(lines) + "\n"
@@ -296,10 +357,18 @@ def render(report: dict) -> str:
 
 def cmd_push_readiness(args: argparse.Namespace, repo_root: Path) -> int:
     import sys
+    from pr_overlap import GitHubSource, OverlapError, load_pulls, repository_from_remote
     try:
+        pulls, source = None, ""
+        if args.pulls_json:
+            pulls, source = load_pulls(args.pulls_json), f"file {args.pulls_json}"
+        elif args.open_prs:
+            client = GitHubSource(repository_from_remote(Path(repo_root)))
+            pulls, source = client.open_pulls(100), ("gh api" if client.gh else "GitHub REST")
         report = inspect_push_readiness(repo_root, args.base, run_pre_push=args.run_pre_push,
-                                        recommendations=not args.no_recommendations)
-    except ReadinessError as exc:
+                                        recommendations=not args.no_recommendations,
+                                        pulls=pulls, pulls_source=source)
+    except (ReadinessError, OverlapError) as exc:
         print(f"push-readiness: {exc}", file=sys.stderr)
         return 2
     hook_output = report.pop("_prePushOutput", None)

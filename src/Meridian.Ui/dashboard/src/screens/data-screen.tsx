@@ -1826,7 +1826,8 @@ const providerSetupNextActionIcons: Record<ProviderSetupNextActionState["id"], L
 function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperationsVm; onBackfillCompleted: () => void }) {
   const providerField = useRef<HTMLSelectElement>(null);
   const quota = vm.preview?.quota;
-  const queuedAction = vm.scheduleForLater ? "Schedule backfill" : quota?.exceedsBudget ? "Queue with throttling" : "Queue backfill";
+  const throttled = quota?.exceedsBudget && !quota.queuedCommitment?.wouldBeRefused;
+  const queuedAction = vm.scheduleForLater ? "Schedule backfill" : throttled ? "Queue with throttling" : "Queue backfill";
   const latestSubmission = vm.queuedBackfills.find((row) => row.executionId === vm.submission?.executionId);
   const submissionStatus = latestSubmission?.status ?? vm.submission?.status;
   return (

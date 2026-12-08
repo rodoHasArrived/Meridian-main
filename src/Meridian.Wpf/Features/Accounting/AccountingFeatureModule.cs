@@ -357,6 +357,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, QuickBooksFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, XeroFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, NetSuiteFixtureAccountingProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider,
+            Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange.TrialBalanceFileAccountingProvider>());
         // Imports, mapping profiles and certified export packages survive a restart.
         services.TryAddSingleton(sp => new AccountingSystemIntegrationStateStore(
             Path.Combine(ResolveAccountingDataDirectory(sp), "external-gl")));

@@ -99,13 +99,13 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     feature("dataImport", "Import data", "Load a file, preview its records, and validate the import before committing it to a data workflow.", ["upload data", "import file", "csv import"]),
     feature("dataProviders", "Providers", "Review provider catalog, onboarding status, connection health, and routing evidence.", ["data provider health", "data connections", "connection status"]),
     feature("dataQuotes", "Market data", "Inspect quotes, trades, depth, charts, and staged tickets.", ["live quotes", "prices", "market charts", "ticker"], { paletteLabel: "Live quotes" }),
-    { ...feature("dataQuotes", "Options screening", "Explore calls and puts, construct a strategy basket, and inspect dated broker assessments.", ["options", "delta", "option chain", "broker assessment", "strategy basket"], { id: "data-options", paletteLabel: "Options screening" }), route: marketDataDeskPath("options") },
+    { ...feature("dataQuotes", "Options screening", "Inspect provider option chains with greeks, screen calls and puts, construct a strategy basket, and inspect dated broker assessments.", ["options", "delta", "option chain", "greeks", "expirations", "broker assessment", "strategy basket"], { id: "data-options", paletteLabel: "Options screening" }), route: marketDataDeskPath("options") },
     feature("dataOperations", "Ingestion operations", "Preview, trigger, and review historical data backfill jobs.", ["historical prices", "price history", "historical data", "backfill", "ingestion operations"], { id: "data-backfills", paletteLabel: "Backfill queues" }),
     // The Backfill queue view used to be reachable only from the Data in-page tab strip; with the
     // sidebar as the single sub-route navigation it needs its own entry. Its own id: the
     // ingestion-operations entry above already owns "data-backfills".
     feature("dataBackfills", "Backfill queue", "Review historical repair jobs with their status, ranges, and result evidence.", ["backfill queue", "historical repair", "repair jobs"], { id: "data-backfill-queue" }),
-    feature("dataAssurance", "Storage assurance", "Review stored-data integrity, coverage, and assurance checks.", ["data quality", "storage checks", "data integrity"]),
+    feature("dataAssurance", "Storage assurance", "Review stored-data integrity, coverage, and assurance checks.", ["data quality", "storage checks", "data integrity", "retention", "preservation hold", "legal hold", "disposal receipts"]),
     feature("dataExports", "Exports", "Review and export retained market data for downstream use.", ["download data", "export market data", "data files"]),
     feature("dataQuery", "SQL query", "Query retained data with SQL and inspect the returned records.", ["sql", "query data", "database query"])
   ],

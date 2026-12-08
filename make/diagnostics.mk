@@ -11,7 +11,7 @@
         build-graph fingerprint \
         env-capture env-diff impact bisect \
         metrics history \
-        dev-db-up dev-db-down dev-db-status fixtures defects \
+        dev-db-up dev-db-down dev-db-status fixtures defects gated-tests \
         health status app-metrics version
 
 doctor: ## Run environment health check (PROFILE selects workflow prerequisites)
@@ -158,3 +158,6 @@ fixtures: ## Search synthetic fixture sets: make fixtures Q="accrual 30/360"
 
 defects: ## List pinned KnownDefect tests: make defects Q=SCH-DEF-007
 	@$(BUILDCTL) defects $(Q)
+
+gated-tests: ## Database/Docker-gated tests covering your branch and whether they run here: make gated-tests BASE=origin/main
+	@$(BUILDCTL) gated-tests $(if $(BASE),--base $(BASE),)

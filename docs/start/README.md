@@ -185,6 +185,14 @@ Key properties:
   stacking sessions onto the previous seed. Seeded market history is written in the same
   `{SYMBOL}/{eventType}/{date}.jsonl` layout a live capture produces, so the Data desk reads
   it through its ordinary discovery rules; every seeded print carries the `SAMPLE` source.
+- **Relaxed local posture.** When you have not set them yourself, `--seed-demo` and `--demo` set
+  `DOTNET_ENVIRONMENT=Development`, `MDC_AUTH_MODE=optional`, `MDC_ANONYMOUS_ROLE=Admin` and, with
+  no `MERIDIAN_DATABASE_URL`, `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`; they always set
+  `MERIDIAN_DEMO=true`. An unauthenticated local caller therefore acts with **Admin** authority.
+  The host binds to loopback only (`http://localhost:8080`, or `--http-port`), and the effective
+  posture is printed at startup. Never point this posture at real data.
+- **Seed before reopening.** `--demo` exits with code 3 and asks you to run `--seed-demo` first when
+  the demo root has no `appsettings.demo.json`.
 - **Reversible and safe.** `--reset-demo` deletes only the demo workspace; a teardown guard refuses to
   touch any directory that is not the dedicated, sentinel-marked demo root.
 
@@ -277,12 +285,17 @@ Two defaults matter before you trust what a local launch shows you:
   connections are missing. `MERIDIAN_DATABASE_URL` can supply PostgreSQL across store domains;
   per-domain connection variables take precedence. The explicitly non-production
   `MERIDIAN_USE_INMEMORY_GOVERNANCE=true` option selects **file-backed** governance stores,
-  despite its name. Other money-path stores still need PostgreSQL for durability. See the
+  despite its name: fund accounts and fund structure persist to `governance/fund-accounts.json`
+  and `governance/fund-structure.json` under the data root. The demo's startup banner still prints
+  `governance stores: in-memory`; read that line as "no database", not "nothing is saved". Its
+  warning that posted money-path records do not survive restart applies to the other stores, which
+  still need PostgreSQL for durability. See the
   [environment reference](../reference/environment-variables.md) for exact precedence, affected
   stores, and startup behavior. Confirm the persistence summary and `/readyz` before relying on
   a configured host.
-- **Market data.** The default `ib` streaming source runs as a random-walk **simulator** in
-  standard builds (no IBAPI reference), and the `synthetic` source is always simulated.
+- **Market data.** The default data source is `Synthetic` (`AppConfig.DataSource`), which is always
+  simulated. A selected `ib` source also runs as a random-walk **simulator** in standard builds
+  (no official IBAPI reference).
   Simulated data is flagged in `/api/status` (`degradedMode.marketDataMode`) and by the same
   red workstation banner — never treat quotes, fills, or P&L from a simulated source as real.
 
@@ -347,6 +360,7 @@ build profiles and per-surface lanes for WPF, schema control, integration, and p
 
 | Audience | Continue with |
 | --- | --- |
+| Anyone with a concrete task | [Common Workflows](common-workflows.md) |
 | Developer or coding agent | [Engineering](../engineering/README.md) |
 | Product/stakeholder reviewer | [Product](../product/README.md) |
 | Operator or support user | [Operators](../operators/README.md) |

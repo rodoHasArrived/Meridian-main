@@ -10,16 +10,16 @@ and evidence available to each author; they do not establish current delivery or
 
 ## Planning and Acceptance Records
 
-- [Single-principal attestation policy proposal (2026-11-02)](single-principal-attestation-policy-proposal-2026-11-02.md) and [synthetic acceptance matrix](single-principal-attestation-acceptance-matrix-2026-11-02.md) are draft decision inputs for `W14-ATTEST-001`, registered by merged PR #3358. They compare eligibility and exclusions, preserve existing approval controls, and leave owner adoption and independent Security/Accounting review outstanding; they implement no exception or metric.
+- [Single-principal attestation policy proposal (2026-11-02)](history/single-principal-attestation-policy-proposal-2026-11-02.md) and [synthetic acceptance matrix](history/single-principal-attestation-acceptance-matrix-2026-11-02.md) are draft decision inputs for `W14-ATTEST-001`, registered by merged PR #3358. They compare eligibility and exclusions, preserve existing approval controls, and leave owner adoption and independent Security/Accounting review outstanding; they implement no exception or metric.
 - [Product Plans](plans/README.md#next-work-determinations) owns the latest prioritization pointer
   and retained next-work determinations, including [2026-10-02](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-02.md)
   and [2026-09-27](plans/next-work-determination-2026-09-27.md).
 - Earlier determinations: [2026-09-23](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-09-23.md)
   and [2026-09-20](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-09-20.md).
-- [2026-08-29 W9 Operator Acceptance Record](w9-operator-acceptance-2026-08-29.md) records the
+- [2026-08-29 W9 Operator Acceptance Record](history/w9-operator-acceptance-2026-08-29.md) records the
   acceptance and reassessment chronology. Follow its evidence and the roadmap registry for each
   decision's bounded scope.
-- [W9-DEMO-002 Closure Record (2026-09-16)](w9-demo-002-closure-2026-09-16.md) preserves the
+- [W9-DEMO-002 Closure Record (2026-09-16)](history/w9-demo-002-closure-2026-09-16.md) preserves the
   lane-owned evidence behind `DEC-W9-DONE-001`.
 - [First-Order Improvement Slate](plans/product-roadmap-priorities-2026-07.md),
   [W9 Close-Out Delivery Plan](plans/w9-close-out-delivery-plan-2026-08.md), and
@@ -33,8 +33,8 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
-- [Lot Direction and Product Development Review (2026-12-06)](lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
-- [Recurring Opportunity Review (2026-12-03)](recurring-opportunity-review-2026-12-03.md) —
+- [Lot Direction and Product Development Review (2026-12-06)](reviews/lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
+- [Recurring Opportunity Review (2026-12-03)](reviews/recurring-opportunity-review-2026-12-03.md) —
   novelty-checked review against the prior 30–90 days of reviews, weighted toward quiet projects
   (Risk, Audit, Workflow, Mcp, DataIntegration, archive integrity). Recommends one shared
   governed-action record before more audit stores land, fixing a no-op WPF gap-repair action,
@@ -43,7 +43,16 @@ finding into implementation work.
   corrects that verdict (rule semantics, #3921), notes that the follow-up plan narrows the
   reporting item, and adds one finding: the cash ladder's holdings source is unconnected.
   Changes no status
-- [Adversarial Value-Proposition Review (2026-11-01)](value-proposition-review-2026-11-01.md) —
+- [Design charter Version 1.8 modernization (2026-12-08)](meridian-design-document.md#08-adversarial-findings-version-18-review) —
+  evidence-based review of charter Version 1.7 against registry and source at `cd586881`. Adds
+  Section 0 (identity tiers, lifecycle, maturity map, strategic alternatives, decision principles,
+  invariants) and restructures the charter into seven parts with dated history moved to
+  [the charter version history](history/design-charter-version-history.md); finds seventeen registry rows missing from and eight statuses stale in Section 5.3,
+  and flags unregistered asset-liability, cash-flow-scenario, and contract-economics foundations
+  near deferred lanes, which the owner then bounded as `W10-ALM-001`, `W10-CFSCEN-001`, and
+  `W10-ARRANGE-001` (`DEC-FOUNDATION-BOUND-001`) alongside `DEC-DECIDE-ACT-PROVE-001`. Changes no
+  other status
+- [Adversarial Value-Proposition Review (2026-11-01)](reviews/value-proposition-review-2026-11-01.md) —
   adversarial review of a proposed expansion of the end-user value proposition, checked against
   charter Version 1.6, the roadmap registry, ADR-019, and source at `86a1689f`. It finds that most
   proposed capabilities already exist or are registered, that the proposed bond MVP's hardest step
@@ -51,7 +60,7 @@ finding into implementation work.
   workbench already exists with a browser-local lot record beside the ledger, and that two-principal
   approval rules conflict with the single-operator v1 envelope. Its second refinement became charter
   Version 1.7 under `DEC-VALUE-PROPOSITION-001`; it registers no row and changes no status
-- [Reporting Operating Model (2026-09)](reporting-operating-model-2026-09.md) — refined
+- [Reporting Operating Model (2026-09)](reviews/reporting-operating-model-2026-09.md) — refined
   reporting semantics: the `Report`/`Edition`/`Publication` object split, the four-destination
   consolidation inside the existing Reporting root, the scope contract with separated effective
   and recorded time, change classification by meaning, four independent status dimensions, and
@@ -99,18 +108,18 @@ finding into implementation work.
   behind this document stopped when the reviewer hit a usage limit, not on convergence — the last
   three rounds produced two new codebase defects and two self-inflicted contradictions — so every
   claim in it has been checked but the set of claims is not exhausted
-- [Adversarial Program Review (2026-08-24)](adversarial-program-review-2026-08-24.md) —
+- [Adversarial Program Review (2026-08-24)](reviews/adversarial-program-review-2026-08-24.md) —
   independent whole-program adverse review; re-tests every headline finding of the 2026-08-18
   pass against the 218 commits landed since, verifies the three built-but-dead flagship fixes
   and the authorization burn-down as genuinely wired, documents the instance-vs-class
   remediation pattern with `file:line` evidence, and re-ranks improvement areas by end-user
   value uplift
-- [Adversarial Program Review (2026-08-18)](adversarial-program-review-2026-08-18.md) — follow-up
+- [Adversarial Program Review (2026-08-18)](reviews/adversarial-program-review-2026-08-18.md) — follow-up
   independent whole-program adverse review that re-tests all 25 headline findings of the
   2026-08-10 pass against the ~321 commits landed since, documents the built-but-unwired
   remediation pattern with `file:line` evidence, and re-ranks improvement areas by end-user
   value uplift
-- [Adversarial Program Review (2026-08)](adversarial-program-review-2026-08.md) — independent
+- [Adversarial Program Review (2026-08)](reviews/adversarial-program-review-2026-08.md) — independent
   whole-program adverse review of end-user functionality with `file:line` evidence; re-tests the
   2026-07 review's headline, documents acceptance-vs-wired drift, and ranks improvement areas by
   end-user value uplift
@@ -122,12 +131,12 @@ finding into implementation work.
   ten-item production-readiness ordering of that estate, re-verified against source on
   2026-08-18 with corrections for stale claims and one new blocker finding (fixed-income
   booking); records the three built-but-dead fixes landed on the same branch
-- [Adversarial Program Review (2026-07)](adversarial-program-review-2026-07.md) — prior
+- [Adversarial Program Review (2026-07)](reviews/adversarial-program-review-2026-07.md) — prior
   independent review pass that motivated the activation-over-expansion and truth-discipline
   doctrines; see its [2026-07-26 follow-up](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/assessments/adversarial-program-review-2026-07-26.md) (removed from the tree by the 2026-09-11 archive cleanup; the link is its last version)
-- [High-Value Code Brainstorm (2026-07)](high-value-code-brainstorm-2026-07.md) — market-researched
+- [High-Value Code Brainstorm (2026-07)](brainstorms/high-value-code-brainstorm-2026-07.md) — market-researched
   prioritization snapshot; use the roadmap registry, not this dated sequencing, for live status
-- [Data Provider & Accounting Code Brainstorm (2026-07)](data-provider-accounting-brainstorm-2026-07.md) —
+- [Data Provider & Accounting Code Brainstorm (2026-07)](brainstorms/data-provider-accounting-brainstorm-2026-07.md) —
   code-grounded improvement lanes for the provider and accounting subsystems with a dated status
   table tracking which lanes have since shipped
 - [Portfolio Cash Ladder Blueprint (2026-07)](../engineering/blueprints/portfolio-cash-ladder-blueprint-2026-07.md) —
@@ -144,31 +153,31 @@ finding into implementation work.
   [Plans and Blueprints Register](../engineering/blueprints/README.md), which names each plan's
   home folder and also records the shared migration-ordinal, precision, route-prefix, and
   cross-blueprint contracts
-- [Browser Workstation UI Improvements Brainstorm (2026-07)](web-ui-improvements-brainstorm-2026-07.md) —
+- [Browser Workstation UI Improvements Brainstorm (2026-07)](brainstorms/web-ui-improvements-brainstorm-2026-07.md) —
   nine grounded browser-workstation UX ideas with effort/impact triage, platform-bet analysis,
   and sequencing
 - [Browser Workstation UI Improvements Implementation Plan (2026-07)](../engineering/plans/web-ui-improvements-implementation-plan-2026-07.md) —
   phased, code-ready implementation plan for the nine brainstorm ideas with per-phase file
   anchors, contracts, test plans, and validation commands
-- [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](excel-onboarding-workbook-brainstorm-2026-07.md) —
+- [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md) —
   five grounded ideas for populating security-master, entity, ledger, and account data via a
   prepared Excel workbook (download → fill → upload → review → governed commit) and tying
   provider connection setup to the imported instrument universe
-- [Functionality Deepening Brainstorm (2026-07)](functionality-deepening-brainstorm-2026-07.md) —
+- [Functionality Deepening Brainstorm (2026-07)](brainstorms/functionality-deepening-brainstorm-2026-07.md) —
   eleven code-grounded ideas for deepening existing subsystems (risk, alerting, promotion
   governance, reconciliation matching, approvals, close evidence, backfill, marks, order
   lifecycle), anchored to a depth survey of declared-but-dead seams and sequenced around the
   W9 slate
-- [Settings & Preferences Configurability Brainstorm (2026-11-16)](settings-preferences-brainstorm-2026-11-16.md) —
+- [Settings & Preferences Configurability Brainstorm (2026-11-16)](brainstorms/settings-preferences-brainstorm-2026-11-16.md) —
   inventory of browser, WPF, server-side, and file-only settings, seven ideas (server-side
   operator preferences, shared browser/WPF preference contract, notifications panel, saved
   shortcuts, workstation bundle export, searchable settings, versioned config profiles), and
   guardrails keeping credentials and financial settings host-level
-- [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](strategy-oms-governance-brainstorm-2026-12-03.md) —
+- [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) —
   fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
   execution, centred on routing cross-provider data trust into backtest preflight, order
   admission, and live strategy pauses; grounded in `W13-STRAT-001`, `W13-OMS-001`, `W9-SAFETY-007`
-- [Strategy, Order Management & Governed Execution Review (2026-12-06)](strategy-oms-governance-review-2026-12-06.md) —
+- [Strategy, Order Management & Governed Execution Review (2026-12-06)](reviews/strategy-oms-governance-review-2026-12-06.md) —
   status of the 2026-12-03 ideas at `85e7388e`, two gaps that brainstorm missed (nothing combines
   strategies before the order boundary; measured execution cost has no screen), the Strategy
   Builder batch implemented alongside it (combination study, period study, data sources on a

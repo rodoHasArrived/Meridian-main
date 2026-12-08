@@ -5,6 +5,7 @@ namespace Meridian.Testing.SyntheticFinance;
 /// <param name="Quantities">Signed whole-share position per symbol; flat symbols are omitted.</param>
 /// <param name="OpenBasis">Remaining FIFO securities basis per symbol, excluding commission.</param>
 /// <param name="Marks">Valuation price per held symbol: the reference close on the last session.</param>
+/// <param name="TotalFinancing">Margin financing charged to cash by <see cref="SyntheticFinancingAccrual"/> events (positive = cost).</param>
 public sealed record SyntheticPortfolioExpectation(
     decimal OpeningCash,
     decimal Cash,
@@ -13,7 +14,8 @@ public sealed record SyntheticPortfolioExpectation(
     IReadOnlyDictionary<string, decimal> Marks,
     decimal TotalCommissions,
     decimal TotalDividends,
-    decimal RealizedGross)
+    decimal RealizedGross,
+    decimal TotalFinancing = 0m)
 {
     public decimal MarketValue => Quantities.Sum(kv => kv.Value * Marks[kv.Key]);
 
@@ -30,20 +32,26 @@ public sealed record SyntheticPortfolioExpectation(
 /// Policies it implements, and therefore asserts of a consumer: immediate cash settlement;
 /// commission is a cash outflow kept out of securities basis; FIFO lot relief; a split
 /// multiplies lot quantities and leaves lot basis unchanged; a dividend pays the amount per
-/// share on the quantity held when it is applied. It does not model shorts, multi-currency,
-/// accrued interest, or withholding — scenarios never generate them.
+/// share on the quantity held when it is applied; a financing accrual charges a negative cash
+/// balance one day at the world's daily rate (compounding on the next accrual). It does not model
+/// shorts, multi-currency, bond accrued interest, or withholding — worlds never contain them.
 /// </remarks>
 public static class SyntheticPortfolioOracle
 {
     public static SyntheticPortfolioExpectation Evaluate(SyntheticScenario scenario)
         => Evaluate(scenario.Spec.OpeningCash, scenario.Activity, symbol => scenario.FinalClose(symbol));
 
+    public static SyntheticPortfolioExpectation Evaluate(SyntheticWorld world)
+        => Evaluate(world.OpeningCash, world.Activity, world.FinalMark, world.DailyFinancingRate);
+
     public static SyntheticPortfolioExpectation Evaluate(
         decimal openingCash,
         IEnumerable<SyntheticActivity> activity,
-        Func<string, decimal> mark)
+        Func<string, decimal> mark,
+        decimal dailyFinancingRate = 0m)
     {
         var cash = openingCash;
+        var financing = 0m;
         var commissions = 0m;
         var dividends = 0m;
         var realized = 0m;
@@ -51,6 +59,18 @@ public static class SyntheticPortfolioOracle
 
         foreach (var item in activity.OrderBy(a => a.Sequence))
         {
+            if (item is SyntheticFinancingAccrual)
+            {
+                if (cash < 0m)
+                {
+                    var charge = -cash * dailyFinancingRate;
+                    cash -= charge;
+                    financing += charge;
+                }
+
+                continue;
+            }
+
             var book = lots.TryGetValue(item.Symbol, out var existing) ? existing : lots[item.Symbol] = [];
             switch (item)
             {
@@ -108,6 +128,7 @@ public static class SyntheticPortfolioOracle
             held.ToDictionary(kv => kv.Key, kv => mark(kv.Key), StringComparer.Ordinal),
             commissions,
             dividends,
-            realized);
+            realized,
+            financing);
     }
 }

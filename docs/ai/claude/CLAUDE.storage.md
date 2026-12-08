@@ -161,7 +161,11 @@ before enabling destructive behavior. Configuration examples are not authorizati
 [`JsonlReplayer`](../../../src/Meridian.Storage/Replay/JsonlReplayer.cs) accepts a file or directory
 and exposes `ReadEventsAsync(ct)`. Its optional symbol-order dictionary filters effective symbols
 and supplies ranks for equal timestamps. The implementation validates source records before symbol
-filtering and uses bounded external sorting because arrival order can contain late events.
+filtering and uses bounded external sorting because arrival order can contain late events. A
+constructor overload adds an inclusive UTC date window (`fromUtcDate`, `toUtcDate`): every record is
+still read and validated, but records outside the window are dropped before spooling, so the output
+equals an unwindowed replay filtered by the same dates. Backtest replay uses it to spool only the
+request window.
 Sequential filename iteration is not an equivalent implementation of deterministic event-time replay.
 
 Verify provider/symbol/date scope, compressed inputs, ordering, duplicate behavior, malformed-input
