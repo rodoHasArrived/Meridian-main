@@ -17,12 +17,11 @@ plan.
 
 ## Why the remaining files stay
 
-Each file left here is a redirect stub. It stays at this path only because tooling or a historical
+The file left here is a redirect stub. It stays at this path only because tooling or a historical
 record reads the path:
 
 | File | Kept because |
 |---|---|
-| [report-writer-auto-preview-blueprint.md](report-writer-auto-preview-blueprint.md) | The append-only brainstorm ledger (`.claude/skills/meridian-brainstorm/brainstorm-history.jsonl`) records this path; the blueprint itself moved to `docs/engineering/blueprints/` |
 | [paper-trading-cockpit-reliability-sprint.md](paper-trading-cockpit-reliability-sprint.md) | Evidence input for the pilot-readiness and paper-replay dashboard generators |
 
 The archive-migration stub points at a plan removed from the tree by the 2026-09-11 archive
@@ -32,6 +31,13 @@ Retired 2026-11-18: the `desktop-workstation-screen-blueprint` redirect (nothing
 checklist JSON moved beside the
 [checklist reference](../engineering/plans/desktop-workstation-screen-blueprint.md)) and the
 `research-backtest-trust-and-velocity-blueprint` redirect (no inbound links).
+
+Retired 2026-12-08: the `report-writer-auto-preview-blueprint` redirect. No tool read the path; its
+only recorded use is the append-only brainstorm ledger, which is history rather than a live reader.
+The blueprint lives at
+[`docs/engineering/blueprints/report-writer-auto-preview-blueprint.md`](../engineering/blueprints/report-writer-auto-preview-blueprint.md);
+the last copy of the stub is at
+[`f988a9cd`](https://github.com/rodoHasArrived/Meridian-main/blob/f988a9cd/docs/plans/report-writer-auto-preview-blueprint.md).
 
 Retired 2026-11-25: the `codebase-audit-cleanup-roadmap` archive-migration stub. Its only reader was
 the evaluation fixture set of the `archive/`-filing skill, which was removed along with the stub
