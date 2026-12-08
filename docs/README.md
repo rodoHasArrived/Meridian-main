@@ -44,6 +44,8 @@ separate evidence requirements; this front door does not duplicate their changin
 | Current development status | [Program State](roadmap/data/program-state.yml) and [Roadmap Summary](roadmap/generated/ROADMAP_SUMMARY.md) |
 | Release posture and production-readiness checklist | [Implementation and Readiness Tracker](product/implementation-todo-list.md) |
 | Development verification tiers and completion vocabulary | [Solo-developer workflow](ai/solo-developer-workflow.md) |
+| What each check, review and acceptance step establishes | [Validation and Evidence Map](testing/validation-evidence-map.md) |
+| Task-oriented entry points (demo, providers, prices, backtests, reconciliation, recovery) | [Common Workflows](start/common-workflows.md) |
 | Current product direction | [Product](product/README.md) and [Roadmap Registry](roadmap/README.md) |
 | Stakeholder design charter (active) | [Meridian Design Document](product/meridian-design-document.md) |
 | Roadmap registry | [Roadmap Registry](roadmap/README.md) and `docs/roadmap/data/*.yml` |

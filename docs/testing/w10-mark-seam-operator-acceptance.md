@@ -1,6 +1,8 @@
 # W10 close-readiness and mark-freshness operator acceptance
 
 **Status:** supporting evidence bound; live population and operator decisions pending
+**Owner:** core-team
+**Reviewed:** 2026-10-29
 
 **Target preparation — 2026-10-29:** Use a dedicated Windows x64 test user on the development
 workstation, or a disposable VM when the PC hosts production. WPF retains per-user state under

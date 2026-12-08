@@ -347,6 +347,7 @@ build profiles and per-surface lanes for WPF, schema control, integration, and p
 
 | Audience | Continue with |
 | --- | --- |
+| Anyone with a concrete task | [Common Workflows](common-workflows.md) |
 | Developer or coding agent | [Engineering](../engineering/README.md) |
 | Product/stakeholder reviewer | [Product](../product/README.md) |
 | Operator or support user | [Operators](../operators/README.md) |
