@@ -1,0 +1,22 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_UpsertPostingRuleRequest["UpsertPostingRuleRequest"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +IReadOnlyList~string~? EvidenceLinks
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +IReadOnlyList~string~? ReportGroupPrincipalIds
+        +PostingRuleDto Rule
+        +string? TenantId
+    }
+    class Meridian_Contracts_Ledger_ValidateManualJournalEntryDraftRequest["ValidateManualJournalEntryDraftRequest"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +ManualJournalEntryDraftDto Draft
+        +Guid? LedgerBookId
+        +bool PeriodIsLocked
+        +string? TenantId
+    }

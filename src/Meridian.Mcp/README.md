@@ -83,7 +83,7 @@ these tools do not read journal files directly or grant posting authority.
 
 Pick the tool by the question and by which ledger holds the answer. A **run** ledger belongs to one
 retained strategy run (backtest or paper) and is keyed by `runId`. The **posted** books are the
-governed accounting ledger, keyed by an accounting `periodId`. All eleven tools are read-only.
+governed accounting ledger, keyed by an accounting `periodId`. All twelve tools are read-only.
 
 | Question | Tool | Required inputs |
 |---|---|---|
@@ -98,6 +98,7 @@ governed accounting ledger, keyed by an accounting `periodId`. All eleven tools 
 | Posted trial balance for an accounting period | `get_posted_trial_balance` | `periodId` |
 | Posted running balance of one account | `get_posted_running_balance` | `periodId`, `account` |
 | Whether every fill, asset and loan event reached the posted books | `get_ledger_completeness` | `ledgerBookId`, `periodId`, `aggregateId`, `financialAccountId` |
+| Which accounting policy and policy rule posting would select for a fund scope, and why (ambiguous or missing selections are reported, never guessed) | `explain_accounting_policy_resolution` | `fundProfileId` (`accountingBasis`, `effectiveDate`, `policyId`, `policyVersion`, `instrumentId`, `ruleId`, `treatmentKind`, `sourceEventType` optional) |
 
 To post, correct or close a ledger, use the workstation's governed accounting flows. No MCP tool
 writes to a ledger. A refused or unavailable result means the session lacks access or the ledger is
