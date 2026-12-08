@@ -81,8 +81,6 @@ compatibility/security pins when updating the central manifest.
 | Polly | Resilience policies |
 | Microsoft.Extensions.Http | HttpClientFactory |
 | Microsoft.Extensions.Http.Polly | Polly integration |
-| System.Net.WebSockets.Client | WebSocket client |
-| System.Net.Http.Json | JSON HttpClient helpers |
 | SSH.NET | SSH/SFTP integration support |
 
 ### Storage & Data Formats
@@ -91,14 +89,16 @@ compatibility/security pins when updating the central manifest.
 | --- | --- |
 | System.Text.Json | JSON serialization |
 | Newtonsoft.Json | Runtime transitive JSON dependency via Sharpino and FsPickler.Json; centrally pinned |
-| System.IO.Compression | Gzip compression |
 | Apache.Arrow | Columnar data structures |
 | Npgsql | PostgreSQL access |
 | Parquet.Net | Parquet storage |
 | K4os.Compression.LZ4.Streams | LZ4 compression support |
 | ZstdSharp.Port | Zstandard compression support |
-| System.Threading.Channels | High-throughput pipelines |
 | System.IO.Pipelines | High-performance I/O |
+
+`System.Threading.Channels`, `System.IO.Compression`, `System.Net.WebSockets` and
+`System.Net.Http.Json` come from the .NET 10 shared framework; no package is referenced or pinned
+for them.
 
 ### Data & Analytics
 
