@@ -1,11 +1,11 @@
 {
-  "total_files": 1096,
-  "orphaned_count": 383,
+  "total_files": 1097,
+  "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 82,
-  "signal_digest": "sha256:15d56a1f956b48afbdbdd32843dc9a301f70da5dc07aaca03b68511b11b54982",
+  "signal_digest": "sha256:a387fa8d445789eee5b923eb82a1d3997672701052b0dffaf8fdbe2e88f7c714",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -347,6 +347,7 @@
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
     "docs/docfx/api/index.md",
+    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -3001,6 +3002,13 @@
     },
     {
       "path": "docs/engineering/security-master-architecture-audit-2026-08-13.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/security-master-review-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
