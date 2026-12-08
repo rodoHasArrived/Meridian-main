@@ -33,7 +33,7 @@ grant to administer a declaration supplies neither the grant to attest nor an ex
 approval or posting permission. The shared Evidence Vault adapter also requires authenticated
 human origin and the existing target-modification permission for a mutation; a client-supplied
 actor or origin cannot confer that authority. See the
-[policy development disposition](../../docs/product/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12).
+[policy development disposition](../../docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12).
 
 ## Purpose
 

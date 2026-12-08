@@ -37,8 +37,8 @@ maintenance prompt belongs and how to avoid duplicate guidance.
 - For historical design-system details, use
   [`archive/docs/design/design-system-usage.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/design/design-system-usage.md) with an explicit reason and a
   temporary replacement pointer if needed.
-- Archive obsolete maintenance notes under `archive/docs/` with a short reason
-  and replacement link.
+- Retire obsolete maintenance notes with a short reason and replacement link (keep a status note in
+  place, or delete with explicit approval; there is no in-tree `archive/` folder).
 
 ## Current Path Rule
 

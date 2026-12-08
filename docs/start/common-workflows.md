@@ -64,12 +64,13 @@ Reopen it with `--demo`; remove it with `--reset-demo`.
 dotnet run --project src/Meridian/Meridian.csproj -- --check-config
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-credentials
 dotnet run --project src/Meridian/Meridian.csproj -- --test-connectivity
-dotnet run --project src/Meridian/Meridian.csproj -- --recommend-providers
+dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
 ```
 
 `--check-config` validates configuration offline. `--validate-credentials` and
-`--test-connectivity` contact the configured providers. `--recommend-providers` scores the
-providers you have configured.
+`--test-connectivity` contact the configured providers. `--detect-providers` shows which providers
+are available and configured. (`--recommend-providers` appears in `--help` but is not implemented;
+see the [CLI Reference](../reference/cli-reference.md#known-help-text-gaps).)
 
 **Not covered:** a passing connectivity test is not a `live-verified` result for any particular
 use. What each provider declares is in the

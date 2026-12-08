@@ -6,10 +6,10 @@
 **Scope:** adversarial review of a proposed expansion of Meridian's end-user value proposition
 ("Meridian: Expanding and Refining the End-User Value Proposition"), followed by an adversarial
 pass on the first refinement and the second refinement adopted into the
-[design charter](meridian-design-document.md) Version 1.7 under `DEC-VALUE-PROPOSITION-001`.
+[design charter](../meridian-design-document.md) Version 1.7 under `DEC-VALUE-PROPOSITION-001`.
 **Method:** compared the proposal with charter Version 1.6, the
-[vision summary](../architecture/meridian-vision.md), the
-[deferred expansion boundaries](deferred-expansion-boundaries.md), the roadmap registry
+[vision summary](../../architecture/meridian-vision.md), the
+[deferred expansion boundaries](../deferred-expansion-boundaries.md), the roadmap registry
 (`docs/roadmap/data/*.yml`), ADR-019, and the 2026-10-27 next-work determination. Each capability
 the proposal names was checked against source with a code sweep and spot verification. Source
 anchors are on `main` at `86a1689f`.

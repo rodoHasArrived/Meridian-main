@@ -382,6 +382,18 @@ This table is intentionally **path-first** to support API documentation validati
 | `/api/loans/{loanId:guid}/schedules/servicing` | GET | Direct Lending | Previews reset dates (with fixing availability) and PIK capitalization dates in a window of up to 3,660 days. |
 | `/api/security-master/corporate-actions/ingest` | POST | Security Master | Runs provider-backed corporate-action ingest across mastered tickers; requires Security Master mutation permission and returns retained ingest evidence. |
 
+### Journal file import
+
+`POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file for an explicit fund,
+ledger book, legal entity and accounting basis under a `journal-file-profile.v1` profile and returns `journal-file-preview.v1`: per-journal New / Duplicate /
+Correction / Invalid results, issues, per-currency control totals, unmapped accounts, columns not
+imported and a formula-neutralised rejected-rows CSV. It writes nothing.
+`POST /api/ledger/journal-file-import/accept` takes the same request plus the reviewed
+`expectedPreviewFingerprint` (and an optional journal selection). It returns `409` if anything changed,
+and otherwise creates ordinary workbench drafts that still need approval before posting.
+`GET /api/ledger/journal-file-import/profiles/general-ledger-v1` returns the built-in profile for
+re-importing `general-ledger.v1.csv`. See [Journal file import](../operators/journal-file-import.md).
+
 ### General-ledger interchange export
 
 `GET /api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/exports/general-ledger` downloads
@@ -730,6 +742,74 @@ Failures return `{ code, error, problems }`:
 | `400` | other validation codes |
 
 A host without the store or the aggregate portfolio service answers `503`.
+
+### Portfolio analytical classifications (`/api/portfolio/classifications*`)
+
+User-defined sleeves, research themes or issuer groups that partition the caller's authorized
+cross-strategy exposure. Source:
+[`AnalyticalClassificationEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/AnalyticalClassificationEndpoints.cs)
+and [`AnalyticalClassificationStore`](../../src/Meridian.Strategies/Services/AnalyticalClassificationStore.cs).
+A classification never changes instrument identity, asset class, accounting treatment, valuation,
+risk limits, collateral eligibility or restrictions; grouped totals equal `/api/portfolio/exposure`
+for the same caller. Every route requires `ViewTrades`.
+
+| Method | Route | Description | Who may change |
+|--------|-------|-------------|----------------|
+| GET | `/api/portfolio/classifications` | Shared classifications plus the caller's personal ones, with revision history, limits and reserved names | — |
+| POST | `/api/portfolio/classifications` | Create at revision 1 (`name`, `description`, `scope` `personal`\|`shared`, `buckets`, `assignments`); `201` | Owner; `shared` needs `ModifyConfig` |
+| PUT | `/api/portfolio/classifications/{schemeId}` | Add a revision (`expectedRevision`, content) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/classifications/{schemeId}/restore` | Copy `fromRevision` forward as a new revision (`expectedRevision`, `fromRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/archive` | Hide from the catalog; revisions are retained (`expectedRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/preview` | Before/after grouping, held symbols that change bucket, and what the preview cannot establish. Saves nothing | — |
+| GET | `/api/portfolio/classifications/{schemeId}/exposure` | Authorized exposure grouped by the current revision, with the revision used, an `Unclassified` bucket and assigned symbols with no readable exposure | — |
+
+Failures return `{ code, error, problems }`: `unknown_classification` and `unknown_revision` are
+`404` (another user's personal classification is reported as unknown), `not_permitted` is `403`,
+`stale_revision`, `duplicate_name` and `unsupported_schema` are `409`, and `invalid_classification`
+(with every problem listed) and other validation codes are `400`. Names that read as an
+authoritative classification (for example `Asset class`, `Issuer`, `Collateral eligibility`) are
+refused. The store file carries `schemaVersion`; a file from a newer schema is refused and left
+untouched, and stored fields this host does not recognize are kept on save and reported in
+`compatibilityNotes`. The browser Portfolio overview renders this as **Exposure by your
+classifications**.
+
+### Statement tolerance profiles (`/api/reconciliation/tolerance-profiles*`)
+
+Host-scoped, versioned thresholds that statement reconciliation applies to cash, position and
+transaction rows. Source:
+[`StatementToleranceProfileEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/StatementToleranceProfileEndpoints.cs)
+over [`StatementToleranceProfileStore`](../../src/Meridian.FinancialOperations/Reconciliation/StatementToleranceProfileStore.cs).
+The browser editor is under **Settings → Operations**.
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/reconciliation/tolerance-profiles` | Profiles with version history, the default profile id and `compatibilityNotes` | Statement-run readers (`ViewDirectLending`, `ViewSecurityMaster`, `ManageDirectLending`, `ModifySecurityMaster`, `AdminMaintenance`) or `ModifyConfig` |
+| GET | `/api/reconciliation/tolerance-profiles/{profileId}/versions/{version}` | The exact thresholds of one version, as a statement run recorded it | Same as above |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/preview` | What saving proposed `rules` would change (field by field, tighter or looser) and reach (fetch schedules, retained imports), plus what it cannot establish. Saves nothing | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles` | Create a profile at version 1 (`profileId`, `rules`, `reason`); `201` | `ModifyConfig` |
+| PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`) | `ModifyConfig` |
+
+Behavior:
+
+- Statement runs and the CLI resolve profiles through the store, so a saved version applies to the
+  next run without a restart. A run that names no profile uses `statement-default`. Each run keeps the
+  profile id and version it recorded; versions are never rewritten.
+- A version that widens what matches (a larger threshold, a new rule) is refused with
+  `loosening_not_acknowledged` (`400`) unless `acknowledgeLoosening` is `true`.
+- Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,
+  rule ids unique, and every category needs at least one rule (`invalid_rules`, `400`).
+- `stale_version`, `duplicate_profile`, `unsupported_schema` (a store written by a newer Meridian) and
+  `store_unreadable` are `409`; `unknown_profile` is `404`. A host without the store answers `503`.
+- Saving a statement fetch schedule that names an unknown profile is refused with a validation
+  problem on `toleranceProfileId`, instead of failing on every scheduled run.
+
+**Compatibility with `reconciliation/tolerance-profiles.json`.** The store lives in
+`reconciliation/tolerance-profile-store.json` (with `schemaVersion`). On first use it imports the
+older hand-edited file: each profile at the version it declared (the version the old provider
+applied), with a note for duplicate ids, settings this host does not recognize, and thresholds a new
+version would refuse. Once the store is saved, later edits to the old file no longer apply and are
+reported as a compatibility note rather than ignored silently. Fields in the store that this host
+does not recognize are kept on save and reported.
 
 ### Risk (`/api/risk/*`)
 

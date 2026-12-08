@@ -219,6 +219,12 @@ Read this block with the following in mind:
   settled cash. A cash account is never entitled to short or borrow. When the broker did not
   report a permission, or the snapshot is stale, the order is refused on a live account and only
   warned on a paper account. Every refusal cites the snapshot time; run brokerage sync to refresh it.
+- **Orders outside the gateway's declared terms are refused before dispatch.** An order whose
+  type, time in force, extended-hours session or fractional quantity the gateway does not declare
+  is not sent; a term that cannot be assessed from what is known is reported as not assessed, never
+  refused on a guess. The order preview and ticket show the accepted terms, and
+  `GET /api/execution/order-terms` returns them ([API reference](../reference/api-reference.md)).
+  Short-sale declarations are not compared here; the entitlement rule above governs shorts.
 - **Validation artifacts are still required.** With the default
   `ValidationGates:RequireValidationArtifactsForOrderPlacement=true`, orders are refused until
   `artifacts/provider-validation/_automation/current/wave1-validation-summary.json` and

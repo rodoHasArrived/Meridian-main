@@ -1,7 +1,7 @@
 # Browser Workstation UI Improvements — Implementation Plan (2026-07)
 
 > **Status:** Proposed · **Created:** 2026-07-02 · **Owner lane:** Workstation Shell and UX
-> **Source:** [Browser Workstation UI Improvements Brainstorm (2026-07)](../../product/web-ui-improvements-brainstorm-2026-07.md)
+> **Source:** [Browser Workstation UI Improvements Brainstorm (2026-07)](../../product/brainstorms/web-ui-improvements-brainstorm-2026-07.md)
 > **Depth:** phased implementation plan (all nine brainstorm ideas), code-ready anchors, no code in this change
 
 This plan sequences the nine brainstorm ideas into seven phases. Each phase names the files to

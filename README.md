@@ -303,7 +303,7 @@ data. Use `--demo` to reopen it and `--reset-demo` to remove it.
 | Run against your own data | [Operator preflight](docs/operators/preflight-checklist.md): PostgreSQL governance persistence and an operator credential are required |
 | Develop the browser workstation | `npm ci`, `npm --prefix src/Meridian.Ui/dashboard ci`, then `npm run dev` ([browser development](docs/engineering/web-development.md)) |
 | Develop the desktop workstation | `pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Development` on Windows |
-| Configure providers | [Provider credentials](docs/operators/provider-credentials.md) and `--recommend-providers` |
+| Configure providers | [Provider credentials](docs/operators/provider-credentials.md) and `--detect-providers` |
 | Full setup reference | [Start Here](docs/start/README.md) and [environment variables](docs/reference/environment-variables.md) |
 
 **Supported today:** a single-operator, single-company, single-node workstation on Windows 11 x64
@@ -321,11 +321,11 @@ dotnet run --project src/Meridian/Meridian.csproj -- \
   --backfill --backfill-symbols AAPL,MSFT --backfill-from 2024-01-01 --backfill-to 2024-12-31
 ```
 
-Validate configuration offline, then get a scored provider recommendation:
+Validate configuration offline, then see which providers are available and configured:
 
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- --check-config
-dotnet run --project src/Meridian/Meridian.csproj -- --recommend-providers
+dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
 ```
 
 Walk an evidence chain in the seeded demo (synthetic data):

@@ -13,9 +13,9 @@
 > order management, portfolio surfaces, alerting, strategy lifecycle, backfill) plus direct reads
 > of the approval-policy matrix, data-lineage service, and statement-reconciliation seams.
 > Roadmap snapshot 2026-07-28 (`docs/roadmap/data/program-state.yml`); prior-session exclusions
-> from the brainstorm ledger (15 sessions), `docs/product/high-value-code-brainstorm-2026-07.md`,
-> `docs/product/data-provider-accounting-brainstorm-2026-07.md`, and
-> `docs/product/adversarial-program-review-2026-07.md`.
+> from the brainstorm ledger (15 sessions), `docs/product/brainstorms/high-value-code-brainstorm-2026-07.md`,
+> `docs/product/brainstorms/data-provider-accounting-brainstorm-2026-07.md`, and
+> `docs/product/reviews/adversarial-program-review-2026-07.md`.
 >
 > **Relationship to the W9 slate:** none of these ideas re-propose a W9 item. Where a W9 item
 > claims a lane (paper realism `W9-PAPER-003`, kill-switch/fat-finger `W9-SAFETY-007`, sided
@@ -33,7 +33,7 @@
 This snapshot was written against the 2026-07-28 tree. Pull-request review (Copilot and Codex,
 2026-08-05) plus re-verification against current source surfaced two kinds of drift, corrected
 in place throughout the document and summarized here. The W10 depth slate
-([`w10-depth-slate-2026-07.md`](plans/w10-depth-slate-2026-07.md), `W10-MARK-001`…`W10-CONSOL-001`)
+([`w10-depth-slate-2026-07.md`](../plans/w10-depth-slate-2026-07.md), `W10-MARK-001`…`W10-CONSOL-001`)
 now owns live sequencing for much of this territory; treat this document as grounding and
 rationale, not as the current backlog.
 
@@ -670,5 +670,5 @@ this appendix originally called for. The JSON below is retained for historical r
 (the applied entry's `notes` field was updated at landing time to record the merged outcome):
 
 ```json
-{"session_date": "2026-07-28", "mode": "Open Exploration (deepening-constrained)", "themes": ["portfolio-aware risk engine (exposure aggregation, severity semantics, Escalate-to-approval routing, honest guardrail rail)", "unified alerting spine (SLO evaluation loop, dispatcher DI wiring, dual-stack merge, shared alert inbox)", "promotion contract monitor (wire dead PromotionCriteria knobs, live-vs-paper drift, auto-demotion records)", "reconciliation matching floor (best-match assignment, split matching, IAccountingCalendar implementation, FX contract unification)", "break intelligence (recurrence fingerprints, operator-decision match-suggestion learning, tolerance amendment proposals)", "approval matrix enforcement binding (route filter, governed policy self-changes, delegation and escalation timers)", "period evidence-completeness certificate (close data gate over gaps, statements, recon freshness, evidence linkage)", "statement coverage calendar with missing-statement chase", "closed-loop backfill (market-calendar sweeps, durable queue, post-remediation verification)", "honest marks (mark-source provenance, stale-mark flagging on position surfaces)", "order lifecycle state machine (legal transitions, event history, stale-state detection)"], "ideas_count": 11, "document_updated": "docs/product/functionality-deepening-brainstorm-2026-07.md", "notes": "Deepening-of-existing-functionality session grounded in a fresh 8-subsystem code-depth survey. Central finding: 'declared but dead' seams. All 11 ideas positioned to compose with (not duplicate) the W9 slate. Avoided all 15 prior-session theme sets plus data-provider-accounting brainstorm lanes, adversarial-review items, and cash-ladder blueprint. Platform bets: alerting spine and approval-matrix enforcement. Sequencing: truth quick wins -> spine -> floors -> loops -> break intelligence."}
+{"session_date": "2026-07-28", "mode": "Open Exploration (deepening-constrained)", "themes": ["portfolio-aware risk engine (exposure aggregation, severity semantics, Escalate-to-approval routing, honest guardrail rail)", "unified alerting spine (SLO evaluation loop, dispatcher DI wiring, dual-stack merge, shared alert inbox)", "promotion contract monitor (wire dead PromotionCriteria knobs, live-vs-paper drift, auto-demotion records)", "reconciliation matching floor (best-match assignment, split matching, IAccountingCalendar implementation, FX contract unification)", "break intelligence (recurrence fingerprints, operator-decision match-suggestion learning, tolerance amendment proposals)", "approval matrix enforcement binding (route filter, governed policy self-changes, delegation and escalation timers)", "period evidence-completeness certificate (close data gate over gaps, statements, recon freshness, evidence linkage)", "statement coverage calendar with missing-statement chase", "closed-loop backfill (market-calendar sweeps, durable queue, post-remediation verification)", "honest marks (mark-source provenance, stale-mark flagging on position surfaces)", "order lifecycle state machine (legal transitions, event history, stale-state detection)"], "ideas_count": 11, "document_updated": "docs/product/brainstorms/functionality-deepening-brainstorm-2026-07.md", "notes": "Deepening-of-existing-functionality session grounded in a fresh 8-subsystem code-depth survey. Central finding: 'declared but dead' seams. All 11 ideas positioned to compose with (not duplicate) the W9 slate. Avoided all 15 prior-session theme sets plus data-provider-accounting brainstorm lanes, adversarial-review items, and cash-ladder blueprint. Platform bets: alerting spine and approval-matrix enforcement. Sequencing: truth quick wins -> spine -> floors -> loops -> break intelligence."}
 ```

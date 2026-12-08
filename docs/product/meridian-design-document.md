@@ -10,7 +10,7 @@
 **Source:** Ground-up rewrite of the 0.15–0.25 charter lineage. Grounded in the roadmap registry
 (`docs/roadmap/data/*.yml`, reviewed 2026-10-19; program snapshot 2026-10-14), the program state and P0 readiness tracker
 (reviewed 2026-10-14), the source-module registry, repository measurements taken 2026-10-16, the 2026-07 adversarial program
-review (`docs/product/adversarial-program-review-2026-07.md`), the accepted W9 priority slate
+review (`docs/product/reviews/adversarial-program-review-2026-07.md`), the accepted W9 priority slate
 (`docs/product/plans/product-roadmap-priorities-2026-07.md`, decision `DEC-PRIORITY-SLATE-001`), the
 W9 acceptance decisions (`DEC-W9-ACCEPTANCE-001` through `-005`, `DEC-W9-DONE-001`), and the W10
 depth slate (`docs/product/plans/w10-depth-slate-2026-07.md`, decision `DEC-DEPTH-SLATE-001`). The
@@ -25,7 +25,7 @@ financial operations, strategy formulation and validation, order management, and
 strategy execution are peer product outcomes. Section 22.7 defines the additional direction and
 acceptance boundaries; it does not change existing delivery ranks or certify implementation.
 Version 1.7 restates the value proposition under `DEC-VALUE-PROPOSITION-001`, following the
-[2026-11-01 value-proposition review](value-proposition-review-2026-11-01.md): one promise across
+[2026-11-01 value-proposition review](reviews/value-proposition-review-2026-11-01.md): one promise across
 decisions, execution, and proof (Sections 1.2–1.5), a first-buyer discovery hypothesis (Section
 3.1), and five design candidates (Sections 25.3.8–25.3.12). It registers no row and changes no
 rank, status, acceptance, deployment envelope, or release authority.
@@ -2637,7 +2637,7 @@ requirements for the additional workflows. Existing metric formulas, delivery ra
 acceptance, runtime restrictions, financial controls, and release gates remain unchanged.
 
 Version 1.7 restates the value proposition under `DEC-VALUE-PROPOSITION-001` after an adversarial
-review of a proposed expansion ([2026-11-01 review](value-proposition-review-2026-11-01.md)). It
+review of a proposed expansion ([2026-11-01 review](reviews/value-proposition-review-2026-11-01.md)). It
 keeps proof as the product's noun and widens it to decisions; organizes the promise around three
 buyer questions, each with a proof object and a checkable test; records a first-buyer discovery
 hypothesis without changing the customer table; adds Preview Fidelity as an unregistered candidate
@@ -3033,8 +3033,8 @@ toward the Verified Coverage headline (`W11-COVER-001`), and the row's sequence 
 small-team envelope decision.
 
 **Draft policy input (2026-11-02):** the
-[security and accounting proposal](single-principal-attestation-policy-proposal-2026-11-02.md)
-and [synthetic acceptance matrix](single-principal-attestation-acceptance-matrix-2026-11-02.md)
+[security and accounting proposal](history/single-principal-attestation-policy-proposal-2026-11-02.md)
+and [synthetic acceptance matrix](history/single-principal-attestation-acceptance-matrix-2026-11-02.md)
 compare named non-posting attestations with a separately adopted economic-action allowlist,
 define proposed exclusions, authority/evidence/withdrawal rules and shared labels, and recommend
 separate coverage treatment. The proposed non-posting slice does not complete the posting example

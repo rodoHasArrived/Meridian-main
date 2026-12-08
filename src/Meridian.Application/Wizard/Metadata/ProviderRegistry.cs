@@ -137,8 +137,9 @@ public static class ProviderRegistry
             new(
                 Name: "NasdaqDataLink",
                 DisplayName: "Nasdaq Data Link (Quandl)",
-                RequiredEnvVars: new[] { "NASDAQ_API_KEY" },
-                AlternativeEnvVars: new[] { "MDC_NASDAQ_API_KEY", "QUANDL_API_KEY" },
+                // The adapter reads NASDAQ_DATA_LINK_API_KEY / NASDAQ__APIKEY; the older names stay accepted.
+                RequiredEnvVars: new[] { "NASDAQ_DATA_LINK_API_KEY" },
+                AlternativeEnvVars: new[] { "NASDAQ__APIKEY", "NASDAQ_API_KEY", "MDC_NASDAQ_API_KEY", "QUANDL_API_KEY" },
                 Capabilities: new[] { "Historical", "Daily", "AdjustedPrices", "Dividends", "Splits" },
                 Priority: 30,
                 SignupUrl: "https://data.nasdaq.com/sign-up",
