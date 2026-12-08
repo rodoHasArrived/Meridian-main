@@ -33,7 +33,7 @@ rank, status, acceptance, deployment envelope, or release authority.
 Version 1.8 adds Section 0 — mission, strategic thesis, identity tiers, users, jobs to be done, an
 integrated lifecycle diagram, a capability and maturity map, strategic alternatives, adversarial
 findings, development decision principles, platform-wide financial invariants, and five new design
-candidates — and resyncs Section 5.3 with the registry. It registers no row and changes no rank,
+candidates — and generates the Section 5.3 open-row table from the registry. It registers no row and changes no rank,
 status, acceptance, deployment envelope, or release authority.
 
 > **Status facts in this charter are snapshots.** Where a registry row and this document disagree,
@@ -253,8 +253,9 @@ the entity and consolidation work but at an enterprise service scale Meridian sh
 
 1. **The charter's status table had drifted.** Seventeen registry rows were missing from Section 5.3
    and eight statuses were stale (for example, `W13-STRAT-001`, `W13-OMS-001`, and `W14-ATTEST-001`
-   are `in_progress`, not `planned`). Version 1.8 resyncs Section 5.3; the drift shows that a
-   manually maintained status table is itself a maintenance cost (Principle P10 below).
+   are `in_progress`, not `planned`). Version 1.8 replaces the hand-maintained open-row table with
+   one generated from the registry, because a manual status table is itself a maintenance cost
+   (Principle P10 below).
 2. **Foundations are landing outside the registry.** Asset-liability views, cash-flow scenarios,
    and the contract-economics builder merged without registry rows and sit close to the deferred
    forecasting and enterprise-risk lanes. They are recorded here as foundations only. They should
@@ -977,12 +978,14 @@ not yet the wired operator path, and the W9 slate exists precisely to close that
 
 ### 5.3 Registry Status
 
-This is the only place in the charter that states registry status (program snapshot 2026-10-14,
-plus the W11 rows registered 2026-10-16, W12 rows registered 2026-10-17, W13 direction registered
-2026-10-30, `W10-BOND-001` registered 2026-10-31, `W14-ATTEST-001` registered 2026-11-01, and the later
-W1, W8, W9, and W12 rows resynced from the registry on 2026-12-08 for Version 1.8). Rows added in Version 1.8 are
-listed after W14 in registry order. When it disagrees with `docs/roadmap/data/roadmap-items.yml`,
-the registry wins; fix this section and nothing else.
+This is the only place in the charter that states registry status. Since Version 1.8 the open-row
+table below is **generated** from `docs/roadmap/data/roadmap-items.yml` and
+`docs/roadmap/data/decision-log.yml` by `build/scripts/docs/render-roadmap-docs.py` (run by
+`buildctl.py regen --fix`), so it cannot drift from the registry: edit the registry, not the table.
+Ranks come from the slate decisions (`DEC-PRIORITY-SLATE-001` via the W9 numeric suffix,
+`DEC-DEPTH-SLATE-001`, `DEC-CHARTER-DIRECTION-001`); a row outside a slate is unranked. Decisions
+combine a row's `decision_ids` with decisions that name it in `related_roadmap_items`. The closed
+baselines table and the narrative below remain hand-maintained.
 
 **Closed baselines** (registry status `done`, evidence complete). W1-W5 form the accepted
 operational record baseline:
@@ -1011,66 +1014,71 @@ production deployment profile (Section 5.1).
 their display order is a stable inventory order. The delivery direction in Sections 22.6–22.7
 does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 
+<!-- BEGIN AUTO-GENERATED: CHARTER-OPEN-ROWS -->
+<!-- Rendered by build/scripts/docs/render-roadmap-docs.py from docs/roadmap/data/*.yml; edit the registry, not this table. -->
+
 | Rank | ID | Status | Decision | Capability |
 | --- | --- | --- | --- | --- |
-| — | `W5X-OEG-001` | `planned` | — | Operational Evidence Graph as a shared product surface |
-| — | `W8-WPF-PARITY-001` | `in_progress` | `DEC-UI-CONSOLIDATION-001` | WPF desktop workstation web-UI parity over shared contracts (`docs/engineering/plans/wpf-web-ui-alignment-plan.md`) |
-| — | `W8-UX-CONSOL-001` | `in_progress` | `DEC-UI-CONSOLIDATION-001` | Browser workstation screen consolidation behind the seven charter roots (retired routes remain redirects) |
-| W9 · 1 | `W9-TRUTH-001` | `accepted` | `DEC-W9-ACCEPTANCE-005` | Loud, fail-closed handling of simulated data and in-memory persistence |
-| W9 · 3 | `W9-PAPER-003` | `accepted` | `DEC-W9-ACCEPTANCE-001` | Paper-trading realism: limit/stop matching and trading costs |
-| W9 · 4 | `W9-ALPACA-004` | `accepted` | `DEC-W9-ACCEPTANCE-003` | Broker fill streaming into order and ledger state |
-| W9 · 5 | `W9-REPORT-005` | `accepted` | `DEC-W9-ACCEPTANCE-001` | Client-grade PDF/XLSX exports and partners-capital statement |
-| W9 · 6 | `W9-NAV-006` | `accepted` | `DEC-W9-ACCEPTANCE-001` | Unitized NAV and real fee, waterfall, and capital-call economics |
-| W9 · 7 | `W9-SAFETY-007` | `accepted` | `DEC-W9-ACCEPTANCE-004` | Kill-switch cancel-all; fat-finger, notional, and collar rules (OCO reservation; risk journal deferred) |
-| W9 · 8 | `W9-GOV-008` | `accepted` | `DEC-W9-ACCEPTANCE-006` | Route-level authorization, fail-closed tenancy, and hash-chained accounting and ledger audit |
-| W9 · 9 | `W9-INGEST-009` | `accepted` | `DEC-W9-ACCEPTANCE-006` | Institutional statement ingestion (CAMT.053/BAI2) and deterministic split matching on the live path |
-| W9 · 11 | `W9-CORPACT-011` | `accepted` | `DEC-W9-ACCEPTANCE-007` | Corporate-action approval and posting lane (unsupported branches blocked; posting role assigned by governed custom profile) |
-| W10 · 1 | `W10-MARK-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Fail-closed stale-mark policy: one shared valuation freshness policy, blocking by default, mark age shown in browser and WPF |
-| W10 · 2 | `W10-RECON-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Durable break lineage identity and run-over-run break diff |
-| W10 · 3 | `W10-PROV-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Ledger-amount evidence subject and shared proof drawer; first slice covers posted debit and credit amounts in the browser Ledger Explorer and WPF Posted Ledger |
-| W10 · 4 | `W10-RECON-002` | `planned` | `DEC-DEPTH-SLATE-001` | Break clustering and bulk resolution |
-| W10 · 5 | `W10-JRNL-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Durable recurring journal schedules and a draft-only runner that never submits, approves, or posts |
-| W10 · 6 | `W10-TAX-001` | `planned` | `DEC-DEPTH-SLATE-001` | Tax character, wash-sale, and lot-relief operator surface |
-| W10 · 7 | `W10-SEAM-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Unified close-readiness projection behind one shared contract, bound to a declared close scope |
-| W10 · 8 | `W10-RECON-003` | `planned` | `DEC-DEPTH-SLATE-001` | Unified tolerance model and what-if replay |
-| W10 · 9 | `W10-RECON-004` | `planned` | `DEC-DEPTH-SLATE-001` | Operator-taught match rules behind a promotion gate |
-| W10 · 10 | `W10-PERF-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Portfolio and investor return measurement |
-| W10 · 11 | `W10-CONSOL-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Intercompany elimination; a first two-entity, single-currency slice exists in source (Section 2.6) |
-| W10 · 12 | `W10-LOT-002` | `in_progress` (priority critical) | `DEC-DEPTH-SLATE-001` | Security-identified open-lot convergence: acquisition, backfill, relief, and face-lot amortization on one durable lot and immutable-journal boundary |
-| — | `W10-DEBT-001` | `planned` | — | God-file burn-down against the file-size ratchet (unranked hygiene row) |
-| — | `W10-BOND-001` | `in_progress` | `DEC-W10-BOND-REGISTER-001` | Bond analytics, declared-schedule migration, and contractual cash-flow projection (unranked depth row) |
-| W11 · 1 | `W11-PASSPORT-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Number Passport contract across amount surfaces (Section 22.1) |
-| W11 · 2 | `W11-COVER-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Verified Coverage measurement and operator surface (Sections 1.5, 22.3) |
-| W11 · 3 | `W11-STAKE-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Governed stakeholder verification access on delivered packages (Section 22.3) |
-| W11 · 4 | `W11-SHADOW-001` | `in_progress` | `DEC-CHARTER-DIRECTION-001` | Shadow-mode onboarding with opening-balance reconciliation (Section 22.3) |
-| W11 · 5 | `W11-PACK-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-PACK-SPLIT-001` | Runtime contract-pack governance for profile-backed (CustomAsset-style) classes (Section 22.2) |
-| W11 · 6 | `W11-EXEC-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Trading & Execution bounded-context ownership (Section 7.1) |
-| W11 · 7 | `W11-PACK-002` | `accepted` | `DEC-PACK-SPLIT-001`, `DEC-PACK-CODEGEN-001`, `DEC-PACK-ACCEPT-001` | Generated Security Master class plumbing from one declaration (Section 22.2) |
-| W12 · unranked | `W12-BOOK-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Accounting book, basis, and FX control workbench (Sections 6.2.1, 11.7) |
-| W12 · unranked | `W12-CAPITAL-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Governed investor capital and allocation lifecycle (Sections 6.2.2, 6.7) |
-| W12 · unranked | `W12-YEND-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Fiscal year-end close and opening-balance roll-forward (Sections 6.2.1, 11.7) |
-| W12 · unranked | `W12-FINRPT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Ledger-backed financial statement control pack (Section 18.1) |
-| W12 · unranked | `W12-CREDIT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | DirectLoan operations and evidence reconciliation (Section 6.8) |
-| W13 · unranked | `W13-STRAT-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001` | Strategy formulation, validation, and governed execution workflow (Section 22.7) |
-| W13 · unranked | `W13-OMS-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001` | Operator order management and durable execution lifecycle (Section 22.7) |
-| W14 · unranked | `W14-ATTEST-001` | `in_progress` | `DEC-SINGLE-PRINCIPAL-001` | Single-principal attestation for governed approvals in the single-operator envelope (Section 25.3.12) |
 | W1 · unranked | `W1-DATA-ALIGN-001` | `in_progress` | — | Time-series alignment execution service |
 | W1 · unranked | `W1-DATA-DEDUP-001` | `planned` | — | Archive deduplication maintenance task |
 | W1 · unranked | `W1-DATA-PROVCFG-001` | `in_progress` | — | Provider configuration, connection templates and quota-aware backfill |
+| W5X · unranked | `W5X-OEG-001` | `planned` | — | Operational evidence graph product surface |
+| W8 · unranked | `W8-WPF-PARITY-001` | `in_progress` | `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001` | WPF desktop workstation reactivation and web-UI parity |
+| W8 · unranked | `W8-UX-CONSOL-001` | `in_progress` | `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001` | Browser workstation screen consolidation |
 | W8 · unranked | `W8-UX-TRUST-001` | `in_progress` | `DEC-UI-CONSOLIDATION-001` | Workstation trust-and-figures UX program |
+| W9 · 1 | `W9-TRUTH-001` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-W9-ACCEPTANCE-005`, `DEC-PRIORITY-SLATE-001` | Loud fail-closed handling of simulated data and in-memory persistence |
+| W9 · 3 | `W9-PAPER-003` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-PRIORITY-SLATE-001` | Paper-trading realism with limit/stop matching and costs |
+| W9 · 4 | `W9-ALPACA-004` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-W9-ACCEPTANCE-003`, `DEC-PRIORITY-SLATE-001` | Alpaca fill streaming into order and ledger state |
+| W9 · 5 | `W9-REPORT-005` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-PRIORITY-SLATE-001` | Client-grade PDF/XLSX exports and partners-capital statement |
+| W9 · 6 | `W9-NAV-006` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-PRIORITY-SLATE-001` | Unitized NAV and real fee, waterfall, and capital-call economics |
+| W9 · 7 | `W9-SAFETY-007` | `accepted` | `DEC-W9-ACCEPTANCE-004`, `DEC-PRIORITY-SLATE-001`, `DEC-W9-CLOSEOUT-001`, `DEC-W9-ACCEPTANCE-003` | Kill-switch cancel-all and fat-finger, notional, and collar rules |
+| W9 · 8 | `W9-GOV-008` | `accepted` | `DEC-W9-ACCEPTANCE-006`, `DEC-PRIORITY-SLATE-001`, `DEC-W9-CLOSEOUT-001` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
+| W9 · 9 | `W9-INGEST-009` | `accepted` | `DEC-W9-ACCEPTANCE-006`, `DEC-PRIORITY-SLATE-001`, `DEC-W9-CLOSEOUT-001` | Institutional file ingestion (camt.053/BAI2) and sided reconciliation matcher |
+| W9 · 11 | `W9-CORPACT-011` | `accepted` | `DEC-W9-ACCEPTANCE-001`, `DEC-W9-ACCEPTANCE-002`, `DEC-W9-ACCEPTANCE-007` | Durable corporate action case processing and accounting projection |
 | W9 · unranked | `W9-REHEARSAL-012` | `in_progress` | — | Declarative acceptance rehearsal runner with retained evidence bundles |
+| W10 · 1 | `W10-MARK-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Fail-closed stale-mark policy and mark-age surfacing |
+| W10 · 2 | `W10-RECON-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Durable break lineage identity and run-over-run break diff |
+| W10 · 3 | `W10-PROV-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Ledger-amount evidence subject and shared proof drawer |
+| W10 · 4 | `W10-RECON-002` | `planned` | `DEC-DEPTH-SLATE-001` | Break clustering and bulk-resolution activation |
+| W10 · 5 | `W10-JRNL-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Durable recurring journal schedules and draft runner |
+| W10 · 6 | `W10-TAX-001` | `planned` | `DEC-DEPTH-SLATE-001` | Tax character, wash-sale, and lot-relief operator surface |
+| W10 · 7 | `W10-SEAM-001` | `in_progress` | `DEC-DEPTH-SLATE-001`, `DEC-IC-CONFIRM-001`, `DEC-IC-CONFIRM-002` | Unified close-readiness projection behind one shared contract |
+| W10 · 8 | `W10-RECON-003` | `planned` | `DEC-DEPTH-SLATE-001` | Unified tolerance model and what-if replay workbench |
+| W10 · 9 | `W10-RECON-004` | `planned` | `DEC-DEPTH-SLATE-001` | Operator-taught match rules with promotion gate |
+| W10 · 10 | `W10-PERF-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Portfolio and investor return measurement |
+| W10 · 11 | `W10-CONSOL-001` | `in_progress` | `DEC-DEPTH-SLATE-001`, `DEC-W13-STATUS-001` | Intercompany elimination on consolidated ledger views |
+| W10 · unranked | `W10-LOT-002` | `in_progress` | `DEC-W10-BOND-REGISTER-001` | Security-identified open-lot convergence |
+| W10 · unranked | `W10-DEBT-001` | `planned` | — | God-file burn-down against the file-size ratchet |
+| W10 · unranked | `W10-BOND-001` | `in_progress` | `DEC-W10-BOND-REGISTER-001`, `DEC-VALUE-PROPOSITION-001` | Bond analytics, declared-schedule migration and contractual cash-flow projection |
+| W11 · 1 | `W11-PASSPORT-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001` | Number Passport contract across amount surfaces |
+| W11 · 2 | `W11-COVER-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001` | Verified Coverage measurement and operator surface |
+| W11 · 3 | `W11-STAKE-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Governed stakeholder verification access on delivered packages |
+| W11 · 4 | `W11-SHADOW-001` | `in_progress` | `DEC-CHARTER-DIRECTION-001` | Shadow-mode onboarding with opening-balance reconciliation |
+| W11 · 5 | `W11-PACK-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-PACK-SPLIT-001` | Runtime contract-pack governance for profile-backed Security Master classes |
+| W11 · 6 | `W11-EXEC-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-TRADING-STRATEGY-DIRECTION-001` | Trading and Execution bounded-context ownership |
+| W11 · unranked | `W11-PACK-002` | `accepted` | `DEC-PACK-SPLIT-001`, `DEC-PACK-CODEGEN-001`, `DEC-PACK-ACCEPT-001` | Generated Security Master class plumbing from one declaration |
+| W12 · unranked | `W12-BOOK-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Accounting book, basis, and FX control workbench |
+| W12 · unranked | `W12-CAPITAL-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Governed investor capital and allocation lifecycle |
+| W12 · unranked | `W12-YEND-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Fiscal year-end close and opening-balance roll-forward |
+| W12 · unranked | `W12-FINRPT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Ledger-backed financial statement control pack |
+| W12 · unranked | `W12-CREDIT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | DirectLoan operations and evidence reconciliation |
+| W12 · unranked | `W12-ICAGREE-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001` | Intercompany accounting profiles and legacy attribution |
 | W12 · unranked | `W12-ENTITY-001` | `accepted` | — | Effective entity lifecycle and audited book-control migration |
-| W12 · unranked | `W12-ICAGREE-001` | `accepted` | — | Intercompany accounting profiles and legacy attribution |
-| W12 · unranked | `W12-ICPAIR-001` | `accepted` | — | Durable reviewed counterpart proposals and aged intercompany breaks |
+| W12 · unranked | `W12-ICPAIR-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-CONFIRM-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | W12 · unranked | `W12-ICINCOME-001` | `accepted` | — | Policy-governed intercompany revenue and expense elimination |
+| W12 · unranked | `W12-ICACCRUAL-001` | `ready_for_acceptance` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001`, `DEC-IC-COMPOUND-001`, `DEC-IC-SCHEDULE-001` | Governed intercompany loan-interest accrual from structured terms |
 | W12 · unranked | `W12-ICCONFIRM-001` | `accepted` | `DEC-IC-CONFIRM-001`, `DEC-IC-CONFIRM-002`, `DEC-IC-CONFIRM-003` | Reciprocal intercompany balance confirmation, advisory |
-| W12 · unranked | `W12-ICACCRUAL-001` | `ready_for_acceptance` | `DEC-IC-ACCRUAL-001` | Governed intercompany loan-interest accrual from structured terms |
+| W12 · unranked | `W12-ICAMEND-001` | `in_progress` | `DEC-IC-AMEND-001` | Intercompany amendment and renewal workflow from obligation findings |
 | W12 · unranked | `W12-ICFLOAT-001` | `ready_for_acceptance` | `DEC-IC-FLOAT-001` | Floating-rate intercompany loan interest from reviewed fixings |
 | W12 · unranked | `W12-ICFEE-001` | `ready_for_acceptance` | `DEC-IC-FEE-001` | Governed fixed intercompany management fees from declared terms |
 | W12 · unranked | `W12-ICCOMPOUND-001` | `ready_for_acceptance` | `DEC-IC-COMPOUND-001` | Periodic compounding of governed intercompany interest on posted accruals |
 | W12 · unranked | `W12-ICSCHEDULE-001` | `ready_for_acceptance` | `DEC-IC-SCHEDULE-001` | Opt-in, reviewed intercompany accrual schedules |
-| W12 · unranked | `W12-ICAMEND-001` | `in_progress` | `DEC-IC-AMEND-001` | Intercompany amendment and renewal workflow from obligation findings |
 | W12 · unranked | `W12-EXTGL-001` | `in_progress` | — | Governed external GL posting (QuickBooks Online) |
+| W13 · unranked | `W13-STRAT-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001` | Governed strategy formulation and execution lifecycle |
+| W13 · unranked | `W13-OMS-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001` | Governed order management and broker execution workbench |
+| W14 · unranked | `W14-ATTEST-001` | `in_progress` | `DEC-SINGLE-PRINCIPAL-001` | Single-principal attestation for governed approvals in the single-operator envelope |
+
+<!-- END AUTO-GENERATED: CHARTER-OPEN-ROWS -->
 
 `W9-DEMO-002` (rank 2) and `W9-ASSET-010` are `done` and listed with the closed baselines above.
 No roadmap decision was recorded between the 2026-09-28 and 2026-10-14 snapshots; the changes in
@@ -2932,8 +2940,9 @@ metric formula, deployment envelope, or release gate changes.
 Version 1.8 is a modernization pass, not a scope change. It adds Section 0 as the short read
 (mission, thesis, identity tiers, users, jobs to be done, lifecycle, capability and maturity map,
 strategic alternatives with external reference points, adversarial findings, development decision
-principles, platform-wide financial invariants, and five unregistered candidates), and resyncs
-Section 5.3: seventeen registry rows were missing and eight statuses were stale. It records
+principles, platform-wide financial invariants, and five unregistered candidates), and replaces
+the hand-maintained Section 5.3 open-row table with one generated from the registry: seventeen
+registry rows had been missing and eight statuses were stale. It records
 emerging foundations that merged without registry rows (asset-liability views, cash-flow
 scenarios, contract economics) as foundations only and flags their proximity to deferred lanes.
 The Version 1.7 text remains readable at commit `cd586881`.
@@ -2966,7 +2975,7 @@ addenda in their original form — is preserved at
 | **1.5** | **Incremental delivery and acceptance: first monthly-close proof, conditional dependency boundaries, approved opening economic state, fee-event sequencing, pre-/post-close and opening representations, complete statement mapping, concurrency/recovery evidence, and measured operator rehearsal (22.6). All functionality is stated as Meridian requirements; the five W12 rows remain planned and unranked** |
 | **1.6** | **Expanded strategy and OMS objectives under `DEC-TRADING-STRATEGY-DIRECTION-001`: peer financial-operations, strategy formulation/validation, order-management, and governed-execution outcomes; corresponding operator journeys and domain concepts; explicit manual-order authority, recovery, and acceptance boundaries (22.7). The two W13 rows are planned and unranked; existing metrics, priorities, acceptance, and release authority are preserved** |
 | **1.7** | **Value-proposition restatement under `DEC-VALUE-PROPOSITION-001`: one promise across decisions, execution, and proof (1.2); honest unproven states and "every number has a passport; every decision has a trace" (1.4); Preview Fidelity as an unregistered candidate metric (1.5); first-buyer discovery hypothesis (3.1); `W10-BOND-001` status sync (5.3); five candidates — pre-trade impact preview, decision trace, decision-to-proof reference slice, explanation assistant, single-principal attestation (25.3.8–25.3.12); 25.3.12 registered the same day as `W14-ATTEST-001` under `DEC-SINGLE-PRINCIPAL-001`. No rank, status, acceptance, formula, envelope, or release change** |
-| **1.8** | **Modernization: Section 0 executive summary and product identity — mission and strategic thesis, identity tiers, user and jobs-to-be-done maps, integrated lifecycle diagram, capability and maturity map, five strategic alternatives with recommended decide–act–prove framing, adversarial findings, twelve development decision principles, platform-wide financial invariants, and five unregistered candidates; Section 5.3 resynced with the registry (17 rows added, 8 statuses corrected). No row, rank, status, acceptance, formula, envelope, or release change** |
+| **1.8** | **Modernization: Section 0 executive summary and product identity — mission and strategic thesis, identity tiers, user and jobs-to-be-done maps, integrated lifecycle diagram, capability and maturity map, five strategic alternatives with recommended decide–act–prove framing, adversarial findings, twelve development decision principles, platform-wide financial invariants, and five unregistered candidates; Section 5.3 open-row table generated from the registry (17 missing rows and 8 stale statuses corrected). No row, rank, status, acceptance, formula, envelope, or release change** |
 
 ### 25.3 Complementary Capability Candidates
 
