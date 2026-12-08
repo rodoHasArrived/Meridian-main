@@ -85,7 +85,7 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 10 | Durable acquisition evidence store (receipts next to stored bars) | Evidence lost on restart | 4.2 | P2 | **Implemented** (batch 2: sealed receipts under the data root) |
 | 11 | Durable definition revision history | Configuration drift not auditable | 3.8 | P2 | **Implemented** (batch 2: immutable, digest-verified revision records) |
 | 12 | Bind declarative instances to `ProviderConnectionService` connections | Two instance models (config vs connections) | 4.1 | P2 | Roadmap |
-| 13 | Connector management API (validate, preview, export, activate) | Configuration only via files | 4.0 | P2 | **Partly implemented** (batch 2: read-only catalog, validate/export, revisions, receipts; no preview or activation) |
+| 13 | Connector management API (validate, preview, export, activate) | Configuration only via files | 4.0 | P2 | **Partly implemented** (batch 2: read-only catalog, validate/export, revisions, receipts; batch 4: offline preview against sample responses; no activation) |
 | 14 | Provider Management Center over the shared seam (browser + WPF) | No single view of installed/configured/healthy | 3.9 | P2 | Roadmap |
 | 15 | Schema-generated instance settings UI | Per-provider screens | 3.6 | P3 | Roadmap |
 | 16 | Declarative capabilities: corporate actions, reference data, FX/curve fixings | Only daily bars | 4.0 | P2 | Roadmap |
@@ -101,11 +101,11 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 35 | Financially gated, explainable source resolution (basis, currency, use, market, identity, pinning before priority) | Priority-only failover can substitute an incompatible source | 4.3 | P1 | **Implemented** (batch 3: resolver, reader, preview API and browser panel; manual, queued and scheduled backfills when they carry a source policy) |
 | 26 | Adaptive routing from observed quality history | Static priorities | 3.3 | P4 | Roadmap |
 | 27 | Pinned-source reproducibility for research runs (instance + revision) | Source drift in backtests | 4.0 | P2 | **Partly implemented** (batch 2: `Verify(receipt, bars)`; batch 3: `PinnedSources` in resolution; research runs do not pin receipts yet) |
-| 28 | Contract test kit published for SDK authors | Repeated harness code | 3.6 | P2 | Roadmap |
+| 28 | Contract test kit published for SDK authors | Repeated harness code | 3.6 | P2 | **Partly implemented** (batch 4: `HistoricalDailyBarConformanceSuite` in tests, run for declarative and Stooq; not yet a published package) |
 | 29 | Synthetic mock provider server for local demos | Manual fixtures | 3.2 | P3 | Roadmap |
 | 30 | AI-assisted draft connector from OpenAPI/sample payloads (draft-only) | Mapping effort | 3.0 | P4 | Roadmap |
-| 31 | Schema-change detection (shape drift alerts from rejection codes) | Silent vendor changes | 3.7 | P2 | Roadmap (retained rejection counts per code are now the durable signal) |
-| 32 | Provider-instance health in Quality Watch using `AcquisitionCompleted` | Rejections not visible to operators | 3.8 | P2 | Roadmap |
+| 31 | Schema-change detection (shape drift alerts from rejection codes) | Silent vendor changes | 3.7 | P2 | **Implemented** (batch 4: `shape-drift` vs `configuration-regression` attribution from receipts) |
+| 32 | Provider-instance health in Quality Watch using `AcquisitionCompleted` | Rejections not visible to operators | 3.8 | P2 | **Partly implemented** (batch 4: receipt-derived health API, `failed` receipts for transport failures; not yet in Quality Watch) |
 | 34 | Converge declarative acquisition specs with `ProviderIntegrationManifest` templates (shared transport, network policy, revision store, operator activation workflow) | Two configuration-driven REST runtimes | 4.2 | P2 | Roadmap |
 | 33 | Generalize instance identity to built-in historical adapters | Built-ins cannot run two accounts | 3.7 | P3 | Roadmap |
 
@@ -287,13 +287,77 @@ Still open: a host-wide default source policy, the resolve preview for compiled 
 parity for the panel, binding instances to `ProviderConnectionService` (#12), pinning receipts into
 research runs (#27), and convergence with the manifest runtime (#34).
 
+## 6c. Batch 4: authoring preview, failure evidence, receipt-derived health and a conformance kit
+
+Batch 4 addresses passes F (lifecycle), M (operator experience) and P (developer experience):
+roadmap items #13, #28, #31 and #32, and phase 3.
+
+Evidence that motivated it:
+- Receipts were written only when a response was read. A refused credential, throttling, a timeout
+  or an HTTP error left no durable trace, so an instance failing every night looked the same as one
+  that was never asked.
+- Drift could be seen only by reading receipts by hand.
+- The only way to try a definition was to register it and run a backfill against the live vendor.
+- Daily-bar tests were written per vendor (`HistoricalDataProviderContractTests<T>` checks metadata
+  only).
+
+What changed:
+- `DeclarativeHistoricalDataProvider` retains a `failed` receipt with a stable code
+  (`DeclarativeAcquisitionFailureCodes`: `authentication-failed`, `throttled`, `timeout`,
+  `transport-failed`). The detail is fixed text. Caller cancellation is not recorded.
+- `Meridian.ProviderSdk.Declarative.DeclarativeInstanceHealth` produces status, consecutive
+  failures, refusal rate, last admitted time, refusals by code, and attributed signals. Structural
+  refusals under an unchanged instance revision are `shape-drift`; after a revision change they are
+  `configuration-regression`.
+- `DeclarativeConnectorCatalogService.GetHealthAsync`/`GetInstanceHealthAsync` and
+  `GET /api/providers/declarative-connectors/health` and `/{instanceId}/health` expose this.
+  Configured, disabled and removed-but-retained instances are all assessed.
+- `Meridian.Infrastructure.Adapters.Declarative.DeclarativeConnectorPreview` and
+  `POST /api/providers/declarative-connectors/preview` run a definition against pasted sample pages
+  through the production provider, using an in-memory transport and a placeholder credential. It has
+  no network access, retains no evidence and registers nothing. This is the backend of the Universal
+  Provider Builder's test step.
+- `HistoricalDailyBarConformanceSuite` + `ScriptedProviderTransport` (tests) form a
+  capability-based conformance kit. It currently runs for a declarative instance and for the
+  compiled Stooq adapter.
+
+Alternatives considered:
+- *Active health probes against the vendor.* Rejected: they spend quota, and a provider can answer a
+  probe differently from real requests.
+- *Folding health into `ProviderConnectionHealthSnapshot`.* Deferred until declarative instances are
+  bound to connections (#12).
+- *A preview that calls the live vendor with a real credential.* Rejected for this batch: it adds
+  egress and secret handling to an authoring endpoint. A sandbox instance can serve that need once
+  activation exists.
+- *Publishing the conformance kit as a package.* Premature while only daily bars are declarative.
+
+Scenario coverage added:
+- Provider shape change: drift is reported, then failing, then recovery.
+- A mapping edit is attributed to configuration, not to the provider.
+- A credential refusal leaves a `failed` receipt that does not contain the secret.
+- Throttling and gateway errors leave stable codes.
+- Caller cancellation leaves no receipt.
+- Catalog health orders failing instances first and includes removed instances.
+- Staleness and refusal-rate thresholds.
+- Preview: pagination with masked credentials, every refusal code, query-parameter authentication
+  that never shows a value, too few sample pages giving an explicit failure, and insecure or private
+  definitions refused.
+- Endpoints: preview requires `ManageProviders` and registers and retains nothing; health is readable
+  by viewers.
+- 18 conformance checks across the two providers.
+
+Still open:
+- No browser or WPF screens for preview and health.
+- Health does not yet feed Quality Watch or routing.
+- The conformance kit does not cover OAuth, intraday or other capabilities.
+
 ## 7. Roadmap
 
 | Phase | Initiative | Depends on | Outcome | Acceptance | Review focus |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Contract and identity convergence: one instance identity for built-in and declarative historical providers, bound to `ProviderConnectionService` | Batch 1 | Two accounts of any vendor | Built-in adapters run as instances; routing names instances | Credential scoping, migration of existing names |
 | 2 | Dynamic registration and discovery API, converged with the `ProviderIntegrationManifest` activation workflow (#34) | 1 | Validate/preview/activate without restart | Hot add/remove with config revision recorded | Config tampering, approvals |
-| 3 | Runtime lifecycle: health per instance from acquisition evidence (durable receipts now exist) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
+| 3 | Runtime lifecycle: health per instance from acquisition evidence (receipt-derived health API delivered in batch 4; Quality Watch and routing integration remain) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
 | 4 | Declarative capabilities beyond bars (corporate actions, reference data, fixings) and file transports | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
 | 5 | Capability conformance kit for SDK authors | 4 | Same tests for C#, declarative and process providers | Kit published and used by built-ins | Test independence |
 | 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking (delivered in batch 3 for daily bars, including backfill source policies and compiled-provider declarations; a host-wide default policy remains) | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |

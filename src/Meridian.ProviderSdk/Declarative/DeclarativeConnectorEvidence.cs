@@ -70,7 +70,9 @@ public sealed record DeclarativeRejectionSample(int RowIndex, DateOnly? SessionD
 /// <param name="To">Requested last session, when bounded.</param>
 /// <param name="Outcome">
 /// <c>complete</c>, <c>partial</c> (some rows refused or some sessions unresolved), <c>empty</c>,
-/// <c>rejected</c> or <c>unresolved</c> (no provider identifier for any requested session).
+/// <c>rejected</c>, <c>unresolved</c> (no provider identifier for any requested session) or
+/// <c>failed</c> (the request failed before a response could be admitted; see
+/// <see cref="DeclarativeAcquisitionFailureCodes"/>).
 /// </param>
 /// <param name="Pages">Response pages requested.</param>
 /// <param name="RowsReceived">Rows the provider returned across pages.</param>

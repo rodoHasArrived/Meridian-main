@@ -58,10 +58,12 @@ public sealed record DeclarativeBarAcquisition(
     /// <summary>
     /// <c>complete</c>: every in-range row admitted; <c>partial</c>: some rows rejected;
     /// <c>empty</c>: the provider returned no rows; <c>unresolved</c>: the instance has no provider
-    /// identifier for any requested session, so nothing was requested.
+    /// identifier for any requested session, so nothing was requested; <c>failed</c>: the request
+    /// failed (credential refused, throttled, timed out or HTTP error) before anything was admitted.
     /// </summary>
     public string Outcome
-        => PagesRequested == 0 && Rejections.Count > 0 && Rejections.All(static r => r.Code == UnresolvedInstrumentCode) ? "unresolved"
+        => Rejections.Any(static r => DeclarativeAcquisitionFailureCodes.All.Contains(r.Code)) ? "failed"
+            : PagesRequested == 0 && Rejections.Count > 0 && Rejections.All(static r => r.Code == UnresolvedInstrumentCode) ? "unresolved"
             : RowsReceived == 0 && !Rejections.Any(static r => r.Code == UnresolvedInstrumentCode) ? "empty"
             : Rejections.Count == 0 ? "complete"
             : "partial";
@@ -324,12 +326,43 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             await RetainEvidenceAsync(ex.Acquisition, pageDigests).ConfigureAwait(false);
             throw;
         }
+        catch (Exception ex) when (ClassifyFailure(ex, ct) is { } failure)
+        {
+            // A failed request is evidence too: health and drift are derived from receipts. The
+            // detail is fixed text, never the exception message, which may echo a request URL.
+            var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, pages, rows.Count, 0,
+                _clock.GetUtcNow(), Array.Empty<HistoricalBar>(), [new DeclarativeRowRejection(-1, null, failure.Code, failure.Detail)]);
+            Publish(acquisition);
+            await RetainEvidenceAsync(acquisition, pageDigests).ConfigureAwait(false);
+            throw;
+        }
         finally
         {
             foreach (var document in documents)
                 document.Dispose();
         }
     }
+
+    /// <summary>
+    /// Maps a request failure to a stable receipt code. Caller cancellation is not a provider
+    /// failure and is never recorded.
+    /// </summary>
+    internal static (string Code, string Detail)? ClassifyFailure(Exception ex, CancellationToken ct)
+        => ex switch
+        {
+            DeclarativeResponseRejectedException => null,
+            OperationCanceledException when ct.IsCancellationRequested => null,
+            UnauthorizedAccessException => (DeclarativeAcquisitionFailureCodes.AuthenticationFailed,
+                "The provider refused the instance's credential (401/403)."),
+            Meridian.Core.Exceptions.RateLimitException => (DeclarativeAcquisitionFailureCodes.Throttled,
+                "The provider throttled the request."),
+            Polly.Timeout.TimeoutRejectedException or TimeoutException or OperationCanceledException =>
+                (DeclarativeAcquisitionFailureCodes.Timeout, "The request did not complete within the definition's timeout."),
+            HttpRequestException http => (DeclarativeAcquisitionFailureCodes.TransportFailed, http.StatusCode is { } status
+                ? $"The provider answered HTTP {(int)status}."
+                : "The request failed before the provider answered."),
+            _ => null
+        };
 
     private async Task<string> FetchPageAsync(string url, string symbol, CancellationToken ct)
     {

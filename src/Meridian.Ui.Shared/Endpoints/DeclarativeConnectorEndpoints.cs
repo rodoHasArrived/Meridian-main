@@ -3,6 +3,8 @@ using System.Text.Json;
 using Meridian.Application.Backfill;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
+using Meridian.Infrastructure.Adapters.Declarative;
+using Meridian.ProviderSdk.Declarative;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -74,6 +76,72 @@ public static class DeclarativeConnectorEndpoints
         .RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ManageProviders)
         .WithDescription("Explains which declarative instances may serve a historical-bar requirement (price basis, currency, use, market, instrument identity, pinning) and why others are excluded. Contacts no provider and never returns a secret value.")
         .Produces<DeclarativeSourceResolutionResponse>(200)
+        .Produces(400);
+
+        group.MapPost(UiApiRoutes.DeclarativeConnectorPreview, async (HttpContext context, CancellationToken ct) =>
+        {
+            var (json, tooLarge) = await ReadBoundedBodyAsync(context.Request, DeclarativeConnectorCatalogService.MaxPreviewBytes, ct).ConfigureAwait(false);
+            if (tooLarge)
+                return Results.Json(new DeclarativeConnectorPreviewResult(false,
+                    [new("$", "too-large", $"Preview requests are limited to {DeclarativeConnectorCatalogService.MaxPreviewBytes / (1024 * 1024)} MiB.")]), jsonOptions);
+            DeclarativeConnectorPreviewRequest? request;
+            try
+            {
+                request = string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<DeclarativeConnectorPreviewRequest>(json, jsonOptions);
+            }
+            catch (JsonException)
+            {
+                request = null;
+            }
+
+            if (request is null)
+                return Results.Json(new DeclarativeConnectorPreviewResult(false,
+                    [new("$", "invalid-request", "Supply {definition, symbol, from?, to?, samplePages[]} as JSON.")]), jsonOptions);
+            return Results.Json(await DeclarativeConnectorCatalogService.PreviewAsync(request, ct).ConfigureAwait(false), jsonOptions);
+        })
+        .WithName("PreviewDeclarativeConnectorDefinition")
+        .RequirePermission(UserPermission.ManageProviders)
+        .WithDescription("Runs a connector definition against pasted sample responses through the production admission pipeline and returns the requests it would send (credentials masked), the bars it would admit and every refusal. Contacts no provider, reads no secret, registers and retains nothing.")
+        .Produces<DeclarativeConnectorPreviewResult>(200)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        group.MapGet(UiApiRoutes.DeclarativeConnectorHealth, async (
+            CoreConfigStore store,
+            [FromServices] DeclarativeConnectorCatalogService? catalog,
+            [FromServices] TimeProvider? time,
+            CancellationToken ct) =>
+        {
+            var service = catalog ?? new DeclarativeConnectorCatalogService();
+            var configured = store.Load().Backfill?.DeclarativeConnectors;
+            var now = (time ?? TimeProvider.System).GetUtcNow();
+            return Results.Json(await service.GetHealthAsync(configured, now, ct: ct).ConfigureAwait(false), jsonOptions);
+        })
+        .WithName("GetDeclarativeConnectorHealth")
+        .RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ManageProviders)
+        .WithDescription("Health and drift signals of every configured or retained-only declarative instance, derived from retained acquisition receipts. Contacts no provider.")
+        .Produces<DeclarativeConnectorHealthResponse>(200);
+
+        group.MapGet(UiApiRoutes.DeclarativeConnectorInstanceHealth, async (
+            string instanceId,
+            [FromServices] DeclarativeConnectorCatalogService? catalog,
+            [FromServices] TimeProvider? time,
+            CancellationToken ct) =>
+        {
+            var service = catalog ?? new DeclarativeConnectorCatalogService();
+            try
+            {
+                var now = (time ?? TimeProvider.System).GetUtcNow();
+                return Results.Json(await service.GetInstanceHealthAsync(instanceId, now, ct: ct).ConfigureAwait(false), jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        })
+        .WithName("GetDeclarativeConnectorInstanceHealth")
+        .RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ManageProviders)
+        .WithDescription("Health and drift signals of one declarative instance from its retained receipts, including after it was disabled or removed.")
+        .Produces<DeclarativeInstanceHealthAssessment>(200)
         .Produces(400);
 
         group.MapGet(UiApiRoutes.DeclarativeConnectorRevisions, async (
