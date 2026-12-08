@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
+using Meridian.Execution.Logging;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
 
@@ -131,7 +132,7 @@ public sealed partial class OrderManagementSystem
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogError(ex, "Paper order {OrderId} needs reconciliation after its intent was claimed.", orderId);
+            _logger.LogError(ex, "Paper order {OrderId} needs reconciliation after its intent was claimed.", LogSanitizer.Sanitize(orderId));
             result = RequireIntentReconciliation(intent, orderId);
         }
 
@@ -141,7 +142,7 @@ public sealed partial class OrderManagementSystem
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogError(ex, "Could not retain the admission receipt for paper order {OrderId}.", orderId);
+            _logger.LogError(ex, "Could not retain the admission receipt for paper order {OrderId}.", LogSanitizer.Sanitize(orderId));
             return RequireIntentReconciliation(intent, orderId);
         }
 
