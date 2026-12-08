@@ -1,0 +1,159 @@
+# Meridian CLI Reference
+
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-08
+
+This page lists the command families of the `src/Meridian` host executable, grouped by task. It is
+a lookup page: setup procedures live in [Start](../start/README.md) and [Operators](../operators/README.md),
+and the in-app `--help <topic>` text gives examples for each family.
+
+Run every command from the repository root:
+
+```bash
+dotnet run --project src/Meridian/Meridian.csproj -- <flags>
+```
+
+An installed build accepts the same flags on the `Meridian` executable. Flags are matched without
+regard to case. A command flag runs its command and exits; with no command flag, the host starts in
+the selected [run mode](#run-modes).
+
+## Sources and drift control
+
+The authoritative definitions are the command classes in
+[`src/Meridian.Application/Commands/`](../../src/Meridian.Application/Commands/) (each exposes its
+`Triggers`), [`CliArguments`](../../src/Meridian.Application/Commands/CliArguments.cs),
+[`CliModeResolver`](../../src/Meridian.Platform/Runtime/CliModeResolver.cs) and
+[`DemoWorkspaceCli`](../../src/Meridian/DemoWorkspaceCli.cs). The in-app help lives in
+[`HelpCommand`](../../src/Meridian.Application/Commands/HelpCommand.cs).
+
+`python3 build/scripts/docs/check-cli-flag-docs.py` fails when a documented `Meridian` command uses a
+flag that no source file declares. It does not prove that a flag does anything: see
+[Known help-text gaps](#known-help-text-gaps).
+
+## Run modes
+
+| Flag | Effect |
+| --- | --- |
+| `--mode workstation` (alias `web-workstation`) | Browser workstation host: the local API plus the served workstation bundle, without the streaming collector. The lifecycle supervisor starts installed builds this way. |
+| `--mode desktop` | Collector plus the desktop-local API host used by the WPF workstation. |
+| `--mode headless` | Command-line runtime with no UI host; the default when `--mode` is absent. |
+| `--http-port <port>` | API port (default 8080). |
+| `--config <path>` | Configuration file. Precedence: `--config`, then `MDC_CONFIG_PATH`, then `config/appsettings.json`. |
+| `--watch-config` | Reload configuration when the file changes. |
+
+`--mode web` and `--ui` belonged to a removed dashboard; they now stop with an error that points to
+workstation mode. Any other `--mode` value is rejected.
+
+The normal workstation host refuses to start without persistence and an operator credential; see
+[Operator Preflight](../operators/preflight-checklist.md).
+
+## Demo workspace
+
+| Flag | Effect |
+| --- | --- |
+| `--seed-demo` | Seed the isolated `Seeded` demo workspace (idempotent) and serve it. |
+| `--seed-demo --seed-only` | Seed without serving, for CI and scripts. |
+| `--demo` | Serve an existing demo workspace. Exits with code 3 if it has not been seeded. |
+| `--reset-demo` | Delete the demo workspace only; a sentinel guard refuses any other directory. |
+
+The demo relaxes authentication on a loopback-only host; read
+[See It Working](../start/README.md#see-it-working-one-command-demo) before using it.
+Topic help: `--help demo`.
+
+## Setup and configuration
+
+| Flag | Effect |
+| --- | --- |
+| `--quickstart` (aliases `--setup`, `--first-run`) | Detect provider credentials in the environment, generate a starter configuration, validate credentials that are present, back up and write `config/appsettings.json` under the current directory. Ignores `--config` and `MDC_CONFIG_PATH`. |
+| `--wizard` | Interactive configuration wizard. |
+| `--auto-config` | Configure from environment variables without prompts. |
+| `--generate-config [--template <name>] [--output <path>]` | Write a template (`minimal`, `full`, `alpaca`, `backfill`, `production`, `docker`); default output `config/appsettings.generated.json`. |
+| `--generate-config-schema [--output <path>]` | Write a JSON Schema for the configuration file. |
+| `--list-presets`, `--preset <name>` | List or apply configuration presets. A preset backs up the existing file first. |
+| `--show-config` | Print the effective configuration summary. |
+| `--validate-config [--config <path>]` | Validate configuration without starting. |
+| `--check-config` | Alias for `--dry-run --offline`: configuration validation with no network checks. |
+| `--dry-run [--offline]` | Full startup validation without starting collection. |
+
+Topic help: `--help config`. Variable names and precedence: [Environment Variables](environment-variables.md).
+
+## Providers and diagnostics
+
+| Flag | Effect |
+| --- | --- |
+| `--detect-providers` | Show which providers are available and configured. |
+| `--validate-credentials` | Validate configured provider credentials. |
+| `--test-connectivity` | Test connectivity to configured providers. |
+| `--quick-check` | Fast configuration health check. |
+| `--diagnostics` | Diagnostics report. |
+| `--selftest` | Built-in self-tests. |
+| `--error-codes` | Error-code reference. |
+| `--simulate-feed` | Emit a synthetic event for smoke testing. |
+| `--calibrate-provider-degradation --calibration-input <path> …` | Calibrate provider degradation thresholds against labelled input; see the command class for the baseline/candidate options. |
+
+Credential checks and connectivity tests do not establish entitlement or live acceptance; see the
+[Provider Validation Matrix](provider-validation-matrix.md). Topic help: `--help diagnostics`,
+`--help providers`.
+
+## Market data: symbols, backfill, import and query
+
+| Flag | Effect |
+| --- | --- |
+| `--symbols`, `--symbols-monitored`, `--symbols-archived` | List all, monitored, or archived symbols. |
+| `--symbols-add <list>` / `--symbols-remove <list>` | Change monitored symbols. With `--symbols-add`: `--no-trades`, `--no-depth`, `--depth-levels <n>`, `--update`. |
+| `--symbol-status <symbol>` | Status for one symbol. |
+| `--symbols-import <file>` / `--symbols-export <file>` | Import or export the symbol list. |
+| `--backfill --backfill-symbols <list> --backfill-from <date> --backfill-to <date>` | Historical backfill. `--backfill-provider <name>` (default `stooq`), `--backfill-granularity` (`Daily`, `Hourly`, `1Min`, `5Min`, `15Min`, `30Min`, `4Hour`), `--resume` from the last checkpoint. |
+| `--import-bars-csv <file> --import-bars-symbol <symbol>` | All-or-nothing import of daily OHLCV bars. `--import-bars-price-basis` (`raw`, `split-adjusted`, `dividend-adjusted`, `fully-adjusted`, default `unknown`), `--import-bars-source`, `--import-bars-data-root`. |
+| `--import-bars-preview`, then `--import-bars-append --import-bars-plan-hash <hash>` | Extend a stored series; `--import-bars-new-sessions-only` keeps revisions unapplied. Stored bars are never rewritten. |
+| `--replay <path>` | Replay events from a JSONL file. |
+| `--query "<command>" [--from <date>] [--to <date>]` | Quick query of stored data (`last`, `count`, `summary`, `symbols`, `range`). |
+| `--catalog [--symbol <s>] [--type <t>] [--from] [--to] [--take <n>]` | Browse the storage catalog. |
+| `--check-schemas [--max-files <n>] [--fail-fast]` | Check stored-data schema compatibility. `--validate-schemas` and `--strict-schemas` apply the check at startup. |
+| `--wal-repair [--workload collector\|backfill] [--dry-run]` | Rewrite WAL files keeping only valid records. |
+
+Bar-import rules (price basis, revisions, receipts) are described in [HELP](../HELP.md#analysis-ready-exports).
+Provider behavior is in [Provider Backfill Operations](../operators/provider-backfill-operations.md).
+Topic help: `--help backfill`, `--help symbols`.
+
+## Packages and exports
+
+| Flag | Effect |
+| --- | --- |
+| `--package` | Create a portable data package: `--package-name`, `--package-description`, `--package-output`, `--package-symbols`, `--package-events`, `--package-from`, `--package-to`, `--package-format` (`zip`, `tar.gz`, `7z`), `--package-compression`, `--no-quality-report`, `--no-data-dictionary`, `--no-loader-scripts`, `--skip-checksums`. |
+| `--import-package <path>` | Import a package: `--import-destination`, `--merge`, `--skip-validation`. |
+| `--list-package <path>`, `--validate-package <path>` | Inspect or verify a package. |
+| `--generate-loader <tool> [--output <dir>] [--symbols <list>]` | Standalone loader scripts (`python`, `r`, `pyarrow`, `postgresql`, `runmat`). |
+| `--etl-*` | File-based ETL: `--etl-import`/`--etl-export`/`--etl-roundtrip` with `--etl-source-kind`, `--etl-source-path`, destination, schema, preview, resume and SFTP host-key options. Read `EtlCommands.cs` for the full option set. |
+
+Topic help: `--help package`.
+
+## Reference data, statements, ledger and runbooks
+
+| Flag | Effect |
+| --- | --- |
+| `--security-master-ingest <file>` | Import securities from CSV or JSON. Requires `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`, `--dry-run`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`, `--dry-run`) it ingests from that source instead. |
+| `--security-master-normalize-corporate-actions [--apply]` | Normalize stored corporate-action event types; reports without `--apply`, rewrites with it. |
+| `--statement-validate` / `--statement-import` / `--statement-reconcile` | Statement intake: `--statement-source-kind`, `--statement-source-path`, or `--statement-broker` with `--statement-date`; `--statement-selector` picks one camt.053 statement; `--statement-tolerance-profile-id` names a governed tolerance profile. |
+| `--statement-orchestrate --statement-account-id <guid> [--statement-resume]` | Run intake through reconciliation for one account, resumable from its checkpoint. |
+| `ledger -f <journal> balance\|register\|print\|accounts` | Read a Ledger-compatible text journal and report in memory; the file is never rewritten. |
+| `--runbook-list`, `--runbook-create <name> --runbook-steps <kind:payload,…>`, `--runbook-run <id> [--dry-run]` | Saved workflow runbooks. |
+| `--fund-tenant-backfill --action preview\|apply` | Retained fund-tenant evidence repair; follow [Fund Structure Tenant Backfill](../operators/fund-structure-tenant-backfill.md). |
+| `--simulate-execution --symbols <list> --sim-from <date> --sim-to <date> [--dry-run]` | Execution simulation writing fill tape and order-lifecycle artifacts labelled as inferred; see [HELP](../HELP.md#execution-simulation). |
+
+Statement procedures: [Statement Reconciliation Report Operations](../operators/statement-reconciliation-report-operations.md).
+Topic help: `--help security-master`, `--help statements`, `--help ledger`, `--help runbooks`.
+
+## Known help-text gaps
+
+These differences between `--help` output and source were found on 2026-12-08 and are not fixed in
+code yet:
+
+- `--recommend-providers` is listed in `--help` but has no handler. The flag is parsed and ignored,
+  so the host continues into normal startup. Use `--detect-providers`.
+- The main `--help` lists `--mode <desktop|headless>` and omits `workstation`, the mode the
+  installed runtime uses.
+- The main help-topic list omits `security-master`, `runbooks` and `statements`, although
+  `--help <topic>` accepts them.
+- The banner still describes Meridian as "real-time and historical market data collection".

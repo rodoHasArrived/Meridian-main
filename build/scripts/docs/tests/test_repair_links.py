@@ -39,6 +39,24 @@ class RepairLinksTests(unittest.TestCase):
             self.assertEqual([], repairs)
             self.assertEqual(original, source.read_text(encoding="utf-8"))
 
+    def test_percent_encoded_paths_resolve_to_names_with_spaces(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            design = root / "Design System"
+            design.mkdir()
+            (design / "FOUNDATIONS.md").write_text("# Foundations\n\n## Color\n", encoding="utf-8")
+            source = root / "guide.md"
+            source.write_text(
+                "# Guide\n\n"
+                "[Encoded](Design%20System/FOUNDATIONS.md#color)\n"
+                "[Encoded missing](Design%20System/MISSING.md)\n",
+                encoding="utf-8",
+            )
+            result = repair_links.ScanResult()
+            repair_links._scan_file(source, root, {}, False, result)
+            self.assertEqual(2, result.total_links_checked)
+            self.assertEqual(["Encoded missing"], [b.location.link_text for b in result.broken_links])
+
     def test_skill_uris_are_external_but_missing_local_paths_still_fail(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

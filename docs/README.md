@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-12-08
 
 This is the canonical front door for Meridian documentation. Start from an audience or task below,
 then follow the named source of truth. Folder names alone do not establish current status: roadmap,
@@ -51,6 +51,8 @@ separate evidence requirements; this front door does not duplicate their changin
 | Architecture and module boundaries | [Engineering](engineering/README.md), [Project Structure](architecture/project-structure.md), and [Module Map](architecture/module-map.md) |
 | Domain dictionary | [Domain](domain/README.md) and [Meridian Domain Model](architecture/meridian-domain-model.md) |
 | Build, test, and run commands | [Engineering](engineering/README.md), [Start](start/README.md), and [HELP](HELP.md) |
+| Host command-line flags | [CLI Reference](reference/cli-reference.md); `check-cli-flag-docs.py` keeps documented flags declared in source |
+| What each test and CI check establishes | [Testing: what each validation establishes](testing/README.md#what-each-validation-establishes) |
 | Generated documentation policy | [Generated Documentation](generated/README.md) |
 | AI workflow policy | [Provider-Agnostic AI Development Contract](ai/assistant-workflow-contract.md) |
 

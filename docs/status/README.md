@@ -21,36 +21,36 @@ rerun it from the repository root. Paths in the command column are relative to t
 | Reports | Owning command or source |
 | --- | --- |
 | [Roadmap summary](../roadmap/generated/ROADMAP_SUMMARY.md) | `python build/scripts/docs/render-roadmap-docs.py --summary`; rendered under `docs/roadmap/generated/`. |
-| [Program state](program-state-summary.md) and [JSON](program-state-summary.json) | `python scripts/generate_program_state_summary.py`; same roadmap/program registries. |
-| [TODO scan](TODO.md) | `python build/scripts/docs/scan-todos.py --output docs/status/TODO.md --json-output docs/status/todo-scan-results.json`; scan JSON is ignored local output. |
+| Program state (`program-state-summary.md`) and JSON (`program-state-summary.json`) | `python scripts/generate_program_state_summary.py`; same roadmap/program registries. |
+| TODO scan (`TODO.md`) | `python build/scripts/docs/scan-todos.py --output docs/status/TODO.md --json-output docs/status/todo-scan-results.json`; scan JSON is ignored local output. |
 | [Changelog](CHANGELOG.md) | `python build/scripts/docs/generate-changelog.py --output docs/status/CHANGELOG.md --recent 50`; Git history, not a release certification. |
 | [Documentation health](doc-health-dashboard.md) and [JSON](doc-health-dashboard.json) | `generate-health-dashboard.py` in the core automation profile; line counts go only to ignored `artifacts/docs/doc-health-line-metrics.json` so Markdown edits do not conflict here. |
-| [Automation summary](docs-automation-summary.md) and [JSON](docs-automation-summary.json) | `run-docs-automation.py --profile core`; results cover the listed scripts only. |
+| Automation summary (`docs-automation-summary.md`) and JSON (`docs-automation-summary.json`) | `run-docs-automation.py --profile core`; results cover the listed scripts only. |
 | [Coverage](coverage-report.md) | `generate-coverage.py`; documentation/source coverage inventory, not runtime test coverage. |
 | [API documentation](api-docs-report.md) | `validate-api-docs.py`. |
 | [Documentation rules](rules-report.md) | `rules-engine.py --rules build/rules/doc-rules.yaml`. |
-| [Examples](example-validation.md) | `validate-examples.py`. |
+| Examples (`example-validation.md`) | `validate-examples.py`. |
 | [Link review](link-repair-report.md) | `repair-links.py`; reports repository link debt unless explicitly run with `--docs-dir docs/status`. |
 | [Badge synchronization](badge-sync-report.md) | `sync-readme-badges.py`; a badge edit report, not CI execution evidence. |
-| [AI inventory](ai-inventory-report.md) and [JSON](ai-inventory-report.json) | `check-ai-inventory.py`. |
-| [AI handoff checks](ai-handoff-checklist-report.md) and [JSON](ai-handoff-checklist-report.json) | `check-ai-handoff.py --strict`. |
-| [Prompt routing](prompt-route-lint-report.json), [handoff packet](ai-handoff-packet.md), and [packet JSON](ai-handoff-packet.json) | `prompt-route-linter.py` then `handoff-packet-generator.py`; the core profile generates a routing/schema fixture, not actual task telemetry. |
-| [API contract coverage](api-contract-coverage-dashboard.md) and [JSON](api-contract-coverage-dashboard.json) | `generate-api-contract-coverage-dashboard.py`; static API/test-reference coverage. |
-| [Paper replay reliability](paper-replay-reliability-dashboard.md) and [JSON](paper-replay-reliability-dashboard.json) | `generate-paper-replay-reliability-dashboard.py`; static text/presence checks. |
-| [Evidence continuity](evidence-continuity-dashboard.md) and [JSON](evidence-continuity-dashboard.json) | `generate-evidence-continuity-dashboard.py`; static text/presence checks. |
-| [Governance readiness](governance-readiness-dashboard.md) and [JSON](governance-readiness-dashboard.json) | `generate-governance-readiness-dashboard.py`; static text/presence checks. |
+| AI inventory (`ai-inventory-report.md`) and JSON (`ai-inventory-report.json`) | `check-ai-inventory.py`. |
+| AI handoff checks (`ai-handoff-checklist-report.md`) and JSON (`ai-handoff-checklist-report.json`) | `check-ai-handoff.py --strict`. |
+| Prompt routing (`prompt-route-lint-report.json`), handoff packet (`ai-handoff-packet.md`), and packet JSON (`ai-handoff-packet.json`) | `prompt-route-linter.py` then `handoff-packet-generator.py`; the core profile generates a routing/schema fixture, not actual task telemetry. |
+| API contract coverage (`api-contract-coverage-dashboard.md`) and JSON (`api-contract-coverage-dashboard.json`) | `generate-api-contract-coverage-dashboard.py`; static API/test-reference coverage. |
+| Paper replay reliability (`paper-replay-reliability-dashboard.md`) and JSON (`paper-replay-reliability-dashboard.json`) | `generate-paper-replay-reliability-dashboard.py`; static text/presence checks. |
+| Evidence continuity (`evidence-continuity-dashboard.md`) and JSON (`evidence-continuity-dashboard.json`) | `generate-evidence-continuity-dashboard.py`; static text/presence checks. |
+| Governance readiness (`governance-readiness-dashboard.md`) and JSON (`governance-readiness-dashboard.json`) | `generate-governance-readiness-dashboard.py`; static text/presence checks. |
 | [Pilot readiness](pilot-readiness-dashboard.md) and [JSON](pilot-readiness-dashboard.json) | `generate-pilot-readiness-dashboard.py`; also requires run-specific, ignored pilot-acceptance evidence. Opt in explicitly; absence remains a gap. |
 | [UI route wiring](ui-route-wiring-report.md) and [JSON](ui-route-wiring-report.json) | `python build/scripts/docs/generate-ui-route-wiring-report.py`; static wiring scan. |
-| [WPF screen tracker](wpf-screen-development-tracker.md) and [JSON](wpf-screen-development-tracker.json) | `npm run generate-wpf-screen-tracker`; registry/source/test-reference/screenshot inventory, not proof of executed UI tests. |
-| [Workflow manifest](workflow-manifest.json), [drift report](workflow-drift-report.md), and [validation summary](workflow-validation-summary.json) | `python build/scripts/docs/generate-workflow-manifest.py`; workflow declarations and file inventory. |
+| WPF screen tracker (`wpf-screen-development-tracker.md`) and JSON (`wpf-screen-development-tracker.json`) | `npm run generate-wpf-screen-tracker`; registry/source/test-reference/screenshot inventory, not proof of executed UI tests. |
+| [Workflow manifest](workflow-manifest.json), drift report (`workflow-drift-report.md`), and validation summary (`workflow-validation-summary.json`) | `python build/scripts/docs/generate-workflow-manifest.py`; workflow declarations and file inventory. |
 
 Several of these reports are gitignored local outputs (see the `/docs/status/` entries in
 `.gitignore`), including program state, the TODO scan, example validation, automation summary,
 AI inventory and handoff reports, prompt routing, the API contract, paper replay, evidence
 continuity and governance dashboards,
-the WPF screen tracker, the workflow drift report and validation summary. Their links resolve
-only after the owning command has run in your checkout. A fresh clone shows them as missing,
-which `repair-links.py` reports as broken links.
+the WPF screen tracker, the workflow drift report and validation summary. They appear above as
+code-formatted paths rather than links because a fresh clone does not contain them; run the owning
+command, or download the CI docs artifact, to produce them.
 
 Unless a full path is shown, Python report owners above live in `build/scripts/docs/`. Some dashboard
 generators deliberately emit `1970-01-01T00:00:00+00:00` as a stable timestamp for reproducible output.
@@ -80,7 +80,7 @@ Retain these paths while generators, validators, checklists, or guidance consume
 | [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md) | [Product](../product/README.md) and [roadmap register](../roadmap/generated/roadmap-register.md) |
 | [provider-validation-matrix.md](provider-validation-matrix.md) | [Canonical provider validation matrix](../reference/provider-validation-matrix.md) |
 | [contract-compatibility-matrix.md](contract-compatibility-matrix.md) | [Canonical contract compatibility matrix](../reference/contract-compatibility-matrix.md) |
-| [kernel-readiness-dashboard.md](kernel-readiness-dashboard.md) | [Program state](program-state-summary.md), [readiness tracker](../product/implementation-todo-list.md), and [DK1 procedure](evidence/dk1-pilot-parity-runbook.md) |
+| [kernel-readiness-dashboard.md](kernel-readiness-dashboard.md) | Program state (`program-state-summary.md`), [readiness tracker](../product/implementation-todo-list.md), and [DK1 procedure](evidence/dk1-pilot-parity-runbook.md) |
 
 The former archive destinations for these redirects are absent from the current tree. Git history
 preserves earlier versions; this index links only to current files.

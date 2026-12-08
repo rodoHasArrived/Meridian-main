@@ -1,11 +1,11 @@
 {
-  "total_files": 1091,
+  "total_files": 1093,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 296,
   "health_score": 82,
-  "signal_digest": "sha256:23c87ac3d1f95f57fb8383b0ab4e08c9c6682f947c54b445c7f8d5fb6a1a7117",
+  "signal_digest": "sha256:a6fd1923dce19faf87da3cf83b8695ffa8795446d2ded4beb57a6b942ace6491",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2706,6 +2706,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4246,6 +4253,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/cli-reference.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/contract-compatibility-matrix.md",
       "has_heading": true,
       "todo_count": 0,
@@ -5571,7 +5585,7 @@
     {
       "path": "docs/testing/README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

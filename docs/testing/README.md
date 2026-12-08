@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-18
+**Reviewed:** 2026-12-08
 
 Use [Engineering](../engineering/README.md#buildtestrun) for current build and test commands.
 This folder owns scenario-specific acceptance procedures and retained evidence.
@@ -32,6 +32,31 @@ screenshots). Raw logs, archives and payloads over 256 KB go to CI artifacts ins
 `build/scripts/ci/check-evidence-footprint.py` (docs CI lane) fails on any new raw file and on growth
 of the 177 raw files recorded in `build/config/evidence-footprint-baseline.json`. Deleting retired
 raw files is always allowed; lock the reduction in with `--tighten-baseline`.
+
+## What each validation establishes
+
+A green check proves only its own scope. Development verification on synthetic data does not imply
+operator acceptance or production certification; see the
+[solo-developer workflow](../ai/solo-developer-workflow.md#completion-vocabulary).
+
+| Validation | Where it runs | What a pass establishes | What it does not establish |
+| --- | --- | --- | --- |
+| .NET unit roster (`run-dotnet-ci-tests.py`, filter `Category!=Integration&Category!=Performance`) | `Meridian CI / verify-dotnet`; `bash scripts/ci.sh --lane verify-dotnet` | Code behaves as its tests specify on Linux, using synthetic fixtures | WPF or Windows behavior, database behavior, live providers |
+| PostgreSQL integration suites (`Meridian.Tests` ×2, `DirectLending`, `Demo`, `Rehearsal`) | `Meridian CI / integration-gate` (PostgreSQL 17) | Database-backed stores, migrations in use, and rehearsal evidence on a disposable server | Production data, upgrade of an existing installation |
+| Database-gated tests in a local focused run | Your machine | Nothing, when skipped: a focused run can exit 0 with every database-gated test skipped | Run `python build/python/cli/buildctl.py gated-tests --base origin/main` to see which gated tests a change needs and whether they ran |
+| Browser Vitest suites, lint, strict types and bundle build | `Meridian CI / verify-browser` | Dashboard behavior against fixtures and the generated route contracts | Behavior against a live host, other browsers than the test environment |
+| WPF, lifecycle supervisor and setup tests (`net10.0-windows`) | Windows Desktop Build (path-filtered PRs, nightly, manual) | Desktop view models, shell navigation and installer logic on Windows | Anything when the workflow was not triggered; the Linux gate builds only a stub |
+| Golden Path validation | Golden Path Validation (path-filtered PRs, nightly; WPF W4 on manual runs) | Browser W4 parity and the pilot harness | Operator acceptance |
+| Seeded demo boot | Demo Smoke (path-filtered PRs, nightly, manual) | The demo seeds and serves | Correctness of non-demo configurations |
+| Schema control | PostgreSQL Schema Control (path-filtered PRs, manual) | Migrations apply on PostgreSQL 16, policy and drift checks pass | Data migration of an existing installation |
+| Docs and workflow checks (`verify-docs`, `verify-workflows`) | `Meridian CI / verify-docs-workflows` | Generated docs are fresh, registries validate, links and documented CLI flags resolve, script tests pass | That prose claims are true; reviewers still check claims against source |
+| CodeQL and Secret Scan | CodeQL (PRs, merge groups, daily on `main`), CI / Secret Scan | Static analysis and secret scanning found nothing at their configured thresholds | Absence of vulnerabilities; C# runs with `build-mode: none`, so source-generator output is not analyzed |
+| Provider smoke and validation workflows (IB API smoke, Robinhood options smoke, provider validation) | Manual or scheduled | The named adapter compiles or responds as scripted in that run | Live entitlement or acceptance unless a dated live run is retained; label results `synthetic-verified` or `live-untested` otherwise |
+| Operator acceptance and production certification | Human review on a release commit | Recorded in the [readiness tracker](../product/implementation-todo-list.md) and roadmap evidence | Not produced by any automated check |
+
+`Meridian CI / quality-gate` is the authoritative merge gate for the four canonical lanes. Workflow
+triggers and job details: [workflow guide](../../.github/workflows/README.md) and
+[CI/CD ownership](../engineering/ci-cd-optimization.md).
 
 ## Shared PostgreSQL fixtures
 

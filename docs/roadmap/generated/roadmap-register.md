@@ -2370,7 +2370,7 @@ W11-PASSPORT-001: planned; health green; evidence planned_evidence. Number Passp
 - PR references (not inferred acceptance): [#3704](https://github.com/rodoHasArrived/Meridian-main/pull/3704)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W11-PASSPORT-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
-- Evidence: [src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs](../../../src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs)
+- Evidence: [src/Meridian.Reporting.ReadModels/CapitalAccountCertifiedAmountResolver.cs](../../../src/Meridian.Reporting.ReadModels/CapitalAccountCertifiedAmountResolver.cs)
 - Evidence: [src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs](../../../src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs)
 - Evidence: [tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs](../../../tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs](../../../tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs)

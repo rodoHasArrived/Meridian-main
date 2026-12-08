@@ -149,6 +149,7 @@ through the workstation; keep this evidence separate from compile/smoke output.
 | TCP timeout or connection refused | Confirm paper TWS/Gateway is running, socket API is enabled, localhost is allowed, and the script uses that application's configured port. |
 | Connected socket but missing data or account access | Inspect provider diagnostics and entitlements; TCP reachability does not prove an authenticated API session. |
 | Host still reports simulation | Confirm the launched host includes the vendor-enabled dependency build; preserve the reported mode rather than treating simulated output as provider proof. |
+| Order refused before dispatch with an order-terms reason | The order's type, time in force, extended-hours session or fractional quantity is outside what the `ibkr` gateway declares. Check `GET /api/execution/order-terms` ([API reference](../reference/api-reference.md)) and resubmit within those terms; the refusal is not a connectivity failure. |
 | Flex fetch or parsing failure | Verify the `ib-flex` vault record and query scope, retain sanitized failure evidence, and follow [statement reconciliation](statement-reconciliation-report-operations.md). |
 
 ## Runbook links
@@ -156,7 +157,7 @@ through the workstation; keep this evidence separate from compile/smoke output.
 - [Provider Credential Operations](./provider-credentials.md)
 - [Operator Preflight Checklist](./preflight-checklist.md)
 - [Failover and Recovery](./failover-and-recovery.md)
-- [Provider Integration Status](../reference/provider-integration-status.md)
+- [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) (current); [Provider Integration Status](../reference/provider-integration-status.md) is an archived board
 - [Provider Validation Matrix](../reference/provider-validation-matrix.md)
 - [Provider Validation Evidence Schema](../reference/provider-validation-evidence-schema.md)
 - [Interactive Brokers API Compatibility](../reference/interactive-brokers-api-compatibility.md)
