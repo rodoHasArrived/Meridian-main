@@ -88,7 +88,7 @@ This index's review covers navigation and document scope. Dated reviews retain t
 | [Stakeholder Product Charter](../product/meridian-design-document.md) | Product-facing strategy and capability model used for current direction framing |
 | [Trading Workstation Migration Blueprint (Archived)](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/trading-workstation-migration-blueprint.md) | Historical migration model retained for reference; active architecture execution posture is now under canonical product/engineering documentation |
 | [Current Direction and Status (Archived)](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/current-direction-and-status.md) | Historical planning interpretation retained for context; active direction now in `docs/product/` |
-| [MCP Server](layer-boundaries.md#dependency-graph) | MCP tool server — dependency position and boundary rules |
+| [MCP Server](layer-boundaries.md#dependency-graph) | MCP tool server (`src/Meridian.Mcp`), an executable that references only `Meridian.Core` and reads the host over HTTP |
 
 Historical UI redesign notes now live in [`../../archive/docs/assessments/ui-redesign.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/assessments/ui-redesign.md).
 

@@ -72,7 +72,7 @@ Graceful shutdown depends on the same cancellation tokens and write-ahead-log du
 
 ### Backpressure monitoring
 
-Backpressure is monitored through the bounded channel policies, metrics exporters, and telemetry dashboards already part of the platform. `BoundedChannelPolicy` enforces per-provider limits, `EventPipelinePolicy` captures overload signals, and monitoring pipelines report queue depth, publish rate, and retry counts so operators see when producers are saturating consumers.
+Backpressure is monitored through the bounded channel policies, metrics exporters, and telemetry dashboards already part of the platform. `EventPipelinePolicy` (`src/Meridian.Core/Pipeline/EventPipelinePolicy.cs`) sets each channel's capacity and full mode: the general-purpose presets drop the oldest queued event on overflow and record metrics, while `DurableStreaming` makes producers wait instead of evicting queued events, and monitoring pipelines report queue depth, publish rate, and retry counts so operators see when producers are saturating consumers.
 
 ## Language Split
 

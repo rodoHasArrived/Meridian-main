@@ -50,6 +50,7 @@ are defined in the same document.
 | Check | Where it runs | Establishes | Does not establish |
 | --- | --- | --- | --- |
 | .NET unit and contract tests | `scripts/ci.sh --lane verify-dotnet`; `Meridian CI / quality-gate` | Behavior of the C# and F# code against in-process fakes and golden fixtures; formatting and analyzer ratchets. | Database behavior, vendor behavior, Windows-only WPF rendering. |
+| Database-gated tests in a focused local run | Your machine, without PostgreSQL or Docker | Nothing for the skipped tests: a focused run can exit 0 with every database-gated test it selected skipped. | That the change works against a database. Run `python build/python/cli/buildctl.py gated-tests --base origin/main` to list the gated tests a change needs and which hosted lane runs them. |
 | Service-backed integration tests | `Meridian CI / integration-gate` via `.github/workflows/service-backed-integrations.yml` | PostgreSQL-backed persistence, migrations and composed-host behavior on a disposable server. | Production database configuration, data volume, or recovery of real data. |
 | PostgreSQL schema control | `.github/workflows/schema-control.yml` | Migration inventory, ordinal reservations and rebuild safety for schema changes. | That a migration is safe to apply to a specific installed database without a backup. |
 | Browser workstation tests | `scripts/ci.sh --lane verify-browser` (`npm --prefix src/Meridian.Ui/dashboard run test`, then `run build`) | Vitest view-model and component behavior, contract generation, design-system asset sync, and a type-checked bundle. | End-to-end behavior against a running host with real data; visual correctness. |
@@ -59,11 +60,11 @@ are defined in the same document.
 | Synthetic provider tests | Default .NET test roster | Adapter parsing, contract mapping and failure handling against recorded or simulated payloads (`synthetic-verified`). | That the vendor still returns that shape, honors that entitlement, or applies that rate limit. |
 | Provider validation packet | `.github/workflows/provider-validation.yml` (weekly and manual) | A reproducible review packet and operator sign-off template for the Wave 1 provider set. | A live-verified result. The packet becomes evidence only after the owner reviews and records it. |
 | Live-vendor and broker sandbox checks | Opt-in procedures such as the [Alpaca paper sandbox](alpaca-paper-portfolio-sandbox.md) | `live-verified` for the specific uses, accounts and dates recorded. | Other accounts, live (non-paper) trading, or later dates. |
-| Security scans | Secret Scan (`gitleaks`) in `.github/workflows/ci.yml`; `.github/workflows/codeql.yml` (PRs and daily) | Absence of matched secret patterns; CodeQL findings for analyzed languages. | A security review, threat model, or penetration test. |
+| Security scans | Secret Scan (`gitleaks`) in `.github/workflows/ci.yml`; `.github/workflows/codeql.yml` (PRs and daily) | Absence of matched secret patterns; CodeQL findings for analyzed languages. | A security review, threat model, or penetration test. C# is analyzed with `build-mode: none`, so source-generator output is not analyzed; `main` is analyzed by the daily schedule, not on push. |
 | Documentation checks | `scripts/ci.sh --lane verify-docs` | Front-matter, links, generated-doc freshness, source-README hashes, rules engine, skill and agent definitions, status-claim wording, and the guide drift check below. | That prose is accurate about behavior. Reviewers must still check claims against source. |
 | Generated-output checks | `python build/python/cli/buildctl.py regen --fix` and the pre-push hook | Reviewed generated views match their sources for the pushed tree. | Correctness of the source the view is generated from. |
 | Workflow hygiene | `scripts/ci.sh --lane verify-workflows` | Lane manifest consistency, action pinning and workflow vocabulary. | That a workflow's job logic is correct. |
-| Golden-path and release readiness | `.github/workflows/golden-path-validation.yml`; `.github/workflows/release-readiness.yml` | Readiness dashboards and pilot-readiness evidence are internally consistent and current. | Operator acceptance; they report on evidence, they do not create it. |
+| Golden-path and release readiness | `.github/workflows/golden-path-validation.yml`; `.github/workflows/release-readiness.yml` | Readiness dashboards and pilot-readiness evidence are internally consistent and current. Golden Path runs browser W4 parity and the pilot harness on pull requests and nightly; its WPF W4 job runs only on manual dispatch, and Windows Desktop Build covers those tests otherwise. | Operator acceptance; they report on evidence, they do not create it. |
 | Production certification | `.github/workflows/production-certification.yml` (called from Meridian CI and installer packaging) | The release evidence chain described in [production certification evidence chain](../engineering/production-certification-evidence-chain.md). | Support outside the posture in ADR-019. |
 
 ## Reading a green pull request
@@ -95,6 +96,9 @@ When a local machine cannot run a lane reliably, use the manual `Targeted Test` 
 in [CLAUDE.md](../../CLAUDE.md#quick-commands) rather than reporting an unexecuted check as passing.
 
 ## Drift protection for this page
+
+`build/scripts/docs/check-cli-flag-docs.py` separately checks every documented `Meridian` command in
+`README.md` and `docs/` against the flags declared in `src/`; see the [CLI Reference](../reference/cli-reference.md).
 
 `build/scripts/docs/check-guide-references.py` checks that every repository path written in
 backticks on this page and on [Common Workflows](../start/common-workflows.md) exists, and that

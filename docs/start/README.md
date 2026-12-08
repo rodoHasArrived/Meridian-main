@@ -185,6 +185,14 @@ Key properties:
   stacking sessions onto the previous seed. Seeded market history is written in the same
   `{SYMBOL}/{eventType}/{date}.jsonl` layout a live capture produces, so the Data desk reads
   it through its ordinary discovery rules; every seeded print carries the `SAMPLE` source.
+- **Relaxed local posture.** When you have not set them yourself, `--seed-demo` and `--demo` set
+  `DOTNET_ENVIRONMENT=Development`, `MDC_AUTH_MODE=optional`, `MDC_ANONYMOUS_ROLE=Admin` and, with
+  no `MERIDIAN_DATABASE_URL`, `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`; they always set
+  `MERIDIAN_DEMO=true`. An unauthenticated local caller therefore acts with **Admin** authority.
+  The host binds to loopback only (`http://localhost:8080`, or `--http-port`), and the effective
+  posture is printed at startup. Never point this posture at real data.
+- **Seed before reopening.** `--demo` exits with code 3 and asks you to run `--seed-demo` first when
+  the demo root has no `appsettings.demo.json`.
 - **Reversible and safe.** `--reset-demo` deletes only the demo workspace; a teardown guard refuses to
   touch any directory that is not the dedicated, sentinel-marked demo root.
 
@@ -281,8 +289,9 @@ Two defaults matter before you trust what a local launch shows you:
   [environment reference](../reference/environment-variables.md) for exact precedence, affected
   stores, and startup behavior. Confirm the persistence summary and `/readyz` before relying on
   a configured host.
-- **Market data.** The default `ib` streaming source runs as a random-walk **simulator** in
-  standard builds (no IBAPI reference), and the `synthetic` source is always simulated.
+- **Market data.** The default data source is `Synthetic` (`AppConfig.DataSource`), which is always
+  simulated. A selected `ib` source also runs as a random-walk **simulator** in standard builds
+  (no official IBAPI reference).
   Simulated data is flagged in `/api/status` (`degradedMode.marketDataMode`) and by the same
   red workstation banner — never treat quotes, fills, or P&L from a simulated source as real.
 

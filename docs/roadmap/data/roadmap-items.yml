@@ -2677,7 +2677,7 @@ items:
       - type: reference
         path: docs/product/meridian-design-document.md
       - type: source
-        path: src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs
+        path: src/Meridian.Reporting.ReadModels/CapitalAccountCertifiedAmountResolver.cs
       - type: source
         path: src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs
       - type: test

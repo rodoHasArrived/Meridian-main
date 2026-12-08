@@ -1217,8 +1217,9 @@ per-push fan-out across workflows, not by test duration.
   `detect-codeql-languages.py`, which builds on the Meridian CI docs-only rule. Documentation
   never requires analysis; dashboard-only changes skip C#; .NET source and project files skip
   JavaScript/TypeScript. Unknown paths, workflows, scripts, Razor/cshtml and empty diffs analyze
-  both. The required `Analyze <language>` checks still run and report success; main pushes,
-  merge groups, schedules, manual runs and the reusable release gate always analyze, so release
+  both. The required `Analyze <language>` checks still run and report success; merge groups,
+  schedules, manual runs and the reusable release gate always analyze (since #4051 there is no
+  push trigger; `main` is analyzed by the daily schedule), so release
   SARIF evidence is unchanged. The skip is step-level on purpose: a skipped matrix job reports an
   unexpanded check name and would leave the required contexts pending.
 - *Meridian CI lane jobs.* `build-workstation`, `dotnet-shard (1/1)` and `browser-shard (1/1)`

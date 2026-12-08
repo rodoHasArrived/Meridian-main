@@ -313,12 +313,16 @@ so legacy legs stay currency-blind and back-compatible.
 
 ### `MultiCurrencyJournalProjector`
 
-`MultiCurrencyJournalProjector` handles the posting side of multi-currency accounting. It accepts
-local-currency debit/credit lines, local currency codes, and FX rates to the reporting currency,
-rounds converted amounts to currency precision, verifies that the converted base-currency debits
-and credits balance, and exposes both the posting lines and local-currency evidence. The output can
-be passed to `Ledger.PostLines`, while local amount, currency, and FX-rate evidence remain attached
-to the projection for audit and close review.
+`MultiCurrencyJournalProjector` is **superseded and must not be connected to posting**; the class
+carries a `[PostingCalculationNotYetConnected("Superseded, do not connect…")]` marker. It converts
+local-currency lines with FX rates to a base currency, rounds each converted line independently to
+2 decimals, requires an exact base balance with no rounding line, and drops line dimensions, so it
+would reject valid FX journals and lose dimensional scope.
+
+Multi-currency journals post through manual journal workbench drafts instead. Their lines carry the
+functional amount plus transaction currency, transaction amount and FX rate, and `LedgerEntry`
+rejects a leg more than one functional minor unit (at least one cent) away from transaction amount
+times rate. Corrected against `src/Meridian.Ledger/MultiCurrencyJournalProjector.cs` on 2026-12-08.
 
 ### `DailyPortfolioPricingProjector`
 
@@ -362,7 +366,8 @@ the same validation path: the sale quantity must be positive, sale price cannot 
 open lots must cover the requested relief quantity. SpecificId requires explicit lot identifiers
 and rejects unknown or duplicate selections.
 
-The projector permits partial-lot relief, rounds per-lot cost basis to currency precision, debits
+The projector permits partial-lot relief, rounds proceeds, per-lot cost basis and wash-sale
+disallowed amounts to **2 decimal places** (half away from zero) whatever the lot currency, debits
 scoped cash for proceeds, credits the security carrying account for cost basis, and posts the
 realized gain or loss to the scoped gain/loss account. It is intentionally deterministic and
 in-memory; persistence and approval remain responsibilities of the storage and workflow layers,
@@ -424,6 +429,10 @@ lock owner, lock timestamp, and reason, then guards `Post` and `PostLines` calls
 ledger mutates. Locks are scoped by `LedgerBookKey`, so a published actuals period can reject late
 May journals while a separate shadow-NAV or scenario ledger remains available for independent
 validation. Overlapping locks for the same book are rejected to keep close evidence unambiguous.
+
+`ReopenPeriod` removes a lock only with `PeriodReopenEvidence`. It refuses a reopen dated before its
+authorizing approval or before the lock it unwinds, refuses a period that is not locked, and keeps
+each reopen in `ReopenHistory` so the lock, the approval and the reopen remain auditable.
 
 ### `ShadowNavValidator`
 
@@ -676,9 +685,16 @@ reconciliation.
 `LedgerInterop.ValidateJournalEntry` runs before every `Post` call and enforces:
 
 - Debit/credit balance within 0.000001 tolerance
+- At least one line, and a non-blank entry description that every line repeats exactly
+- At most one functional currency across lines that declare one (legacy currency-blind lines remain
+  accepted)
+- Every line references the journal entry it is posted under
 - Journal entry ID uniqueness within the ledger
 - Ledger entry ID uniqueness
 - Consistent timestamps across all lines in an entry
+
+`Ledger` and `JournalEntry` additionally require transaction-currency balance when every line
+declares the same single transaction currency.
 
 ### AccrualTypes
 

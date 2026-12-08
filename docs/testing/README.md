@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-18
+**Reviewed:** 2026-12-08
 
 Use [Engineering](../engineering/README.md#buildtestrun) for current build and test commands.
 This folder owns scenario-specific acceptance procedures and retained evidence.

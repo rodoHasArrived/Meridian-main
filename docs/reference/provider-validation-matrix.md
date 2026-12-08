@@ -10,7 +10,7 @@
 This matrix is Meridian's active Wave 1 evidence gate. Every row must point to executable repo evidence, with bounded runtime evidence regenerated and attached from the validation run when a provider scenario cannot be closed from checked-in tests. The current signed DK1 evidence is the 2026-04-27 packet set under `artifacts/provider-validation/_automation/2026-04-27/`; future date-stamped packets are current only for the run that produced them and need matching packet-bound sign-off before they can replace that evidence. Deferred providers stay out of the active gate even when they remain in the broader provider strategy.
 
 
-For the unified per-broker phase/blocker/evidence view, see [`provider-integration-status.md`](provider-integration-status.md).
+For current per-family implementation state, owner, risk and next action, use the [adapter readiness registry](../source/data/adapter-readiness.yml) and its [generated matrix](../source/generated/adapter-readiness-matrix.md). [`provider-integration-status.md`](provider-integration-status.md) is an archived per-broker board kept for history.
 
 ## Legend
 
@@ -131,7 +131,7 @@ If any check fails, promotion enablement is blocked and operator surfaces must s
 
 - Robinhood remains polling-oriented and unofficial. Do not describe it as websocket-validated.
 - Yahoo is active only as a historical and fallback provider row for Wave 1.
-- Deferred providers are tracked in the **Deferred provider inventory** table above; every deferred row must retain explicit owner, rationale, and revisit sprint.
+- Deferred providers are tracked as deferred families in the [adapter readiness registry](../source/data/adapter-readiness.yml); every deferred entry must retain an explicit owner, rationale, and revisit point. This page has no separate deferred-provider table.
 
 ## 2026-06-30 ingestion test posture clarification
 
