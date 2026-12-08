@@ -3790,6 +3790,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillQuotaCommitment"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate"
     },
     {
@@ -42945,6 +42951,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillQuotaCommitment"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillQuotaReceipt",
       "target": "contract:Meridian.Contracts.Backfill.AcquisitionCostEstimate"
     },
@@ -79406,7 +79418,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "ad9b9d64f841329b5b45c9ff3a918b9429412bfc9c8adffccf6b32375092bc04",
+  "fingerprint": "a82c90917e36bc8bd7cdb7867384bc68f84d785c0e5c3ce8c968366f13991027",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83244,6 +83256,12 @@
       "id": "contract:Meridian.Contracts.Backfill.BackfillProviderSymbolProgressDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillProviderSymbolProgressDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillQuotaCommitment",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillQuotaCommitment"
     },
     {
       "classification": "record",
@@ -116811,11 +116829,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4863,
-    "contract_set_memberships": 6506,
-    "edges": 13194,
+    "contract_references": 4864,
+    "contract_set_memberships": 6507,
+    "edges": 13196,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6493
+    "nodes": 6494
   }
 }
