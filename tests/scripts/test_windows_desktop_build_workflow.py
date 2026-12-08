@@ -66,13 +66,21 @@ class WindowsDesktopBuildWorkflowTests(unittest.TestCase):
 
     def test_shared_setup_action_changes_trigger_windows_validation(self) -> None:
         workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
-        for event in ("pull_request", "push"):
+        for event in ("pull_request",):
             with self.subTest(event=event):
                 self.assertIn(".github/actions/setup-dotnet-nuget/**", workflow["on"][event]["paths"])
 
+    def test_main_is_validated_nightly_not_on_every_push(self) -> None:
+        workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
+        # Every merge started a Windows run that the next merge cancelled.
+        self.assertNotIn("push", workflow["on"])
+        self.assertIn("schedule", workflow["on"])
+        # The nightly run takes over the smoke publish that main pushes used to perform.
+        self.assertIn("if ($env:EVENT_NAME -eq 'schedule') {", self.workflow)
+
     def test_launcher_changes_trigger_windows_validation(self) -> None:
         workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
-        for event in ("pull_request", "push"):
+        for event in ("pull_request",):
             with self.subTest(event=event):
                 self.assertIn("src/Meridian.Launcher/**", workflow["on"][event]["paths"])
 
@@ -99,7 +107,7 @@ class WindowsDesktopBuildWorkflowTests(unittest.TestCase):
         self.assertGreater(len(seen), 2)
 
         workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
-        for event in ("pull_request", "push"):
+        for event in ("pull_request",):
             paths = set(workflow["on"][event]["paths"])
             for directory in sorted({posixpath.dirname(project) for project in seen}):
                 with self.subTest(event=event, directory=directory):

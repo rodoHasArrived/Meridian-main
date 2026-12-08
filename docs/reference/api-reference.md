@@ -382,6 +382,18 @@ This table is intentionally **path-first** to support API documentation validati
 | `/api/loans/{loanId:guid}/schedules/servicing` | GET | Direct Lending | Previews reset dates (with fixing availability) and PIK capitalization dates in a window of up to 3,660 days. |
 | `/api/security-master/corporate-actions/ingest` | POST | Security Master | Runs provider-backed corporate-action ingest across mastered tickers; requires Security Master mutation permission and returns retained ingest evidence. |
 
+### Journal file import
+
+`POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file for an explicit fund,
+ledger book, legal entity and accounting basis under a `journal-file-profile.v1` profile and returns `journal-file-preview.v1`: per-journal New / Duplicate /
+Correction / Invalid results, issues, per-currency control totals, unmapped accounts, columns not
+imported and a formula-neutralised rejected-rows CSV. It writes nothing.
+`POST /api/ledger/journal-file-import/accept` takes the same request plus the reviewed
+`expectedPreviewFingerprint` (and an optional journal selection). It returns `409` if anything changed,
+and otherwise creates ordinary workbench drafts that still need approval before posting.
+`GET /api/ledger/journal-file-import/profiles/general-ledger-v1` returns the built-in profile for
+re-importing `general-ledger.v1.csv`. See [Journal file import](../operators/journal-file-import.md).
+
 ### General-ledger interchange export
 
 `GET /api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/exports/general-ledger` downloads
@@ -671,6 +683,133 @@ Every change requires a reason and an authenticated actor (`401` otherwise). Fai
 other validation codes are `400`. A host without the preset store answers `503`. These routes are
 declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
 list them.
+
+### Portfolio watch conditions (`/api/portfolio/watch-conditions*`)
+
+Saved, revisable checks over the cross-strategy exposure the caller can read. The browser surface is
+**Your watch conditions** on Portfolio → Overview. Source:
+[`PortfolioWatchConditionEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/PortfolioWatchConditionEndpoints.cs)
+and [`PortfolioWatchConditionStore`](../../src/Meridian.Strategies/Services/PortfolioWatchConditionStore.cs).
+
+A condition measures one metric from a closed catalog. Each metric has a fixed unit, and the catalog
+response publishes its accepted range:
+
+| Metric | Unit | Accepted thresholds |
+|--------|------|---------------------|
+| `gross-exposure` | money | at least 0 |
+| `net-exposure` | money | any value; net can be negative |
+| `symbol-share-of-gross` | percent | 0 to 100; takes an optional symbol, and with none it watches the largest holding |
+| `unrealised-loss` | money | at least 0 |
+| `position-count` | count | a whole number of at least 0 |
+
+The condition flags the portfolio when the measured value is `above` or `below` the threshold.
+Its only action is `flag-for-investigation`. A request for any other action is refused with
+`action_not_permitted` (`403`). A watch condition never blocks, sizes or submits orders and never
+changes the governed pre-trade risk limits.
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/portfolio/watch-conditions` | Metric catalog, shared conditions and the caller's personal ones, with revision history and the caller's last evaluation; `?includeArchived=true` adds archived ones | `ViewTrades` |
+| POST | `/api/portfolio/watch-conditions` | Save a condition at revision 1 (`visibility`, `definition`, `reason`); `201` | `ViewTrades`; `shared` also needs `ModifyConfig` |
+| PUT | `/api/portfolio/watch-conditions/{conditionId}` | Add a revision (`expectedRevision`, `definition`, `reason`) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/watch-conditions/{conditionId}/restore` | Copy an earlier revision forward (`expectedRevision`, `revision`, `reason`); evaluates nothing | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/watch-conditions/{conditionId}/archive` | Stop evaluating; revisions and evaluations are kept (`expectedRevision`, `reason`) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/watch-conditions/preview` | Measure a draft `definition` against current exposure; saves nothing | `ViewTrades` |
+| POST | `/api/portfolio/watch-conditions/evaluate` | Measure every active condition the caller can see and retain one evaluation each | `ViewTrades` |
+
+Preview and evaluate build the measured exposure with the same fund-scope filter and cost-basis
+valuation as `/api/portfolio/exposure`. A result therefore measures the figure the caller reads, and
+it never includes accounts the caller cannot see.
+
+Each retained evaluation records the revision and threshold it used. `changed` compares it with the
+same caller's previous evaluation of that condition, because another reader of a shared condition
+measures a different account scope. Nothing evaluates conditions in the background.
+
+The store file carries a `schemaVersion`:
+
+- A file written by a newer schema is refused with `unsupported_schema` (`409`) and left untouched.
+- Stored fields this host does not recognize are kept on save and reported in `compatibilityNotes`.
+- A condition whose current revision uses a retired metric is kept and reports `not-evaluable`. Such a
+  revision cannot be restored (`incompatible_revision`).
+
+Failures return `{ code, error, problems }`:
+
+| Status | Codes |
+|--------|-------|
+| `404` | `unknown_condition` (another user's personal condition is not disclosed), `unknown_revision` |
+| `403` | `not_permitted`, `action_not_permitted` |
+| `409` | `stale_revision`, `duplicate_name`, `archived`, `unsupported_schema` |
+| `400` | other validation codes |
+
+A host without the store or the aggregate portfolio service answers `503`.
+
+### Portfolio analytical classifications (`/api/portfolio/classifications*`)
+
+User-defined sleeves, research themes or issuer groups that partition the caller's authorized
+cross-strategy exposure. Source:
+[`AnalyticalClassificationEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/AnalyticalClassificationEndpoints.cs)
+and [`AnalyticalClassificationStore`](../../src/Meridian.Strategies/Services/AnalyticalClassificationStore.cs).
+A classification never changes instrument identity, asset class, accounting treatment, valuation,
+risk limits, collateral eligibility or restrictions; grouped totals equal `/api/portfolio/exposure`
+for the same caller. Every route requires `ViewTrades`.
+
+| Method | Route | Description | Who may change |
+|--------|-------|-------------|----------------|
+| GET | `/api/portfolio/classifications` | Shared classifications plus the caller's personal ones, with revision history, limits and reserved names | — |
+| POST | `/api/portfolio/classifications` | Create at revision 1 (`name`, `description`, `scope` `personal`\|`shared`, `buckets`, `assignments`); `201` | Owner; `shared` needs `ModifyConfig` |
+| PUT | `/api/portfolio/classifications/{schemeId}` | Add a revision (`expectedRevision`, content) | Owner, or `ModifyConfig` for shared |
+| POST | `/api/portfolio/classifications/{schemeId}/restore` | Copy `fromRevision` forward as a new revision (`expectedRevision`, `fromRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/archive` | Hide from the catalog; revisions are retained (`expectedRevision`) | Same |
+| POST | `/api/portfolio/classifications/{schemeId}/preview` | Before/after grouping, held symbols that change bucket, and what the preview cannot establish. Saves nothing | — |
+| GET | `/api/portfolio/classifications/{schemeId}/exposure` | Authorized exposure grouped by the current revision, with the revision used, an `Unclassified` bucket and assigned symbols with no readable exposure | — |
+
+Failures return `{ code, error, problems }`: `unknown_classification` and `unknown_revision` are
+`404` (another user's personal classification is reported as unknown), `not_permitted` is `403`,
+`stale_revision`, `duplicate_name` and `unsupported_schema` are `409`, and `invalid_classification`
+(with every problem listed) and other validation codes are `400`. Names that read as an
+authoritative classification (for example `Asset class`, `Issuer`, `Collateral eligibility`) are
+refused. The store file carries `schemaVersion`; a file from a newer schema is refused and left
+untouched, and stored fields this host does not recognize are kept on save and reported in
+`compatibilityNotes`. The browser Portfolio overview renders this as **Exposure by your
+classifications**.
+
+### Statement tolerance profiles (`/api/reconciliation/tolerance-profiles*`)
+
+Host-scoped, versioned thresholds that statement reconciliation applies to cash, position and
+transaction rows. Source:
+[`StatementToleranceProfileEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/StatementToleranceProfileEndpoints.cs)
+over [`StatementToleranceProfileStore`](../../src/Meridian.FinancialOperations/Reconciliation/StatementToleranceProfileStore.cs).
+The browser editor is under **Settings → Operations**.
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/reconciliation/tolerance-profiles` | Profiles with version history, the default profile id and `compatibilityNotes` | Statement-run readers (`ViewDirectLending`, `ViewSecurityMaster`, `ManageDirectLending`, `ModifySecurityMaster`, `AdminMaintenance`) or `ModifyConfig` |
+| GET | `/api/reconciliation/tolerance-profiles/{profileId}/versions/{version}` | The exact thresholds of one version, as a statement run recorded it | Same as above |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/preview` | What saving proposed `rules` would change (field by field, tighter or looser) and reach (fetch schedules, retained imports), plus what it cannot establish. Saves nothing | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles` | Create a profile at version 1 (`profileId`, `rules`, `reason`); `201` | `ModifyConfig` |
+| PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`) | `ModifyConfig` |
+
+Behavior:
+
+- Statement runs and the CLI resolve profiles through the store, so a saved version applies to the
+  next run without a restart. A run that names no profile uses `statement-default`. Each run keeps the
+  profile id and version it recorded; versions are never rewritten.
+- A version that widens what matches (a larger threshold, a new rule) is refused with
+  `loosening_not_acknowledged` (`400`) unless `acknowledgeLoosening` is `true`.
+- Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,
+  rule ids unique, and every category needs at least one rule (`invalid_rules`, `400`).
+- `stale_version`, `duplicate_profile`, `unsupported_schema` (a store written by a newer Meridian) and
+  `store_unreadable` are `409`; `unknown_profile` is `404`. A host without the store answers `503`.
+- Saving a statement fetch schedule that names an unknown profile is refused with a validation
+  problem on `toleranceProfileId`, instead of failing on every scheduled run.
+
+**Compatibility with `reconciliation/tolerance-profiles.json`.** The store lives in
+`reconciliation/tolerance-profile-store.json` (with `schemaVersion`). On first use it imports the
+older hand-edited file: each profile at the version it declared (the version the old provider
+applied), with a note for duplicate ids, settings this host does not recognize, and thresholds a new
+version would refuse. Once the store is saved, later edits to the old file no longer apply and are
+reported as a compatibility note rather than ignored silently. Fields in the store that this host
+does not recognize are kept on save and reported.
 
 ### Risk (`/api/risk/*`)
 
@@ -1005,7 +1144,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**513 declarations** from **68 source files**.
+**514 declarations** from **68 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1090,73 +1229,74 @@ Source: [src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs](../../src/M
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/loans/{loanId}/projections/preview` | POST | `async (Guid loanId, ContractualCashFlowRequest? request, HttpContext context) => …` | `Produces<ContractualCashFlowResult>()`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.BadRequest`; `Results.NotFound`; `Results.Json`; `Results.ValidationProblem` | `WithName("PreviewContractualLoanCashFlows")` | [L44](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L44) |
-| `/api/loans` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("CreateLoan")` | [L66](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L66) |
-| `/api/loans/{loanId}` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoan")` | [L96](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L96) |
-| `/api/loans/{loanId}/projections/contract` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoanContractProjection")` | [L111](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L111) |
-| `/api/loans/{loanId}/history` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<LoanEventLineageDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanHistory")` | [L126](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L126) |
-| `/api/loans/{loanId}/rebuild-state` | POST | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanAggregateSnapshotDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("RebuildLoanState")` | [L140](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L140) |
-| `/api/loans/{loanId}/terms-versions` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<LoanTermsVersionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanTermsVersions")` | [L158](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L158) |
-| `/api/loans/{loanId}/projections/terms-versions` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<LoanTermsVersionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanTermsVersionProjections")` | [L172](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L172) |
-| `/api/loans/{loanId}/terms` | PUT | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("AmendLoanTerms")` | [L186](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L186) |
-| `/api/loans/{loanId}/activate` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ActivateLoan")` | [L217](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L217) |
-| `/api/loans/{loanId}/servicing-state` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoanServicingState")` | [L240](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L240) |
-| `/api/loans/{loanId}/projections/servicing` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoanServicingProjection")` | [L255](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L255) |
-| `/api/loans/{loanId}/projections/drawdown-lots` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<DrawdownLotDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanDrawdownLotProjections")` | [L270](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L270) |
-| `/api/loans/{loanId}/projections/revisions` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<ServicingRevisionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanServicingRevisionProjections")` | [L284](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L284) |
-| `/api/loans/{loanId}/projections/accruals` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<DailyAccrualEntryDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanAccrualEntryProjections")` | [L298](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L298) |
-| `/api/loans/{loanId}/drawdowns` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("BookLoanDrawdown")` | [L312](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L312) |
-| `/api/loans/{loanId}/rate-resets` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyLoanRateReset")` | [L343](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L343) |
-| `/api/loans/{loanId}/payments/principal` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyLoanPrincipalPayment")` | [L374](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L374) |
-| `/api/loans/{loanId}/accruals/daily` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<DailyAccrualEntryDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("PostDailyLoanAccrual")` | [L405](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L405) |
-| `/api/loans/{loanId}/payments` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L436](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L436) |
-| `/api/loans/{loanId}/cash-transactions` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L463](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L463) |
-| `/api/loans/{loanId}/payment-allocations` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L471](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L471) |
-| `/api/loans/{loanId}/fees` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L479](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L479) |
-| `/api/loans/{loanId}/fee-balances` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L506](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L506) |
-| `/api/loans/operations` | GET | `async (Guid? ledgerBookId, HttpContext context) => …` | `Produces<DirectLendingOperationsReadModelDto>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetDirectLendingOperations")` | [L514](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L514) |
-| `/api/loans/servicer-statements/preview` | POST | `async (JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize<ServicerStatementImportRequestDto>` | `Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("PreviewServicerStatement")` | [L527](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L527) |
-| `/api/loans/servicer-statements/import` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<ServicerStatementImportResultDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("ImportServicerStatement")` | [L551](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L551) |
-| `/api/loans/servicer-statements/loan-numbers` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<ServicerLoanNumberDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetServicerLoanNumbers")` | [L575](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L575) |
-| `/api/loans/servicer-statements/loan-numbers` | DELETE | `async (string? servicer, string? number, HttpContext context) => …` | `Produces(StatusCodes.Status204NoContent)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NoContent`; `Results.NotFound` | `WithName("RemoveServicerLoanNumber")` | [L585](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L585) |
-| `/api/loans/servicer-statements/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetServicerStatementBatch")` | [L609](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L609) |
-| `/api/loans/servicer-statements/{batchId}/rows` | GET | `async (Guid batchId, HttpContext context) => …` | `Produces<IReadOnlyList<ServicerStatementRowDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetServicerStatementRows")` | [L619](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L619) |
-| `/api/loans/servicer-statements/{batchId}/apply` | POST | `async (Guid batchId, JsonElement body, HttpContext context) => …` | `Produces<ServicerStatementApplyResultDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyServicerStatementRows")` | [L629](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L629) |
-| `/api/loans/servicer-statements/{batchId}/rows/{rowId}/apply-outcome` | POST | `async (Guid batchId, string rowId, ServicerStatementApplyOutcomeRequestDto request, HttpContext context) => …` | `Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ResolveServicerStatementApplyOutcome")` | [L653](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L653) |
-| `/api/loans/{loanId}/collateral` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<CollateralDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanCollateral")` | [L686](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L686) |
-| `/api/loans/{loanId}/collateral` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("AddLoanCollateral")` | [L696](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L696) |
-| `/api/loans/{loanId}/collateral/remove` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RemoveLoanCollateral")` | [L726](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L726) |
-| `/api/loans/{loanId}/collateral/value` | PUT | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("UpdateLoanCollateralValue")` | [L756](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L756) |
-| `/api/loans/{loanId}/status-transitions` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("TransitionLoanStatus")` | [L786](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L786) |
-| `/api/loans/{loanId}/pik` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ToggleLoanPik")` | [L816](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L816) |
-| `/api/loans/index-fixings` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<DirectLendingIndexFixingDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RecordDirectLendingIndexFixing")` | [L848](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L848) |
-| `/api/loans/index-fixings` | GET | `async (string? index, DateOnly? from, DateOnly? to, HttpContext context) => …` | `Produces<IReadOnlyList<DirectLendingIndexFixingDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetDirectLendingIndexFixings")` | [L878](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L878) |
-| `/api/loans/{loanId}/rate-resets/scheduled` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status422UnprocessableEntity)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyScheduledLoanRateReset")` | [L892](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L892) |
-| `/api/loans/{loanId}/pik/capitalizations` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("CapitalizeLoanPik")` | [L923](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L923) |
-| `/api/loans/{loanId}/schedules/servicing` | GET | `async (Guid loanId, DateOnly? from, DateOnly? to, HttpContext context) => …` | `Produces<LoanServicingSchedulePreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json`; `Results.ValidationProblem` | `WithName("GetLoanServicingSchedulePreview")` | [L953](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L953) |
-| `/api/loans/{loanId}/restructures` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RestructureLoan")` | [L977](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L977) |
-| `/api/loans/{loanId}/amortization/discount-premium` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("AmortizeLoanDiscountPremium")` | [L1007](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1007) |
-| `/api/loans/{loanId}/writeoffs` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1037](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1037) |
-| `/api/loans/{loanId}/unapplied-cash/apply` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyLoanUnappliedCash")` | [L1066](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1066) |
-| `/api/loans/{loanId}/unapplied-cash/refund` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RefundLoanUnappliedCash")` | [L1098](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1098) |
-| `/api/loans/{loanId}/prepayment-penalties` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ChargeLoanPrepaymentPenalty")` | [L1128](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1128) |
-| `/api/loans/{loanId}/prepayment-penalty` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1158](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1158) |
-| `/api/loans/{loanId}/projections` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.Json` | — | [L1187](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1187) |
-| `/api/loans/{loanId}/projections` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1215](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1215) |
-| `/api/projections/{projectionRunId}/flows` | GET | `async (Guid projectionRunId, HttpContext context) => …` | `Results.Json` | — | [L1223](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1223) |
-| `/api/loans/{loanId}/journals` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1232](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1232) |
-| `/api/journals/{journalEntryId}/post` | POST | `async (Guid journalEntryId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1240](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1240) |
-| `/api/loans/{loanId}/reconcile` | POST | `async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1263](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1263) |
-| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1313](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1313) |
-| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1321) |
-| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1330](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1330) |
-| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1339](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1339) |
-| `/api/servicer-reports` | POST | `async (JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.Json` | — | [L1362](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1362) |
-| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1390](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1390) |
-| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1398](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1398) |
-| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1407](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1407) |
-| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1416](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1416) |
-| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1436](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1436) |
+| `/api/loans/{subjectId}/projections/contractual-runs` | GET | `(Guid subjectId, HttpContext context) => …` | — | — | [L43](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L43) |
+| `/api/loans/{loanId}/projections/preview` | POST | `async (Guid loanId, ContractualCashFlowRequest? request, HttpContext context) => …` | `Produces<ContractualCashFlowResult>()`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.BadRequest`; `Results.NotFound`; `Results.Json`; `Results.ValidationProblem` | `WithName("PreviewContractualLoanCashFlows")` | [L47](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L47) |
+| `/api/loans` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("CreateLoan")` | [L69](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L69) |
+| `/api/loans/{loanId}` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoan")` | [L99](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L99) |
+| `/api/loans/{loanId}/projections/contract` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoanContractProjection")` | [L114](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L114) |
+| `/api/loans/{loanId}/history` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<LoanEventLineageDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanHistory")` | [L129](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L129) |
+| `/api/loans/{loanId}/rebuild-state` | POST | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanAggregateSnapshotDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("RebuildLoanState")` | [L143](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L143) |
+| `/api/loans/{loanId}/terms-versions` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<LoanTermsVersionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanTermsVersions")` | [L161](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L161) |
+| `/api/loans/{loanId}/projections/terms-versions` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<LoanTermsVersionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanTermsVersionProjections")` | [L175](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L175) |
+| `/api/loans/{loanId}/terms` | PUT | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("AmendLoanTerms")` | [L189](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L189) |
+| `/api/loans/{loanId}/activate` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ActivateLoan")` | [L220](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L220) |
+| `/api/loans/{loanId}/servicing-state` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoanServicingState")` | [L243](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L243) |
+| `/api/loans/{loanId}/projections/servicing` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetLoanServicingProjection")` | [L258](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L258) |
+| `/api/loans/{loanId}/projections/drawdown-lots` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<DrawdownLotDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanDrawdownLotProjections")` | [L273](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L273) |
+| `/api/loans/{loanId}/projections/revisions` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<ServicingRevisionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanServicingRevisionProjections")` | [L287](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L287) |
+| `/api/loans/{loanId}/projections/accruals` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<DailyAccrualEntryDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanAccrualEntryProjections")` | [L301](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L301) |
+| `/api/loans/{loanId}/drawdowns` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("BookLoanDrawdown")` | [L315](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L315) |
+| `/api/loans/{loanId}/rate-resets` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyLoanRateReset")` | [L346](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L346) |
+| `/api/loans/{loanId}/payments/principal` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyLoanPrincipalPayment")` | [L377](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L377) |
+| `/api/loans/{loanId}/accruals/daily` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<DailyAccrualEntryDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("PostDailyLoanAccrual")` | [L408](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L408) |
+| `/api/loans/{loanId}/payments` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L439](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L439) |
+| `/api/loans/{loanId}/cash-transactions` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L466](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L466) |
+| `/api/loans/{loanId}/payment-allocations` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L474](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L474) |
+| `/api/loans/{loanId}/fees` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L482](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L482) |
+| `/api/loans/{loanId}/fee-balances` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L509](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L509) |
+| `/api/loans/operations` | GET | `async (Guid? ledgerBookId, HttpContext context) => …` | `Produces<DirectLendingOperationsReadModelDto>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetDirectLendingOperations")` | [L517](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L517) |
+| `/api/loans/servicer-statements/preview` | POST | `async (JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize<ServicerStatementImportRequestDto>` | `Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("PreviewServicerStatement")` | [L530](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L530) |
+| `/api/loans/servicer-statements/import` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<ServicerStatementImportResultDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("ImportServicerStatement")` | [L554](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L554) |
+| `/api/loans/servicer-statements/loan-numbers` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<ServicerLoanNumberDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetServicerLoanNumbers")` | [L578](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L578) |
+| `/api/loans/servicer-statements/loan-numbers` | DELETE | `async (string? servicer, string? number, HttpContext context) => …` | `Produces(StatusCodes.Status204NoContent)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NoContent`; `Results.NotFound` | `WithName("RemoveServicerLoanNumber")` | [L588](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L588) |
+| `/api/loans/servicer-statements/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json` | `WithName("GetServicerStatementBatch")` | [L612](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L612) |
+| `/api/loans/servicer-statements/{batchId}/rows` | GET | `async (Guid batchId, HttpContext context) => …` | `Produces<IReadOnlyList<ServicerStatementRowDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetServicerStatementRows")` | [L622](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L622) |
+| `/api/loans/servicer-statements/{batchId}/apply` | POST | `async (Guid batchId, JsonElement body, HttpContext context) => …` | `Produces<ServicerStatementApplyResultDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyServicerStatementRows")` | [L632](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L632) |
+| `/api/loans/servicer-statements/{batchId}/rows/{rowId}/apply-outcome` | POST | `async (Guid batchId, string rowId, ServicerStatementApplyOutcomeRequestDto request, HttpContext context) => …` | `Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ResolveServicerStatementApplyOutcome")` | [L656](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L656) |
+| `/api/loans/{loanId}/collateral` | GET | `async (Guid loanId, HttpContext context) => …` | `Produces<IReadOnlyList<CollateralDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetLoanCollateral")` | [L689](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L689) |
+| `/api/loans/{loanId}/collateral` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("AddLoanCollateral")` | [L699](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L699) |
+| `/api/loans/{loanId}/collateral/remove` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RemoveLoanCollateral")` | [L729](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L729) |
+| `/api/loans/{loanId}/collateral/value` | PUT | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("UpdateLoanCollateralValue")` | [L759](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L759) |
+| `/api/loans/{loanId}/status-transitions` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("TransitionLoanStatus")` | [L789](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L789) |
+| `/api/loans/{loanId}/pik` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ToggleLoanPik")` | [L819](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L819) |
+| `/api/loans/index-fixings` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<DirectLendingIndexFixingDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RecordDirectLendingIndexFixing")` | [L851](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L851) |
+| `/api/loans/index-fixings` | GET | `async (string? index, DateOnly? from, DateOnly? to, HttpContext context) => …` | `Produces<IReadOnlyList<DirectLendingIndexFixingDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetDirectLendingIndexFixings")` | [L881](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L881) |
+| `/api/loans/{loanId}/rate-resets/scheduled` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status422UnprocessableEntity)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyScheduledLoanRateReset")` | [L895](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L895) |
+| `/api/loans/{loanId}/pik/capitalizations` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("CapitalizeLoanPik")` | [L926](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L926) |
+| `/api/loans/{loanId}/schedules/servicing` | GET | `async (Guid loanId, DateOnly? from, DateOnly? to, HttpContext context) => …` | `Produces<LoanServicingSchedulePreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.NotFound`; `Results.Json`; `Results.ValidationProblem` | `WithName("GetLoanServicingSchedulePreview")` | [L956](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L956) |
+| `/api/loans/{loanId}/restructures` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanContractDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RestructureLoan")` | [L980](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L980) |
+| `/api/loans/{loanId}/amortization/discount-premium` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("AmortizeLoanDiscountPremium")` | [L1010](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1010) |
+| `/api/loans/{loanId}/writeoffs` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1040](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1040) |
+| `/api/loans/{loanId}/unapplied-cash/apply` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApplyLoanUnappliedCash")` | [L1069](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1069) |
+| `/api/loans/{loanId}/unapplied-cash/refund` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RefundLoanUnappliedCash")` | [L1101](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1101) |
+| `/api/loans/{loanId}/prepayment-penalties` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ChargeLoanPrepaymentPenalty")` | [L1131](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1131) |
+| `/api/loans/{loanId}/prepayment-penalty` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …` | `Produces<LoanServicingStateDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1161](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1161) |
+| `/api/loans/{loanId}/projections` | POST | `async (Guid loanId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.Json` | — | [L1190](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1190) |
+| `/api/loans/{loanId}/projections` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1218](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1218) |
+| `/api/projections/{projectionRunId}/flows` | GET | `async (Guid projectionRunId, HttpContext context) => …` | `Results.Json` | — | [L1226](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1226) |
+| `/api/loans/{loanId}/journals` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1235](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1235) |
+| `/api/journals/{journalEntryId}/post` | POST | `async (Guid journalEntryId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1243](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1243) |
+| `/api/loans/{loanId}/reconcile` | POST | `async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1266](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1266) |
+| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1316](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1316) |
+| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1324) |
+| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1333](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1333) |
+| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1342](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1342) |
+| `/api/servicer-reports` | POST | `async (JsonElement body, HttpContext context) => …` | `Results.Problem`; `Results.Json` | — | [L1365](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1365) |
+| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1393](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1393) |
+| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1401](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1401) |
+| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.Json` | — | [L1410](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1410) |
+| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1419](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1419) |
+| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1439](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1439) |
 
 ### EnvironmentDesignerEndpoints
 

@@ -31,4 +31,5 @@ durable roadmap or source-module status belongs in the roadmap and source regist
 
 - Keep each DOT, SVG, and PNG triplet together unless a diagram is explicitly retired.
 - Prefer source DOT edits plus deterministic rerendering over manual image edits.
-- Route obsolete or superseded workflow material through `archive/docs/` with replacement links.
+- Mark obsolete or superseded workflow material with a replacement link, or delete it with explicit
+  approval; there is no in-tree `archive/` folder.

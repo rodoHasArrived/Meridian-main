@@ -33,40 +33,10 @@ on:
       - "tests/xunit.runner.json"
       - "README.md"
       - "docs/start/README.md"
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/demo-smoke.yml"
-      - ".github/actions/setup-dotnet-nuget/**"
-      - "src/Meridian/Program.cs"
-      - "src/Meridian/DemoWorkspaceCli.cs"
-      - "src/Meridian/WorkstationAssetTree.cs"
-      - "src/Meridian.Ui/dashboard/**"
-      - "build/scripts/ensure-workstation-assets.py"
-      - "build/scripts/ci/check-workstation-assets.py"
-      - "build/scripts/generate-ui-api-routes-ts.py"
-      - "build/scripts/generate-workspace-catalog-ts.py"
-      - ".nvmrc"
-      - "src/Meridian.Contracts/Configuration/DemoWorkspaceLayout.cs"
-      - "src/Meridian.Contracts/Workstation/FirstRunDtos.cs"
-      - "src/Meridian.Ui.Shared/Services/DemoWorkspaceSeeder.cs"
-      - "src/Meridian.Ui.Shared/Services/DemoTenantProvisioner.cs"
-      - "src/Meridian.Ui.Shared/Services/DemoTenantBlueprint.cs"
-      # The Data desk reads the seeded market history through this service's discovery rules, so a
-      # change to them can empty the demo's Data desk without touching any file above.
-      - "src/Meridian.DataIntegration/Historical/HistoricalDataQueryService.cs"
-      - "src/Meridian.Storage/Policies/JsonlStoragePolicy.cs"
-      - "tests/Meridian.Demo.Tests/**"
-      - "tests/Meridian.Tests/Testing/TestArtifactDirectory.cs"
-      - "tests/Meridian.Tests/TestSupport/ProviderCatalogTestLease.cs"
-      - "tests/Meridian.Tests/TestHelpers/SecurityMasterTestCapabilityFloor.cs"
-      - "tests/Meridian.Tests/TestCollections.cs"
-      - "tests/Meridian.TestSupport/**"
-      - "tests/Directory.Build.props"
-      - "tests/xunit.runner.json"
-      - "README.md"
-      - "docs/start/README.md"
+  # Main is validated nightly rather than on every merge: a burst of merges otherwise
+  # starts and cancels this workflow on each push, holding shared runners for no result.
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
 
 permissions:

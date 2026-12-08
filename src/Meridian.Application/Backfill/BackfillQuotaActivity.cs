@@ -25,10 +25,19 @@ internal sealed class BackfillQuotaActivity(
         lock (_sync)
         {
             var actualRequests = _partialRequestCount ? (long?)null : _requests;
+            // Reprice with the terms retained at submission, and only when the count is complete and
+            // attributable to the priced provider; a fallback provider's requests are not on its plan.
+            var observedCost = estimate.ModeledCost is { } modeled && actualRequests is { } count &&
+                _providers.All(provider => provider.Equals(modeled.ProviderId, StringComparison.OrdinalIgnoreCase))
+                    ? AcquisitionCostModel.Reprice(modeled, count)
+                    : null;
             return new BackfillQuotaReceipt(estimate, _providers.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
                 actualRequests, elapsed.TotalSeconds, actualRequests - estimate.ExpectedRequests,
                 elapsed.TotalSeconds - estimate.EstimatedDurationSeconds, _eventsObserved, _events.ToArray(),
-                _providersThatReturnedBars.Order(StringComparer.OrdinalIgnoreCase).ToArray());
+                _providersThatReturnedBars.Order(StringComparer.OrdinalIgnoreCase).ToArray())
+            {
+                ObservedModeledCost = observedCost
+            };
         }
     }
 

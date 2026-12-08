@@ -113,6 +113,57 @@ public sealed class ContractualCashFlowEndpointTests
         (await client.GetAsync($"/api/security-master/{id}/cashflow-projections/runs/{left.RunId}/compare/{left.RunId}")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task Runs_list_summarizes_retained_packets_for_viewers_hides_foreign_tenant_runs_and_reports_unverifiable_ones()
+    {
+        var id = Guid.NewGuid();
+        var contract = new ContractualCashFlowContract(new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), "USD",
+            [new("main", 1000, 3, Meridian.Contracts.SecurityMaster.DayCountConvention.Actual365, 0.10m)]);
+        var result = ContractualCashFlowEngine.Calculate(contract, Request);
+        var visible = new ContractualCashFlowRun(Guid.NewGuid(), "Security", id, Request.KnowledgeCutoff, contract, Request, result, "operator-a");
+        var bound = visible with
+        {
+            RunId = Guid.NewGuid(),
+            AttestationContext = new("tenant-other", "company-other", "operator-a", Meridian.Contracts.Workstation.OperationsActionOriginDto.HumanOperator)
+        };
+        var unverifiable = Guid.NewGuid();
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(id, "Bond", SecurityStatusDto.Active, "Bond", "USD",
+            JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }), [], [], 1, Request.KnowledgeCutoff, null));
+        var runs = Substitute.For<IContractualCashFlowRunStore>();
+        runs.ListAsync("Security", id, Arg.Any<CancellationToken>()).Returns(new ContractualCashFlowRunListing[]
+        {
+            new(visible.RunId, visible, null), new(bound.RunId, bound, null), new(unverifiable, null, "failed verification")
+        });
+
+        await using (var app = await CreateApp(Substitute.For<IContractualCashFlowPreviewService>(), UserPermission.ViewSecurityMaster, query, runs))
+        {
+            using var client = app.GetTestClient();
+            var response = await client.GetAsync($"/api/security-master/{id}/cashflow-projections/runs");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var summaries = await response.Content.ReadFromJsonAsync<ContractualCashFlowRunSummary[]>(Json);
+            summaries!.Select(static s => s.RunId).Should().Equal(visible.RunId, unverifiable);
+            summaries[0].Verified.Should().BeTrue();
+            summaries[0].Actor.Should().Be("operator-a");
+            summaries[0].ValuationDate.Should().Be(Request.ValuationDate);
+            summaries[0].EventCount.Should().Be(result.Events.Count);
+            summaries[0].TotalNetCash.Should().Be(result.Events.Sum(static e => e.NetCash));
+            summaries[0].OutputHash.Should().Be(result.Evidence.OutputHash);
+            summaries[0].HypotheticalContract.Should().BeFalse();
+            summaries[1].Verified.Should().BeFalse();
+            summaries[1].VerificationFailure.Should().Be("failed verification");
+            summaries[1].OutputHash.Should().BeNull();
+
+            (await client.GetAsync($"/api/security-master/{Guid.NewGuid()}/cashflow-projections/runs")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        await using (var app = await CreateApp(Substitute.For<IContractualCashFlowPreviewService>(), (UserPermission)0, query, runs))
+        {
+            (await app.GetTestClient().GetAsync($"/api/security-master/{id}/cashflow-projections/runs")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+        await runs.Received(1).ListAsync("Security", id, Arg.Any<CancellationToken>());
+    }
+
     private static async Task<WebApplication> CreateApp(IContractualCashFlowPreviewService service, UserPermission permissions,
         ISecurityMasterQueryService? query = null, IContractualCashFlowRunStore? runs = null)
     {

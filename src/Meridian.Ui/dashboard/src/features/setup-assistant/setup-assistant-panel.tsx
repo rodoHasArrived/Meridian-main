@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson, apiPutJson } from "@/lib/api/http-client";
-import type { SetupAssistantPlanDto, SetupPlanStepDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
+import type { SetupAssistantPlanDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
+import { UpgradeReadinessSection } from "./upgrade-readiness-section";
+import { SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE } from "./upgrade-readiness.view-model";
 import {
   SETUP_ASSISTANT_PROGRESS_ROUTE,
   SETUP_ASSISTANT_RECHECK_ROUTE,
@@ -22,12 +24,15 @@ export interface SetupAssistantApi {
   load: (signal?: AbortSignal) => Promise<SetupAssistantPlanDto>;
   update: (request: UpdateSetupAssistantProgressRequestDto) => Promise<SetupAssistantPlanDto>;
   recheck: () => Promise<SetupAssistantPlanDto>;
+  /** Read-only upgrade and recovery assessment; omitted where the host does not offer it. */
+  assessUpgrade?: () => Promise<SetupUpgradeReadinessDto>;
 }
 
 export const defaultSetupAssistantApi: SetupAssistantApi = {
   load: (signal) => apiGetJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_ROUTE, { signal, allowDevelopmentFallback: false }),
   update: (request) => apiPutJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_PROGRESS_ROUTE, request),
-  recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE)
+  recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE),
+  assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { allowDevelopmentFallback: false })
 };
 
 /**
@@ -185,6 +190,8 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
           </ul>
         </details>
       ) : null}
+
+      {api.assessUpgrade ? <UpgradeReadinessSection assess={api.assessUpgrade} /> : null}
 
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">This installation</summary>

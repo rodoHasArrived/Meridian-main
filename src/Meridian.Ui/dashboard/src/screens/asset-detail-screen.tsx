@@ -673,6 +673,7 @@ export function AssetDetailPanel({ securityId, embedded = false }: { securityId:
               subjectKind="Security"
               subjectId={securityId}
               subjectLabel={overview.displayName}
+              assetClass={entry.classification.assetClass}
             />
           ) : null}
         </TabPanel>

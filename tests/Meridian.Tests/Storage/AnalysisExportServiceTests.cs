@@ -6,6 +6,7 @@ using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using Apache.Arrow.Types;
 using FluentAssertions;
+using Meridian.Storage.Columnar;
 using Meridian.Storage.Export;
 using Parquet;
 using Xunit;
@@ -368,7 +369,7 @@ public class AnalysisExportServiceTests : IDisposable
         if (format == ExportFormat.Parquet)
         {
             await using var stream = File.OpenRead(path);
-            using var reader = await ParquetReader.CreateAsync(stream);
+            await using var reader = await ParquetReader.CreateAsync(stream);
             var field = reader.Schema.GetDataFields().Single(item => item.Name.Equals(columnName, StringComparison.OrdinalIgnoreCase));
             using var group = reader.OpenRowGroupReader(0);
             var column = await group.ReadColumnAsync(field);
@@ -472,7 +473,7 @@ public class AnalysisExportServiceTests : IDisposable
         File.Exists(parquetFile.Path).Should().BeTrue();
 
         await using var stream = File.OpenRead(parquetFile.Path);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         var rowCount = 0L;
         for (var index = 0; index < reader.RowGroupCount; index++)
         {

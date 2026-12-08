@@ -1452,10 +1452,15 @@
       "waitForText": "Storage & Data Assurance",
       "requiredApiRoutes": [
         "/api/workstation/data",
-        "/api/workstation/data/storage-assurance"
+        "/api/workstation/data/storage-assurance",
+        "/api/storage/lifecycle/disposition-preview",
+        "/api/storage/lifecycle/holds",
+        "/api/storage/lifecycle/disposition-receipts"
       ],
       "waitForTexts": [
         "Storage & Data Assurance",
+        "Market-data retention safety",
+        "Vendor price challenge",
         "Assurance signals",
         "Guarded maintenance",
         "meridian-data",

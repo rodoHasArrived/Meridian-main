@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Core.Config;
 using Meridian.Contracts.Coordination;
+using Meridian.Contracts.Domain.Enums;
 using Meridian.Application.Subscriptions;
 using Meridian.Contracts.Configuration;
 using Meridian.Domain.Collectors;
@@ -193,6 +194,32 @@ public sealed class SubscriptionOrchestratorCoordinationTests
 
         await orchestrator.ApplyAsync(config);
         monitor.GetSnapshot().NoDataSymbols.Should().Be(2, "re-enabled subscriptions receive a fresh startup grace");
+    }
+
+    [Fact]
+    public async Task ApplyAsync_PassesConfiguredLiquidityProfileToFreshnessThreshold()
+    {
+        var clock = new SubscriptionClock(new DateTimeOffset(2026, 10, 12, 14, 0, 0, TimeSpan.Zero));
+        using var monitor = new DataFreshnessSlaMonitor(new SlaConfig
+        {
+            DefaultFreshnessThresholdSeconds = 10,
+            CheckIntervalSeconds = 3600,
+            SkipOutsideMarketHours = false
+        }, clock);
+        var publisher = new TestMarketEventPublisher();
+        var orchestrator = new SubscriptionOrchestrator(new MarketDepthCollector(publisher),
+            new TradeDataCollector(publisher), new TrackingMarketDataClient(), "tracking", freshness: monitor);
+
+        await orchestrator.ApplyAsync(new AppConfig(Symbols:
+        [
+            new SymbolConfig("SPY", SubscribeDepth: false),
+            new SymbolConfig("ZRT-PD", SubscribeDepth: false, LiquidityProfile: LiquidityProfile.Minimal)
+        ]));
+        monitor.RecordEvent("SPY");
+        monitor.RecordEvent("ZRT-PD");
+
+        monitor.GetSymbolStatus("ZRT-PD")!.ThresholdSeconds.Should().Be(3600);
+        monitor.GetSymbolStatus("SPY")!.ThresholdSeconds.Should().Be(10);
     }
 
     [Theory]

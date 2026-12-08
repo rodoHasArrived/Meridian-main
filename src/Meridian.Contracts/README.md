@@ -269,7 +269,7 @@ contractual-cash-flow run owned by its original human preparer. Explicit v2 decl
 reaffirmation and the separate default-off host gate are required; legacy/unbound runs and Loan
 calculations remain unsupported. The receipt records a preparer check without advancing a
 controlled workflow or granting approval/posting authority. This B assertion remains distinct
-from the separate native C cash-dividend lane. See the [development disposition](../../docs/product/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12)
+from the separate native C cash-dividend lane. See the [development disposition](../../docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12)
 for the bounded default-off scope and outstanding W14 acceptance.
 
 Intercompany agreement contracts retain bilateral party roles, descriptive terms, proposal state,

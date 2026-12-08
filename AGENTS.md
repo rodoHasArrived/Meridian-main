@@ -48,7 +48,11 @@ GitHub repository rules allow, use the pull-request workflow:
    (d) `python build/python/cli/buildctl.py push-readiness [--run-pre-push]` predicts those hook
    results read-only before you push. The installer refuses to replace another hooks setup; if it
    exits 2, report that instead of passing `--force`.
-   (e) When a change touches PostgreSQL-backed stores or `Category=Integration` tests,
+   (e) A focused run skips database-gated tests (`[LedgerDatabaseFact]` and similar) when no
+   database is available, and still passes. `python build/python/cli/buildctl.py gated-tests --base origin/main`
+   lists the gated tests that reference your change and whether they run here; `buildctl test`
+   prints what it skipped. Do not report skipped tests as passed.
+   When a change touches PostgreSQL-backed stores or `Category=Integration` tests,
    `python build/python/cli/buildctl.py integration-env up` then `integration-env run --suite <name>`
    rehearses `Meridian CI / integration-gate` against an isolated loopback database (`--external`
    for an existing local server). Report it as local rehearsal; the hosted gate stays authoritative.

@@ -83,8 +83,11 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Bank-cash reconciliation.** `ReconciliationCashMovementInput` drops `BankTransactionDto.Currency`.
 - **Fund-ops and family-office totals.** The fund-ops cross-fund totals, tag totals and the
   family-office balance sheet add account amounts without checking currency.
-- **Bond exposure.** `AggregatePortfolioExposureProvider` values bond positions at a raw
-  percentage-of-par mark.
+- **Tax-lot relief rounding.** `LedgerTaxLotReliefProjector` rounds proceeds, cost basis and
+  wash-sale amounts with the one-argument `RoundCurrency`, which is always 2 decimals. JPY, KRW, KWD
+  and BHD lots therefore get 2-decimal amounts. (Added 2026-12-08; the bond-exposure gap formerly
+  listed here was fixed in #4022 — `AggregatePortfolioExposureProvider` now converts marks through
+  `PositionPriceQuotations`.)
 - **Posting-rule line currency.** `GeneratedPostingLineDto.Currency` defaults to `USD`. A rule
   line that omits its currency is labelled USD even when the dry-run event is in another currency.
   Changing the default changes the serialized contract, so it needs a compatibility decision.

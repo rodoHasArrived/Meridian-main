@@ -144,3 +144,57 @@ public sealed record UpdateSetupAssistantProgressRequestDto(
     string? ProfileId,
     IReadOnlyList<string>? AdditionalCapabilityIds,
     IReadOnlyList<string>? DeferredPrerequisiteIds);
+
+/// <summary>Outcome of one upgrade-readiness check.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SetupUpgradeCheckStatus>))]
+public enum SetupUpgradeCheckStatus
+{
+    /// <summary>The host verified this condition.</summary>
+    Passed,
+    /// <summary>The condition does not stop an upgrade but needs the operator's attention first.</summary>
+    Attention,
+    /// <summary>The host will refuse to start, or data would be at risk, until this is resolved.</summary>
+    Blocking,
+    /// <summary>The condition could not be checked, or Meridian keeps no evidence for it. Never treated as passed.</summary>
+    Unverified,
+    /// <summary>The condition does not apply to this installation (for example, a store that runs in memory).</summary>
+    NotApplicable
+}
+
+/// <summary>Overall upgrade posture. Distinguishes technical blockers from unestablished recovery evidence.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SetupUpgradeReadinessStatus>))]
+public enum SetupUpgradeReadinessStatus
+{
+    /// <summary>
+    /// No blockers or attention items, but recovery evidence (such as a backup) is not established or
+    /// a check could not run. Meridian records no backup evidence of its own, so this is the best
+    /// posture it can report; it is not the same as "prepared".
+    /// </summary>
+    TechnicallyPossibleRecoveryUnverified,
+    /// <summary>No blockers, but at least one condition needs attention before upgrading.</summary>
+    NeedsAttention,
+    /// <summary>At least one condition would stop the host or put data at risk.</summary>
+    Blocked
+}
+
+public sealed record SetupUpgradeCheckDto(
+    string Id,
+    string Category,
+    string Label,
+    SetupUpgradeCheckStatus Status,
+    string Detail,
+    IReadOnlyList<string> Items,
+    SetupRemediationDto? Remediation);
+
+/// <summary>
+/// Read-only upgrade and recovery readiness for one installation. Produced on explicit request;
+/// it inspects database migration ledgers inside read-only transactions and never runs an upgrade,
+/// a migration, a backup, or a restore.
+/// </summary>
+public sealed record SetupUpgradeReadinessDto(
+    DateTimeOffset EvaluatedAtUtc,
+    string ApplicationVersion,
+    SetupUpgradeReadinessStatus Status,
+    string Summary,
+    IReadOnlyList<SetupUpgradeCheckDto> Checks,
+    IReadOnlyList<string> Notices);

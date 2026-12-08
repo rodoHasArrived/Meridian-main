@@ -263,7 +263,26 @@ public static partial class WorkstationServiceCollectionExtensions
                     return null;
                 var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
                 return status.IsComplete ? status.StarterKitId : null;
+            },
+            providers: async ct =>
+            {
+                var readiness = sp.GetService<ProviderReadinessService>();
+                if (readiness is null)
+                    return [];
+                var summary = await readiness.GetReadinessAsync(ct).ConfigureAwait(false);
+                return summary.Providers
+                    .Select(row => new Meridian.Application.Setup.SetupProviderEvidence(
+                        row.ProviderId,
+                        row.DisplayName,
+                        row.Status,
+                        row.CredentialState,
+                        row.VerificationState,
+                        row.LastVerifiedAt))
+                    .ToArray();
             }));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            sp));
         services.TryAddSingleton<DesktopWorkstationLaunchService>();
         services.TryAddSingleton<DesktopLaunchTicketService>();
         if (!isProductionComposition)
@@ -625,17 +644,15 @@ public static partial class WorkstationServiceCollectionExtensions
             FileReconciliationFxRateProvider.Load(
                 sp.GetRequiredService<StorageOptions>().RootPath,
                 sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(FileReconciliationFxRateProvider).FullName!))));
-        // Resolve the run's selected tolerance profile from the operator-maintained profile table
-        // (reconciliation/tolerance-profiles.json) instead of only the built-in default, so a run
-        // configured with a registered non-default profile is matched with that profile's thresholds; an
-        // unknown id fails closed at the workflow rather than silently applying the default.
+        // Resolve the run's selected tolerance profile from the governed, versioned profile store
+        // (reconciliation/tolerance-profile-store.json, seeded once from the older hand-edited
+        // tolerance-profiles.json), so a run configured with a registered non-default profile is matched
+        // with that profile's current version and a saved revision applies without a restart; an unknown
+        // id fails closed at the workflow rather than silently applying the default.
+        services.TryAddSingleton(sp => new StatementToleranceProfileStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(sp =>
-            FileStatementToleranceProfileProvider.Load(
-                sp.GetRequiredService<StorageOptions>().RootPath,
-                sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(FileStatementToleranceProfileProvider).FullName!))));
+            sp.GetRequiredService<StatementToleranceProfileStore>()));
         services.TryAddSingleton<FundAccountCloseReadinessService>();
-
-        services.TryAddSingleton<ICashSyncOrchestrationService, CashSyncOrchestrationService>();
 
         services.AddPromotionTrustEvidenceServices();
         services.TryAddSingleton<TradingOperatorReadinessService>();

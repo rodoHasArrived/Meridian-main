@@ -72,77 +72,10 @@ on:
       - "tests/Meridian.Setup.Tests/**"
       - "tests/Meridian.TestSupport/**"
       - "tests/Meridian.Wpf.Tests/**"
-  push:
-    branches: [main]
-    paths:
-      - "**/Directory.Build.props"
-      - ".github/actions/setup-dotnet-nuget/**"
-      - "**/Directory.Build.targets"
-      - "**/Directory.Packages.props"
-      - "**/packages.lock.json"
-      - ".github/workflows/windows-desktop-build.yml"
-      - "Directory.Build.props"
-      - "Directory.Build.targets"
-      - "Directory.Packages.props"
-      - "Meridian.sln"
-      - "NuGet.Config"
-      - "build/ci/windows-test-slices.json"
-      - "build/scripts/ci/**"
-      - "build/scripts/install/**"
-      - "build/scripts/publish/**"
-      - "global.json"
-      - "scripts/dev/SharedBuild.ps1"
-      - "scripts/dev/desktop-workflows.json"
-      - "scripts/dev/validate-operator-inbox-route.ps1"
-      - "scripts/dev/validate-position-blotter-route.ps1"
-      - "scripts/dev/validate-wpf-dev.ps1"
-      - "src/Meridian.Application/**"
-      - "src/Meridian.Audit/**"
-      - "src/Meridian.Backtesting.Sdk/**"
-      - "src/Meridian.Backtesting/**"
-      - "src/Meridian.Contracts/**"
-      - "src/Meridian.Core/**"
-      - "src/Meridian.DataIntegration/**"
-      - "src/Meridian.Documents/**"
-      - "src/Meridian.Domain/**"
-      - "src/Meridian.Entities/**"
-      - "src/Meridian.Execution.Sdk/**"
-      - "src/Meridian.Execution/**"
-      - "src/Meridian.FinancialOperations/**"
-      - "src/Meridian.FSharp.DirectLending.Aggregates/**"
-      - "src/Meridian.FSharp.Ledger/**"
-      - "src/Meridian.FSharp.Trading/**"
-      - "src/Meridian.FSharp/**"
-      - "src/Meridian.IbApi.SmokeStub/**"
-      - "src/Meridian.Identity/**"
-      - "src/Meridian.Infrastructure/**"
-      - "src/Meridian.Instruments/**"
-      - "src/Meridian.Launcher/**"
-      - "src/Meridian.Ledger/**"
-      - "src/Meridian.LifecycleSupervisor/**"
-      - "src/Meridian.Platform/**"
-      - "src/Meridian.PortfolioRecords/**"
-      - "src/Meridian.ProcessIsolation/**"
-      - "src/Meridian.ProviderSdk/**"
-      - "src/Meridian.QuantScript.Worker/**"
-      - "src/Meridian.QuantScript/**"
-      - "src/Meridian.ReferenceData/**"
-      - "src/Meridian.Reporting.ReadModels/**"
-      - "src/Meridian.Reporting/**"
-      - "src/Meridian.Risk/**"
-      - "src/Meridian.Setup/**"
-      - "src/Meridian.Storage.Accounting/**"
-      - "src/Meridian.Storage/**"
-      - "src/Meridian.Strategies/**"
-      - "src/Meridian.Ui.Services/**"
-      - "src/Meridian.Ui.Shared/**"
-      - "src/Meridian.Workstation.Abstractions/**"
-      - "src/Meridian.Workflow/**"
-      - "src/Meridian.Wpf/**"
-      - "tests/Meridian.LifecycleSupervisor.Tests/**"
-      - "tests/Meridian.Setup.Tests/**"
-      - "tests/Meridian.TestSupport/**"
-      - "tests/Meridian.Wpf.Tests/**"
+  # Main is validated nightly rather than on every merge: a burst of merges otherwise
+  # starts and cancels this workflow on each push, holding shared runners for no result.
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       run_smoke_publish:
@@ -204,7 +137,7 @@ jobs:
           MANUAL_SMOKE: ${{ inputs.run_smoke_publish }}
         run: |
           $runSmoke = $false
-          if ($env:EVENT_NAME -eq 'push') {
+          if ($env:EVENT_NAME -eq 'schedule') {
             $runSmoke = $true
           } elseif ($env:EVENT_NAME -eq 'workflow_dispatch' -and $env:MANUAL_SMOKE -eq 'true') {
             $runSmoke = $true

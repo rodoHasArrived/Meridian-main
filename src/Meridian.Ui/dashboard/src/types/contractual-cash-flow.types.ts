@@ -134,6 +134,34 @@ export interface ContractualCashFlowRun {
   actor: string;
 }
 
+/**
+ * One retained run of a subject as the server lists it, read from the retained packet. An unverifiable
+ * packet carries only its identity and failure; nothing is recalculated against current terms.
+ */
+export interface ContractualCashFlowRunSummary {
+  runId: string;
+  verified: boolean;
+  verificationFailure: string | null;
+  recordedAt?: string | null;
+  actor?: string | null;
+  valuationDate?: string | null;
+  knowledgeCutoff?: string | null;
+  horizon?: string | null;
+  rateScenario?: RateScenario | null;
+  calculationProfile?: string | null;
+  hypotheticalContract?: boolean | null;
+  exerciseCount?: number | null;
+  prepaymentCount?: number | null;
+  curvePinCount?: number | null;
+  currency?: string | null;
+  eventCount?: number | null;
+  /** Signed sum of retained net cash (receive positive, pay negative) in `currency`. */
+  totalNetCash?: BondDecimal | null;
+  outputHash?: string | null;
+  sourceTermsHash?: string | null;
+  sourceVersion?: string | null;
+}
+
 export interface CreateContractualCashFlowRunRequest {
   runId: string;
   projection: ContractualCashFlowRequest;

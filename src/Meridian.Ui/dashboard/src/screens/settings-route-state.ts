@@ -64,7 +64,7 @@ export const SETTINGS_ROUTE_VIEW_COPY: Readonly<Record<SettingsRouteViewId, { ti
   },
   operations: {
     title: "External ledger connections",
-    description: "Connect external general ledgers and manage asset profiles."
+    description: "Connect external general ledgers, manage asset profiles and set statement reconciliation tolerances."
   },
   "backtest-costs": {
     title: "Backtest costs",

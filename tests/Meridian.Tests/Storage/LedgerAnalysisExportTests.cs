@@ -44,7 +44,7 @@ public sealed partial class LedgerAnalysisExportTests : IDisposable
                 break;
             case ExportFormat.Parquet:
                 using (var stream = File.OpenRead(file.Path))
-                using (var reader = await ParquetReader.CreateAsync(stream))
+                await using (var reader = await ParquetReader.CreateAsync(stream))
                     reader.Schema.GetDataFields().Select(field => field.Name).Should().Contain("JournalId").And.Contain("Debit");
                 break;
             case ExportFormat.Arrow:

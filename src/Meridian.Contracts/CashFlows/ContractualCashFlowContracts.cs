@@ -211,6 +211,12 @@ public interface IContractualCashFlowRunStore
 {
     Task<ContractualCashFlowRun?> GetAsync(string subjectKind, Guid subjectId, Guid runId, CancellationToken ct = default);
     Task<ContractualCashFlowRun> SaveAsync(ContractualCashFlowRun run, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every retained run of one subject, newest first. A packet that fails identity or output
+    /// verification is listed with its failure instead of being hidden or repaired.
+    /// </summary>
+    Task<IReadOnlyList<ContractualCashFlowRunListing>> ListAsync(string subjectKind, Guid subjectId, CancellationToken ct = default);
 }
 
 public interface IContractualCashFlowPreviewService
