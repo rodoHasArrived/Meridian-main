@@ -38,9 +38,11 @@ public sealed partial class AlpacaHistoricalDataProvider
             using var response = await ExecuteGetAsync(url, normalizedSymbol, "accounting-close", ct).ConfigureAwait(false);
             await HandleHttpResponseOrThrowAsync(response, normalizedSymbol, "accounting-close", ct).ConfigureAwait(false);
             // Unlike research bars, a mark needs positive evidence: a 404 is not "no close".
-            using var document = await ReadAdmittedPageAsync(response, AccountingCloseDataset, normalizedSymbol, firstPage: false, ct)
-                .ConfigureAwait(false);
-            var (bars, token) = AdmitBarsEnvelope(document!.RootElement, normalizedSymbol, AccountingCloseDataset);
+            using var document = await ReadAdmittedPageAsync(response, AccountingCloseDataset, normalizedSymbol, firstPage: pages == 1, ct)
+                .ConfigureAwait(false)
+                ?? throw Reject(AlpacaHistoricalRejection.PartialResponse, AccountingCloseDataset, normalizedSymbol,
+                    "Alpaca answered 404, which is not evidence of a close");
+            var (bars, token) = AdmitBarsEnvelope(document.RootElement, normalizedSymbol, AccountingCloseDataset);
             nextPageToken = token;
             if (bars is not { } records)
                 continue;
