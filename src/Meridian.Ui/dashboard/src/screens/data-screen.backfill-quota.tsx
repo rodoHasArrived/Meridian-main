@@ -1,10 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { TimeText } from "@/components/ui/time-text";
-import { formatCount, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCount, formatCurrency, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import type { ReactNode, RefObject } from "react";
 import { Input } from "@/components/ui/input";
 import type { useDataViewModel } from "./data-screen.view-model";
-import type { BackfillExecutionHistoryRow, BackfillPreviewResult, BackfillProviderAlternative, BackfillQuotaEstimate, BackfillQuotaReceipt } from "@/types";
+import type { AcquisitionCostEstimate, BackfillExecutionHistoryRow, BackfillPreviewResult, BackfillProviderAlternative, BackfillQuotaEstimate, BackfillQuotaReceipt } from "@/types";
 import { BackfillBatchReceipts } from "@/screens/data-screen.backfill-batch-receipts";
 
 function duration(seconds: number) {
@@ -31,6 +31,68 @@ function EvidenceFields({ fields }: { fields: ReadonlyArray<readonly [string, Re
         </div>
       ))}
     </dl>
+  );
+}
+
+const VERIFICATION_LABELS: Record<string, string> = {
+  verified: "Verified terms",
+  "user-configured": "Operator-entered terms",
+  "vendor-documented": "Vendor-documented terms, not confirmed for this account",
+  estimated: "Estimated terms",
+  unverified: "Unverified terms"
+};
+
+function money(value: number, currency: string, maximumFractionDigits = 2) {
+  return formatCurrency(value, { currency, maximumFractionDigits });
+}
+
+/** Modeled acquisition cost: never an invoice, and unknown inputs stay visible instead of reading as zero. */
+export function BackfillModeledCost({ cost, title }: { cost: AcquisitionCostEstimate; title: string }) {
+  const unit = (value: number) => quotaUnits(value, cost.usageUnit);
+  const incremental = cost.incrementalCharge != null
+    ? money(cost.incrementalCharge, cost.currency)
+    : cost.incrementalChargeUpperBound != null
+      ? `${money(cost.incrementalChargeLowerBound, cost.currency)} – ${money(cost.incrementalChargeUpperBound, cost.currency)}`
+      : `At least ${money(cost.incrementalChargeLowerBound, cost.currency)}`;
+  const beyond = cost.unitsBeyondAllowanceMinimum === cost.unitsBeyondAllowanceMaximum
+    ? unit(cost.unitsBeyondAllowanceMinimum)
+    : `${formatCount(cost.unitsBeyondAllowanceMinimum)} – ${unit(cost.unitsBeyondAllowanceMaximum)}`;
+  const fields: [string, string][] = [
+    ["Plan", `${cost.planName} · ${cost.billingPeriod}`],
+    ["Proposed usage", cost.usageUnit === "credits"
+      ? `${unit(cost.proposedUnits)} (${pluralizeCount(cost.proposedRequests, "request", { localizeCount: true })})`
+      : unit(cost.proposedUnits)],
+    ["Included remaining", cost.includedUnitsRemaining == null ? VALUE_STATE_LABELS.unavailable : unit(cost.includedUnitsRemaining)],
+    ["Beyond allowance", beyond],
+    ["Incremental charge", incremental],
+    ["Period total", cost.modeledPeriodTotal != null
+      ? money(cost.modeledPeriodTotal, cost.currency)
+      : `${money(cost.modeledPeriodTotalKnownPortion, cost.currency)} known`]
+  ];
+  if (cost.overageUnitPrice != null) {
+    fields.push(["Overage price", `${money(cost.overageUnitPrice, cost.currency, 6)} per ${cost.usageUnit === "credits" ? "credit" : "request"}`]);
+  }
+  if (cost.unpricedUnits > 0) {
+    fields.push(["Unpriced usage", unit(cost.unpricedUnits)]);
+  }
+
+  return (
+    <div className="space-y-2" aria-label={title}>
+      <h4 className="text-xs font-semibold text-foreground">{title}</h4>
+      <EvidenceFields fields={fields} />
+      <p className="text-xs text-muted-foreground">
+        {VERIFICATION_LABELS[cost.verification] ?? cost.verification} · Modeled estimate, not an invoice
+        {!cost.isComplete && " · Incomplete: some pricing or usage inputs are unknown"}
+      </p>
+      {cost.exceedsPlanAllowance && !cost.overageAllowed && (
+        <p className="border-l-2 border-warning pl-3 text-xs font-medium text-foreground">
+          This plan refuses usage beyond its allowance. The provider is expected to reject the excess requests.
+        </p>
+      )}
+      <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+        {cost.assumptions.map((assumption) => <li key={assumption}>{assumption}</li>)}
+      </ul>
+    </div>
   );
 }
 
@@ -83,6 +145,12 @@ export function BackfillQuotaPanel({ preview, submissionEstimate, busy, selectAl
       </p>}
       {policies.length > 0 && <p className="text-xs text-muted-foreground">Provider administrator policy · {policies.join(" · ")}</p>}
       {quota && <p className="text-xs leading-5 text-muted-foreground">{quota.uncertainty}</p>}
+      {quota?.modeledCost && (
+        <BackfillModeledCost cost={quota.modeledCost} title={submissionEstimate ? "Modeled cost at submission" : "Modeled acquisition cost"} />
+      )}
+      {!quota?.modeledCost && quota?.modeledCostUnavailableReason && (
+        <p className="text-xs text-muted-foreground">Modeled cost unavailable: {quota.modeledCostUnavailableReason}</p>
+      )}
       {quota?.exceedsBudget && !submissionEstimate && (
         <div className="space-y-2 border-l-2 border-warning pl-3 text-sm">
           <p className="font-medium text-foreground">Plan exceeds the available backfill budget.</p>
@@ -114,6 +182,9 @@ export function BackfillReceiptEvidence({ receipt }: { receipt: BackfillQuotaRec
         ["Duration variance", receipt.durationVarianceSeconds == null ? VALUE_STATE_LABELS.unavailable : signed(receipt.durationVarianceSeconds, duration)],
         ["Throttling events", formatCount(receipt.throttlingEventCount)]
       ]} />
+      {receipt.observedModeledCost && (
+        <BackfillModeledCost cost={receipt.observedModeledCost} title="Modeled cost of observed requests" />
+      )}
       {receipt.throttlingEvents.length > 0 && (
         <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
           {receipt.throttlingEvents.map((event, index) => (
