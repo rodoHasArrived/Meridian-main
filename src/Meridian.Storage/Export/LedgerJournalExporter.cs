@@ -5,7 +5,7 @@ using Meridian.Ledger;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage.Ledger;
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 
 namespace Meridian.Storage.Export;
@@ -50,7 +50,7 @@ public static class LedgerJournalExporter
         var rows = BuildRows(ledger, accountMapping, query, postingMetadata);
         var fields = Columns.Select(static name => new DataField<string>(name)).ToArray();
         using var output = new MemoryStream();
-        using (var writer = await ParquetWriter.CreateAsync(new ParquetSchema(fields), output, cancellationToken: ct).ConfigureAwait(false))
+        await using (var writer = await ParquetWriter.CreateAsync(new ParquetSchema(fields), output, cancellationToken: ct).ConfigureAwait(false))
         {
             if (rows.Count > 0)
             {
@@ -59,7 +59,7 @@ public static class LedgerJournalExporter
                 {
                     ct.ThrowIfCancellationRequested();
                     var values = rows.Select(row => row[column]).ToArray();
-                    await group.WriteColumnAsync(new DataColumn(fields[column], values), ct).ConfigureAwait(false);
+                    await group.WriteColumnAsync(new ParquetDataColumn(fields[column], values), ct).ConfigureAwait(false);
                 }
             }
         }

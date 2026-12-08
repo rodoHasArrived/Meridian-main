@@ -5,6 +5,10 @@
 > **Builds on:** UI Phase 0–2 (merged 2026-11-04/05: font-fallback fix; A1–A5 task-first routes,
 > one-row masthead, Today front door, single StatusBadge; B2–B4 shared formatting, single table
 > system, three-tier type scale)
+> **Plan set:** this is the canonical browser workstation UX plan. Newer layers build on it: the
+> [Consolidation Plan](workstation-ux-consolidation-plan-2026-11.md) and the
+> [Review Step Plan](workstation-review-step-plan-2026-11.md). See the
+> [plan sets](README.md#plan-sets).
 > **Depth:** findings (P1–P10), the 2026-11-10 extended review (C1–C6, V1–V7, F1–F8) and the
 > Phase 3–7 roadmap that replaces the original Phase 3–6 plan
 

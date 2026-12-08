@@ -535,6 +535,34 @@ public static class PrometheusMetrics
         BackfillDurationSeconds.WithLabels(outcome).Observe(Math.Max(0d, duration.TotalSeconds));
     }
 
+    private static readonly Counter ReferenceImportRowsTotal = Prometheus.Metrics.CreateCounter(
+        "mdc_reference_import_rows_total", "Security Master reference-data import rows by source and outcome (imported, skipped, failed)",
+        new CounterConfiguration { LabelNames = ["source", "outcome"] });
+
+    private static readonly Gauge ReferenceImportLastSuccess = Prometheus.Metrics.CreateGauge(
+        "mdc_reference_import_last_success_timestamp_seconds", "Unix time of the last reference-data import with no failed rows, by source",
+        new GaugeConfiguration { LabelNames = ["source"] });
+
+    /// <summary>
+    /// Records one Security Master reference-data import run. The last-success gauge only moves
+    /// when no row failed, so alerting on its age catches both missed and failing runs.
+    /// </summary>
+    public static void RecordReferenceImport(string source, int imported, int skipped, int failed, DateTimeOffset completedAtUtc)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        ReferenceImportRowsTotal.WithLabels(source, "imported").Inc(Math.Max(0, imported));
+        ReferenceImportRowsTotal.WithLabels(source, "skipped").Inc(Math.Max(0, skipped));
+        ReferenceImportRowsTotal.WithLabels(source, "failed").Inc(Math.Max(0, failed));
+        if (failed == 0)
+            ReferenceImportLastSuccess.WithLabels(source).Set(completedAtUtc.ToUnixTimeSeconds());
+    }
+
+    /// <summary>Current value of <c>mdc_reference_import_rows_total</c>.</summary>
+    public static double ReferenceImportRowsValue(string source, string outcome) => ReferenceImportRowsTotal.WithLabels(source, outcome).Value;
+
+    /// <summary>Current value of <c>mdc_reference_import_last_success_timestamp_seconds</c>.</summary>
+    public static double ReferenceImportLastSuccessValue(string source) => ReferenceImportLastSuccess.WithLabels(source).Value;
+
     /// <summary>Current value of <c>mdc_backfill_runs_total</c> for <paramref name="outcome"/>.</summary>
     public static double BackfillRunsValue(string outcome) => BackfillRunsTotal.WithLabels(outcome).Value;
 

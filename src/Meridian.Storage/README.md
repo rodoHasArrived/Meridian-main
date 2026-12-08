@@ -99,8 +99,8 @@ XLSX, Parquet or Arrow. It owns format IO, formula-safe spreadsheet escaping and
 interpreting accounting records. Ledger-backed `ExportLedgerAsync` projections are extension methods
 compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly independent of Ledger.
 
-The business adapters in the linked FundStructure and Ledger folders compile into
-`Meridian.Storage.Accounting`; generic storage primitives remain in `Meridian.Storage`.
+The business adapters in the linked business folders (see the assembly-boundary paragraph above)
+compile into `Meridian.Storage.Accounting`; generic storage primitives remain in `Meridian.Storage`.
 
 `Ledger/FileTradeFillLedgerJournalStore` is the file-backed journal for execution trade-fill postings
 when no Postgres ledger is configured (`Execution:TradeFillLedgerPosting:Store=File`). It holds
@@ -1162,8 +1162,9 @@ ticker renames into one row, with `max(symbol)` as its display ticker. Existing 
 rewritten, so existing journals keep their keys. Account-key columns are appended at the end of
 select lists and read by name, so existing ordinals keep their meaning. Null keys are omitted from
 checkpoint, fiscal-year-plan and atomic tax-lot fingerprint JSON, so retained digests still verify.
-`GovernedLedgerPostingTarget` compares a replay against a journal retained before F2 in its legacy
-(ticker) key form.
+`DurableLedgerPostingTarget` (the `IGovernedLedgerPostingTarget` implementation in
+`Ledger/GovernedLedgerPostingTarget.cs`) compares a replay against a journal retained before F2 in
+its legacy (ticker) key form.
 `LedgerLegacyPostingWindows.ReadAsync` returns the first and last posting instant of legacy
 ticker-keyed accounts from `ILedgerJournalStore.QueryAsync`, so `LedgerSecurityKeyMigration` can
 resolve each ticker in the era it was posted in (Security Master review Priority 2 step 3); a store

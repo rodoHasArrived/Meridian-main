@@ -9633,6 +9633,180 @@
           ]
         }
       ]
+    },
+    "/api/storage/lifecycle/holds": {
+      "revision": 4,
+      "activeCount": 1,
+      "holds": [
+        {
+          "holdId": "hold-7c1e",
+          "reason": "Vendor price challenge",
+          "symbols": [
+            "GLD"
+          ],
+          "from": "2024-01-01",
+          "to": "2024-03-31",
+          "eventTypes": [],
+          "placedBy": "ops-lead",
+          "placedAtUtc": "2026-07-10T09:00:00Z",
+          "releasedBy": null,
+          "releasedAtUtc": null,
+          "releaseReason": null
+        },
+        {
+          "holdId": "hold-11aa",
+          "reason": "Year-end audit",
+          "symbols": [],
+          "from": "2025-12-01",
+          "to": "2025-12-31",
+          "eventTypes": [],
+          "placedBy": "controller",
+          "placedAtUtc": "2025-12-02T09:00:00Z",
+          "releasedBy": "controller",
+          "releasedAtUtc": "2026-02-01T09:00:00Z",
+          "releaseReason": "Audit closed"
+        }
+      ]
+    },
+    "/api/storage/lifecycle/disposition-preview": {
+      "generatedAtUtc": "2026-07-14T18:00:00Z",
+      "policy": {
+        "retentionDays": 365,
+        "authority": "ImplicitDefault",
+        "explanation": "365 days is the maintenance sweep's built-in fallback; no retention period is configured on the host."
+      },
+      "cutoffUtc": "2025-07-14T18:00:00Z",
+      "holdRevision": 4,
+      "holdRegisterProblem": null,
+      "activeHoldCount": 1,
+      "coverage": [
+        {
+          "sourceName": "Retained backtests",
+          "status": "Complete",
+          "dependencyCount": 1,
+          "detail": null
+        }
+      ],
+      "dependencyCoverageComplete": true,
+      "basisFingerprint": "5b0c9e21",
+      "candidateCount": 3,
+      "truncated": false,
+      "eligibleCount": 1,
+      "eligibleBytes": 18432,
+      "blockedCount": 2,
+      "blockedBytes": 40960,
+      "items": [
+        {
+          "relativePath": "IWM/Trade/2024-01-03.jsonl",
+          "sizeBytes": 18432,
+          "lastWriteUtc": "2024-01-03T21:00:00Z",
+          "scope": {
+            "symbol": "IWM",
+            "eventType": "Trade",
+            "periodStart": "2024-01-03",
+            "periodEnd": "2024-01-03"
+          },
+          "decision": "Eligible",
+          "blockingReferences": [],
+          "explanation": "No preservation hold or retained dependent covers this file, and dependency coverage is complete.",
+          "fileFingerprint": "a1"
+        },
+        {
+          "relativePath": "GLD/Trade/2024-01-02.jsonl",
+          "sizeBytes": 20480,
+          "lastWriteUtc": "2024-01-02T21:00:00Z",
+          "scope": {
+            "symbol": "GLD",
+            "eventType": "Trade",
+            "periodStart": "2024-01-02",
+            "periodEnd": "2024-01-02"
+          },
+          "decision": "BlockedByPreservationHold",
+          "blockingReferences": [
+            "hold-7c1e"
+          ],
+          "explanation": "Preserved by 1 active preservation hold(s). Holds do not expire; an operator must release them.",
+          "fileFingerprint": "b2"
+        },
+        {
+          "relativePath": "SPY/Trade/2024-01-02.jsonl",
+          "sizeBytes": 20480,
+          "lastWriteUtc": "2024-01-02T21:00:00Z",
+          "scope": {
+            "symbol": "SPY",
+            "eventType": "Trade",
+            "periodStart": "2024-01-02",
+            "periodEnd": "2024-01-02"
+          },
+          "decision": "BlockedByRetainedDependency",
+          "blockingReferences": [
+            "strategy-run:run-7"
+          ],
+          "explanation": "Read by 1 retained record(s).",
+          "fileFingerprint": "c3"
+        }
+      ],
+      "limitations": [
+        "Receipts prove what was deleted; they do not make deleted files recoverable."
+      ]
+    },
+    "/api/storage/lifecycle/disposition-receipts": {
+      "totalReceipts": 2,
+      "interruptedReceiptIds": [],
+      "receipts": [
+        {
+          "schemaVersion": 1,
+          "receiptId": "r-8",
+          "executionId": "exec-8",
+          "phase": "Outcome",
+          "recordedAtUtc": "2026-07-13T02:01:00Z",
+          "policy": {
+            "retentionDays": 365,
+            "authority": "ImplicitDefault",
+            "explanation": "365 days is the maintenance sweep's built-in fallback; no retention period is configured on the host."
+          },
+          "basisFingerprint": "5b0c9e21",
+          "holdRevision": 4,
+          "coverage": [],
+          "preservedCount": 2,
+          "files": [
+            {
+              "relativePath": "DIA/Trade/2023-01-03.jsonl",
+              "sizeBytes": 256,
+              "contentSha256": "4e1a9c0b7d2f",
+              "outcome": "Deleted",
+              "detail": null
+            }
+          ],
+          "note": ""
+        },
+        {
+          "schemaVersion": 1,
+          "receiptId": "r-8",
+          "executionId": "exec-8",
+          "phase": "Intent",
+          "recordedAtUtc": "2026-07-13T02:00:00Z",
+          "policy": {
+            "retentionDays": 365,
+            "authority": "ImplicitDefault",
+            "explanation": "365 days is the maintenance sweep's built-in fallback; no retention period is configured on the host."
+          },
+          "basisFingerprint": "5b0c9e21",
+          "holdRevision": 4,
+          "coverage": [],
+          "preservedCount": 2,
+          "files": [
+            {
+              "relativePath": "DIA/Trade/2023-01-03.jsonl",
+              "sizeBytes": 256,
+              "contentSha256": "4e1a9c0b7d2f",
+              "outcome": "Planned",
+              "detail": null
+            }
+          ],
+          "note": ""
+        }
+      ]
     }
   }
 }

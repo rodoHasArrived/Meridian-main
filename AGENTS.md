@@ -48,19 +48,25 @@ GitHub repository rules allow, use the pull-request workflow:
    (d) `python build/python/cli/buildctl.py push-readiness [--run-pre-push]` predicts those hook
    results read-only before you push. The installer refuses to replace another hooks setup; if it
    exits 2, report that instead of passing `--force`.
-   (e) When a change touches PostgreSQL-backed stores or `Category=Integration` tests,
+   (e) A focused run skips database-gated tests (`[LedgerDatabaseFact]` and similar) when no
+   database is available, and still passes. `python build/python/cli/buildctl.py gated-tests --base origin/main`
+   lists the gated tests that reference your change and whether they run here; `buildctl test`
+   prints what it skipped. Do not report skipped tests as passed.
+   When a change touches PostgreSQL-backed stores or `Category=Integration` tests,
    `python build/python/cli/buildctl.py integration-env up` then `integration-env run --suite <name>`
    rehearses `Meridian CI / integration-gate` against an isolated loopback database (`--external`
    for an existing local server). Report it as local rehearsal; the hosted gate stays authoritative.
 9. Push the feature branch to GitHub.
 10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.
+    `python build/python/cli/buildctl.py pr-overlap` lists them (read-only) and prints the line.
 11. Open or update a pull request targeting `main`. Fill `.github/pull_request_template.md`
     verbatim. Keep hand-authored changes under ~80 files per PR; split larger work into stacked
     PRs.
 12. Report the commands run and their results in the pull request.
 13. A PR that removes a package, type, or code pattern must merge current `main` and get a green
-    run immediately before merging, and must check open PR branches for new uses.
+    run immediately before merging, and must check open PR branches for new uses
+    (`pr-overlap` reports open PRs whose added lines use a removed type or package).
 14. The session that lands a PR or an integration stack closes every PR it includes or supersedes,
     with a one-line pointer to where the work landed.
 

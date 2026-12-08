@@ -468,7 +468,7 @@ public sealed partial class IBBrokerageGatewayTests
         account.OptionsApprovedLevel.Should().BeNull();
         account.OptionsTradingLevel.Should().BeNull();
         account.SourceAttributes!["blocksReported"].Should().Be("false");
-        portfolio.Balance.MarginBalance.Should().Be(0m, "the legacy balance shape is unchanged for this gateway");
+        portfolio.Balance.MarginBalance.Should().Be(12500.50m, "a net base-currency cash debit is borrowed money, not a zero loan");
         portfolio.IsComplete.Should().BeFalse();
         portfolio.CompletenessIssues.Should().Equal("Interactive Brokers does not certify this read as a complete portfolio.");
     }
@@ -503,7 +503,7 @@ public sealed partial class IBBrokerageGatewayTests
             "Broker buying power was not reported; the buying-power figure is a placeholder, not a balance.",
             "Positions are valued at average cost; Interactive Brokers position callbacks carry no market price.");
         portfolio.Balance.Equity.Should().Be(250000m);
-        portfolio.Balance.MarginBalance.Should().Be(0m);
+        portfolio.Balance.MarginBalance.Should().BeNull("with no reported cash the debit is unknown, not zero");
     }
 
     // One net cash figure in base currency: a net credit can hide a debit in another currency.

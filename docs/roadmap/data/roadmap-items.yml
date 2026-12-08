@@ -990,7 +990,7 @@ items:
       - SRC-WPF
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: test
         path: tests/Meridian.Tests/Application/Composition/ProductionProhibitedDurableBindingTests.cs
       - type: source
@@ -1057,9 +1057,9 @@ items:
       - SRC-UI-DASHBOARD
     evidence:
       - type: status
-        path: docs/product/w9-demo-002-closure-2026-09-16.md
+        path: docs/product/history/w9-demo-002-closure-2026-09-16.md
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.Ui.Shared/Services/DemoTenantBlueprint.cs
       - type: source
@@ -1111,7 +1111,7 @@ items:
       - SRC-CONTRACTS
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs
       - type: source
@@ -1182,7 +1182,7 @@ items:
       - type: test
         path: tests/Meridian.Tests/Execution/UntrackedFillPositionContextTests.cs
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
     last_reviewed: 2026-09-02
 
   - id: W9-REPORT-005
@@ -1215,7 +1215,7 @@ items:
       - SRC-UI-SHARED
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.Ledger/PartnersCapitalStatementLayout.cs
       - type: source
@@ -1263,7 +1263,7 @@ items:
       - SRC-CONTRACTS
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: source
         path: src/Meridian.FSharp.Ledger/FundEconomics.fs
       - type: source
@@ -1432,7 +1432,7 @@ items:
       - SRC-APP
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-10-18.md
+        path: docs/product/history/w9-operator-acceptance-2026-10-18.md
     last_reviewed: 2026-10-18
 
   - id: W9-INGEST-009
@@ -1467,7 +1467,7 @@ items:
       - SRC-UI-SHARED
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-10-18.md
+        path: docs/product/history/w9-operator-acceptance-2026-10-18.md
       - type: test
         path: tests/Meridian.Tests/Integration/StatementImportCaseworkEvidenceTests.cs
     last_reviewed: 2026-10-18
@@ -1571,9 +1571,9 @@ items:
       - SRC-UI-SHARED
     evidence:
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-10-19.md
+        path: docs/product/history/w9-operator-acceptance-2026-10-19.md
       - type: doc
-        path: docs/product/w9-operator-acceptance-2026-08-29.md
+        path: docs/product/history/w9-operator-acceptance-2026-08-29.md
       - type: doc
         path: docs/domain/corporate-action-case.md
       - type: source
@@ -2677,7 +2677,7 @@ items:
       - type: reference
         path: docs/product/meridian-design-document.md
       - type: source
-        path: src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs
+        path: src/Meridian.Reporting.ReadModels/CapitalAccountCertifiedAmountResolver.cs
       - type: source
         path: src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs
       - type: test
@@ -3380,11 +3380,11 @@ items:
       - type: reference
         path: docs/product/meridian-design-document.md
       - type: reference
-        path: docs/product/value-proposition-review-2026-11-01.md
+        path: docs/product/reviews/value-proposition-review-2026-11-01.md
       - type: reference
-        path: docs/product/single-principal-attestation-policy-proposal-2026-11-02.md
+        path: docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md
       - type: reference
-        path: docs/product/single-principal-attestation-acceptance-matrix-2026-11-02.md
+        path: docs/product/history/single-principal-attestation-acceptance-matrix-2026-11-02.md
       - type: reference
         path: src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs
       - type: reference
@@ -4194,3 +4194,135 @@ items:
       - type: reference
         path: docs/engineering/plans/wpf-web-ui-alignment-plan.md
     last_reviewed: 2026-11-25
+  - id: W10-ALM-001
+    title: Bounded asset-liability analysis over posted positions and declared terms
+    wave: W10
+    stage_gates:
+      - PortfolioLedgerReview
+    workspace:
+      - Portfolio
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: yellow
+    priority: medium
+    evidence_posture: in_progress
+    status_note: Registered 2026-12-08 (DEC-FOUNDATION-BOUND-001) after PR 4020 merged unanchored. Projected analytics only; no deferred risk or forecasting lane reopens. No acceptance implied.
+    decision_ids:
+      - DEC-FOUNDATION-BOUND-001
+    pr_references:
+      - 4020
+    exit_criteria:
+      - Inputs are limited to posted positions, Security Master terms and declared liability profiles;
+        no behavioural, macroeconomic or stochastic forecast inputs are accepted.
+      - Every result is labeled Projected, is never posted, and retains its inputs, method version and
+        as-of snapshot so a retained run reproduces exactly.
+      - Rate sensitivity is limited to declared deterministic parallel or keyed shifts; there is no
+        limit breach workflow, risk cockpit or cross-portfolio escalation (enterprise risk stays deferred).
+      - Missing marks, terms or FX render as unavailable rather than zero and block dependent totals.
+      - Browser and WPF read the same shared contract, or the WPF gap is sequenced under W8-WPF-PARITY-001.
+    source_modules:
+      - SRC-CONTRACTS
+      - SRC-DESIGN-INSTRUMENTS
+      - SRC-STORAGE
+      - SRC-UI-SHARED
+      - SRC-UI-DASHBOARD
+    evidence:
+      - type: source
+        path: src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs
+      - type: source
+        path: src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/WorkstationEndpointsTests.AssetLiability.cs
+    last_reviewed: 2026-12-08
+  - id: W10-CFSCEN-001
+    title: Bounded contractual cash-flow scenarios with retained, comparable runs
+    wave: W10
+    stage_gates:
+      - PortfolioLedgerReview
+    workspace:
+      - Portfolio
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: yellow
+    priority: medium
+    evidence_posture: in_progress
+    status_note: Registered 2026-12-08 (DEC-FOUNDATION-BOUND-001) after PR 4017 merged unanchored. Contractual projection only; the forecasting lane stays deferred. No acceptance implied.
+    decision_ids:
+      - DEC-FOUNDATION-BOUND-001
+    pr_references:
+      - 4017
+    exit_criteria:
+      - Scenarios vary only declared contractual inputs (rate fixings, schedules, prepayment or call
+        terms stated in the instrument) and name each varied input; no budget, revenue or behavioural
+        forecasting.
+      - Each run is retained with inputs, method version and as-of snapshot, and reopening it reproduces
+        the original result exactly.
+      - Scenario output is Projected, never posted, and cannot be promoted into a journal without the
+        existing governed posting path.
+      - Unsupported instrument features are refused with a named reason rather than approximated.
+      - Browser and WPF read the same shared contract.
+    source_modules:
+      - SRC-CONTRACTS
+      - SRC-APP
+      - SRC-UI-SHARED
+      - SRC-UI-DASHBOARD
+      - SRC-WPF
+    evidence:
+      - type: source
+        path: src/Meridian.Application/SecurityMaster/CashFlow/FileContractualCashFlowRunStore.cs
+      - type: source
+        path: src/Meridian.Ui.Shared/Endpoints/ContractualCashFlowRunEndpoints.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/ContractualCashFlowEndpointTests.cs
+      - type: test
+        path: tests/Meridian.Wpf.Tests/ViewModels/ContractualCashFlowScenarioViewModelTests.cs
+      - type: reference
+        path: docs/domain/contractual-cash-flow-projection.md
+    last_reviewed: 2026-12-08
+  - id: W10-ARRANGE-001
+    title: Template-bounded financial arrangement builder with capability assessment and amendment preview
+    wave: W10
+    stage_gates:
+      - PortfolioLedgerReview
+    workspace:
+      - Portfolio
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: yellow
+    priority: medium
+    evidence_posture: in_progress
+    status_note: Registered 2026-12-08 (DEC-FOUNDATION-BOUND-001) after PR 4028 merged unanchored. Declared templates only; no capital-structure modeling. No acceptance implied.
+    decision_ids:
+      - DEC-FOUNDATION-BOUND-001
+    pr_references:
+      - 4028
+    exit_criteria:
+      - Arrangements are built only from declared templates; terms outside a template's supported set
+        are refused with a capability assessment that names them.
+      - Amendment preview shows changed cash flows and terms against the current version and never
+        alters the stored arrangement or posted entries until the governed amendment path approves it.
+      - Built arrangements resolve to Security Master identities and existing cash-flow engines rather
+        than a parallel calculation path.
+      - Complex capital-structure modeling, waterfalls beyond existing W9-NAV-006 economics, and
+        user-scripted terms stay out of scope.
+      - Browser and WPF read the same shared contract, or the WPF gap is sequenced under W8-WPF-PARITY-001.
+    source_modules:
+      - SRC-CONTRACTS
+      - SRC-APP
+      - SRC-UI-SHARED
+      - SRC-UI-DASHBOARD
+    evidence:
+      - type: source
+        path: src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs
+      - type: source
+        path: src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs
+      - type: reference
+        path: docs/domain/financial-arrangement-builder.md
+    last_reviewed: 2026-12-08
