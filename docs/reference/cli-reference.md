@@ -83,6 +83,7 @@ Topic help: `--help config`. Variable names and precedence: [Environment Variabl
 | Flag | Effect |
 | --- | --- |
 | `--detect-providers` | Show which providers are available and configured. |
+| `--provider-capabilities [--instrument-type <type>] [--capability <name>] [--json]` | List the provider families this build implements, filtered by instrument type and capability (`streaming`, `historical`, `search`, `corporate-actions`, `options-chain`, `brokerage`), and whether the credentials their adapters read are present. Reads adapter declarations only; it does not start the host or contact a vendor, and an unknown instrument type lists the valid ones. |
 | `--validate-credentials` | Validate configured provider credentials. |
 | `--test-connectivity` | Test connectivity to configured providers. |
 | `--quick-check` | Fast configuration health check. |
@@ -133,7 +134,7 @@ Topic help: `--help package`.
 
 | Flag | Effect |
 | --- | --- |
-| `--security-master-ingest <file>` | Import securities from CSV or JSON. Requires `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`, `--dry-run`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`, `--dry-run`) it ingests from that source instead. |
+| `--security-master-ingest <file>` | Import securities from CSV or JSON. Requires `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider nasdaq-trader` (`--scope preferred\|equity`, default `preferred`; `--dry-run`; see [Nasdaq Trader symbol directory](nasdaq-trader-symbol-directory.md)), `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`, `--dry-run`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`, `--dry-run`) it ingests from that source instead. |
 | `--security-master-normalize-corporate-actions [--apply]` | Normalize stored corporate-action event types; reports without `--apply`, rewrites with it. |
 | `--statement-validate` / `--statement-import` / `--statement-reconcile` | Statement intake: `--statement-source-kind`, `--statement-source-path`, or `--statement-broker` with `--statement-date`; `--statement-selector` picks one camt.053 statement; `--statement-tolerance-profile-id` names a governed tolerance profile. |
 | `--statement-orchestrate --statement-account-id <guid> [--statement-resume]` | Run intake through reconciliation for one account, resumable from its checkpoint. |

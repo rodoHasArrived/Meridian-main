@@ -177,7 +177,12 @@ historical data, and order routing.
 | `ALPHA_VANTAGE_API_KEY` | `Backfill:Providers:AlphaVantage:ApiKey` | Alpha Vantage API key | When using Alpha Vantage | — |
 | `ALPHAVANTAGE__APIKEY` | — | .NET config binding alias | — | — |
 | `NYSE__APIKEY` | `NYSE:ApiKey` | NYSE market data API key | When using NYSE | — |
-| `NASDAQ__APIKEY` | — | Nasdaq Data Link API key | When using Nasdaq | — |
+| `NASDAQ_DATA_LINK_API_KEY` | `Backfill:Providers:Nasdaq:ApiKey` | Nasdaq Data Link API key (optional; raises rate limits) | When using Nasdaq Data Link | — |
+| `NASDAQ__APIKEY` | — | .NET config binding alias for the Nasdaq Data Link key | — | — |
+
+`NASDAQ_API_KEY` is accepted only by the Nasdaq Data Link symbol-search and corporate-action
+adapters. The historical backfill adapter reads `NASDAQ_DATA_LINK_API_KEY` or `NASDAQ__APIKEY`, so
+set one of those for backfill.
 
 ## Database Persistence
 

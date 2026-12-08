@@ -47,8 +47,9 @@ Use this map as a starting point before diving into generated type/member pages.
 - `EventPipeline` - Bounded channel for event routing.
 - `EventPipelinePolicy` - Shared bounded-channel policy configuration.
 - `ConfigurationService` - Wizard, auto-config, validation, and reload lifecycle.
-- `StatusHttpServer` - Status + Prometheus metrics endpoint.
-- `BackfillService` - Historical backfill orchestration.
+- `PrometheusMetrics` - Prometheus metrics export; the status, health and `/metrics` routes are mapped by
+  `StatusEndpoints` in `Meridian.Ui.Shared`.
+- `BackfillCoordinator` and `HistoricalBackfillService` - Historical backfill orchestration.
 
 ### Storage and archival layer
 
@@ -57,11 +58,10 @@ Use this map as a starting point before diving into generated type/member pages.
   `["jsonl", "parquet"]`) or the compatibility `Storage.EnableParquetSink` setting. The config list
   maps to runtime `StorageOptions.ActiveSinks`; see
   [`StorageConfigExtensions`](../../src/Meridian.Storage/Config/StorageConfigExtensions.cs).
-- `TieredStorageManager` - Hot/warm/cold storage tiering.
+- `TierMigrationService` - Hot/warm/cold storage tier migration.
 - `WriteAheadLog` - Crash-safe persistence with transaction semantics.
 - `ArchivalStorageService` - WAL-backed archival writes with checksums.
 - `CompressionProfileManager` - Compression profile selection (LZ4/ZSTD/Gzip).
-- `SchemaVersionManager` - Schema versioning + migration coordination.
 - `AnalysisExportService` - Analysis-oriented export profiles.
 - `AnalysisQualityReport` - Pre-export quality checks and reporting.
 
@@ -71,8 +71,7 @@ Use this map as a starting point before diving into generated type/member pages.
 
 - `IBMarketDataClient` - Interactive Brokers streaming client (IBAPI build flag).
 - `AlpacaMarketDataClient` - Alpaca WebSocket client.
-- `PolygonMarketDataClient` - Polygon streaming client (stub).
-- `StockSharpMarketDataClient` - StockSharp connector (multi-source).
+- `PolygonMarketDataClient` - Polygon WebSocket streaming client (trades and quotes; no L2 depth).
 
 #### Historical providers
 
@@ -137,7 +136,7 @@ therefore carries a role, named by `MDC_API_KEY_ROLE`:
 
 | Value | Effect |
 | --- | --- |
-| unset or `ReadOnly` | The key carries `ReadOnly`, which holds `ViewMarketData`, `ViewHistoricalData`, `ViewAnalytics` and `ViewStrategies`. An unscoped key can read live and historical market data and analytics, but cannot reach ledger, reporting, fund or security-master surfaces. It is also method-capped — see below. Note that `ViewHistoricalData` is accepted by the `/api/storage/*` reads, so a `ReadOnly` key can see storage statistics and on-disk layout, including absolute host paths from `GET /api/storage/symbol/path`; give a key `ReadOnly` only where that is acceptable. `ViewStrategies` reaches the `/api/lean/*` reads, which are not tenant-scoped and disclose the deployment's Lean installation path and data directory, its algorithm source listing, auto-export destination and last error, and backtest history, status and results. Strategy-run reads themselves sit under the tenant-scoped `/api/workstation` surface described below and stay out of a key's reach, but the Lean integration surface does not — weigh that before giving a key `ReadOnly`. |
+| unset or `ReadOnly` | The key carries `ReadOnly`, which holds `ViewMarketData`, `ViewHistoricalData`, `ViewAnalytics` and `ViewStrategies`. An unscoped key can read live and historical market data and analytics, but cannot reach ledger, reporting, fund or security-master surfaces. It is also method-capped — see below. Note that `ViewHistoricalData` is accepted by the `/api/storage/*` reads, so a `ReadOnly` key can see storage statistics and on-disk layout, including absolute host paths from `GET /api/storage/symbol/{symbol}/path`; give a key `ReadOnly` only where that is acceptable. `ViewStrategies` reaches the `/api/lean/*` reads, which are not tenant-scoped and disclose the deployment's Lean installation path and data directory, its algorithm source listing, auto-export destination and last error, and backtest history, status and results. Strategy-run reads themselves sit under the tenant-scoped `/api/workstation` surface described below and stay out of a key's reach, but the Lean integration surface does not — weigh that before giving a key `ReadOnly`. |
 | `Analysis` or `Executive` | Both hold `ReadOnly`'s four permissions plus `ExportData`, `ViewSecurityMaster`, `ViewDirectLending` and `ViewReporting`; `Executive` adds `ViewTrades`. Neither holds any `Manage`, `Modify`, `Execute` or `Admin` permission, so both are method-capped alongside `ReadOnly` — see below. |
 | another role name (`Admin`, `TradeDesk`, `Accounting`, …) | The key carries that role's permissions, with no method cap. Match it to what the calling script actually needs. |
 | anything else | Requests are refused with `503` rather than quietly falling back, so a typo surfaces instead of applying a permission set nobody chose. Only role **names** are accepted — a numeric value is rejected, because `Admin` is the zero value and `0` would otherwise resolve to full administrator. |
@@ -532,6 +531,14 @@ For provisioning, source JSON and retained-review field requirements, see
 | GET | `/api/storage/tiers/plan?days=` | Migration plan preview |
 | POST | `/api/storage/tiers/migrate` | Execute tier migration |
 | POST | `/api/storage/maintenance/defrag` | Run defragmentation |
+| GET | `/api/storage/lifecycle/disposition-preview?retentionDays=&maxItems=` | Read-only retention preview: per-file decision and what keeps each file (ViewDiagnostics or ManageStorage) |
+| GET | `/api/storage/lifecycle/holds` | Active and released preservation holds with the register revision |
+| POST | `/api/storage/lifecycle/holds` | Place a preservation hold (`reason`, optional `symbols`, `from`, `to`, `eventTypes`; ManageStorage) |
+| POST | `/api/storage/lifecycle/holds/{holdId}/release` | Release a hold with a required `reason`; the record is kept (ManageStorage) |
+| GET | `/api/storage/lifecycle/disposition-receipts` | Latest disposition receipts and interrupted runs |
+
+Retention runs through `POST /api/admin/retention/apply` (`{ "dryRun": true }` to preview); see
+[storage design: dependency-aware disposal](../architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
 
 ### Storage Quality (`/api/storage/quality/*`)
 
@@ -619,7 +626,8 @@ Provider catalog responses expose capability flags such as `supportsOptionsChain
 | GET | `/api/options/quotes/{underlyingSymbol}` | Cached option quotes for an underlying |
 | GET | `/api/options/summary` | Options summary plus active provider identity, mode, and fallback state |
 | GET | `/api/options/underlyings` | Tracked option underlyings |
-| POST | `/api/options/refresh` | Refresh a specific option chain snapshot |
+| POST | `/api/options/screen` | Server-side screen of one chain against DTE, delta, right, liquidity, premium and spread criteria; see [Options screening](../domain/options-screening-and-assessments.md) |
+| POST | `/api/options/refresh` | Fetch a new provider snapshot for `underlyingSymbol` and `expiration` (`yyyy-MM-dd`, optional `strikeRange`). Returns the same `OptionsChainResponse` shape as the chains route; `400` when either field is missing or invalid, `404` when the provider returns no chain, `503` when no options provider is configured |
 
 `/api/options/summary` now includes:
 

@@ -168,7 +168,7 @@ The table follows the design charter's
 | **Lending and margin** | Foundation | Direct-lending F# kernels and margin models with tests; operator workflows are partial | `Meridian.FSharp.DirectLending.Aggregates`, `Execution/Margin` |
 | **Treasury and payments** | Foundation | Cash-flow views and account seams; no live payment execution | — |
 | **Governance** | Implemented | Route-level authorization, fail-closed tenancy, hash-chained accounting audit, approvals | `Meridian.Identity`, `Meridian.Audit`, `Meridian.Workflow` |
-| **Automation and AI** | Implemented | CLI host, HTTP API, and an MCP server with read-only ledger, reconciliation and Security Master tools | `src/Meridian`, `Meridian.Mcp` |
+| **Automation and AI** | Implemented | CLI host, HTTP API, and an MCP server with read-only ledger, operations (reconciliation, close, Security Master, audit) and strategy-run tools plus repository navigation, guidance and preview-first edit tools | `src/Meridian`, `Meridian.Mcp` |
 
 <details>
 <summary><strong>Provider integrations</strong> (summary; the matrix is authoritative)</summary>
