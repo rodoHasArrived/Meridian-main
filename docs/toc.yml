@@ -5,6 +5,8 @@
   items:
     - name: Start Here
       href: start/README.md
+    - name: Common Workflows
+      href: start/common-workflows.md
     - name: Command Reference
       href: HELP.md
 
@@ -35,6 +37,8 @@
       href: development/README.md
     - name: Testing Guidance
       href: testing/README.md
+    - name: Validation and Evidence Map
+      href: testing/validation-evidence-map.md
     - name: Source Documentation Mesh
       href: source/README.md
 
