@@ -7,6 +7,7 @@ using Meridian.Core.Config;
 using Meridian.Core.Logging;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
+using Meridian.Application.Scheduling;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.Infrastructure.Adapters.Fred;
@@ -429,29 +430,43 @@ public sealed partial class BackfillCoordinator : IDisposable
     public Task<BackfillPreviewResult> PreviewAsync(BackfillRequest request, CancellationToken ct = default) =>
         PreviewAsync(request, null, ct);
 
-    public async Task<BackfillPreviewResult> PreviewAsync(BackfillRequest request, string? tenantId, CancellationToken ct)
+    public Task<BackfillPreviewResult> PreviewAsync(BackfillRequest request, string? tenantId, CancellationToken ct) =>
+        PreviewAsync(request, tenantId, outstanding: null, ct);
+
+    /// <summary>
+    /// Previews a backfill and, when <paramref name="outstanding"/> is supplied, measures it
+    /// against the provider allowance already committed to those outstanding workstation jobs.
+    /// </summary>
+    internal async Task<BackfillPreviewResult> PreviewAsync(BackfillRequest request, string? tenantId,
+        IReadOnlyCollection<BackfillExecutionLog>? outstanding, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var cfg = LoadOperationConfig();
         var dataRoot = _store.GetDataRoot(cfg);
         using var service = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
-        var plan = PlanSubmission(request, null, cfg.Backfill, service, new BackfillStatusStore(dataRoot), DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        var plan = PlanSubmission(request, null, cfg.Backfill, service, new BackfillStatusStore(dataRoot), now);
         var provider = plan.Provider;
+        var quota = outstanding is null ? plan.Quota : BackfillQuotaCommitments.Apply(plan.Quota, provider.Name, tenantId,
+            outstanding, runAt: null, now, BackfillQuotaPlanner.GetPolicy(cfg.Backfill, provider.Name));
         var alternatives = BackfillQuotaPlanner.GetApprovedAlternatives(cfg.Backfill, provider.Name, request.Granularity, service.Providers)
             .Select(candidate => new BackfillProviderAlternative(candidate.Name, candidate.DisplayName)).ToArray();
         return BackfillPreviewPlanner.BuildPreview(plan.Request, provider, dataRoot,
-            _providerCatalog, plan.Quota, alternatives);
+            _providerCatalog, quota, alternatives);
     }
 
     internal async Task<(BackfillRequest Request, BackfillQuotaEstimate Quota, DateTimeOffset PlannedAt)> PlanSubmissionAsync(
-        BackfillRequest request, string tenantId, string? alternativeFor, TimeProvider clock, CancellationToken ct)
+        BackfillRequest request, string tenantId, string? alternativeFor, TimeProvider clock, CancellationToken ct,
+        IReadOnlyCollection<BackfillExecutionLog>? outstanding = null, DateTimeOffset? runAt = null)
     {
         var cfg = LoadOperationConfig();
         using var service = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         var plan = PlanSubmission(request, alternativeFor, cfg.Backfill, service,
             new BackfillStatusStore(_store.GetDataRoot(cfg)), now);
-        return (plan.Request, plan.Quota, now);
+        var quota = outstanding is null ? plan.Quota : BackfillQuotaCommitments.Apply(plan.Quota, plan.Provider.Name, tenantId,
+            outstanding, runAt, now, BackfillQuotaPlanner.GetPolicy(cfg.Backfill, plan.Provider.Name));
+        return (plan.Request, quota, now);
     }
 
     private AppConfig LoadOperationConfig()
