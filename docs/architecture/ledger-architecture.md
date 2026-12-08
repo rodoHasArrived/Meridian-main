@@ -267,15 +267,31 @@ accrual adjustments while preserving the existing total revenue, expense, and ne
 ### `LedgerReportPackBuilder`
 
 `LedgerReportPackBuilder` packages point-in-time financial statements into export-ready ledger
-artifacts. Given a `LedgerReportPackRequest`, it builds trial-balance, income-statement,
-balance-sheet, financial-statements JSON, tax-lot realized-gains CSV, line-provenance, and
-manifest artifacts, computes SHA-256 checksums for each artifact, and signs the report-pack
-payload with a deterministic integrity checksum plus the generator identity and timestamp. The
-request can carry a matching `LockedAccountingPeriod` so report manifests preserve period-lock
-evidence without making the ledger domain responsible for persistence, workflow approval, or
-endpoint routing. When account-level tax-lot relief projections are supplied, the tax export
-records sale date, account scope, relief method, relieved lots, proceeds, cost basis, and
-per-lot realized gain/loss; otherwise the artifact remains header-only for stable pack shape.
+artifacts. Every pack built from a `LedgerReportPackRequest` contains:
+
+| Artifact | Content |
+| --- | --- |
+| `trial-balance.csv`, `income-statement.csv`, `balance-sheet.csv` | Statement rows (the income statement uses period income when the request supplies one) |
+| `cash-flow-statement.csv` | Cash-flow lines by category; header only when no cash-flow statement was built |
+| `partners-capital-statement.csv` | Beginning capital, contributions, distributions, allocations and ending capital per partner account; header only when none was built |
+| `financial-statements.json` | The statements above as one JSON document, with preparer attestations when present |
+| `tax-lot-realized-gains.csv` | Per-lot sale date, account scope, relief method, proceeds, cost basis and realized gain or loss; header only when no relief projections were supplied |
+| `line-provenance.csv` | Which journal lines support each trial-balance, income-statement and balance-sheet row |
+| `gl-detail.csv` | General-ledger journal lines in the pack's scope |
+| `pnl-by-strategy-symbol.csv` | Profit and loss attributed by strategy and symbol, excluding closing transfers |
+| `manifest.csv` | `ledger-report-pack-manifest-v1`: report, fund and period identity; statement totals and accounting-equation variance; GL-detail line, entry and debit/credit control totals; period-lock evidence when supplied; and the artifact list. Built last |
+
+Four more artifacts are added only when their evidence exists: `statement-controls.json` (the
+request carries statement controls), `accounting-preparer-attestations.json` (journals in scope
+carry preparer attestations), `canonical-open-lot-evidence.json` (relief used canonical open lots)
+and `corporate-action-lot-evidence.json` (corporate-action lot reports were supplied). Header-only
+artifacts keep the pack shape stable; an empty file means "nothing supplied", not "zero".
+
+Each artifact carries a SHA-256 checksum. The pack signature is the SHA-256 of the sorted
+`name:checksum` lines, plus the generator identity and timestamp, so changing, adding or removing
+any artifact changes the signature. The request can carry a matching `LockedAccountingPeriod` so
+report manifests preserve period-lock evidence without making the ledger domain responsible for
+persistence, workflow approval, or endpoint routing.
 
 ### `LedgerReportSchedulePlanner`
 

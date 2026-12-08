@@ -236,6 +236,38 @@ Measures documentation coverage of public APIs, providers, and configuration.
 python3 build/scripts/docs/generate-coverage.py --output docs/status/coverage-report.md
 ```
 
+Its "API Endpoints" figure counts literal routes only. Routes mapped through `UiApiRoutes`
+constants are not in that denominator, so a 100% grade does not mean every route is documented;
+`check-api-reference-routes.py` below reports the wider count.
+
+#### `check-api-reference-routes.py`
+
+Ratchet for `docs/reference/api-reference.md`. It resolves routes mapped through `UiApiRoutes`
+constants and literal `/api/...` routes, and fails when a route recorded in
+`build/scripts/docs/api-reference-route-baseline.json` is still mapped in source but no longer
+named in the reference. That is how a merge that drops another change's hand-written section shows
+up. New undocumented routes are reported, not failed. After documenting routes, record them:
+
+```bash
+python3 build/scripts/docs/check-api-reference-routes.py
+python3 build/scripts/docs/check-api-reference-routes.py --update-baseline
+```
+
+#### `check-migration-doc-references.py`
+
+Fails when authored Markdown names a `V_<set>_NNN__slug.sql` migration that is neither on disk
+nor pending in `database/migration-reservations.json`, which catches blueprints whose planned
+ordinal has since shipped as a different script. Use a placeholder such as
+`V_ledger_<next>__slug.sql` in designs, or mark a deliberate historical mention with
+`<!-- migration-ref: historical -->` on the same line.
+
+```bash
+python3 build/scripts/docs/check-migration-doc-references.py
+```
+
+Both checks, and `check-cli-flag-docs.py`, run in the `quick`, `core` and `full` profiles of
+`run-docs-automation.py`.
+
 #### `generate-changelog.py`
 
 Generates a changelog from conventional commit messages.

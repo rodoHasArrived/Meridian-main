@@ -285,7 +285,11 @@ Two defaults matter before you trust what a local launch shows you:
   connections are missing. `MERIDIAN_DATABASE_URL` can supply PostgreSQL across store domains;
   per-domain connection variables take precedence. The explicitly non-production
   `MERIDIAN_USE_INMEMORY_GOVERNANCE=true` option selects **file-backed** governance stores,
-  despite its name. Other money-path stores still need PostgreSQL for durability. See the
+  despite its name: fund accounts and fund structure persist to `governance/fund-accounts.json`
+  and `governance/fund-structure.json` under the data root. The demo's startup banner still prints
+  `governance stores: in-memory`; read that line as "no database", not "nothing is saved". Its
+  warning that posted money-path records do not survive restart applies to the other stores, which
+  still need PostgreSQL for durability. See the
   [environment reference](../reference/environment-variables.md) for exact precedence, affected
   stores, and startup behavior. Confirm the persistence summary and `/readyz` before relying on
   a configured host.
