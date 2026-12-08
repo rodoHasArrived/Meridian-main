@@ -222,7 +222,35 @@ The same information is available over the read-only operator API (workstation t
 | `GET /api/providers/declarative-connectors/{instanceId}/revisions` | ViewConfig or ManageProviders | Retained configuration revisions, each with the definition in force |
 | `GET /api/providers/declarative-connectors/{instanceId}/receipts?symbol=&limit=` | ViewConfig or ManageProviders | The newest acquisition receipts (default 100, max 1000) and observation revisions between them |
 
+| `POST /api/providers/declarative-connectors/preview` | ManageProviders | Runs a definition against pasted sample responses (see §4b). Contacts no provider, reads no secret, registers and retains nothing |
+| `GET /api/providers/declarative-connectors/health` | ViewConfig or ManageProviders | Receipt-derived health and drift signals for every configured, disabled or removed-but-retained instance, failing first (see §5a) |
+| `GET /api/providers/declarative-connectors/{instanceId}/health` | ViewConfig or ManageProviders | The same assessment for one instance |
 | `GET /api/providers/declarative-connectors/resolve?symbol=&from=&to=&priceBasis=&currency=&use=&market=&pin=` | ViewConfig or ManageProviders | Which configured instances may serve a historical-bar requirement, in order, and why every other instance is excluded. Contacts no provider and never returns a secret value |
+
+## 4b. Preview a definition against sample responses
+
+Before registering an instance, run the definition against responses copied from the vendor's
+documentation or a sandbox account:
+
+```http
+POST /api/providers/declarative-connectors/preview
+{ "definition": "<definition JSON>", "symbol": "AAPL", "from": "2026-01-05", "to": "2026-01-09",
+  "samplePages": ["<page 1 body>", "<page 2 body>"] }
+```
+
+`DeclarativeConnectorPreview` serves the sample pages, in order, to the same
+`DeclarativeHistoricalDataProvider` that backfill uses, through an in-memory transport. The result
+lists the requests the connector would send (credentials replaced by `***`, with a flag showing that
+a credential is attached), the admitted bars (at most 500), the outcome a receipt would record,
+refusal counts per reason code with samples, and sample pages pagination never reached. If the
+connector asks for more pages than were supplied the outcome is `failed` with `transport-failed`,
+so a partially read paginated response is never shown as admitted.
+
+A preview contacts no network and reads no secret: a placeholder that never leaves the process
+stands in for the credential. It retains no evidence and registers nothing. The definition must pass
+the same validation as a registered one, including the public-HTTPS policy, so a preview cannot be
+used to approve a definition that registration would refuse. Up to 10 sample pages and 2 MiB per
+request; `ManageProviders` and the mutation rate limit apply.
 
 ## 4a. Source resolution
 
@@ -308,7 +336,7 @@ When the host registers an `IDeclarativeConnectorEvidenceStore` (the standard ho
   flushed before the request returns. A receipt names the instance, connector, both revisions,
   the requested and provider symbols and range (a request that spans an identifier change records
   every part as `SYMBOL@from..to` joined by `;`), the outcome (`complete`, `partial`, `empty`,
-  `rejected` or `unresolved`), row counts, rejection counts per reason code with up to 20 samples, the first and
+  `rejected`, `unresolved` or `failed`), row counts, rejection counts per reason code with up to 20 samples, the first and
   last admitted session, the declared basis and currency, a digest of the admitted bars and a digest
   of the raw response pages. Response bodies themselves are not retained (licensing). Refused
   responses are retained too, so an operator can see why a source supplied nothing.
@@ -333,6 +361,50 @@ Evidence writes use the instance identity and never a secret. A store failure is
 counted (`EvidenceRetentionFailures`) but does not fail the acquisition, because the bars still
 carry the instance as `Source`. Receipts describe acquisitions; they are not accounting records and
 do not change ledger or valuation authority.
+
+Requests that fail before a response can be admitted are retained too, with outcome `failed` and
+one stable code: `authentication-failed` (401/403), `throttled` (429), `timeout`, or
+`transport-failed` (any other HTTP status or network error). The detail is fixed text, never the
+exception message, which could echo a request URL. Cancellation by the caller is not a provider
+failure and leaves no receipt.
+
+## 5a. Instance health from receipts
+
+`DeclarativeInstanceHealth.Assess` (in `Meridian.ProviderSdk.Declarative`) derives an instance's
+health from its newest retained receipts (default 50). It never contacts the provider, so it
+spends no quota and cannot be satisfied by a provider that answers probes differently from real
+requests.
+
+| Status | Meaning |
+| --- | --- |
+| `no-evidence` | No retained receipt |
+| `healthy` | The latest acquisition admitted data and no signal is raised |
+| `degraded` | The latest acquisition admitted data but a signal needs attention, or it was refused after earlier successes |
+| `failing` | Three consecutive acquisitions admitted nothing, or the instance has never admitted anything and the latest attempt was refused or failed |
+
+| Signal | Raised when |
+| --- | --- |
+| `shape-drift` | Structural refusals (`malformed-response`, `missing-field`, `invalid-date`, `non-numeric`) follow a clean acquisition under the **same** instance revision: the provider changed its response |
+| `configuration-regression` | The same refusals follow a change of instance revision: compare the two retained revisions before blaming the provider |
+| `authentication-failing`, `throttled`, `transport-failing` | The latest receipt is `failed` with the corresponding code |
+| `high-refusal-rate` | Refused rows exceed 5% of received rows across the window |
+| `unresolved-instruments` | Acquisitions asked for sessions the instance has no provider identifier for |
+| `stale` | Optional (`StaleAfter`): no admitting acquisition within the given age |
+
+A clean acquisition after drift clears the drift signal. Health is advisory: it does not change
+routing priority, disable an instance, alter stored bars or touch accounting records.
+
+## Conformance kit for daily-bar providers
+
+`tests/Meridian.Tests/Infrastructure/Providers/Conformance/HistoricalDailyBarConformanceSuite.cs`
+states the guarantees every `IHistoricalDataProvider` must meet for daily bars, whatever builds it:
+bars for the requested instrument and sessions, ordered and unique; a declared basis honored on
+every bar; an absent price never admitted as a bar or a zero; 401, 403, 500 and 429 never reported
+as success with bars (429 must fail, so routing can wait or rotate); malformed payloads never
+yielding bars; caller cancellation propagating, including from a hung provider. A provider author
+subclasses it with a factory over `ScriptedProviderTransport` (in-memory, deterministic) and a
+renderer for the vendor's wire format. It runs today for a declarative instance (JSON) and for
+Stooq (CSV).
 
 ## Security boundaries
 
@@ -374,8 +446,9 @@ do not change ledger or valuation authority.
 - Receipts are retained beside the data root, not inside stored bar files; linking a stored bar back
   to its receipt is by instance (`Source`), symbol and session range. Receipt files are not rotated
   or compacted yet.
-- Instances are configured in `appsettings`, not through the provider-connection UI; the operator
-  API is read-only and there is no browser or WPF screen over it yet.
+- Instances are configured in `appsettings`, not through the provider-connection UI. The operator
+  API registers nothing (validate and preview included). The browser panel covers the catalog and
+  resolution; preview and health have no browser or WPF screen yet.
 - The resolve preview API covers configured declarative instances only; compiled providers are
   evaluated when a backfill runs under a policy.
 - Backfills without a source policy still use composite priority failover; there is no default

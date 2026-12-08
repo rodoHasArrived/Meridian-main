@@ -102,6 +102,13 @@ public sealed record DeclarativeConnectorReceiptsResponse(
     int UnverifiableEntries,
     IReadOnlyList<DeclarativeObservationRevision> ObservationRevisions);
 
+/// <summary>Receipt-derived health of declarative instances, configured or retained-only.</summary>
+/// <param name="EvidenceRetained">Whether the host retains receipts; without them every instance is <c>no-evidence</c>.</param>
+/// <param name="Instances">One assessment per instance, failing first.</param>
+public sealed record DeclarativeConnectorHealthResponse(
+    bool EvidenceRetained,
+    IReadOnlyList<DeclarativeInstanceHealthAssessment> Instances);
+
 /// <summary>
 /// Read-only operator view over declarative connectors: what is registered, what was rejected and
 /// why, which configuration revisions produced past acquisitions, and what each acquisition
@@ -278,6 +285,70 @@ public sealed class DeclarativeConnectorCatalogService
             return new(id, false, [], 0, []);
         var page = await _evidence.GetReceiptsAsync(id, string.IsNullOrWhiteSpace(symbol) ? null : symbol.Trim(), limit, ct).ConfigureAwait(false);
         return new(id, true, page.Receipts, page.UnverifiableEntries, DeclarativeConnectorEvidence.FindObservationRevisions(page.Receipts));
+    }
+
+    /// <summary>Largest preview request body (definition plus sample pages).</summary>
+    public const int MaxPreviewBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// Runs a definition against sample responses through the production admission pipeline.
+    /// Contacts no network, reads no secret, registers and retains nothing.
+    /// </summary>
+    public static Task<DeclarativeConnectorPreviewResult> PreviewAsync(
+        DeclarativeConnectorPreviewRequest request, CancellationToken ct = default)
+        => DeclarativeConnectorPreview.RunAsync(request, ct: ct);
+
+    /// <summary>
+    /// Health of every configured or retained-only instance, derived from retained receipts only.
+    /// Disabled and removed instances are still assessed so their last known state stays visible.
+    /// </summary>
+    public async Task<DeclarativeConnectorHealthResponse> GetHealthAsync(
+        IReadOnlyList<DeclarativeConnectorInstanceConfig>? configured,
+        DateTimeOffset now,
+        DeclarativeInstanceHealthOptions? options = null,
+        CancellationToken ct = default)
+    {
+        options ??= DeclarativeInstanceHealthOptions.Default;
+        var ids = (configured ?? [])
+            .Select(static c => (c.InstanceId ?? string.Empty).Trim())
+            .Where(static id => id.Length > 0)
+            .ToList();
+        if (_evidence is not null)
+            ids.AddRange(await _evidence.GetInstanceIdsAsync(ct).ConfigureAwait(false));
+
+        var assessments = new List<DeclarativeInstanceHealthAssessment>();
+        foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!IsValidInstanceId(id))
+                continue; // Rejected configuration is reported by the catalog, not assessed.
+            assessments.Add(await AssessAsync(id, now, options, ct).ConfigureAwait(false));
+        }
+
+        return new(_evidence is not null, assessments
+            .OrderBy(static a => a.Status switch { "failing" => 0, "degraded" => 1, "healthy" => 2, _ => 3 })
+            .ThenBy(static a => a.InstanceId, StringComparer.Ordinal)
+            .ToArray());
+    }
+
+    /// <summary>Health of one instance from its retained receipts.</summary>
+    public Task<DeclarativeInstanceHealthAssessment> GetInstanceHealthAsync(
+        string instanceId, DateTimeOffset now, DeclarativeInstanceHealthOptions? options = null, CancellationToken ct = default)
+        => AssessAsync(RequireInstanceId(instanceId), now, options ?? DeclarativeInstanceHealthOptions.Default, ct);
+
+    private async Task<DeclarativeInstanceHealthAssessment> AssessAsync(
+        string id, DateTimeOffset now, DeclarativeInstanceHealthOptions options, CancellationToken ct)
+    {
+        if (_evidence is null)
+            return DeclarativeInstanceHealth.Assess(id, [], now, options);
+        var page = await _evidence.GetReceiptsAsync(id, null, options.Window, ct).ConfigureAwait(false);
+        return DeclarativeInstanceHealth.Assess(id, page.Receipts, now, options, page.UnverifiableEntries);
+    }
+
+    private static bool IsValidInstanceId(string id)
+    {
+        var diagnostics = new List<DeclarativeConnectorDiagnostic>();
+        DeclarativeConnectorDocument.ValidateIdentifier(id, "instanceId", diagnostics);
+        return diagnostics.Count == 0;
     }
 
     private static string RequireInstanceId(string? instanceId)

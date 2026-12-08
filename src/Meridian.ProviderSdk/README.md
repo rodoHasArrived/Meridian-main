@@ -37,6 +37,10 @@ validates identity, network policy, templates, constrained JSON paths and requir
 semantics, and exports credential-free definitions with a `sha256:` revision.
 `DeclarativeConnectorEvidence` defines the durable evidence contract (revision records, sealed
 acquisition receipts, `IDeclarativeConnectorEvidenceStore`) and replay verification.
+`DeclarativeInstanceHealth` derives instance status and attributed drift signals (`shape-drift`
+versus `configuration-regression`) from retained receipts only, and
+`DeclarativeAcquisitionFailureCodes` names the stable codes of `failed` receipts (credential refused,
+throttled, timeout, transport failure).
 `DeclarativeInstrumentMap` holds an instance's effective-dated canonical-to-provider identifier
 windows. `HistoricalSourceResolution.cs` defines `HistoricalSourceRequirement` and
 `HistoricalSourceResolver`, which evaluates price basis, currency, entitlement by use, market,

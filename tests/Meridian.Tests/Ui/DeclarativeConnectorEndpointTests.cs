@@ -137,6 +137,70 @@ public sealed class DeclarativeConnectorEndpointTests : IDisposable
         missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData(UserPermission.ViewConfig, HttpStatusCode.Forbidden)]
+    [InlineData(UserPermission.ManageProviders, HttpStatusCode.OK)]
+    public async Task Preview_RequiresProviderManagement_AndRunsSamplesWithoutRegistering(UserPermission permissions, HttpStatusCode expected)
+    {
+        var store = new ConfigStore(Path.Combine(_directory, "appsettings.json"));
+        await File.WriteAllTextAsync(store.ConfigPath, "{}");
+        var evidence = new FileDeclarativeConnectorEvidenceStore(Path.Combine(_directory, "data"));
+        await using var app = await CreateAppAsync(store, evidence, permissions);
+        using var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync("/api/providers/declarative-connectors/preview", new
+        {
+            definition = DeclarativeConnectorFixtures.AcmeDefinition,
+            symbol = "AAPL",
+            from = "2026-01-05",
+            to = "2026-01-09",
+            samplePages = new[] { DeclarativeConnectorFixtures.GoodPage }
+        }, _json);
+
+        response.StatusCode.Should().Be(expected);
+        if (expected != HttpStatusCode.OK)
+            return;
+        var result = await response.Content.ReadFromJsonAsync<DeclarativeConnectorPreviewResult>(_json);
+        result!.Valid.Should().BeTrue();
+        result.Outcome.Should().Be("complete");
+        result.Bars.Should().HaveCount(2);
+        (await evidence.GetInstanceIdsAsync()).Should().BeEmpty("a preview retains no evidence");
+        var catalog = await client.GetFromJsonAsync<DeclarativeConnectorCatalogResponse>("/api/providers/declarative-connectors", _json);
+        catalog!.Instances.Should().BeEmpty("a preview registers nothing");
+
+        using var malformed = await client.PostAsync("/api/providers/declarative-connectors/preview",
+            new StringContent("not json", Encoding.UTF8, "application/json"));
+        (await malformed.Content.ReadFromJsonAsync<DeclarativeConnectorPreviewResult>(_json))!.Diagnostics
+            .Should().ContainSingle(d => d.Code == "invalid-request");
+    }
+
+    [Fact]
+    public async Task Health_IsReadableByViewers_ForConfiguredAndRemovedInstances()
+    {
+        var definitionPath = Path.Combine(_directory, "acme.json");
+        await File.WriteAllTextAsync(definitionPath, DeclarativeConnectorFixtures.AcmeDefinition);
+        var store = new ConfigStore(Path.Combine(_directory, "appsettings.json"));
+        await File.WriteAllTextAsync(store.ConfigPath, JsonSerializer.Serialize(new AppConfig
+        {
+            Backfill = new BackfillConfig(DeclarativeConnectors: [new DeclarativeConnectorInstanceConfig("acme-us", definitionPath)])
+        }, AppConfigJsonOptions.Write));
+        var evidence = new FileDeclarativeConnectorEvidenceStore(Path.Combine(_directory, "data"));
+        await RetainRemovedInstanceEvidenceAsync(evidence, definitionPath);
+        await using var app = await CreateAppAsync(store, evidence, UserPermission.ViewConfig);
+        using var client = app.GetTestClient();
+
+        using var all = JsonDocument.Parse(await client.GetStringAsync("/api/providers/declarative-connectors/health"));
+        all.RootElement.GetProperty("evidenceRetained").GetBoolean().Should().BeTrue();
+        all.RootElement.GetProperty("instances").EnumerateArray()
+            .Select(static i => (i.GetProperty("instanceId").GetString(), i.GetProperty("status").GetString()))
+            .Should().Equal(("acme-retired", "healthy"), ("acme-us", "no-evidence"));
+
+        using var one = JsonDocument.Parse(await client.GetStringAsync("/api/providers/declarative-connectors/acme-retired/health"));
+        one.RootElement.GetProperty("rowsAdmitted").GetInt64().Should().Be(2);
+        using var invalid = await client.GetAsync("/api/providers/declarative-connectors/Not_An_Id/health");
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private async Task RetainRemovedInstanceEvidenceAsync(FileDeclarativeConnectorEvidenceStore evidence, string definitionPath)
     {
         using var handler = StubHandler.Json(DeclarativeConnectorFixtures.GoodPage);
