@@ -285,6 +285,23 @@ python3 build/scripts/docs/check-doc-path-references.py
 python3 build/scripts/docs/check-doc-path-references.py --update-baseline
 ```
 
+#### `check-doc-route-citations.py`
+
+Ratchet for HTTP routes (`/api/...`) cited in the same canonical lanes plus `docs/ai/claude`. A
+citation passes when it matches a route mapped in `src/`, resolved from literal `Map*` calls,
+`MapGroup` prefixes (through `render-endpoint-reference.py`), `UiApiRoutes` constants and local
+route constants, including `+ "/suffix"` concatenations. A `{name}` segment on either side matches
+any segment, so a concrete example such as `/api/providers/alpaca/verify` resolves. A literal
+leading run of a mapped route, such as the `/api/workstation/reporting` family, also passes.
+Tokens with `*`, `<`, `...` or `…` are skipped. Intentional misses, such as a dated changelog entry
+naming a renamed route, are recorded in `build/scripts/docs/doc-route-citation-baseline.json`. It
+proves a mapping matches the path, not that the method, permission or described behavior is right.
+
+```bash
+python3 build/scripts/docs/check-doc-route-citations.py
+python3 build/scripts/docs/check-doc-route-citations.py --update-baseline
+```
+
 These checks, and `check-cli-flag-docs.py`, run in the `quick`, `core` and `full` profiles of
 `run-docs-automation.py`.
 

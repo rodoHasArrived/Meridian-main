@@ -57,7 +57,10 @@ Snapshot date: 2026-11-25
 | W9-ASSET-010 | Asset Accounting Event Spine and atomic lot posting | done | green | critical | Accounting and Ledger |
 | W9-CORPACT-011 | Durable corporate action case processing and accounting projection | accepted | green | high | Accounting and Ledger |
 | W9-REHEARSAL-012 | Declarative acceptance rehearsal runner with retained evidence bundles | in_progress | green | high | Platform Security and Governance |
+| W10-ALM-001 | Bounded asset-liability analysis over posted positions and declared terms | in_progress | yellow | medium | Accounting and Ledger |
+| W10-ARRANGE-001 | Template-bounded financial arrangement builder with capability assessment and amendment preview | in_progress | yellow | medium | Accounting and Ledger |
 | W10-BOND-001 | Bond analytics, declared-schedule migration and contractual cash-flow projection | in_progress | green | medium | Accounting and Ledger |
+| W10-CFSCEN-001 | Bounded contractual cash-flow scenarios with retained, comparable runs | in_progress | yellow | medium | Accounting and Ledger |
 | W10-DEBT-001 | God-file burn-down against the file-size ratchet | planned | green | medium | Workstation Shell and UX |
 | W10-MARK-001 | Fail-closed stale-mark policy and mark-age surfacing | in_progress | green | high | Accounting and Ledger |
 | W10-RECON-001 | Durable break lineage identity and run-over-run break diff | in_progress | yellow | high | Accounting and Ledger |

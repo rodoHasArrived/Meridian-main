@@ -1,11 +1,11 @@
 {
-  "total_files": 1095,
-  "orphaned_count": 384,
+  "total_files": 1096,
+  "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 82,
-  "signal_digest": "sha256:176e987181bf89bffb9e21ed32826c5ee8c0e4e428cbff13804d0c40d76f27d9",
+  "signal_digest": "sha256:15d56a1f956b48afbdbdd32843dc9a301f70da5dc07aaca03b68511b11b54982",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -347,7 +347,6 @@
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
     "docs/docfx/api/index.md",
-    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -3008,13 +3007,6 @@
       "stale": false
     },
     {
-      "path": "docs/engineering/security-master-review-2026-12-08.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/engineering/solo-developer-ci-consolidation.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3233,6 +3225,13 @@
     },
     {
       "path": "docs/generated/database/contracts/ledger-contracts-page-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/generated/database/contracts/ledger-contracts-page-09.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3897,6 +3896,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/history/design-charter-version-history.md",
+      "has_heading": true,
+      "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/history/production-readiness-2026-11-14.md",
       "has_heading": true,
       "todo_count": 6,
@@ -3955,7 +3961,7 @@
     {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
-      "todo_count": 8,
+      "todo_count": 6,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

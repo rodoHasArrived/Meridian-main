@@ -111,3 +111,9 @@ canonical documentation lane (reference, operators, architecture, start, develop
 security and domain), with a baseline for intentional legacy paths. Its suite,
 `tests/scripts/test_check_doc_path_references.py`, also asserts that the current tree has no new
 missing paths. It establishes that named paths exist, not that the surrounding text is accurate.
+
+`build/scripts/docs/check-doc-route-citations.py` does the same for `/api/...` routes cited in
+those lanes and in `docs/ai/claude`, with a baseline for intentional historical citations. Its
+suite, `tests/scripts/test_check_doc_route_citations.py`, asserts that the current tree has no new
+unresolved citations. A pass means some mapping matches the path; it does not establish the HTTP
+method, permission or behavior the document describes.

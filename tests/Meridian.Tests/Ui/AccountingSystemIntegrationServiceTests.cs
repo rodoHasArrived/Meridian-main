@@ -6748,6 +6748,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         builder.Services.AddSingleton<IAccountingSystemProvider, QuickBooksFixtureAccountingProvider>();
         builder.Services.AddSingleton<IAccountingSystemProvider, XeroFixtureAccountingProvider>();
         builder.Services.AddSingleton<IAccountingSystemProvider, NetSuiteFixtureAccountingProvider>();
+        builder.Services.AddSingleton<IAccountingSystemProvider, Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange.TrialBalanceFileAccountingProvider>();
         builder.Services.AddSingleton<ILedgerJournalStore>(_ => CreateMatchedQuickBooksFixtureLedgerStore(ExternalGlLedgerBookId));
         builder.Services.AddSingleton<ILedgerBookService>(sp => new PostgresLedgerBookService(sp.GetRequiredService<ILedgerJournalStore>()));
         builder.Services.AddSingleton<AccountingSystemIntegrationService>();

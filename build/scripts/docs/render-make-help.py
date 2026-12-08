@@ -20,7 +20,7 @@ CATEGORIES: list[tuple[str, str]] = [
         r"build-web-workstation|run|run-backfill|run-selftest|lint|format|"
         r"format-check|watch|watch-build|clean|benchmark|bench-quick|"
         r"bench-filter|bench-velocity|test|test-unit|test-fsharp|"
-        r"test-integration|test-scenario|test-all|test-coverage|push-readiness|"
+        r"test-integration|test-scenario|test-all|test-coverage|push-readiness|pr-overlap|"
         r"integration-env-plan|integration-env-up|integration-env-run|integration-env-down)$",
     ),
     (

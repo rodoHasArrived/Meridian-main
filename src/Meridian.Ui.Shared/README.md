@@ -1830,6 +1830,16 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
   provider adapters that expose configurable workflow registrations through
   `Meridian.Contracts.Extensibility`.
 - Shared read models - DTOs and compatibility shims consumed by browser and desktop clients.
+- `Streaming/` - `QuoteStreamBroadcaster`, `ReportRunStreamBroadcaster` and
+  `StreamConnectionRegistry`, the server side of the workstation quote stream
+  (`Endpoints/WorkstationEndpoints.Stream.cs`) and the reporting-run stream
+  (`Endpoints/FundStructureEndpoints.ReportingRunStream.cs`).
+- `Workflows/` - `WorkflowRegistry`, `WorkflowLibraryService`, workflow presets and the file-backed
+  operator preference, scope, surface-visit and personal-workspace stores.
+- `Evidence/` - besides the statement-reconciliation files below, the evidence graph and packet
+  validation services and `FileEvidenceArtifactStore` (the evidence vault).
+- `LeanAutoExportService.cs`, `LeanSymbolMapper.cs` and `Endpoints/LeanEndpoints.cs` - the LEAN
+  engine integration and data auto-export.
 - `Evidence/StatementReconciliationReportWorkflowService.cs` - tenant/company-scoped persisted coordinator for
   statement retention, import, Evidence Vault linkage, reconciliation gating, restart recovery, and
   hash-verified JSON/CSV reconciliation support artifacts.
