@@ -1,11 +1,11 @@
 {
-  "total_files": 1094,
+  "total_files": 1093,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 297,
+  "todo_count": 296,
   "health_score": 82,
-  "signal_digest": "sha256:25b02b4f7d9bdd24561cad1c2a54d24c49418b1557b68a4c7fd987c7c89c7445",
+  "signal_digest": "sha256:00433fc076f4f7a3cca01e84e8a92d3568d0d969a407e34265dc7ee22c487dc4",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3969,13 +3969,6 @@
       "path": "docs/product/plans/next-work-determination-2026-09-27.md",
       "has_heading": true,
       "todo_count": 2,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/next-work-determination-2026-10-25.md",
-      "has_heading": true,
-      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
