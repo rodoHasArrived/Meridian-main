@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-12-08
 
 Start here for Meridian's product direction, delivery evidence, and release-readiness questions.
 This page routes stakeholders to the owning document; it does not maintain a second status tracker.

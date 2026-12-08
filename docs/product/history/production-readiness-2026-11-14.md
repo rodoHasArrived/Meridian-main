@@ -19,6 +19,44 @@ This is Meridian's single active implementation list for evolving the product an
 
 The original implementation audit covered the modular-monolith host, contracts and shared services, accounting and financial operations, portfolio and reference data, execution and strategy, providers and ingestion, storage and audit, browser and WPF workstations, tests, release workflows, deployment manifests, security material, operator guidance, generated status output, and tracked duplicate/deprecation candidates. The current refresh reconciles bounded source progress and remaining work; the historical certification baseline and acceptance decisions retain their recorded scope.
 
+### Merged-source follow-up (2026-12-08)
+
+Added after the migration snapshot. Reviewed against `4edbdc86`, covering pull requests merged
+from 2026-11-01 through 2026-12-08. This records merged source progress only: no row changes its
+implementation grade or release status, no tag or certification run happened, and the open P0
+count stays at 21. `v0.1.0-rc.2` remains the next candidate and its signing-secret and
+same-commit evidence gates are unchanged.
+
+- **PRD-002 (credentials):** #4043 makes adapter `[RequiresCredential]` declarations the single
+  source for the provider-capability CLI report, `/api/diagnostics/validate-credentials` and the
+  setup wizard, fixing drifted Nasdaq and Alpaca variable checks. Credential presence is still not
+  reported as authentication. Browser, WPF, setup and default-runtime credential ownership and the
+  migration/rollback proof remain open.
+- **PRD-006 (order truth and pre-trade risk):** #4032 refuses orders outside the broker gateway's
+  declared terms (order type, time in force, session, fractional quantity) at admission, before
+  risk capacity is reserved, instead of retaining them as uncertain submissions. This strengthens
+  the implementation-complete row; release-host evidence remains required.
+- **PRD-101 / reconciliation (bounded):** #4001 adds governed, versioned statement tolerance
+  profiles; #4004 adds statement transaction lineage across overlapping deliveries; #4071 holds
+  sign-off and bulk resolve on unposted adjusting journals. Deterministic replay and seeded
+  projection drift detection are still unproven, so the row stays open.
+- **PRD-105 adjacent:** #4049 makes `POST /api/admin/retention/apply` run the guarded retention
+  task instead of answering `applied: true` without acting, and adds host-registered preservation
+  holds for browser and WPF. This is market-data retention, not Evidence Vault document retention;
+  the parent row is unchanged.
+- **PRD-106 adjacent:** #4039 bounds backtest replay spooling to the request window. It is a
+  performance change, not orchestration unification.
+- **PRD-203 / P2 cleanup adjacent:** #4074 removes verified dead code (unreferenced WPF workstation
+  stubs, `CashSyncOrchestrationService`, `ContractVerificationService`, `CompositeMarketDataStore`
+  and others; see `docs/engineering/dead-code-inventory.md`). The inline dashboard and maintenance
+  surfaces named by PRD-203 are not in that set.
+- **AI tooling:** #4076 registers the repo-navigation MCP tools the guidance already advertised and
+  adds a drift test. This is unrelated to PRD-205's retired-MCP invocations.
+
+Other merged Level 2 product slices (multi-book accounting, ALM, contract economics, reference
+rates, Security Master exchange packages, sealed research working sets, setup assistant, report
+provenance) extend product depth and do not touch a P0 release gate.
+
 ### Latest merged-source follow-up (2026-10-28)
 
 Reviewed against `62215f9194`, including merged PR #3284: quoted percent-of-par
