@@ -65,7 +65,7 @@ public sealed class MarginControlCenterReadService(
                     CriticalAccountCount: group.Count(static account => account.RiskLevel == "Critical"),
                     Currency: group.Key)))
             .ToArray();
-        var alerts = accounts.SelectMany(BuildAlerts)
+        var alerts = accounts.SelectMany(account => BuildAlerts(account).Concat(MarginBorrowFinancing.BuildAlerts(account)))
             .OrderBy(static alert => AlertRank(alert.Severity))
             .ThenBy(static alert => alert.ProviderId, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static alert => alert.AccountId, StringComparer.OrdinalIgnoreCase)
@@ -177,7 +177,12 @@ public sealed class MarginControlCenterReadService(
             : endOfDay
                 ? "AwaitingOperatorCertification"
                 : "ProvisionalIntraday";
+        var borrowFinancing = MarginBorrowFinancing.Build(snapshot, records, borrowPositions);
         var riskLevel = ResolveRiskLevel(snapshot, activityComplete, evidenceStale);
+        // A due recall needs attention but is not a provider margin deficit, so it raises a Normal
+        // account to Warning and leaves Critical (which blocks certification) to the provider's own figures.
+        if (riskLevel == "Normal" && borrowFinancing?.RecallsAndUnavailable.Any(static recall => recall.Urgency == "Due") == true)
+            riskLevel = "Warning";
 
         var positionContributions = records
             .GroupBy(static record => record.Symbol, StringComparer.OrdinalIgnoreCase)
@@ -229,7 +234,8 @@ public sealed class MarginControlCenterReadService(
             EvidencePath: item.Envelope.RelativePath,
             CertifiedBy: certification?.CertifiedBy,
             CertifiedAtUtc: certification?.CertifiedAtUtc,
-            CertificationNote: certification?.Note);
+            CertificationNote: certification?.Note,
+            BorrowFinancing: borrowFinancing);
     }
 
     private static ShadowRequirement BuildShadow(
