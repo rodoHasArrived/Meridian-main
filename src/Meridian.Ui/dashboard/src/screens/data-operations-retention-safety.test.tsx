@@ -130,7 +130,9 @@ describe("MarketDataRetentionSafety", () => {
     expect(within(table).getByText("Eligible for disposal")).toBeInTheDocument();
     expect(within(table).getByText("Preserved by hold")).toBeInTheDocument();
     expect(within(table).getByText("Hold: Vendor price challenge")).toBeInTheDocument();
-    expect(within(table).getByRole("link", { name: "Backtest run run-7" })).toHaveAttribute("href", "/strategy/runs?runId=run-7");
+    const runLink = within(table).getByRole("link", { name: "Retained backtest run" });
+    expect(runLink).toHaveAttribute("href", "/strategy/runs?runId=run-7");
+    expect(runLink.closest("li")).toHaveAttribute("title", "strategy-run:run-7");
     expect(screen.getByText("Receipts do not make deleted files recoverable.")).toBeInTheDocument();
     expect(api.getMarketDataDispositionPreview).toHaveBeenCalledWith(undefined);
   });
@@ -176,7 +178,7 @@ describe("MarketDataRetentionSafety", () => {
     await waitFor(() => expect(api.placeMarketDataPreservationHold).toHaveBeenCalledWith({
       reason: "Audit request", symbols: ["IWM"], from: null, to: null, eventTypes: []
     }));
-    expect(await screen.findByText(/Hold hold-new placed by ops-lead on IWM/)).toBeInTheDocument();
+    expect(await screen.findByText(/Hold placed by ops-lead on IWM/)).toBeInTheDocument();
     expect(api.getMarketDataDispositionPreview).toHaveBeenCalledTimes(2);
   });
 

@@ -156,6 +156,7 @@ export function describePartitionScope(item: MarketDataDispositionItem): string 
 
 export interface BlockingReferenceView {
   id: string;
+  /** Display copy; the identifier itself stays in {@link id} (shown as a tooltip). */
   label: string;
   /** Workstation route that opens the referenced record, when Meridian has one. */
   href: string | null;
@@ -171,7 +172,7 @@ const STRATEGY_RUN_PREFIX = "strategy-run:";
 export function describeBlockingReference(reference: string, holds: readonly MarketDataPreservationHold[]): BlockingReferenceView {
   if (reference.startsWith(STRATEGY_RUN_PREFIX)) {
     const runId = reference.slice(STRATEGY_RUN_PREFIX.length);
-    return { id: reference, label: `Backtest run ${runId}`, href: `/strategy/runs?runId=${encodeURIComponent(runId)}` };
+    return { id: reference, label: "Retained backtest run", href: `/strategy/runs?runId=${encodeURIComponent(runId)}` };
   }
 
   const hold = holds.find((candidate) => candidate.holdId === reference);
@@ -179,7 +180,7 @@ export function describeBlockingReference(reference: string, holds: readonly Mar
     return { id: reference, label: `Hold: ${hold.reason}`, href: null };
   }
 
-  return { id: reference, label: reference, href: null };
+  return { id: reference, label: "Other retained record", href: null };
 }
 
 export interface HoldFormInput {

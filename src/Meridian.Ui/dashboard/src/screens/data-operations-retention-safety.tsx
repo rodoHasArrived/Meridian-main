@@ -125,7 +125,7 @@ export function MarketDataRetentionSafety() {
     try {
       const hold = await placeMarketDataPreservationHold(built.request);
       setForm(EMPTY_HOLD_FORM);
-      setNotice(`Hold ${hold.holdId} placed by ${hold.placedBy} on ${describeHoldScope(hold)}. Retention will keep the data it covers until it is released.`);
+      setNotice(`Hold placed by ${hold.placedBy} on ${describeHoldScope(hold)}. Retention will keep the data it covers until it is released.`);
       await refresh();
     } catch (reason) {
       setActionError(actionMessage(reason, "place"));
@@ -150,7 +150,7 @@ export function MarketDataRetentionSafety() {
     try {
       const released = await releaseMarketDataPreservationHold(releasing.holdId, reason);
       setReleasing(null);
-      setNotice(`Hold ${released.holdId} released by ${released.releasedBy ?? "the host"}. Its record is kept; data it covered becomes subject to the other checks again.`);
+      setNotice(`Hold "${released.reason}" released by ${released.releasedBy ?? "the host"}. Its record is kept; data it covered becomes subject to the other checks again.`);
       await refresh();
     } catch (reason) {
       setActionError(actionMessage(reason, "release"));
@@ -253,9 +253,9 @@ export function MarketDataRetentionSafety() {
               <li key={hold.holdId} className="rounded-[2px] border border-border p-3 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <div className="font-medium">{hold.reason}</div>
+                    <div className="font-medium" title={`Hold id ${hold.holdId}`}>{hold.reason}</div>
                     <div className="text-xs text-muted-foreground">{describeHoldScope(hold)}</div>
-                    <div className="text-xs text-muted-foreground">Placed by {hold.placedBy} · {formatTimestamp(hold.placedAtUtc)} · <span className="font-mono">{hold.holdId}</span></div>
+                    <div className="text-xs text-muted-foreground">Placed by {hold.placedBy} · {formatTimestamp(hold.placedAtUtc)}</div>
                   </div>
                   {releasing?.holdId === hold.holdId ? null : (
                     <Button type="button" size="sm" variant="outline" onClick={() => { setActionError(null); setReleasing({ holdId: hold.holdId, reason: "" }); }}>
@@ -356,7 +356,7 @@ function DispositionPreviewSection({
       id: "references", label: "Kept for", exportValue: (row) => row.blockingReferences.join(" "), render: (row) => row.references.length === 0 ? null : (
         <ul className="space-y-1 text-xs">
           {row.references.map((reference) => (
-            <li key={reference.id}>
+            <li key={reference.id} title={reference.id}>
               {reference.href ? <Link className="underline" to={reference.href}>{reference.label}</Link> : reference.label}
             </li>
           ))}
@@ -484,7 +484,7 @@ function DispositionReceiptsSection({ state }: { state: Loadable<MarketDataDispo
                       <span>{formatTimestamp(row.recordedAtUtc)}</span>
                     </div>
                     <div className="text-muted-foreground">
-                      Execution <span className="font-mono">{row.executionId}</span> · {row.policyLabel}
+                      <span title={`Maintenance execution ${row.executionId} · receipt ${row.receiptId}`}>Retention run</span> · {row.policyLabel}
                     </div>
                     <div className="text-muted-foreground">
                       {row.phase === "Outcome"
