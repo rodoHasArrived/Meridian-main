@@ -56,11 +56,47 @@ not active), and `pr-size` (more than 80 hand-authored files; outputs declared i
 pushed range follows the hook: commits after the upstream when one is set, otherwise commits not on
 any remote-tracking ref.
 
+With `--open-prs` (fetches from GitHub, read-only) or `--pulls-json <file>` it adds a `pr-overlap`
+check from the command below; without either flag it makes no network calls.
+
 It also lists `recommend-validation` checks for the branch. These are focused recommendations, not
 complete validation; `Meridian CI / quality-gate` remains authoritative. Exit codes: 0 ready or
 attention, 1 blocked, 2 invalid base or output path. Comparing the working tree with the stamp can
 write unreferenced Git objects, as `regen` does; nothing else is written except an explicit
 `--output` file, which may not be a tracked file.
+
+## Check overlap with other open pull requests
+
+```bash
+python build/python/cli/buildctl.py pr-overlap                 # or: make pr-overlap
+python build/python/cli/buildctl.py pr-overlap --save-pulls artifacts/open-pulls.json
+python build/python/cli/buildctl.py pr-overlap --pulls-json artifacts/open-pulls.json --json
+```
+
+`pr-overlap` answers the two publication rules that otherwise take one GitHub lookup per open pull
+request (AGENTS.md rules 10 and 13; CLAUDE.md rules 11 and 13):
+
+- **Overlap.** Open pull requests that change the same `src/<Project>/` directory as this branch, or
+  the same file elsewhere. Outputs declared in `build/scripts/maintained-generation-outputs.json`
+  are ignored because nearly every pull request rewrites them. Your own pull request (same head
+  branch) is skipped. It prints a ready-to-paste `- Overlaps:` line for the PR body.
+- **Removals.** Types (C# `class`/`record`/`interface`/`enum`/`struct`, F# `type`) whose declaration
+  the branch deletes and does not declare anywhere else, and `PackageVersion` entries it removes
+  from `Directory.Packages.props`. It then lists open pull requests whose *added* lines name a
+  removed type, or reference a removed package from a project or props file. When GitHub omits a
+  file's diff (very large or binary), the file is listed so you can inspect that branch yourself.
+
+The branch's changes are the commits since the merge base with `--base` plus uncommitted and
+untracked working-tree files (`--committed-only` ignores the working tree). Pull-request data comes
+from `gh api` when the GitHub CLI is installed, otherwise from the REST API with `GH_TOKEN` or
+`GITHUB_TOKEN`; only `GET` requests are made and token values are redacted from errors.
+`--pulls-json` reads a file saved by `--save-pulls`, which also works offline or in tests.
+
+It is advisory: matching is textual, so a type reached through reflection or a renamed alias is not
+found, and a clean result does not replace rule 13's requirement to merge current `main` and get a
+green run immediately before merging. Exit codes: 0 report produced, 1 with `--fail-on-overlap`
+when anything overlaps, 2 invalid arguments, unreadable input, or a failed GitHub request. Nothing
+is written except explicit `--save-pulls`/`--output` files, which may not be tracked files.
 
 ## Current pre-commit checks
 
