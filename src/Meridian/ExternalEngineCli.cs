@@ -1,0 +1,189 @@
+using System.Globalization;
+using Meridian.Application.Commands;
+using Meridian.Backtesting.Interop;
+using Meridian.Backtesting.Portfolio.BrokerFees;
+
+namespace Meridian;
+
+/// <summary>
+/// Host-level commands for external financial-engine interoperability. They never touch the data
+/// root, ledger, Security Master or any brokerage: every run uses synthetic scenarios and writes
+/// evidence only where <c>--output</c> points.
+/// <list type="bullet">
+///   <item><c>--external-engines</c>: component provenance, NautilusTrader readiness, broker fee schedules.</item>
+///   <item><c>--fee-quote --schedule &lt;id&gt; --instrument &lt;class&gt; --quantity &lt;n&gt; --price &lt;p&gt;</c>: price one order with a ported schedule.</item>
+///   <item><c>--cross-engine-check [--output &lt;dir&gt;]</c>: run the synthetic round trip on the native engine and NautilusTrader and reconcile.</item>
+/// </list>
+/// NautilusTrader is located through <c>--nautilus-python</c> or <c>MERIDIAN_NAUTILUS_PYTHON</c>.
+/// </summary>
+internal static class ExternalEngineCli
+{
+    private static readonly string[] Verbs = ["--external-engines", "--fee-quote", "--cross-engine-check"];
+
+    public static bool Handles(string[] args) => Verbs.Any(verb => CliArguments.HasFlag(args, verb));
+
+    public static async Task<int> RunAsync(string[] args, CancellationToken ct = default)
+    {
+        try
+        {
+            if (CliArguments.HasFlag(args, "--fee-quote"))
+                return FeeQuote(args);
+            if (CliArguments.HasFlag(args, "--cross-engine-check"))
+                return await CrossEngineCheckAsync(args, ct).ConfigureAwait(false);
+            return await ListAsync(args, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("Cancelled.");
+            return 1;
+        }
+    }
+
+    private static NautilusWorkerClient NautilusClient(string[] args)
+        => new(new NautilusWorkerOptions
+        {
+            PythonExecutable = CliArguments.GetValue(args, "--nautilus-python")
+                ?? Environment.GetEnvironmentVariable(NautilusWorkerOptions.PythonEnvironmentVariable)
+                ?? "python3",
+            WorkerScriptPath = CliArguments.GetValue(args, "--nautilus-worker") ?? LocateWorkerScript(),
+            AllowUntestedEngineVersion = CliArguments.HasFlag(args, "--allow-untested-engine-version")
+        });
+
+    private static string LocateWorkerScript()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+        {
+            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
+            {
+                var candidate = Path.Combine(directory.FullName, "tools", "interop", "nautilus_worker.py");
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+
+        return Path.Combine(AppContext.BaseDirectory, "tools", "interop", "nautilus_worker.py");
+    }
+
+    private static async Task<int> ListAsync(string[] args, CancellationToken ct)
+    {
+        Console.WriteLine("External financial components");
+        foreach (var component in ExternalComponentCatalog.All)
+        {
+            Console.WriteLine($"  {component.Id}  [{component.License}, {component.Mechanism}{(component.ModifiedByMeridian ? ", modified" : string.Empty)}]");
+            Console.WriteLine($"    {component.UpstreamRepository}{(component.UpstreamPath is null ? string.Empty : "/" + component.UpstreamPath)}"
+                + (component.UpstreamCommit is null ? string.Empty : $" @ {component.UpstreamCommit[..12]}")
+                + (component.PinnedVersion is null ? string.Empty : $" (pinned {component.PinnedVersion})"));
+        }
+
+        var availability = await NautilusClient(args).ProbeAsync(ct).ConfigureAwait(false);
+        Console.WriteLine();
+        Console.WriteLine($"NautilusTrader: {(availability.IsAvailable ? "available" : "not available")} — {availability.Detail}");
+        Console.WriteLine();
+        Console.WriteLine("Broker fee schedules (use with --fee-quote --schedule <id>)");
+        foreach (var schedule in BrokerFeeScheduleCatalog.All)
+            Console.WriteLine($"  {schedule.Id,-36} {schedule.DisplayName} [{schedule.Version}]");
+        return 0;
+    }
+
+    private static int FeeQuote(string[] args)
+    {
+        var scheduleId = CliArguments.GetValue(args, "--schedule");
+        var schedule = scheduleId is null ? null : BrokerFeeScheduleCatalog.Find(scheduleId);
+        if (schedule is null)
+        {
+            Console.Error.WriteLine($"Unknown or missing --schedule. Known: {string.Join(", ", BrokerFeeScheduleCatalog.All.Select(s => s.Id))}");
+            return 2;
+        }
+
+        if (!Enum.TryParse<FeeInstrumentClass>(CliArguments.GetValue(args, "--instrument") ?? "Equity", ignoreCase: true, out var instrument)
+            || !decimal.TryParse(CliArguments.GetValue(args, "--quantity"), NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity)
+            || !decimal.TryParse(CliArguments.GetValue(args, "--price"), NumberStyles.Number, CultureInfo.InvariantCulture, out var price))
+        {
+            Console.Error.WriteLine($"Usage: --fee-quote --schedule <id> --instrument <{string.Join('|', Enum.GetNames<FeeInstrumentClass>())}> --quantity <n> --price <p> [--market usa] [--currency USD] [--side buy|sell] [--multiplier 1] [--maker] [--opening true|false] [--underlying SPX] [--base-currency BTC]");
+            return 2;
+        }
+
+        bool? opening = CliArguments.GetValue(args, "--opening") is { } openingText && bool.TryParse(openingText, out var parsed) ? parsed : null;
+        var request = new BrokerFeeRequest(
+            instrument,
+            CliArguments.GetValue(args, "--market") ?? "usa",
+            string.Equals(CliArguments.GetValue(args, "--side"), "sell", StringComparison.OrdinalIgnoreCase) ? FeeOrderSide.Sell : FeeOrderSide.Buy,
+            quantity,
+            price,
+            (CliArguments.GetValue(args, "--currency") ?? "USD").ToUpperInvariant(),
+            decimal.TryParse(CliArguments.GetValue(args, "--multiplier"), NumberStyles.Number, CultureInfo.InvariantCulture, out var multiplier) ? multiplier : 1m,
+            CliArguments.HasFlag(args, "--maker"),
+            opening,
+            CliArguments.GetValue(args, "--underlying"),
+            BaseCurrency: CliArguments.GetValue(args, "--base-currency"));
+
+        var outcome = schedule.Quote(request);
+        if (!outcome.IsSupported)
+        {
+            Console.WriteLine($"{schedule.Id}: not priced — {outcome.UnsupportedReason}");
+            return 2;
+        }
+
+        Console.WriteLine($"{schedule.Id} [{outcome.ScheduleVersion}]: {CanonicalDecimal.Format(outcome.Amount!.Value)} {outcome.Currency}");
+        Console.WriteLine($"  Source: {schedule.Provenance.UpstreamRepository}/{schedule.Provenance.UpstreamPath} ({schedule.Provenance.License}, modified by Meridian)");
+        return 0;
+    }
+
+    private static async Task<int> CrossEngineCheckAsync(string[] args, CancellationToken ct)
+    {
+        var scenario = SyntheticEngineScenarios.RoundTrip(
+            decimal.TryParse(CliArguments.GetValue(args, "--fee-per-share"), NumberStyles.Number, CultureInfo.InvariantCulture, out var fee) ? fee : 0.005m);
+        Console.WriteLine($"Scenario {scenario.ScenarioId} v{scenario.Version} (synthetic, hash {scenario.ContentHash()[..16]})");
+
+        var report = await CrossEngineCheck.RunAsync(scenario, NautilusClient(args), TimeProvider.System, ct).ConfigureAwait(false);
+        foreach (var entry in report.Entries)
+        {
+            var result = entry.Result;
+            Console.WriteLine();
+            Console.WriteLine($"{result.Engine}: {result.Status}");
+            foreach (var message in result.Errors.Concat(result.Unsupported))
+                Console.WriteLine($"  ! {message}");
+            foreach (var warning in result.Warnings)
+                Console.WriteLine($"  warning: {warning}");
+            if (result.Status != EngineRunStatus.Completed)
+                continue;
+            Console.WriteLine($"  fill convention {result.EffectiveAssumptions[EngineAssumptionKeys.FillConvention]}, fee/share {result.EffectiveAssumptions[EngineAssumptionKeys.FeePerUnit]}");
+            foreach (var fill in result.Fills)
+                Console.WriteLine($"  bar {fill.SubmittedBarIndex} {fill.Side,-4} {CanonicalDecimal.Format(fill.Quantity)} @ {CanonicalDecimal.Format(fill.Price)}  fee {CanonicalDecimal.Format(fill.Fee)} {fill.FeeCurrency}");
+            Console.WriteLine($"  ending cash {string.Join(", ", result.EndingCash.Select(p => $"{CanonicalDecimal.Format(p.Value)} {p.Key}"))}");
+            if (entry.AgainstReference is { } check)
+            {
+                Console.WriteLine(check.Discrepancies.Count == 0
+                    ? "  matches the independent expectation for its declared convention"
+                    : $"  differs from the independent expectation: {string.Join("; ", check.Discrepancies.Select(Describe))}");
+            }
+        }
+
+        if (report.NativeVersusNautilus is { } pair)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"Native vs NautilusTrader: {(pair.Agrees ? "agree" : pair.AssumptionsComparable ? "DISAGREE under identical assumptions" : "differ; assumptions are not identical")}");
+            foreach (var discrepancy in pair.Discrepancies)
+                Console.WriteLine($"  {Describe(discrepancy)}");
+            if (pair.Unexplained.Count > 0)
+                Console.WriteLine($"  {pair.Unexplained.Count} difference(s) are not explained by any declared assumption.");
+        }
+
+        if (CliArguments.GetValue(args, "--output") is { } output)
+        {
+            foreach (var path in await CrossEngineCheck.WriteEvidenceAsync(report, output, ct).ConfigureAwait(false))
+                Console.WriteLine($"Wrote {path}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("Results are simulation observations; nothing was posted to the ledger or any account.");
+        return report.Entries.Any(e => e.AgainstReference is { Unexplained.Count: > 0 }) || report.NativeVersusNautilus is { Unexplained.Count: > 0 }
+            ? 6
+            : 0;
+    }
+
+    private static string Describe(EngineDiscrepancy d)
+        => $"{d.Category} {d.Subject}: {d.Left ?? "-"} vs {d.Right ?? "-"}"
+           + (d.Difference is { } diff ? $" (Δ {CanonicalDecimal.Format(diff)})" : string.Empty)
+           + (d.AttributedTo is null ? " [unexplained]" : $" [explained by {d.AttributedTo}]");
+}

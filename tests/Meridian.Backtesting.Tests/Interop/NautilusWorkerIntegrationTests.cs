@@ -1,0 +1,88 @@
+using FluentAssertions;
+using Meridian.Backtesting.Interop;
+using Xunit;
+using static Meridian.Backtesting.Tests.Interop.EngineScenarioFixtures;
+
+namespace Meridian.Backtesting.Tests.Interop;
+
+/// <summary>
+/// Runs the real worker against the real NautilusTrader engine when
+/// <c>MERIDIAN_NAUTILUS_PYTHON</c> names a Python with <c>nautilus_trader==1.231.0</c>. Without it
+/// these tests return early after asserting the client's explicit unavailable outcome; the run log
+/// line says which path executed, so a green result is never mistaken for engine coverage.
+/// </summary>
+public sealed class NautilusWorkerIntegrationTests
+{
+    private static string? Python => Environment.GetEnvironmentVariable(NautilusWorkerOptions.PythonEnvironmentVariable);
+
+    private static NautilusWorkerClient Client() => new(new NautilusWorkerOptions
+    {
+        PythonExecutable = Python ?? "python3",
+        WorkerScriptPath = Path.Combine(RepoRoot(), "tools", "interop", "nautilus_worker.py"),
+        Timeout = TimeSpan.FromMinutes(3)
+    });
+
+    private static string RepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Meridian.sln")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+    }
+
+    [Fact]
+    public async Task RealEngine_FillsAtSubmissionClose_AndRoundsSubCentPerShareFeeToCurrencyPrecision()
+    {
+        var scenario = RoundTrip();
+        var client = Client();
+        var availability = await client.ProbeAsync();
+        if (Python is null)
+        {
+            Console.WriteLine($"[nautilus-integration] {NautilusWorkerOptions.PythonEnvironmentVariable} not set; real-engine path NOT exercised.");
+            if (!availability.IsAvailable)
+                (await client.RunAsync(scenario)).Status.Should().Be(EngineRunStatus.Unavailable);
+            return;
+        }
+
+        availability.IsAvailable.Should().BeTrue(availability.Detail);
+        var nautilus = await client.RunAsync(scenario);
+        nautilus.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", nautilus.Errors.Concat(nautilus.Unsupported)));
+        Console.WriteLine($"[nautilus-integration] real engine {nautilus.Engine} exercised.");
+
+        var reference = ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.SubmissionBarClose);
+        var reconciliation = CrossEngineReconciler.Reconcile(reference, nautilus);
+
+        // Prices, quantities and timing agree with the independent expectation for this convention.
+        nautilus.Fills.Select(f => (f.SubmittedBarIndex, f.Side, f.Quantity, f.Price))
+            .Should().Equal(reference.Fills.Select(f => (f.SubmittedBarIndex, f.Side, f.Quantity, f.Price)));
+        nautilus.Positions.Should().BeEmpty();
+        // NautilusTrader holds the $0.005 per-share rate in a USD Money (2 decimals), so it charges $0.01.
+        nautilus.EffectiveAssumptions[EngineAssumptionKeys.FeePerUnit].Should().Be("0.01");
+        nautilus.Warnings.Should().Contain(w => w.Contains("rounded"));
+        nautilus.EndingCash["USD"].Should().Be(100_188m);
+        reconciliation.Unexplained.Should().BeEmpty();
+        reconciliation.Discrepancies.Where(d => d.Category == EngineDiscrepancyCategory.Fee)
+            .Should().HaveCount(2).And.OnlyContain(d => d.AttributedTo == EngineAssumptionKeys.FeePerUnit);
+    }
+
+    [Fact]
+    public async Task RealEngine_WithMatchingAssumptions_AgreesExactly_AndReproducesByteForByte()
+    {
+        if (Python is null)
+        {
+            Console.WriteLine($"[nautilus-integration] {NautilusWorkerOptions.PythonEnvironmentVariable} not set; real-engine path NOT exercised.");
+            return;
+        }
+
+        var scenario = RoundTrip(perUnitCommission: 0.01m);
+        var first = await Client().RunAsync(scenario);
+        var second = await Client().RunAsync(scenario);
+        var reference = ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.SubmissionBarClose);
+
+        CrossEngineReconciler.Reconcile(reference, first).Agrees.Should().BeTrue();
+        var recordedAt = DateTimeOffset.UnixEpoch;
+        EngineRunManifest.Create("a", scenario, first, ExternalComponentCatalog.NautilusTrader, "test", recordedAt)
+            .ReproducedBy(EngineRunManifest.Create("b", scenario, second, ExternalComponentCatalog.NautilusTrader, "test", recordedAt))
+            .Should().BeTrue();
+    }
+}
