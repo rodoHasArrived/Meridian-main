@@ -137,3 +137,78 @@ Items 1, 2, 8 and 9 above are unchanged. Also:
 - The statement break classifier uses fixed materiality thresholds that no configuration changes.
   Whether those should follow the tolerance profile is a product and accounting decision.
 
+
+## Third pass (same day, at `67c23d3a`)
+
+A third pass at `origin/main` `67c23d3a` (PR #4068) covered areas the first two did not:
+deployment and monitoring documentation, security documentation, HTTP routes cited in operator
+guides, the historical ADR set, and backticked repository paths across the canonical lanes. Same
+method: AI-run read-only audits, each finding re-checked against the named source before editing;
+not independent human review.
+
+### Verified correct (no change)
+
+- **Operator and start guides cite only mapped routes.** 178 route citations (132 unique) in
+  `docs/operators/`, `docs/start/`, `HELP.md`, the CLI reference and the root README were resolved
+  against about 1,600 mapped routes, including `MapGroup` prefixes and `UiApiRoutes` constants.
+  The nine unmatched citations were prefix families, a wildcard, an external Intuit URL and a
+  group passed into a helper; none was stale.
+- **Deployment and monitoring docs.** Health routes and k8s probe paths, every SLO's metric, target,
+  window and alert against `SloDefinitionRegistry.cs` and `alert-rules.yml`, tracing configuration
+  and span names, rate limits and lockout values, CSRF names, the default loopback binding, the
+  release workflow and PostgreSQL payload facts in Deployment Packaging, and the recovery script
+  parameters in Failover and Recovery all match source. No document presents `deploy/` as a
+  supported production path.
+- **Secret scan of `docs/`.** No keys, tokens, credentialed URLs or private-network URLs. Account
+  identifiers in mockups are synthetic fixtures.
+
+### Corrections made
+
+| Area | Correction | Source checked |
+| --- | --- | --- |
+| Threat model | Configuration routes described as ungated; they require `ViewConfig`/`ModifyConfig` (group gate plus per-mutation `ModifyConfig`). RBAC coverage restated: GET routes are ratcheted by `EndpointReadDeclarationTests` (empty tolerance list); mutation routes are not | `ConfigEndpoints.cs`, `ProviderEndpoints.cs`, `EndpointReadDeclarationTests.cs` |
+| Threat model | Packaging `list` described as unconstrained; list, contents, delete and download all resolve paths within the packages root. Residual item removed and moved to the hardening list | `PackagingEndpoints.cs` (`TryResolvePathWithinBase`) |
+| Threat model | Authentication default now names `MDC_AUTH_MODE` values and the packaged/customer-build rule (required even in Development/Test); packaging endpoint path corrected; `8080` attributed to the experimental manifests | `AuthenticationMode.cs`, `PackagingEndpoints.cs`, `deploy/README.md` |
+| Security backlog | Four moved source paths (endpoint authorization, login sessions, rate-limiter registration, immutable audit log) | `EndpointAuthorization.cs`, `LoginSessionService.cs`, `UiEndpoints.cs`, `ComplianceServices.cs` |
+| OMS/EMS reference | Contracts path corrected to `Meridian.Workstation.Abstractions` (namespace unchanged) and the endpoint file named | `OmsIntegrationContracts.cs`, `OmsIntegrationEndpoints.cs` |
+| Docs automation | The dashboard catalog listed `.md`/`.json` pairs for provider validation, kernel readiness and contract compatibility; those `docs/status/` files are now compatibility redirects without sidecars. Rows now name the hand-maintained references; on-demand outputs (metrics dashboard, issue-creation summary) are marked as not committed | `docs/status/*.md`, `run-docs-automation.py`, `generate-metrics-dashboard.py` |
+| Historical ADRs | The historical index gains a column routing each record to the maintained page that carries its topic today, with two verified notes: `EventPipelinePolicy` is the current channel-policy type, and broker adapters implement `IBrokerageGateway`, bridged to the ADR-015 `IOrderGateway` by `BrokerageGatewayAdapter` | `EventPipelinePolicy.cs`, `IBrokerageGateway.cs`, `BrokerageGatewayAdapter.cs` |
+| Paths | Dashboard-relative paths in the browser scenarios guide and a structural proposal made repository-relative | `src/Meridian.Ui/dashboard/src/` |
+
+The threat model and security backlog changes describe security controls and should get a
+security-aware human read before merge.
+
+### Tooling changes
+
+- `check-doc-path-references.py` (new, with tests) fails when a canonical document names a
+  backticked repository path that does not exist, is not ignored by Git and is not a CI-delivered
+  output. Fifty intentional absences, mainly the legacy-path routing tables in the Operators and
+  Reference indexes, are recorded in `doc-path-reference-baseline.json`. It found the stale paths
+  corrected above. It runs in the `quick`, `core` and `full` profiles, and
+  `tests/scripts/test_check_doc_path_references.py` runs its suite, plus a whole-tree assertion, in
+  the script-test lane.
+
+### Not changed — follow-up candidates
+
+1. **Docker health check (source, `PRD-013`).** `deploy/docker/Dockerfile` probes `/health`, which
+   requires a signed-in principal, so the check likely fails whenever authentication is required;
+   `/healthz` is the anonymous liveness route. The k8s `startupProbe` uses `/healthz` where
+   `/startupz` exists. Both are manifest changes under `PRD-013`, not documentation.
+2. **`SLO-PC-001` instrumentation note.** A comment in `deploy/monitoring/alert-rules.yml` says no
+   production code constructs `AutoResubscribePolicy`, but collector mode does
+   (`CollectorModeRunner.cs`). Which run modes feed the gauge was not traced; either the comment or
+   the SLO page's "awaiting instrumentation" list is out of date.
+3. **Readiness dashboards read redirect stubs.** The pilot, governance and evidence-continuity
+   generators still list `docs/status/provider-validation-matrix.md`,
+   `kernel-readiness-dashboard.md` and `contract-compatibility-matrix.md` as evidence inputs, which
+   are now compatibility redirects. Their signals may be weaker than their labels suggest.
+4. **Mutation-route authorization ratchet.** GET routes have a declaration ratchet; mutation routes
+   do not. A matching test would let the threat model state coverage instead of hedging it.
+5. **Route citations in operator guides** are currently all valid, but nothing checks them. The
+   resolver used in this pass would need `MapGroup`-through-helper resolution and a prefix-family
+   convention before it could run as a check without false positives.
+6. **Evidence file identity headers.** A raw `git show` patch under
+   `docs/testing/evidence/wal-checksum-2026-10-07/` carries committer name and email headers. The
+   same data is in Git history, and the evidence manifest pins the file's hash, so it was left
+   unchanged; redacting it would need a manifest re-seal.
+7. Items 1, 2, 8 and 9 from the first pass and the API route coverage gap remain open.
