@@ -62,7 +62,11 @@ internal static class EquityAssetModule
                 ]),
                 new("preferredTerms", 21, [
                     Opt("dividendRate", SecurityAssetTermFieldType.Decimal),
-                    ReqOneOf("dividendType", "Fixed", "Floating", "Cumulative"),
+                    // Retired single-valued field kept readable: it mixed the two dimensions below.
+                    // A legacy value fills only the dimension it names (PreferredDividendDimensions).
+                    OptOneOf("dividendType", "Fixed", "Floating", "Cumulative"),
+                    OptOneOf("dividendCalculation", "Fixed", "Floating"),
+                    OptOneOf("dividendAccumulation", "Cumulative", "NonCumulative"),
                     Opt("redemptionPrice", SecurityAssetTermFieldType.Decimal),
                     Opt("redemptionDate", SecurityAssetTermFieldType.Date),
                     Opt("callableDate", SecurityAssetTermFieldType.Date),

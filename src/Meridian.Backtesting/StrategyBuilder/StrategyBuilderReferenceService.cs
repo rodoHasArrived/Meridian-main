@@ -70,7 +70,7 @@ public sealed record StrategyBuilderInstrumentCard(
     /// <summary>Country of risk.</summary>
     public string? Country { get; init; }
 
-    /// <summary>Dividend type of a preferred share: fixed, floating or cumulative.</summary>
+    /// <summary>Legacy single dividend label of a preferred share (Cumulative when known to accumulate, else Fixed or Floating); see <c>is_cumulative</c>.</summary>
     public string? DividendType { get; init; }
 
     /// <summary>Recorded dividend frequency.</summary>

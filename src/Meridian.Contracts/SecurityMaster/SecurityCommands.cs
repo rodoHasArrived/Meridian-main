@@ -86,4 +86,11 @@ public sealed record AmendPreferredEquityTermsRequest(
     string SourceSystem,
     string UpdatedBy,
     string? SourceRecordId,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>How the dividend rate is set: <c>Fixed</c> or <c>Floating</c>. Wins over <see cref="DividendType"/>.</summary>
+    public string? DividendCalculation { get; init; }
+
+    /// <summary>Whether missed dividends accumulate: <c>Cumulative</c> or <c>NonCumulative</c>. Wins over <see cref="DividendType"/>.</summary>
+    public string? DividendAccumulation { get; init; }
+}

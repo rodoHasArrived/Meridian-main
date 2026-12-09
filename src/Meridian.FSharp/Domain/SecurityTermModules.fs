@@ -869,19 +869,54 @@ type ListingDetailTerms = {
 /// Explicit unit of scalar rate fields, independent of schedule generation.
 type RateConventionTerms = { RateUnit: string }
 
+/// How a preferred dividend's rate is set. Independent of whether missed dividends accumulate.
 [<RequireQualifiedAccess>]
-type DividendType =
+type DividendCalculation =
     | Fixed
     | Floating
-    | Cumulative
 
 [<RequireQualifiedAccess>]
-module DividendType =
-    let asString dividendType =
-        match dividendType with
-        | DividendType.Fixed -> "Fixed"
-        | DividendType.Floating -> "Floating"
-        | DividendType.Cumulative -> "Cumulative"
+module DividendCalculation =
+    let asString calculation =
+        match calculation with
+        | DividendCalculation.Fixed -> "Fixed"
+        | DividendCalculation.Floating -> "Floating"
+
+    let tryParse (raw: string) =
+        match raw with
+        | "Fixed" -> Some DividendCalculation.Fixed
+        | "Floating" -> Some DividendCalculation.Floating
+        | _ -> None
+
+/// Whether missed preferred dividends accumulate. Independent of how the rate is set.
+[<RequireQualifiedAccess>]
+type DividendAccumulation =
+    | Cumulative
+    | NonCumulative
+
+[<RequireQualifiedAccess>]
+module DividendAccumulation =
+    let asString accumulation =
+        match accumulation with
+        | DividendAccumulation.Cumulative -> "Cumulative"
+        | DividendAccumulation.NonCumulative -> "NonCumulative"
+
+    let tryParse (raw: string) =
+        match raw with
+        | "Cumulative" -> Some DividendAccumulation.Cumulative
+        | "NonCumulative" -> Some DividendAccumulation.NonCumulative
+        | _ -> None
+
+/// The retired single-valued dividendType mixed two dimensions. A legacy value names exactly one
+/// of them and leaves the other unknown; nothing is inferred for the dimension it does not name.
+[<RequireQualifiedAccess>]
+module LegacyDividendType =
+    let toDimensions (raw: string) =
+        match raw with
+        | "Fixed" -> Some (Some DividendCalculation.Fixed, None)
+        | "Floating" -> Some (Some DividendCalculation.Floating, None)
+        | "Cumulative" -> Some (None, Some DividendAccumulation.Cumulative)
+        | _ -> None
 
 type ParticipationTerms = {
     ParticipatesInCommonDividends: bool
@@ -904,7 +939,10 @@ module LiquidationPreference =
 
 type PreferredTerms = {
     DividendRate: decimal option
-    DividendType: DividendType
+    /// None when the source never stated how the rate is set.
+    DividendCalculation: DividendCalculation option
+    /// None when the source never stated whether dividends accumulate.
+    DividendAccumulation: DividendAccumulation option
     RedemptionPrice: decimal option
     RedemptionDate: DateOnly option
     CallableDate: DateOnly option

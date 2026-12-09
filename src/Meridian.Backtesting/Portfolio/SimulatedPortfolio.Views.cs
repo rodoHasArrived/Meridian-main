@@ -187,7 +187,8 @@ internal sealed partial class SimulatedPortfolio
                     account.ClosedLots.View())
                 {
                     FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
-                    DividendReceivable = receivable
+                    DividendReceivable = receivable,
+                    UnsettledProceeds = account.UnsettledProceeds
                 };
             },
             StringComparer.OrdinalIgnoreCase);

@@ -44,6 +44,8 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_AmendPreferredEquityTermsRequest["AmendPreferredEquityTermsRequest"] {
         +decimal? AdditionalDividendThreshold
         +DateOnly? CallableDate
+        +string? DividendAccumulation
+        +string? DividendCalculation
         +decimal? DividendRate
         +string? DividendType
         +DateTimeOffset EffectiveFrom
@@ -52,8 +54,6 @@ classDiagram
         +decimal? LiquidationPreferenceMultiple
         +bool? ParticipatesInCommonDividends
         +string? Reason
-        +DateOnly? RedemptionDate
-        +decimal? RedemptionPrice
     }
     class Meridian_Contracts_SecurityMaster_AmendSecurityTermBlockRequest["AmendSecurityTermBlockRequest"] {
         +JsonElement Block

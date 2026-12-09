@@ -1,0 +1,131 @@
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk.Strategies.PreferredLiquidity;
+using Meridian.Backtesting.Sdk.Strategies.PreferredRotation;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
+using Meridian.Storage;
+using Meridian.Storage.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Meridian.Backtesting.Tests;
+
+/// <summary>
+/// Full-engine runs of <see cref="PreferredLiquidityHarvestingStrategy"/> over a synthetic
+/// oscillating PCG-PA series with quarterly cash dividends, a 25 bp commission each side,
+/// a 10% participation cap and T+1 settled-cash account rules.
+/// </summary>
+public sealed class PreferredLiquidityHarvestingEngineTests : IDisposable
+{
+    private const string Symbol = "PCG-PA";
+    private const string AccountId = "cash";
+    private const long Volume = 400L;
+    private static readonly DateOnly From = new(2024, 1, 2);
+    private static readonly DateOnly To = new(2024, 6, 28);
+    private readonly string _dataRoot;
+    private readonly BacktestEngine _engine;
+    private readonly Dictionary<DateOnly, decimal> _closes = [];
+
+    public PreferredLiquidityHarvestingEngineTests()
+    {
+        _dataRoot = Path.Combine(Path.GetTempPath(), $"meridian-ladder-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_dataRoot);
+        _engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()));
+        WriteBars();
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dataRoot))
+            Directory.Delete(_dataRoot, recursive: true);
+    }
+
+    [Fact]
+    public async Task Run_ReconcilesEquityToPriceResultsAndDividends_AndKeepsTheReserve()
+    {
+        var strategy = new PreferredLiquidityHarvestingStrategy();
+
+        var result = await _engine.RunAsync(Request(), strategy);
+
+        var lastClose = _closes[_closes.Keys.Max()];
+        var attribution = strategy.Attribute(lastClose);
+        // Legacy scheduled dividends credit cash on the ex-date as asset-event cash flows.
+        var dividends = result.CashFlows.OfType<AssetEventCashFlow>()
+            .Where(flow => flow.EventType == AssetEventType.Dividend)
+            .Sum(flow => flow.Amount);
+        dividends.Should().BeGreaterThan(0m);
+        attribution.TradingLotsClosed.Should().BeGreaterThan(0, "the oscillation reaches the exits");
+        (result.Metrics.FinalEquity - 10_000m).Should().Be(attribution.PriceResult + dividends,
+            "ending equity is starting equity plus price results and income, each counted once");
+        result.Snapshots.Should().OnlyContain(snapshot => snapshot.Cash >= 4_000m, "no buy may use the protected reserve");
+        strategy.Journal.Count(d => d.Action == LadderAction.RungPlaced).Should().BeGreaterThan(4, "exited rungs are replenished");
+    }
+
+    [Fact]
+    public async Task Run_NeverSellsCoreLots_AndRespectsTheSharedParticipationCap()
+    {
+        var strategy = new PreferredLiquidityHarvestingStrategy();
+
+        var result = await _engine.RunAsync(Request(), strategy);
+
+        result.Fills.Where(f => f.FilledQuantity < 0).Should().OnlyContain(f => f.TargetLotId.HasValue
+            && !strategy.CoreLots.Contains(f.TargetLotId.Value));
+        result.Fills.GroupBy(f => DateOnly.FromDateTime(f.FilledAt.UtcDateTime))
+            .Should().OnlyContain(day => day.Sum(f => Math.Abs(f.FilledQuantity)) <= Volume / 10,
+                "all orders together, buys and sells, take at most 10% of each bar");
+        strategy.Attribute(0m).CoreShares.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Rerun_WithIdenticalInputs_ReproducesFillsAndEquity()
+    {
+        var first = await _engine.RunAsync(Request(), new PreferredLiquidityHarvestingStrategy());
+        var second = await _engine.RunAsync(Request(), new PreferredLiquidityHarvestingStrategy());
+
+        second.Fills.Select(f => (f.FilledAt, f.FilledQuantity, f.FillPrice, f.Commission))
+            .Should().Equal(first.Fills.Select(f => (f.FilledAt, f.FilledQuantity, f.FillPrice, f.Commission)));
+        second.Metrics.FinalEquity.Should().Be(first.Metrics.FinalEquity);
+    }
+
+    private BacktestRequest Request() =>
+        new(From, To, Symbols: [Symbol],
+            Accounts: [new FinancialAccount(AccountId, "Cash", FinancialAccountKind.Brokerage, InitialCash: 10_000m,
+                Rules: PreferredLiquidityHarvestingParameters.RequiredAccountRules())],
+            DefaultBrokerageAccountId: AccountId,
+            DataRoot: _dataRoot,
+            AssetEvents: PreferredDividendSchedule.Create(Symbol, 1.50m, From, To),
+            SlippageBasisPoints: 0m,
+            CommissionKind: BacktestCommissionKind.Percentage,
+            CommissionRate: 25m,
+            CommissionMinimum: 0m,
+            AdjustForCorporateActions: false,
+            MaxParticipationRate: 0.10m)
+        {
+            ApplyStoredCorporateActions = false
+        };
+
+    private void WriteBars()
+    {
+        var symbolDir = Path.Combine(_dataRoot, Symbol.ToUpperInvariant());
+        Directory.CreateDirectory(symbolDir);
+        using var writer = new StreamWriter(Path.Combine(symbolDir, $"{Symbol}_bars_{From:yyyy-MM-dd}.jsonl"));
+        var previous = 20.00m;
+        var seq = 1L;
+        var session = 0;
+        for (var date = From; date <= To; date = date.AddDays(1))
+        {
+            if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+                continue;
+
+            var close = Math.Round(20.00m + 0.45m * (decimal)Math.Sin(2 * Math.PI * session++ / 10.0), 2);
+            var bar = new HistoricalBar(Symbol, date, previous, Math.Max(previous, close) + 0.10m,
+                Math.Min(previous, close) - 0.10m, close, Volume, "test", SequenceNumber: seq++, PriceBasis: HistoricalPriceBasis.Raw);
+            writer.WriteLine(JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), Symbol, bar, "test", seq),
+                MarketDataJsonContext.HighPerformanceOptions));
+            _closes[date] = close;
+            previous = close;
+        }
+    }
+}
