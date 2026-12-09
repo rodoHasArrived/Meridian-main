@@ -1,11 +1,11 @@
 {
-  "total_files": 1100,
+  "total_files": 1102,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 82,
-  "signal_digest": "sha256:dae4720b8aa6a0a1a725d9222efd9dde2d39fd7ed7d2e458052cc813354c7244",
+  "signal_digest": "sha256:d74932a4c1f368b5c3a72be52971d19e8d8e9860a3394bbb923c10267225eb3a",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1916,6 +1916,13 @@
       "stale": false
     },
     {
+      "path": "docs/architecture/universal-provider-connectivity-assessment.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/architecture/why-this-architecture.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2001,6 +2008,13 @@
     },
     {
       "path": "docs/development/codex-workflow.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/declarative-connectors.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
