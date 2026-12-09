@@ -1,6 +1,7 @@
 {
   "description": "Routes docs/reference/api-reference.md documented when this baseline was last updated. check-api-reference-routes.py fails if one of them is still mapped but no longer documented. Regenerate with: python build/scripts/docs/check-api-reference-routes.py --update-baseline",
   "documentedRoutes": [
+    "/api/admin/retention/apply",
     "/api/alignment/create",
     "/api/alignment/preview",
     "/api/auth/bootstrap",
@@ -211,6 +212,10 @@
     "/api/storage/health",
     "/api/storage/health/check",
     "/api/storage/health/orphans",
+    "/api/storage/lifecycle/disposition-preview",
+    "/api/storage/lifecycle/disposition-receipts",
+    "/api/storage/lifecycle/holds",
+    "/api/storage/lifecycle/holds/{holdId}/release",
     "/api/storage/maintenance/defrag",
     "/api/storage/profiles",
     "/api/storage/quality/alerts",

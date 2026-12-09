@@ -17,7 +17,7 @@ ADOPTION_DECISION = "DEC-TRADING-STRATEGY-DIRECTION-001"
 # Accepted owner decision that lets the adopted W13 rows record bounded in-progress delivery.
 # It never authorizes ready_for_acceptance, accepted, or done; those still need their own evidence.
 PROGRESS_DECISION = "DEC-W13-STATUS-001"
-DESIGN_VERSION = "1.7"
+DESIGN_VERSION = "1.8"
 DIRECTION_SECTION = "22.7 Strategy and Order-Management Direction"
 
 EXPECTED_MODULES = [

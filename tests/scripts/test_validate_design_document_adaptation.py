@@ -164,7 +164,7 @@ class DesignDocumentAdaptationTests(unittest.TestCase):
         self.adaptation["design_source"]["version"] = "1.6"
         self.adaptation["design_source"]["sections"].remove(module.DIRECTION_SECTION)
         errors = self.errors()
-        self.assertTrue(any("design_source version must be 1.7" in error for error in errors))
+        self.assertTrue(any("design_source version must be 1.8" in error for error in errors))
         self.assertTrue(any("design_source must include 22.7" in error for error in errors))
 
 

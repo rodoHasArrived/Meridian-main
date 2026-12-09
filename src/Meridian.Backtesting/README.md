@@ -82,6 +82,16 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   SDK backtest results.
 - `BacktestPreflightService.cs` - backtest-scoped preflight checks for date range, replay-data
   coverage, execution-model compatibility, and optional Security Master validation.
+- `Engine/` - `BacktestEngine`, the multi-symbol merge, contingent orders, delisting and universe
+  discovery.
+- `FillModels/` - `IFillModel` with bar-midpoint, market-impact and order-book fill models and the
+  shared order fill rules.
+- `Portfolio/` - `SimulatedPortfolio` and commission models.
+- `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
+- `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
+  strategy-builder routes.
+- `WalkForward/` - `WalkForwardService`.
+- `Plugins/` - `StrategyPluginLoader` for strategy plugins.
 - `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
   modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
   `BrokerFeeScheduleCommissionModel` for single-currency cash equities.
@@ -95,7 +105,6 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   (Apache-2.0, modified).
   Results are simulation observations and never post to the ledger. See
   `docs/integrations/external-engine-interop.md`.
-- Runtime and replay implementation files for historical simulation.
 
 ## Important workflows
 

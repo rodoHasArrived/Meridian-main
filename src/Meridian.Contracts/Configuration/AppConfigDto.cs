@@ -227,12 +227,36 @@ public sealed class BackfillConfigDto
     /// <summary>Retains host-owned budgets when other settings are edited.</summary>
     [JsonPropertyName("operationalBudgets")]
     public Dictionary<string, BackfillOperationalBudgetDto>? OperationalBudgets { get; set; }
+
+    /// <summary>Retains operator-declared provider pricing plans when other settings are edited.</summary>
+    [JsonPropertyName("pricingPlans")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, ProviderPricingPlanDto[]>? PricingPlans { get; set; }
 }
+
+/// <summary>Wire mirror of one provider pricing-plan revision; see <c>ProviderPricingPlanConfig</c>.</summary>
+public sealed record ProviderPricingPlanDto(
+    [property: JsonPropertyName("planName")] string PlanName,
+    [property: JsonPropertyName("currency")] string Currency = "USD",
+    [property: JsonPropertyName("billingPeriod")] string BillingPeriod = "monthly",
+    [property: JsonPropertyName("usageUnit")] string UsageUnit = "requests",
+    [property: JsonPropertyName("fixedFeePerPeriod")] decimal? FixedFeePerPeriod = null,
+    [property: JsonPropertyName("includedUnitsPerPeriod")] long? IncludedUnitsPerPeriod = null,
+    [property: JsonPropertyName("overageUnitPrice")] decimal? OverageUnitPrice = null,
+    [property: JsonPropertyName("overageAllowed")] bool OverageAllowed = true,
+    [property: JsonPropertyName("unitsPerHistoricalRequest")] int UnitsPerHistoricalRequest = 1,
+    [property: JsonPropertyName("unitsUsedThisPeriod")] long? UnitsUsedThisPeriod = null,
+    [property: JsonPropertyName("usageAsOf")] DateTimeOffset? UsageAsOf = null,
+    [property: JsonPropertyName("verification")] string Verification = "user-configured",
+    [property: JsonPropertyName("sourceUrl")] string? SourceUrl = null,
+    [property: JsonPropertyName("effectiveFrom")] DateOnly? EffectiveFrom = null,
+    [property: JsonPropertyName("effectiveTo")] DateOnly? EffectiveTo = null);
 
 public sealed record BackfillOperationalBudgetDto(
     [property: JsonPropertyName("reserveHeadroomPercent")] int ReserveHeadroomPercent = 0,
     [property: JsonPropertyName("maxConcurrentRequests")] int? MaxConcurrentRequests = null,
-    [property: JsonPropertyName("approvedEquivalentProviders")] string[]? ApprovedEquivalentProviders = null);
+    [property: JsonPropertyName("approvedEquivalentProviders")] string[]? ApprovedEquivalentProviders = null,
+    [property: JsonPropertyName("enforceDailyAllowance")] bool EnforceDailyAllowance = false);
 
 /// <summary>Operator-facing automatic gap-remediation configuration.</summary>
 public sealed class AutoGapRemediationConfigDto

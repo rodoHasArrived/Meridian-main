@@ -185,4 +185,24 @@ describe("FinancingCostPanel", () => {
     expect(screen.queryByText(/Showing events from 2026-07-01/)).not.toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Charged financing by currency" })).toHaveTextContent("-$1,854.75");
   });
+  it("shows the borrow fee check with stated cost, charged fee and an unreported cost left blank", async () => {
+    vi.mocked(api.getFinancingCosts).mockResolvedValue({
+      ...center,
+      accounts: [{
+        ...center.accounts[0],
+        borrowFeeChecks: [
+          { symbol: "AMC", currency: "USD", status: "Differs", reportedDailyCost: 1, snapshotDate: "2026-07-31", latestDailyFee: 1.6, latestFeeDate: "2026-07-31", chargedFeeDays: 1, variance: 0.6, tolerance: 0.05 },
+          { symbol: "NVDA", currency: "USD", status: "CostNotReported", reportedDailyCost: null, snapshotDate: "2026-07-31", latestDailyFee: null, latestFeeDate: null, chargedFeeDays: 0, variance: null, tolerance: 0.01 }
+        ]
+      }]
+    });
+
+    renderWithRouter(<FinancingCostPanel />);
+
+    const table = await screen.findByRole("table", { name: /Borrow fee check/ });
+    expect(within(table).getByText("Differs")).toBeInTheDocument();
+    expect(within(table).getByText("Cost not reported")).toBeInTheDocument();
+    expect(within(table).getByText("Not reported")).toBeInTheDocument();
+    expect(within(table).getByText("None charged")).toBeInTheDocument();
+  });
 });

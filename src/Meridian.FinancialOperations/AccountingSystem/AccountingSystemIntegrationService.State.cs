@@ -45,6 +45,7 @@ public sealed partial class AccountingSystemIntegrationService
         _stateStore?.Refresh(ImportsCollection, _latestImports, JsonOptions);
         _stateStore?.Refresh(MappingProfilesCollection, _mappingProfiles, JsonOptions);
         _stateStore?.Refresh(ExportPackagesCollection, _exportPackages, JsonOptions);
+        _stateStore?.Refresh(TrialBalanceReceiptsCollection, _trialBalanceReceipts, JsonOptions);
     }
 
     private AccountingSystemStateExpectation CaptureLocalDependency(string collection, string key) => collection switch
