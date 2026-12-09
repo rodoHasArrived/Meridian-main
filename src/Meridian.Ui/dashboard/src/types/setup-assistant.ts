@@ -113,3 +113,26 @@ export interface UpdateSetupAssistantProgressRequestDto {
   additionalCapabilityIds: string[] | null;
   deferredPrerequisiteIds: string[] | null;
 }
+
+export type SetupUpgradeCheckStatus = "Passed" | "Attention" | "Blocking" | "Unverified" | "NotApplicable";
+
+export type SetupUpgradeReadinessStatus = "TechnicallyPossibleRecoveryUnverified" | "NeedsAttention" | "Blocked";
+
+export interface SetupUpgradeCheckDto {
+  id: string;
+  category: string;
+  label: string;
+  status: SetupUpgradeCheckStatus;
+  detail: string;
+  items: string[];
+  remediation: SetupRemediationDto | null;
+}
+
+export interface SetupUpgradeReadinessDto {
+  evaluatedAtUtc: string;
+  applicationVersion: string;
+  status: SetupUpgradeReadinessStatus;
+  summary: string;
+  checks: SetupUpgradeCheckDto[];
+  notices: string[];
+}

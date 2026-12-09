@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T22:51:37Z",
+  "generatedAt": "2026-12-09T04:44:53Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -693,6 +693,7 @@
         "Meridian.Contracts",
         "Meridian.Instruments",
         "Meridian.Platform",
+        "Meridian.ProcessIsolation",
         "Meridian.Storage",
         "Meridian.Strategies"
       ],
@@ -1108,7 +1109,6 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Domain",
-        "Meridian.Optimization",
         "Meridian.ProcessIsolation",
         "Meridian.ProviderSdk",
         "Meridian.Storage"
@@ -1811,6 +1811,7 @@
         "Meridian.Contracts",
         "Meridian.Instruments",
         "Meridian.Platform",
+        "Meridian.ProcessIsolation",
         "Meridian.Storage",
         "Meridian.Strategies"
       ]
@@ -2073,14 +2074,6 @@
       ]
     },
     {
-      "name": "Meridian.Optimization",
-      "path": "src/Meridian.Optimization",
-      "area": "source",
-      "catalogued": false,
-      "subsystem": null,
-      "projectReferences": []
-    },
-    {
       "name": "Meridian.Platform",
       "path": "src/Meridian.Platform",
       "area": "source",
@@ -2132,7 +2125,6 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Domain",
-        "Meridian.Optimization",
         "Meridian.ProcessIsolation",
         "Meridian.ProviderSdk",
         "Meridian.Storage"
@@ -3644,6 +3636,11 @@
     },
     {
       "from": "Meridian.Backtesting",
+      "to": "Meridian.ProcessIsolation",
+      "reason": "Meridian.Backtesting references Meridian.ProcessIsolation directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
       "to": "Meridian.Storage",
       "reason": "Meridian.Backtesting references Meridian.Storage directly via project reference."
     },
@@ -4011,11 +4008,6 @@
       "from": "Meridian.QuantScript",
       "to": "Meridian.Domain",
       "reason": "Meridian.QuantScript references Meridian.Domain directly via project reference."
-    },
-    {
-      "from": "Meridian.QuantScript",
-      "to": "Meridian.Optimization",
-      "reason": "Meridian.QuantScript references Meridian.Optimization directly via project reference."
     },
     {
       "from": "Meridian.QuantScript",
@@ -4440,324 +4432,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+      "path": "src/Meridian.Core/Config/BackfillConfig.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 21
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Application/Composition/Features/MaintenanceFeatureRegistration.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/strategy-builder.types.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/BacktestResult.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderBacktestService.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderModels.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Storage/Lifecycle/FileResearchWorkingSetStore.cs",
+      "path": "src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 1
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Storage/Lifecycle/ResearchWorkingSet.cs",
+      "path": "src/Meridian.Infrastructure/Adapters/Core/BaseHistoricalDataProvider.cs",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
-      "touches": 1
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Storage/Lifecycle/ResearchWorkingSetMarketDataDependencySource.cs",
+      "path": "src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.ProviderSdk/README.md",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Core/Config/DeclarativeConnectorInstanceConfig.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/ResearchWorkingSetEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T15:18:56-07:00",
-      "lastCommit": "3ba8e057",
-      "lastSummary": "[local-first] Sealed research working sets: verifiable offline research data, retention protection and a backtest replay gate (#4040)",
+      "path": "src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Wpf/ViewModels/DirectLendingViewModel.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/DirectLendingPage.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/CashFlow/FileContractualCashFlowRunStore.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/CashFlows/ContractualCashFlowContracts.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/ContractualCashFlowRunEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashFlowPreview.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/contractual-cash-flow-workbench.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/contractual-cash-flow-workbench.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api/contractual-cash-flow.api.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/asset-detail-screen.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/contractual-cash-flow.types.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Wpf/Services/WorkstationContractualCashFlowApiClient.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Wpf/ViewModels/CashFlows/ContractualCashFlowScenarioViewModel.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/SecurityPassportEditorView.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/CashFlows/ContractualCashFlowRunSummary.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T13:41:07-07:00",
-      "lastCommit": "05d88515",
-      "lastSummary": "[Level 2] Cash-flow scenarios: reopen and compare retained runs from a list, and choose the vanilla IRS method for swaps (#4017)",
+      "path": "src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeHistoricalDataProvider.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 11
+      "path": "src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDefinition.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/UiEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 8
+      "path": "src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDocument.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-screen.tsx",
+      "path": "src/Meridian.ProviderSdk/Declarative/DeclarativeJsonPath.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T20:31:04-07:00",
+      "lastCommit": "51feb149",
+      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Instruments/Meridian.Instruments.csproj",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/BondAnalyticsEndpoints.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/bond-analytics.types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/FixedIncome/BondPricingIndependentCheck.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondPricingCheck.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Instruments/THIRD-PARTY-NOTICES.QLNet.txt",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-08T17:19:39-07:00",
+      "lastCommit": "38e7d89a",
+      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/BlackScholesCalculator.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T16:21:19-07:00",
+      "lastCommit": "54763b6a",
+      "lastSummary": "[Level 2] QLNet independent verification of bond, day-count, XIRR and Black-Scholes kernels; fix implied-volatility solve (#4060)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/Backfill/BackfillQuota.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Application/Composition/Startup/CommandServiceRegistration.cs",
+      "path": "src/Meridian.Contracts/Configuration/AppConfigDto.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 2
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 3
     },
     {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/FileStatementToleranceProfileProvider.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementRunWorkflowService.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs",
+      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.backfill-quota.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 2
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 3
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-route-state.ts",
+      "path": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 2
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 3
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/statement-fetch-panel.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
+      "path": "src/Meridian.Application/Backfill/BackfillCoordinator.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-07T13:29:11-07:00",
-      "lastCommit": "9bf99bfb",
-      "lastSummary": "[Level 2] Reconciliation: governed, versioned statement tolerance profiles with impact preview (#4001)",
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/Backfill/WorkstationBackfillQueue.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/BackfillEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/Backfill/BackfillQuotaCommitments.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
       "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.backfill-quota-commitment.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-08T15:36:56-07:00",
+      "lastCommit": "36fa88e6",
+      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Contracts/Domain/Models/HistoricalTrade.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T14:32:54-07:00",
+      "lastCommit": "092fd6b5",
+      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalDataProvider.Accounting.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T14:32:54-07:00",
+      "lastCommit": "092fd6b5",
+      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalDataProvider.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T14:32:54-07:00",
+      "lastCommit": "092fd6b5",
+      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Core/IHistoricalDataProvider.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T14:32:54-07:00",
+      "lastCommit": "092fd6b5",
+      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalAdmissionException.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T14:32:54-07:00",
+      "lastCommit": "092fd6b5",
+      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalDataProvider.Admission.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-08T14:32:54-07:00",
+      "lastCommit": "092fd6b5",
+      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.DeclaredBondLeg.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T13:48:31-07:00",
+      "lastCommit": "5912aa02",
+      "lastSummary": "[Level 2] Security Master: refuse inverted floor/cap collars; refuse approving edits drafted against a superseded value (#4085)",
+      "touches": 2
     }
   ],
   "recentChangesWindowDays": 14,

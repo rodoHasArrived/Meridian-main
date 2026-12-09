@@ -55,7 +55,8 @@ GitHub Desktop, or a live validation lane owns them.
 - Route active onboarding to:
   - [`docs/start/README.md`](../start/README.md)
   - [`docs/engineering/README.md`](../engineering/README.md)
-- Keep generated or historical content in `archive/docs` and link to it from active folders.
+- Keep generated content under its generator's output path. Historical content is retained by git
+  history and commit-pinned links; there is no in-tree `archive/` folder since 2026-11-25.
 
 ## Cleanup classification
 
@@ -66,7 +67,6 @@ GitHub Desktop, or a live validation lane owns them.
 | `.tmp/`, `.buildtmp/`, `output/`, dashboard `.tmp/` | Temporary local output | Preview first; delete known generated children. |
 | `artifacts/bin/`, `artifacts/obj/`, `artifacts/publish/` | Generated build/publish output | Safe cleanup targets when no validation lane is active. |
 | `artifacts/provider-validation/` | Retained validation evidence | Retain unless a separate evidence-retention review says otherwise. |
-| `archive/docs/`, `archive/code/` | Historical reference | Retain; update archive indexes when moving material. |
 | `docs/generated/`, `docs/roadmap/generated/`, `docs/source/generated/` | Generated documentation | Do not hand edit; update inputs/generators and regenerate. |
 
 ## Locked artifact recovery

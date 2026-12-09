@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-07T22:51:37Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-09T04:44:53Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -123,9 +123,9 @@ Trace report generation, retained ledger evidence, and shared reporting reads wh
 
 ## Project Index
 
-Every project under `src/` (47) and `tests/` (20). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
+Every project under `src/` (46) and `tests/` (20). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
-13 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
+12 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
 ### Source projects
 
@@ -157,7 +157,6 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian.Ledger` | `src/Meridian.Ledger` | `domain-ledger-fsharp` |
 | `Meridian.LifecycleSupervisor` | `src/Meridian.LifecycleSupervisor` | `host-shell` |
 | `Meridian.Mcp` | `src/Meridian.Mcp` | `mcp-integration` |
-| `Meridian.Optimization` | `src/Meridian.Optimization` | _uncatalogued_ |
 | `Meridian.Platform` | `src/Meridian.Platform` | _uncatalogued_ |
 | `Meridian.PortfolioRecords` | `src/Meridian.PortfolioRecords` | _uncatalogued_ |
 | `Meridian.ProcessIsolation` | `src/Meridian.ProcessIsolation` | _uncatalogued_ |
@@ -252,19 +251,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Contracts/Api/UiApiRoutes.cs` | Host and Composition | `3ba8e057` (2026-12-07T15:18:56-07:00) | 21 |
-| `src/Meridian.Application/Composition/Features/MaintenanceFeatureRegistration.cs` | Host and Composition | `3ba8e057` (2026-12-07T15:18:56-07:00) | 3 |
-| `src/Meridian.Backtesting.Sdk/BacktestRequest.cs` | Backtesting and Strategy Analytics | `3ba8e057` (2026-12-07T15:18:56-07:00) | 3 |
-| `src/Meridian.Backtesting/Engine/BacktestEngine.cs` | Backtesting and Strategy Analytics | `3ba8e057` (2026-12-07T15:18:56-07:00) | 3 |
-| `src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs` | Desktop and UI Workflows | `3ba8e057` (2026-12-07T15:18:56-07:00) | 3 |
-| `src/Meridian.Ui/dashboard/src/types/strategy-builder.types.ts` | Desktop and UI Workflows | `3ba8e057` (2026-12-07T15:18:56-07:00) | 3 |
-| `src/Meridian.Backtesting.Sdk/BacktestResult.cs` | Backtesting and Strategy Analytics | `3ba8e057` (2026-12-07T15:18:56-07:00) | 2 |
-| `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderBacktestService.cs` | Backtesting and Strategy Analytics | `3ba8e057` (2026-12-07T15:18:56-07:00) | 2 |
-| `src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderModels.cs` | Backtesting and Strategy Analytics | `3ba8e057` (2026-12-07T15:18:56-07:00) | 2 |
-| `src/Meridian.Storage/Lifecycle/FileResearchWorkingSetStore.cs` | Providers and Storage | `3ba8e057` (2026-12-07T15:18:56-07:00) | 1 |
-| `src/Meridian.Storage/Lifecycle/ResearchWorkingSet.cs` | Providers and Storage | `3ba8e057` (2026-12-07T15:18:56-07:00) | 1 |
-| `src/Meridian.Storage/Lifecycle/ResearchWorkingSetMarketDataDependencySource.cs` | Providers and Storage | `3ba8e057` (2026-12-07T15:18:56-07:00) | 1 |
-| `src/Meridian.Ui.Shared/Endpoints/ResearchWorkingSetEndpoints.cs` | Desktop and UI Workflows | `3ba8e057` (2026-12-07T15:18:56-07:00) | 1 |
-| `src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs` | Desktop and UI Workflows | `05d88515` (2026-12-07T13:41:07-07:00) | 3 |
-| `src/Meridian.Wpf/ViewModels/DirectLendingViewModel.cs` | Desktop and UI Workflows | `05d88515` (2026-12-07T13:41:07-07:00) | 3 |
+| `src/Meridian.Core/Config/BackfillConfig.cs` | Host and Composition | `51feb149` (2026-12-08T20:31:04-07:00) | 4 |
+| `src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 4 |
+| `src/Meridian.Infrastructure/Adapters/Core/BaseHistoricalDataProvider.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 2 |
+| `src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 2 |
+| `src/Meridian.ProviderSdk/README.md` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 2 |
+| `src/Meridian.Core/Config/DeclarativeConnectorInstanceConfig.cs` | Host and Composition | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeHistoricalDataProvider.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDefinition.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDocument.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.ProviderSdk/Declarative/DeclarativeJsonPath.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs` | Host and Composition | `38e7d89a` (2026-12-08T17:19:39-07:00) | 5 |
+| `src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs` | Host and Composition | `38e7d89a` (2026-12-08T17:19:39-07:00) | 2 |
+| `src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs` | Instrument economics, reference data, and cash-flow projections | `38e7d89a` (2026-12-08T17:19:39-07:00) | 2 |
+| `src/Meridian.Instruments/Meridian.Instruments.csproj` | Instrument economics, reference data, and cash-flow projections | `38e7d89a` (2026-12-08T17:19:39-07:00) | 2 |
 

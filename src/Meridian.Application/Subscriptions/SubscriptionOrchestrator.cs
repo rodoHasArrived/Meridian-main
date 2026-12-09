@@ -297,11 +297,17 @@ public sealed class SubscriptionOrchestrator
             // Scope freshness to subscriptions owned or attempted by this process. Failed
             // attempts, including nonpositive IDs, must still age into violations; another
             // owner's subscriptions and deliberately disabled symbols must not page here.
-            _freshness?.SynchronizeSymbols(desired.Values
-                .Where(s => (s.SubscribeTrades || s.SubscribeDepth) &&
-                    (locallyAttemptedSymbols.Contains(s.Symbol.Trim()) || _tradeSubs.ContainsKey(s.Symbol.Trim()) ||
-                        _depthSubs.ContainsKey(s.Symbol.Trim()) || _optionSubs.ContainsKey(s.Symbol.Trim())))
-                .Select(s => s.Symbol.Trim()));
+            // A configured liquidity profile sets the symbol's freshness threshold, so a thinly
+            // traded instrument such as a preferred series is not paged on the liquid default.
+            _freshness?.SynchronizeSymbols(
+                desired.Values
+                    .Where(s => (s.SubscribeTrades || s.SubscribeDepth) &&
+                        (locallyAttemptedSymbols.Contains(s.Symbol.Trim()) || _tradeSubs.ContainsKey(s.Symbol.Trim()) ||
+                            _depthSubs.ContainsKey(s.Symbol.Trim()) || _optionSubs.ContainsKey(s.Symbol.Trim())))
+                    .Select(s => s.Symbol.Trim()),
+                desired.Values
+                    .Where(s => s.LiquidityProfile.HasValue)
+                    .ToDictionary(s => s.Symbol.Trim(), s => s.LiquidityProfile!.Value, StringComparer.OrdinalIgnoreCase));
 
             _lastConfig.Clear();
             foreach (var kvp in desired)

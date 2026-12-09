@@ -5,6 +5,7 @@ using Apache.Arrow;
 using Apache.Arrow.Ipc;
 using FluentAssertions;
 using Meridian.Ledger;
+using Meridian.Storage.Columnar;
 using Meridian.Storage.Export;
 using Meridian.Tests.Ledger;
 using Parquet;
@@ -153,7 +154,7 @@ public sealed partial class LedgerAnalysisExportTests
                 break;
             case ExportFormat.Parquet:
                 using (var stream = File.OpenRead(file.Path))
-                using (var reader = await ParquetReader.CreateAsync(stream))
+                await using (var reader = await ParquetReader.CreateAsync(stream))
                 using (var group = reader.OpenRowGroupReader(0))
                 {
                     var fields = reader.Schema.GetDataFields();
@@ -161,7 +162,8 @@ public sealed partial class LedgerAnalysisExportTests
                     var data = new List<string[]>();
                     foreach (var field in fields)
                     {
-                        field.ClrType.Should().Be(typeof(string), "accounting Parquet retains exact decimal text");
+                        // Parquet.Net 6 surfaces UTF-8 string columns as ReadOnlyMemory<char>.
+                        field.ClrType.Should().Be(typeof(ReadOnlyMemory<char>), "accounting Parquet retains exact decimal text");
                         data.Add((string[])(await group.ReadColumnAsync(field)).Data);
                     }
                     for (var row = 0; row < group.RowCount; row++)

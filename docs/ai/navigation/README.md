@@ -100,20 +100,23 @@ python3 -m unittest discover -s build/scripts/tests -p test_generate_ai_navigati
 
 ## MCP Surface
 
-The generated JSON is available to integrations. The current `src/Meridian.Mcp/` host does not
-implement `RepoNavigationResources` or `RepoNavigationTools`; do not assume these navigation tools
-are deployed. The aliases below describe an integration convention for hosts that explicitly
-provide it. Otherwise read the generated artifacts and use the Python task-routing workflow.
+The repository MCP host (`src/Meridian.Mcp/`) serves the committed JSON through
+`RepoNavigationResources` and the read-only `RepoNavigationTools`. Answers come only from the
+committed dataset, carry its `generatedAt` stamp, and say so when nothing matches; scoring mirrors
+`build/scripts/ai/context_budget.py`, so the MCP tools and the Python task-context workflow agree.
+Hosts without the Meridian MCP server should read the generated artifacts directly.
+`tests/Meridian.Tests/Mcp/McpGuidanceDriftTests.cs` fails if this table, or any skill or agent,
+names a tool or `mdc://` resource the host does not register.
 
 | Type | Name | Purpose |
 |------|------|---------|
 | Resource | `mdc://repo-navigation/catalog` | Full generated navigation dataset |
 | Resource | `mdc://repo-navigation/quick-start` | Condensed orientation view |
-| Tool | `find-subsystem` | Match a topic to a subsystem |
-| Tool | `route-task` | Route a natural-language task to projects, docs, and specialist guidance |
-| Tool | `find-entrypoints` | Find key contracts, shell files, and coordinator files |
-| Tool | `find-related-projects` | Surface cross-project edges and neighboring projects |
-| Tool | `find-authoritative-docs` | Return the docs that should be read first |
+| Tool | `find_subsystem` | Match a topic to a subsystem |
+| Tool | `route_task` | Route a natural-language task to projects, docs, and specialist guidance |
+| Tool | `find_entrypoints` | Find key contracts, shell files, and coordinator files |
+| Tool | `find_related_projects` | Surface cross-project edges and neighboring projects |
+| Tool | `find_authoritative_docs` | Return the docs that should be read first |
 
 ---
 
@@ -124,7 +127,7 @@ provide it. Otherwise read the generated artifacts and use the Python task-routi
 | Codex | [`.codex/skills/meridian-repo-navigation/SKILL.md`](../../../.codex/skills/meridian-repo-navigation/SKILL.md) |
 | Copilot | [`.github/agents/repo-navigation-agent.md`](../../../.github/agents/repo-navigation-agent.md) |
 | Claude | [`.claude/agents/meridian-repo-navigation.md`](../../../.claude/agents/meridian-repo-navigation.md) |
-| MCP integrations | Consume generated JSON through an explicitly provided adapter; the current repository MCP host does not implement the navigation aliases above |
+| MCP integrations | `src/Meridian.Mcp` resources and tools listed above |
 
 ---
 

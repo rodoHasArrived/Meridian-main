@@ -480,7 +480,8 @@ Individual executed trades from historical data providers.
 | `Exchange` | `string` | Exchange where trade occurred | Yes | Exchange code | No | `"XNAS"` |
 | `Price` | `decimal` | Trade price | Yes | > 0 | No | `185.25` |
 | `Size` | `long` | Trade quantity | Yes | > 0 | No | `100` |
-| `TradeId` | `string` | Unique trade identifier | Yes | Non-empty | No | `"T123456789"` |
+| `TradeId` | `string` | Trade identifier; see `TradeIdSource` for whether it is the provider's own | Yes | Non-empty | No | `"T123456789"` |
+| `TradeIdSource` | `HistoricalTradeIdSource` | Where `TradeId` came from: `Unspecified` (0, older records), `ProviderNative` (1) or `RetrievalLocal` (2, a placeholder unique only within one retrieval) | No | `0`–`2` | No | `1` |
 | `Conditions` | `IReadOnlyList<string>?` | Trade condition codes | No | See [Trade Conditions](#trade-conditions) | Yes | `["@", "F"]` |
 | `Tape` | `string?` | Tape identifier | No | See [Tape Identifiers](#tape-identifiers) | Yes | `"A"` |
 | `Source` | `string` | Provider name | No | Non-empty | No | `"alpaca"` |
@@ -493,6 +494,8 @@ Individual executed trades from historical data providers.
 - `Symbol` and `TradeId` required and non-empty
 - `Price` > 0
 - `Size` > 0
+- Only a `ProviderNative` `TradeId` identifies a market transaction. A `RetrievalLocal` placeholder
+  (Alpaca writes `retrieval-local:<n>`) must not be used to match or deduplicate trades across retrievals.
 
 **Sample JSON:**
 ```json
@@ -504,6 +507,7 @@ Individual executed trades from historical data providers.
   "price": 185.25,
   "size": 100,
   "tradeId": "T123456789",
+  "tradeIdSource": 1,
   "conditions": ["@"],
   "tape": "A",
   "source": "alpaca",

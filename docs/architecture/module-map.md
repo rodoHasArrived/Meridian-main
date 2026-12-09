@@ -27,24 +27,29 @@ flowchart LR
   Supervisor -->|owns process and readiness| Host
   Supervisor --> Database["Dedicated PostgreSQL"]
   Supervisor -->|opens after verified readiness| Web
-  Host["Meridian host and CLI"] --> Application["Application workflows"]
+  Host["Meridian host and CLI"] --> UiShared["Shared workstation endpoints and read models (Ui.Shared)"]
+  Host --> Application["Application workflows"]
+  UiShared --> Application
+  UiShared --> Execution["Execution and risk"]
+  UiShared --> Reporting["Reporting and report packs"]
+  UiShared --> Strategies["Strategies, backtesting and QuantScript"]
   Application --> Domain["Domain events and models"]
   Application --> Storage["Storage and WAL"]
   Application --> Providers["Provider adapters"]
-  Application --> Execution["Execution and risk"]
   Application --> Ledger["Ledger and accounting records"]
   Application --> FinancialOperations["Financial Operations workflows"]
   Application --> Instruments["Instrument economics and projections"]
   Application --> ReferenceData["Reference-data catalogs and classification"]
-  Application --> Reporting["Reporting and report packs"]
   Application --> Identity["Identity and scoped access"]
-  Application --> UiServices["UI services and shared endpoints"]
-  Ledger --> UiServices
-  Reporting --> UiServices
-  Identity --> UiServices
-  UiServices --> Web["Browser workstation"]
-  UiServices --> Wpf["WPF desktop shell"]
+  Web["Browser workstation"] -->|HTTP API| Host
+  Wpf["WPF desktop shell"] --> UiServices["Shared UI services and API client (Ui.Services)"]
+  UiServices --> UiShared
 ```
+
+Arrows show who calls or composes whom. They match the compile-time project references
+(re-checked 2026-12-08): `Meridian.Application` references no Execution, Risk, Strategies,
+Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the host. See
+[Layer Boundary Rules](layer-boundaries.md#dependency-graph) for the full reference list.
 
 ## Layer Responsibilities
 
@@ -105,7 +110,7 @@ writes and grants no posting, approval, publication, or close authority.
   operator route calls it yet; composition does not establish workstation activation.
 - Design tokens and shared UI patterns should come from the Meridian Design
   System or local shared dashboard primitives, not one-off screen styling.
-- A namespace does not always name its owning project. `src/Meridian.ProviderSdk` declares thirty
+- A namespace does not always name its owning project. `src/Meridian.ProviderSdk` declares 29
   files in `Meridian.Infrastructure.*` namespaces, kept because plugin discovery and compiled
   provider plugins bind to those full type names; see the change rules in
   `src/Meridian.ProviderSdk/README.md`. Find a type's owner by its file path, not its namespace.

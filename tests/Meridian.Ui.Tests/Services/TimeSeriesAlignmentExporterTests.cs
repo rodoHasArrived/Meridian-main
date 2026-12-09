@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Api;
+using Meridian.Storage.Columnar;
 using Meridian.Ui.Services;
 using Parquet;
 
@@ -26,7 +27,7 @@ public sealed class TimeSeriesAlignmentExporterTests : IDisposable
         if (format == ExportFormat.Parquet)
         {
             await using var stream = File.OpenRead(firstPath);
-            using var reader = await ParquetReader.CreateAsync(stream);
+            await using var reader = await ParquetReader.CreateAsync(stream);
             using var group = reader.OpenRowGroupReader(0);
             var idField = reader.Schema.DataFields.Single(field => field.Name == "source_ids_json");
             var idColumn = await group.ReadColumnAsync(idField);

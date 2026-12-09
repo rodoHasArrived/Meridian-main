@@ -14,6 +14,12 @@ public sealed partial class ScheduledArchiveMaintenanceService
     private readonly MarketDataDispositionAssessor? _dispositionAssessor;
     private readonly MarketDataDispositionReceiptLog? _dispositionReceipts;
 
+    /// <summary>
+    /// True when retention enforcement consults preservation holds and retained dependents before
+    /// deleting, revalidates each file, and retains receipts. False means the age-only legacy sweep.
+    /// </summary>
+    public bool IsRetentionDispositionGuarded => _dispositionAssessor is not null;
+
     /// <summary>Per-file "Preserved" lines kept in an execution log; a per-decision summary follows.</summary>
     private const int MaxPreservedLogLines = 200;
 

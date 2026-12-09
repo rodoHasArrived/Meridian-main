@@ -40,7 +40,7 @@ document:
   "title": "Version Conflict",
   "status": 409,
   "detail": "Automated journal schedule 'sched-1' version is stale. Expected 6, current 7.",
-  "instance": "/api/workstation/ledger/journal-automation/monthly-schedules",
+  "instance": "/api/ledger/journal-automation/monthly-schedules",
   "traceId": "00-…",
   "timestamp": "2026-08-16T02:00:00Z",
   "resourceId": "sched-1",

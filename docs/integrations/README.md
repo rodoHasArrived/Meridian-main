@@ -15,6 +15,7 @@ external provider catalogs and historical proposals do not establish production 
 | Document | Description |
 |----------|-------------|
 | [QuantConnect Lean Integration](lean-integration.md) | Optional `EnableLeanIntegration=true` build, JSONL staging paths, and sample backtest reader limitations. |
+| [External Engine Interoperability](external-engine-interop.md) | LEAN broker fee schedules (Apache-2.0 port), the isolated NautilusTrader worker, cross-engine reconciliation, licensing inventory and the ranked opportunity portfolio. |
 | [F# Integration](fsharp-integration.md) | Market-data examples, C# wrapper contracts, and scoped F# test commands. |
 | [Language Strategy](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/summaries/language-strategy.md) | Historical 2026-01-30 proposal and implementation notes; use Engineering and the roadmap registry for current work. |
 | [Tastytrade Endpoint Coverage](tastytrade-endpoint-coverage.md) | Dated endpoint planning catalog, including inferred routes that need provider verification. |

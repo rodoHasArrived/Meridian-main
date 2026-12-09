@@ -1,0 +1,212 @@
+# Universal Provider Connectivity: Assessment, Target Architecture and Roadmap
+
+**Status:** active assessment; the implemented slice is described in
+[declarative connectors](../development/declarative-connectors.md)
+**Owner:** core-team
+**Reviewed:** 2026-12-07
+**Baseline:** `origin/main` at `052b5b5e`
+
+This document records an evidence-based assessment of how Meridian integrates external financial
+providers, the opportunities found, the alternatives considered, the target architecture, what the
+first implementation batch delivered and what remains. Items under "Roadmap" are proposals, not
+completed functionality.
+
+## 1. Current architecture (verified in source)
+
+| Area | Evidence | Assessment |
+| --- | --- | --- |
+| Provider contracts | `IHistoricalDataProvider` (`src/Meridian.Infrastructure/Adapters/Core/IHistoricalDataProvider.cs`), `IMarketDataClient`, `ISymbolSearchProvider`, `ICorporateActionProvider`, `IOptionsChainProvider`, `IAccountingSystemProvider`, `ITradingCalendarProvider`, `IProviderDataReadService` in `src/Meridian.ProviderSdk/` | Capability-shaped, typed, cancellation-aware. Read and consequential operations are already separate contracts (brokerage gateways live in `Meridian.Execution.Sdk`). |
+| Family identity | `ProviderIdentity.CanonicalFamilyIds` + explicit alias map (`src/Meridian.ProviderSdk/ProviderIdentity.cs`) | Unknown plugin IDs are accepted and normalized, so the identity model is open. The built-in list is closed. |
+| Construction | `ProviderCapabilityDescriptorCatalog.Descriptors` (single static list of built-in families with factory lambdas) and `ProviderFactory.CreateProviders<T>` | **Main coupling point.** Every built-in provider needs a catalog entry, a factory method and usually a `*Config` record in `BackfillProvidersConfig`. A new provider is a code change to core composition. |
+| Module/plugin discovery | `IProviderModule`, `ProviderModuleLoader`, `DataSourceRegistry`, `PluginLoaderService` | Trusted in-process assembly discovery exists, transactional, with family ownership. No manifest, version negotiation or isolation. |
+| Connections (instances) | `ProviderConnectionService`, `ProviderBindingService`, `ProviderConnectionDto` (connection ID, family, credential reference, environment, tenant, scope, production-ready) | Multiple connections per family, tombstoned retirement (#3962), connection history. Used by routing and brokerage; **not** by historical backfill construction, which builds one adapter per family from `AppConfig`. |
+| Routing | `ProviderRoutingEngine`, `BestOfBreedProviderSelector`, `BackfillRoutingSnapshot`, `CompositeHistoricalDataProvider` | Capability routing with explainable decisions; composite failover with health, rate-limit rotation, staleness and cross-validation. |
+| Resource governance | `RateLimiterRegistry` (credential-fingerprinted shared vendor quotas), `RequestBudgetConfiguration`, `BackfillJobsConfig.MaxConcurrentRequests`, `BackfillOperationalBudgetConfig` | Shared quotas exist and are reusable. |
+| Provenance | `HistoricalBar.Source`, `HistoricalBar.PriceBasis`, `IHistoricalDataProvider.CoverageFeed`, `ProviderRuntimeProvenance`, `ProviderDataProvenance` | Source and price basis are on every bar; connector version and configuration revision were not. |
+| Reconciliation | `CrossProviderValidator`, source agreement (#3975), quality watch gap evidence (#3959) | Present for built-in providers. |
+| No-code intake manifests | `ProviderIntegrationManifest` runtime: `src/Meridian.Application/Integrations/` (33 files: template catalog, OpenAPI import, REST dry run, activation readiness, quarantine, staging review, sync orchestration), `src/Meridian.Storage/Integrations/FileProviderIntegrationManifestStore*.cs`; design in [provider-integration-manifest-runtime.md](provider-integration-manifest-runtime.md) | Mature, governed (draft → tested → approved → active), **staging-first** intake of operational records (accounts, balances, positions, transactions, tax lots, reference data, price snapshots). It does not construct `IHistoricalDataProvider` instances and does not feed backfill, composite failover or `CoverageFeed` resume. |
+| Process isolation | `src/Meridian.ProcessIsolation/ContainedProcess.cs`, `Meridian.QuantScript.Worker` | Process containment primitive exists; no provider-process protocol. |
+| UI | Provider connection and routing screens backed by `ProviderRoutingApiModels` | Connection management is per known family; there is no generic connector builder. |
+
+**Relationship to the manifest runtime.** The manifest runtime answers "bring an operational record
+set into staging under review". The historical market-data lane answers "serve a synchronous,
+cancellable, rate-limited request for daily bars to backfill and research now". They consume
+different contracts, so this batch adds a small declarative *acquisition* connector on the
+historical lane instead of routing backfill through staged sync runs. Convergence is roadmap item
+#34: a manifest template for daily bars should compile to the same `DeclarativeConnectorSpec`, and
+both runtimes should share one HTTP transport and one network policy.
+
+**Conclusion.** Meridian already has strong capability contracts, open identity normalization,
+multi-connection routing, shared quotas and composite failover. The gap that blocks arbitrary
+providers is narrower than "provider abstraction": historical (and most read) providers can only be
+*constructed* from a compile-time catalog. Adding a provider means editing `ProviderFactory`,
+`ProviderCapabilityDescriptorCatalog` and `BackfillProvidersConfig`. There was no way to describe a
+new provider as data, and no way to run two independently configured instances of the same
+historical provider.
+
+## 2. Findings by investigative pass
+
+| Pass | Key finding | Evidence |
+| --- | --- | --- |
+| A Coupling | Construction is centralized in a static catalog + per-family factory methods and per-family config records. Domain services consume interfaces and are not coupled. | `ProviderCapabilityDescriptorCatalog.cs`, `ProviderFactory.cs`, `BackfillConfig.cs` (`BackfillProvidersConfig`) |
+| B Identity | Family identity is open; instance identity exists for connections but not for historical adapters, whose `Name` is the family. | `ProviderIdentity.cs`, `ProviderConnectionDto` |
+| C Capabilities | Capabilities are typed and separated; `HistoricalDataCapabilities` and `ProviderCapabilities.MarketDataCapabilities` describe granular availability. No namespaced extension capabilities. | `HistoricalDataCapabilities.cs`, `ProviderSdk/README.md` |
+| D Declarative | Absent before this batch. | — |
+| E Plugins | Trusted assembly discovery only; no manifest, no compatibility negotiation, no out-of-process contract. | `PluginLoaderService.cs`, `ProviderModuleLoader.cs` |
+| F Lifecycle | `ProviderConnectionSupervisor`, `WebSocketConnectionManager` own streaming lifecycle; historical adapters are stateless HTTP clients created per factory call. | `Infrastructure/Resilience/` |
+| G Scale | Construction does no I/O; quotas are credential-scoped; no per-provider-type concurrency gate for historical requests. | `RateLimiterRegistry`, `BaseHistoricalDataProvider` |
+| H Routing | Eligibility, priority and failover are explainable; price-basis compatibility is carried on bars and `CoverageFeed`. | `CompositeHistoricalDataProvider.cs`, `BackfillRoutingSnapshot.cs` |
+| I Normalization | `HistoricalBar` rejects non-positive and inconsistent OHLC; `HistoricalPriceBasis.Unknown` is explicit. Security Master owns canonical identity. | `HistoricalBar.cs`, `HistoricalPriceBasis.cs` |
+| J Reconciliation | Cross-provider validation and source agreement exist; no upstream-lineage model to discount redistributed data. | `CrossProviderValidator.cs` |
+| K Provenance | Source and basis retained; connector version and configuration revision not retained. | `HistoricalBar.cs` |
+| L Economics | Quotas and operational budgets exist; no per-request cost model or entitlement-by-use model. | `BackfillOperationalBudgetConfig` |
+| M UX | Connection screens are family-specific; no schema-generated configuration or builder. | `ProviderRoutingApiModels.cs` |
+| N AI | No connector drafting. Treated as optional. | — |
+| O Security | Credential stores are scoped per tenant/connection/environment; HTTP base handles redaction of common key names; no SSRF policy because all hosts were compiled in. | `ProviderFactoryCredentialIsolationTests.cs`, `BaseHistoricalDataProvider.cs` |
+| P Developer experience | `meridian-provider-builder` skill and `provider-implementation.md` guide C# adapters; conformance tests are per provider. | `docs/development/provider-implementation.md` |
+| Q Simplicity | The existing composite, quota registry and base HTTP provider can host a declarative provider without new assemblies or a new runtime layer. | — |
+
+## 3. Opportunity portfolio
+
+Scores use the weights from the initiative brief (extensibility 20, integrity 20, operator value 15,
+developer productivity 15, reliability 10, scalability 10, security 5, feasibility 5), each 1–5.
+
+| # | Opportunity | Problem addressed | Score | Priority | Status |
+| --- | --- | --- | ---: | --- | --- |
+| 1 | Declarative REST/JSON daily-bar connector | New provider requires C# + core edits | 4.6 | P1 | **Implemented** |
+| 2 | Multiple historical instances of one provider | One adapter per family | 4.4 | P1 | **Implemented** (declarative) |
+| 3 | Financial semantics required in definitions (basis, interval, time meaning, currency) | Silent mixing of bases/currencies | 4.5 | P1 | **Implemented** |
+| 4 | Row-level admission with explicit rejection codes | Missing values becoming zero; foreign rows | 4.4 | P1 | **Implemented** |
+| 5 | Definition and instance revisions on every acquisition | Irreproducible source configuration | 4.1 | P1 | **Implemented** (in-memory evidence) |
+| 6 | SSRF-safe transport (host confinement, no redirects, private-address refusal) | Arbitrary URLs from configuration | 4.0 | P1 | **Implemented** |
+| 7 | Credential-free, revisioned export | Sharing connectors leaks secrets | 3.9 | P1 | **Implemented** |
+| 8 | Shared per-provider concurrency gate and credential-scoped budgets | Many instances exhausting a vendor | 3.9 | P1 | **Implemented** |
+| 9 | Capability conformance suite with synthetic transport | Per-vendor ad-hoc tests | 4.0 | P1 | **Implemented** for daily bars |
+| 10 | Durable acquisition evidence store (receipts next to stored bars) | Evidence lost on restart | 4.2 | P2 | Roadmap |
+| 11 | Durable definition revision history | Configuration drift not auditable | 3.8 | P2 | Roadmap |
+| 12 | Bind declarative instances to `ProviderConnectionService` connections | Two instance models (config vs connections) | 4.1 | P2 | Roadmap |
+| 13 | Connector management API (validate, preview, export, activate) | Configuration only via files | 4.0 | P2 | Roadmap |
+| 14 | Provider Management Center over the shared seam (browser + WPF) | No single view of installed/configured/healthy | 3.9 | P2 | Roadmap |
+| 15 | Schema-generated instance settings UI | Per-provider screens | 3.6 | P3 | Roadmap |
+| 16 | Declarative capabilities: corporate actions, reference data, FX/curve fixings | Only daily bars | 4.0 | P2 | Roadmap |
+| 17 | CSV/Parquet file and SFTP transports | Vendor file drops | 3.6 | P3 | Roadmap |
+| 18 | OAuth2 client-credentials authentication with refresh | Bearer/header only | 3.5 | P3 | Roadmap |
+| 19 | Out-of-process provider protocol (gRPC/stdio) using `Meridian.ProcessIsolation` | Untrusted or non-.NET providers | 3.8 | P3 | Roadmap |
+| 20 | Plugin manifest with SDK version negotiation and package integrity | Assembly plugins are unversioned | 3.5 | P3 | Roadmap |
+| 21 | Instrument-identity mapping via Security Master per instance | Provider-native identifiers | 4.0 | P2 | Roadmap |
+| 22 | Upstream-lineage declaration to discount redistributed confirmations | False independent confirmation | 3.7 | P3 | Roadmap |
+| 23 | Cost model per request and pre-acquisition estimate | Unbounded spend | 3.6 | P3 | Roadmap |
+| 24 | Entitlement-by-use (research, redistribution, accounting) | Accessible ≠ licensed | 3.7 | P3 | Roadmap |
+| 25 | Retained-data-first resolution (serve from stored coverage before calling out) | Duplicate acquisition | 3.8 | P2 | Partly existing (backfill skip-existing) |
+| 26 | Adaptive routing from observed quality history | Static priorities | 3.3 | P4 | Roadmap |
+| 27 | Pinned-source reproducibility for research runs (instance + revision) | Source drift in backtests | 4.0 | P2 | Roadmap |
+| 28 | Contract test kit published for SDK authors | Repeated harness code | 3.6 | P2 | Roadmap |
+| 29 | Synthetic mock provider server for local demos | Manual fixtures | 3.2 | P3 | Roadmap |
+| 30 | AI-assisted draft connector from OpenAPI/sample payloads (draft-only) | Mapping effort | 3.0 | P4 | Roadmap |
+| 31 | Schema-change detection (shape drift alerts from rejection codes) | Silent vendor changes | 3.7 | P2 | Roadmap (rejection codes are the signal) |
+| 32 | Provider-instance health in Quality Watch using `AcquisitionCompleted` | Rejections not visible to operators | 3.8 | P2 | Roadmap |
+| 34 | Converge declarative acquisition specs with `ProviderIntegrationManifest` templates (shared transport, network policy, revision store, operator activation workflow) | Two configuration-driven REST runtimes | 4.2 | P2 | Roadmap |
+| 33 | Generalize instance identity to built-in historical adapters | Built-ins cannot run two accounts | 3.7 | P3 | Roadmap |
+
+Challenge against simpler alternatives:
+
+- *Just write more C# adapters.* Cheaper per vendor today, but every vendor stays a core change;
+  it does not scale to hundreds of providers or to operators without a build chain.
+- *Generic script hooks (C#/Python transforms).* More expressive, but executable configuration
+  breaks the review and security model. Rejected in favor of a constrained mapping language.
+- *Start with out-of-process plugins.* The right long-term isolation boundary for untrusted code,
+  but premature until capability contracts beyond historical bars are stable.
+
+## 4. Alternatives compared
+
+| Approach | Correctness | Extensibility | Security | Complexity | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Native DI registration per provider (status quo) | High | Low | High (reviewed code) | Low per vendor, linear growth | Keep for sophisticated providers |
+| Runtime registry of compiled adapters | High | Medium | High | Medium | Existing `ProviderModuleLoader` covers it |
+| Declarative connectors on existing composite | High (semantics required) | High for supported shapes | High (constrained) | Low: one provider class + validator | **Selected for batch 1** |
+| In-process managed plugins | Depends on plugin | High | Low (no sandbox) | Medium | Trusted only |
+| External provider processes | Depends on plugin | Highest | High (process boundary) | High | Phase 9 |
+| Distributed provider workers | n/a | n/a | n/a | Highest | Not justified by measured load |
+
+## 5. Target architecture
+
+```text
+External providers
+   |  native adapters (C#) | declarative connectors (data) | external provider processes (later)
+   v
+Provider runtime
+   registry (catalog + declarative instances)   capability discovery (HistoricalDataCapabilities, ...)
+   identity: provider type -> instance -> revision   secrets by reference
+   shared handlers, concurrency gates, RateLimiterRegistry budgets
+   v
+Financial data admission
+   declared semantics (basis, interval, time meaning, currency)
+   row-level validation and rejection evidence   instrument/currency confinement
+   provenance: instance, connector, version, definition + instance revision
+   v
+Orchestration (existing)
+   CompositeHistoricalDataProvider failover, routing snapshot, cross-provider validation,
+   source agreement, backfill coverage by (provider, CoverageFeed)
+   v
+Meridian core (unchanged): Security Master, storage, research, backtesting, accounting, risk
+```
+
+Resolution, authorization, budget admission and network policy are evaluated before a request is
+sent; semantic validation and rejection happen as rows arrive. Provider observations never become
+accounting records by themselves; ledger and valuation authority are unchanged.
+
+## 6. Implemented batch (this change)
+
+- `Meridian.ProviderSdk.Declarative`: definition model (source-generated, unknown properties
+  rejected), constrained JSON path, validator with stable diagnostic codes, reserved-ID protection,
+  base-URL and network policy, credential-free export and `sha256:` revisions.
+- `Meridian.Infrastructure.Adapters.Declarative`: `DeclarativeConnectorRuntime` (discovery without
+  activation, secret resolution by reference, pooled handler per provider type, shared concurrency
+  gate, credential/connector/instance budgets via `RateLimiterRegistry`, DNS-time private-address
+  refusal) and `DeclarativeHistoricalDataProvider` (a `BaseHistoricalDataProvider` that builds
+  host-confined URLs, follows no redirects, paginates by cursor, admits rows under declared
+  semantics and publishes full acquisition evidence).
+- `Backfill.DeclarativeConnectors` configuration and a `ProviderFactory` hook, so declarative
+  instances join the existing backfill provider set and composite failover unchanged.
+- `BaseHistoricalDataProvider.IsSensitiveQueryParameter` so a connector's query-parameter secret is
+  redacted from request logs.
+- Conformance and regression tests (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/`).
+
+### Reference scenario coverage
+
+| Scenario | Covered by |
+| --- | --- |
+| Unknown provider registered through files and configuration, consumed by existing factory + composite | `ConfigurationOnlyProvider_IsServedByTheExistingFactoryAndCompositeFailover` |
+| Second instance with other credentials/host | `TwoInstancesOfOneProvider_KeepIndependentCredentialsHostsAndIdentities` |
+| Synthetic faulty provider (malformed, 500s, 401, 429, hangs) | Malformed/auth/throttle/cancellation/concurrent-failure tests |
+| Capability discovery | `HistoricalDataCapabilities` from declared semantics; `LastDeclarativeConnectorReport` |
+| Provenance and revisions | `PreviouslyUnknownProvider_...`, `Restart_RestoresTheSameInstanceIdentityAndRevision_...` |
+| Shared limits | `SharedCredentialBudget_...`, `ConcurrencyGate_IsSharedAcrossInstancesOfOneProvider` |
+| 100 registrations, no activation | `HundredInstances_RegisterWithoutOpeningConnectionsOrReadingSecrets` |
+| Disable without touching evidence | `DisabledInstance_IsExcludedFromNewRequestsButStillAccountedFor` (no code path deletes stored bars) |
+| Native adapter alongside declarative | Built-in adapters continue to be created by the same `CreateBackfillProviders` call |
+
+Not covered in this batch: canonical identity resolution through Security Master for declarative
+instances (the requested symbol is used and foreign rows are rejected), streaming sequence gaps,
+durable resumption of interrupted acquisition beyond existing backfill job persistence, and replay
+of a research run pinned to a definition revision.
+
+## 7. Roadmap
+
+| Phase | Initiative | Depends on | Outcome | Acceptance | Review focus |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Contract and identity convergence: one instance identity for built-in and declarative historical providers, bound to `ProviderConnectionService` | Batch 1 | Two accounts of any vendor | Built-in adapters run as instances; routing names instances | Credential scoping, migration of existing names |
+| 2 | Dynamic registration and discovery API, converged with the `ProviderIntegrationManifest` activation workflow (#34) | 1 | Validate/preview/activate without restart | Hot add/remove with config revision recorded | Config tampering, approvals |
+| 3 | Runtime lifecycle: health per instance from acquisition evidence | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
+| 4 | Declarative capabilities beyond bars (corporate actions, reference data, fixings) and file transports | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
+| 5 | Capability conformance kit for SDK authors | 4 | Same tests for C#, declarative and process providers | Kit published and used by built-ins | Test independence |
+| 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
+| 7 | Reconciliation intelligence with upstream lineage | 6 | Real independent confirmation | Lineage-aware agreement scores | Statistical method |
+| 8 | Acquisition economics and entitlement-by-use | 2 | Cost estimate before acquisition | Budget enforcement tests | Licensing interpretation |
+| 9 | External provider processes and plugin manifests | 5 | Untrusted/non-.NET providers isolated | Process crash isolation, resource caps | Sandbox boundary |
+| 10 | Universal Provider Builder (browser + WPF over shared seam) | 2, 5 | Operators build connectors with preview | Builder emits only valid definitions | UX parity, no secret display |
+| 11 | AI-assisted connector drafts | 10 | Faster drafting | Drafts never auto-activate | Hallucinated semantics |
+| 12 | Connector distribution (signed, versioned definitions) | 9, 10 | Share connectors safely | Integrity verification | Supply chain |
+| 13 | Distributed provider execution | Measured need | Scale beyond one host | Load evidence | Operational cost |
+| 14 | Continuous provider quality assessment | 3, 7 | Quality histories | Retained metrics | Score misuse |
+| 15 | Coverage and acquisition recommendations | 8, 14 | Suggested cheaper/better sources | Advisory only | Never auto-switches authoritative sources |

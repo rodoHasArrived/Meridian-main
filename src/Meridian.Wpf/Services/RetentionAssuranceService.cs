@@ -41,6 +41,8 @@ public sealed class RetentionAssuranceService
     private const string AuditReportsFolder = "RetentionAudits";
 
     private readonly ApiClientService _apiClient;
+    private readonly MarketDataPreservationHoldClient _hostHoldClient;
+    private HostHoldRegisterRead _hostHolds = new(HostHoldRegisterState.NotOffered, null, "The host's holds have not been read yet.");
     private RetentionConfiguration _config = new();
     private readonly List<LegalHold> _legalHolds = new();
     private readonly List<RetentionAuditReport> _auditReports = new();
@@ -55,6 +57,7 @@ public sealed class RetentionAssuranceService
     internal RetentionAssuranceService(ApiClientService apiClient)
     {
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
+        _hostHoldClient = new MarketDataPreservationHoldClient(apiClient);
     }
 
     /// <summary>
@@ -63,9 +66,23 @@ public sealed class RetentionAssuranceService
     public RetentionConfiguration Configuration => _config;
 
     /// <summary>
-    /// Gets active legal holds.
+    /// Gets legal holds kept only in this desktop's settings. The host retention sweep does not see
+    /// them; new holds are placed on the host (see <see cref="HostHolds"/>).
     /// </summary>
     public IReadOnlyList<LegalHold> LegalHolds => _legalHolds.AsReadOnly();
+
+    /// <summary>
+    /// The host's preservation holds as last read. These are the holds the host retention sweep
+    /// honours, and local cleanup honours them too.
+    /// </summary>
+    public HostHoldRegisterRead HostHolds => _hostHolds;
+
+    /// <summary>Re-reads the host's preservation-hold register.</summary>
+    public async Task<HostHoldRegisterRead> RefreshHostHoldsAsync(CancellationToken ct = default)
+    {
+        _hostHolds = await _hostHoldClient.ReadAsync(ct).ConfigureAwait(false);
+        return _hostHolds;
+    }
 
     /// <summary>
     /// Gets recent audit reports.
@@ -229,6 +246,13 @@ public sealed class RetentionAssuranceService
 
         try
         {
+            await RefreshHostHoldsAsync(ct).ConfigureAwait(false);
+            if (_hostHolds.BlocksAllCleanup is { } blocked)
+            {
+                result.Errors.Add($"No files are proposed for deletion. {blocked}");
+                return result;
+            }
+
             var heldSymbols = GetSymbolsUnderLegalHold();
 
             // Try to use core API for file discovery (more efficient and consistent)
@@ -613,6 +637,20 @@ public sealed class RetentionAssuranceService
 
         try
         {
+            // Holds can change between the preview and the run: re-read the host's register and
+            // keep anything a hold now covers.
+            await RefreshHostHoldsAsync(ct).ConfigureAwait(false);
+            if (_hostHolds.BlocksAllCleanup is { } blocked)
+            {
+                report.Status = CleanupStatus.Failed;
+                report.Errors.Add($"Nothing was deleted. {blocked}");
+                await SaveAuditReportAsync(report);
+                _auditReports.Insert(0, report);
+                return report;
+            }
+
+            var heldNow = GetSymbolsUnderLegalHold();
+
             // Verify checksums if requested
             if (verifyChecksums)
             {
@@ -631,6 +669,12 @@ public sealed class RetentionAssuranceService
             foreach (var file in dryRun.FilesToDelete.Take(_config.Guardrails.MaxDailyDeletedFiles))
             {
                 ct.ThrowIfCancellationRequested();
+
+                if (heldNow.Contains(file.Symbol ?? string.Empty))
+                {
+                    report.Notes.Add($"Kept {file.Path}: {file.Symbol} came under a preservation hold after the preview.");
+                    continue;
+                }
 
                 try
                 {
@@ -681,7 +725,10 @@ public sealed class RetentionAssuranceService
     }
 
     /// <summary>
-    /// Creates a legal hold for specified symbols.
+    /// Places a preservation hold for the given symbols on the host, where the host retention sweep
+    /// and local cleanup both honour it. Host holds never expire, so <paramref name="expiresAt"/>
+    /// must be null. Throws <see cref="InvalidOperationException"/> with the host's reason when the
+    /// hold is not placed; nothing is kept locally in that case.
     /// </summary>
     public async Task CreateLegalHoldAsync(
         string name,
@@ -689,25 +736,34 @@ public sealed class RetentionAssuranceService
         IEnumerable<string> symbols,
         DateTime? expiresAt = null, CancellationToken ct = default)
     {
-        var hold = new LegalHold
-        {
-            Id = Guid.NewGuid().ToString(),
-            Name = name,
-            Reason = reason,
-            Symbols = symbols.Select(s => s.ToUpperInvariant()).ToList(),
-            CreatedAt = DateTime.UtcNow,
-            ExpiresAt = expiresAt,
-            IsActive = true
-        };
+        if (expiresAt is not null)
+            throw new ArgumentException("Host preservation holds do not expire; release them explicitly.", nameof(expiresAt));
 
-        _legalHolds.Add(hold);
-        await SaveConfigurationAsync();
+        var hostReason = string.IsNullOrWhiteSpace(reason) ? name : $"{name}: {reason}";
+        var change = await _hostHoldClient.PlaceAsync(hostReason, symbols, ct).ConfigureAwait(false);
+        if (!change.Success || change.Hold is null)
+            throw new InvalidOperationException(change.Error ?? "The host did not place the hold.");
 
-        LegalHoldCreated?.Invoke(this, new LegalHoldEventArgs { LegalHold = hold });
+        await RefreshHostHoldsAsync(ct).ConfigureAwait(false);
+        LegalHoldCreated?.Invoke(this, new LegalHoldEventArgs { LegalHold = ToLegalHold(change.Hold) });
     }
 
     /// <summary>
-    /// Releases a legal hold.
+    /// Releases a host preservation hold with a reason; the host keeps the released record.
+    /// Throws <see cref="InvalidOperationException"/> with the host's reason when it is not released.
+    /// </summary>
+    public async Task ReleaseHostHoldAsync(string holdId, string reason, CancellationToken ct = default)
+    {
+        var change = await _hostHoldClient.ReleaseAsync(holdId, reason, ct).ConfigureAwait(false);
+        if (!change.Success || change.Hold is null)
+            throw new InvalidOperationException(change.Error ?? "The host did not release the hold.");
+
+        await RefreshHostHoldsAsync(ct).ConfigureAwait(false);
+        LegalHoldReleased?.Invoke(this, new LegalHoldEventArgs { LegalHold = ToLegalHold(change.Hold) });
+    }
+
+    /// <summary>
+    /// Releases a legal hold kept only in this desktop's settings (created before holds moved to the host).
     /// </summary>
     public async Task ReleaseLegalHoldAsync(string holdId, CancellationToken ct = default)
     {
@@ -721,6 +777,18 @@ public sealed class RetentionAssuranceService
             LegalHoldReleased?.Invoke(this, new LegalHoldEventArgs { LegalHold = hold });
         }
     }
+
+    private static LegalHold ToLegalHold(HostPreservationHold hold) => new()
+    {
+        Id = hold.HoldId,
+        Name = hold.Reason,
+        Reason = hold.DescribeScope(),
+        Symbols = hold.Symbols.ToList(),
+        CreatedAt = hold.PlacedAtUtc.UtcDateTime,
+        ReleasedAt = hold.ReleasedAtUtc?.UtcDateTime,
+        IsActive = hold.IsActive,
+        CreatedBy = hold.PlacedBy
+    };
 
     /// <summary>
     /// Gets all symbols currently under legal hold.
@@ -736,6 +804,10 @@ public sealed class RetentionAssuranceService
                 symbols.Add(symbol);
             }
         }
+
+        // Host holds are symbol-level here: broader than the host's date and event-type scope,
+        // so local cleanup keeps at least everything the host would.
+        symbols.UnionWith(_hostHolds.HeldSymbols);
 
         return symbols;
     }

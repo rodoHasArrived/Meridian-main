@@ -34,7 +34,8 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
     accepted), open a PR to `main`, and treat GitHub Actions `Meridian CI / quality-gate` as the
     authoritative merge gate.
 11. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
-    build on its branch or name it in the body under `Overlaps`.
+    build on its branch or name it in the body under `Overlaps`. `buildctl.py pr-overlap` lists them
+    read-only, prints the `Overlaps:` line, and flags open PRs adding uses of names you remove (rule 13).
 12. Keep hand-authored changes under ~80 files per PR; split larger work into stacked PRs and say
     in the body which part of the stack this is. Generated files do not count toward the limit.
 13. A PR that removes a package, type, or code pattern must merge current `main` and get a green

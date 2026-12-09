@@ -29,19 +29,75 @@ instance with the provided connection string.
 
 ## Migrations
 
-Migration scripts are copied from `src/Meridian.Storage/Ledger/Migrations/` with the Storage
-assembly:
+Migration scripts live in `src/Meridian.Storage/Ledger/Migrations/` and are copied with the Storage
+assembly. `LedgerMigrationRunner` applies them through the shared `PostgresMigrationRunner`:
 
-| Migration | Tables |
-| --- | --- |
-| `V_ledger_001__journal_entries.sql` | `journal_entries`, `journal_legs` |
-| `V_ledger_002__accounting_periods.sql` | `accounting_periods`, `period_close_events` |
-| `V_ledger_003__ledger_books.sql` | `ledger_books`, `accounting_periods.ledger_book_id` |
-| `V_ledger_004__accounting_basis_policies.sql` | `accounting_policies`, basis and policy columns on `ledger_books` |
-| `V_ledger_005__journal_basis_lineage.sql` | basis, policy, rule, source-event, and source-journal lineage on `journal_entries` and `journal_legs` |
-| `V_ledger_006__journal_posting_kind.sql` | posting kind lineage and indexes on journal entries and legs |
-| `V_ledger_007__journal_adjustment_approval_metadata.sql` | governed adjustment approval metadata on journal entries and legs |
-| `V_ledger_008__operations_continuity.sql` | Operations Continuity workflow snapshots and hash-chained audit events |
+- **Order.** Every `*.sql` file in the folder runs in case-insensitive filename order. Applied
+  scripts are recorded by **filename** with a SHA-256 checksum in
+  `<schema>.ledger_journal_schema_migrations`. Concurrent starters serialize on a
+  transaction-scoped PostgreSQL advisory lock.
+- **Ordinals are not unique keys.** The ledger runner does not track ordinals, so the historical
+  pair `V_ledger_008__closing_entry_posting_kind.sql` and `V_ledger_008__operations_continuity.sql`
+  both apply. Gaps such as `044`–`049` are pending reservations, not missing files.
+- **Changed scripts re-run.** The ledger set uses `MigrationDriftPolicy.Reapply`: a script whose
+  checksum differs from the recorded one is executed again and its checksum updated, instead of
+  failing startup. Ledger scripts must therefore stay idempotent (`create ... if not exists`,
+  guarded `do $migration$` blocks). `V_ledger_038__audit_safe_tenant_attribution.sql` is the one
+  script that runs on every start.
+- **New migrations.** Do not pick an ordinal by hand. Scaffold with
+  `python build/scripts/schema-control.py new-migration --migration-set ledger --name <slug>`; pending
+  claims live in the [migration reservation register](../../database/migration-reservations.json)
+  and are listed in the [Plans and Blueprints Register](../engineering/blueprints/README.md#ledger-migration-ordinals).
+
+The complete, generated table and column list is the
+[PostgreSQL schema catalog](../generated/database/schema-catalog.md). The table below groups the
+scripts by what they add, so a reader can find the migration behind a behavior without reading
+all of them.
+
+| Ordinals | Area | What the scripts add |
+| --- | --- | --- |
+| `001`–`008` | Journal, periods, books, basis | `journal_entries`, `journal_legs`, `accounting_periods`, `period_close_events`, `ledger_books`, `accounting_policies`; basis, policy, rule, source-event and posting-kind lineage; adjustment approval metadata; closing-entry posting kind; Operations Continuity workflow snapshots and hash-chained audit |
+| `009`–`012`, `015`–`017`, `090` | Tax lots and accounting configuration | Tax-lot persistence; accounting configuration, rule payloads and rule test cases, scoped to ledger book, tenant and company; retained configuration revisions (`090`) |
+| `013`, `025` | Posting idempotency | Unique indexes on `(aggregate_id, command_id)`, `(aggregate_id, source_event_id)` and the lower-cased `metadata ->> 'idempotencyKey'` (`013`); global posting-command identity (`025`) |
+| `014`, `023`, `026`, `029`, `075`, `079` | Journal detail and query support | Leg dimensions; as-of hydration indexes; leg transaction currency and its governed backfill; execution-lineage indexes; chart codes and journal memos |
+| `018`–`022`, `038` | Tenancy | Fund-profile ownership registry, tenant partition columns and read indexes (SEC-005); `038` re-runs audit-safe tenant attribution on every start |
+| `030`, `031`, `083` | Database-level journal integrity | See [Database-enforced journal integrity](#database-enforced-journal-integrity) |
+| `032`, `036` | Audit chains | Hash-chained accounting-configuration audit (`032`) and a separate ledger-event audit chain (`036`) |
+| `024`, `027`, `028`, `033`–`037`, `039`–`043`, `050`–`053`, `085`, `086` | Canonical lots | Average-cost relief; atomic journal-and-lot posting; wash-sale activation; face terms; open-lot acquisition, backfill and basis adjustment; proceeds allocation; amortization and its reversal; current-basis disposal; successor lots; return of capital; current factor and factor paydown; case-insensitive and security-ID account keys and re-keying |
+| `054`, `089` | Private capital | Commitment authority, immutable call and posting receipts; commitment approval review |
+| `055`, `071` | Income and fees | Bond coupon recognition receipts; fee economic identity, so a pending execution fee and an approved reconciliation correction cannot both book one fee |
+| `057`, `061`–`066`, `073`, `076`, `078`, `087`, `088`, `081` | Entities, intercompany and consolidation | Intercompany account bindings, proposals, balance confirmations, accrual schedules, close policies and obligation horizons; entity controls; consolidation FX rate sets, transitions and dedicated book slots; cross-book FX settlement receipts |
+| `067`, `068`, `080` | Close | Period balance checkpoints and immutable close snapshots committed with the close; fiscal-year close receipts |
+| `069`, `070`, `074`, `077` | Automation and drafts | Automated-posting grants (inactive by default) and their policy snapshot; recurring-journal state; manual journal-entry drafts |
+| `072`, `082`, `084` | Onboarding and external GL | Onboarding workspaces; external general-ledger posting evidence; security-revision workflow scope |
+
+### Database-enforced journal integrity
+
+Application validation is not the only guard on posted journals. From `V_ledger_030` and
+`V_ledger_031` on, PostgreSQL itself refuses:
+
+- `UPDATE`, `DELETE` and `TRUNCATE` on `journal_entries` and `journal_legs` (`trg_*_immutable`,
+  `trg_*_truncate_guard`). The legs' foreign key no longer cascades an entry delete. Corrections
+  are reversal and rebook entries, never edits.
+- An entry whose legs do not balance. A deferred constraint trigger
+  (`ctrg_journal_legs_entry_balanced`) compares total debits with total credits at commit and
+  raises SQLSTATE `23514`.
+- An entry committed without legs, and any leg inserted into an entry that is already posted. A
+  same-transaction open marker admits the initial leg set; at commit
+  `ctrg_journal_entry_complete` validates the entry and writes an append-only row to
+  `journal_entry_integrity_seals`. Later leg inserts against a sealed entry fail.
+
+One governed mutation remains: the currency backfill may fill currency columns on a leg whose
+currency is null, leaving every other column unchanged, and only inside a transaction that sets
+the transaction-scoped `meridian.ledger_currency_repair` setting. `V_ledger_083` extends truncate
+guards to the external-GL evidence tables.
+
+**Upgrade consequence.** `V_ledger_030` does not re-check existing rows. `V_ledger_031` does: it
+locks `journal_entries` and `journal_legs` against writes (reads continue), refuses to continue if
+any retained entry has fewer than two legs or does not balance (`cannot seal retained journal`,
+SQLSTATE `23514`), and otherwise seals every existing entry. A database that fails this step needs
+its offending entries investigated and corrected by reversal before the host can start; the
+migration does not repair them.
 
 `journal_entries` and `journal_legs` both carry `aggregate_id`, `period_id`, `command_id`,
 `correlation_id`, `accounting_basis`, `accounting_policy_id`, `accounting_policy_version`,
