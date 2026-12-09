@@ -9,7 +9,7 @@ namespace Meridian.FinancialOperations.Ledger;
 public static partial class PostedBalanceExplanationEngine
 {
     private sealed record SelectedSource(LedgerJournalEntryRecord Record, LedgerEntry Line,
-        decimal Amount, string SourceFingerprint);
+        decimal Amount, string SourceFingerprint, IReadOnlyList<JournalEvidenceReference> EvidenceReferences);
 
     private static Dictionary<(Guid JournalId, Guid EntryId), SelectedSource> SelectSources(
         PostedPeriodComparisonDto comparison,
@@ -51,9 +51,16 @@ public static partial class PostedBalanceExplanationEngine
                     throw new InvalidDataException("Projected financial operands or canonical account identity disagree with the retained posting.");
                 if (!record.Entry.IsBalanced)
                     throw new InvalidDataException("An unbalanced source journal cannot establish a posted explanation.");
+                var subjectId = PostedLedgerEvidenceScope.CreateLineSubjectId(comparison.FundProfileId,
+                    comparison.LedgerBookId, record.PeriodId, raw);
+                var evidence = record.Entry.Metadata.EvidenceReferences
+                    .Where(reference => PostedLedgerEvidenceScope.AppliesToLine(reference, subjectId)).ToArray();
+                if (evidence.Any(reference => reference.RetainedAtUtc > comparison.AsOf
+                    || reference.ReviewedAtUtc > comparison.AsOf))
+                    throw new InvalidDataException("A contributing evidence reference was retained or reviewed after the declared knowledge cutoff. A bounded explanation cannot use later support.");
                 var amount = Meridian.Ledger.Ledger.CalculateNetBalance(raw.Account.AccountType, raw.Debit, raw.Credit);
                 selected.Add((journal.JournalEntryId, line.EntryId),
-                    new(record, raw, amount, Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(record))));
+                    new(record, raw, amount, Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(record)), evidence));
             }
         }
         return selected;

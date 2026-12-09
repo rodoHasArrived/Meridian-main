@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { postedExplanationQuery, serializePostedExplanationReceipt, validatePostedPeriodComparison,
   type PostedComparisonLine, type PostedComparisonQuery, type PostedExplanationEntry, type PostedPeriodComparison } from "@/lib/posted-period-comparison-api";
 import type { ApiRequestOptions } from "@/lib/api";
+import { postedExplanationReturnPath, POSTED_EXPLANATION_RETURN_PARAM } from "@/lib/posted-explanation-navigation";
 
 type ComparisonService = (query: PostedComparisonQuery, options?: ApiRequestOptions) => Promise<PostedPeriodComparison>;
 const EMPTY_DIMENSIONS: Record<string, string> = {};
@@ -20,6 +21,7 @@ export function AccountingPeriodExplanation({ id, comparison, accountKey, dimens
   id: string; comparison: PostedPeriodComparison; accountKey: string; dimensions?: Record<string, string>;
   service: ComparisonService; onClose: () => void; onRefresh: () => void;
 }) {
+  const location = useLocation();
   const heading = useRef<HTMLHeadingElement>(null);
   const query = useMemo(() => postedExplanationQuery(comparison, accountKey, dimensions), [comparison, accountKey, dimensions]);
   const [response, setResponse] = useState<PostedPeriodComparison | null>(null);
@@ -141,9 +143,10 @@ export function AccountingPeriodExplanation({ id, comparison, accountKey, dimens
             { id: "posting", label: "Posting", wrap: true, render: entry => <div><span>{entry.description || "Retained posting"}</span><div className="text-xs text-muted-foreground">Effective {entry.effectiveDate} · {entry.postingKind}</div></div>, exportValue: entry => entry.description },
             { id: "change", label: `Change · ${comparison.currency}`, align: "right", className: "tabular-nums", render: entry => exactAmount(entry.change), exportType: "decimal", exportValue: entry => entry.change },
             { id: "identity", label: "Source and evidence", wrap: true, render: entry => <PostingEvidence entry={entry} />, exportValue: entry => entry.entryId },
-            { id: "journal", label: "Inspect proof", wrap: true, render: entry => <Link className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" to={journalPath(comparison, entry)}>Open journal and amount proof</Link> }
+            { id: "journal", label: "Inspect proof", wrap: true, render: entry => <Link className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" to={journalPath(comparison, entry, postedExplanationReturnPath(comparison, accountKey, location.search))}>Open journal and amount proof</Link> }
           ]} />
         <p className="text-sm">Inspect unclassified activity and missing references in the existing journal proof workflow. Any correction remains a separate governed accounting action.</p>
+        <p className="text-xs text-muted-foreground">Journal proof evaluates currently retained evidence. Return to this comparison to reopen its pinned dates and account; changed source content requires an explicit refresh.</p>
         <TechnicalDetails label="Analysis assumptions and source identity">
           <dl className="space-y-2 text-xs"><div><dt>Calculation version</dt><dd>{explanation.engineVersion}</dd></div><div><dt>Read cutoff</dt><dd><TimeText value={comparison.asOf} precision="second" /></dd></div><div><dt>Population fingerprint</dt><dd className="break-all font-mono">{explanation.populationHash}</dd></div><div><dt>Explanation fingerprint</dt><dd className="break-all font-mono">{explanation.explanationHash}</dd></div><div><dt>Dimensions</dt><dd className="break-all font-mono">{JSON.stringify(comparison.dimensions ?? {})}</dd></div></dl>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">{explanation.limitations.map((limitation, index) => <li key={`${index}:${limitation}`}>{limitation}</li>)}</ul>
@@ -178,9 +181,10 @@ function sameAccountIdentity(left: PostedComparisonLine, right: PostedComparison
     && dimensionScopeKey(left.dimensions) === dimensionScopeKey(right.dimensions);
 }
 
-function journalPath(comparison: PostedPeriodComparison, entry: PostedExplanationEntry): string {
+function journalPath(comparison: PostedPeriodComparison, entry: PostedExplanationEntry, returnPath: string): string {
   return `/accounting/journal-entries/detail?${new URLSearchParams({ journalEntryId: entry.journalEntryId,
-    periodId: entry.periodId, ledgerBookId: comparison.ledgerBookId, fundProfileId: comparison.fundProfileId })}`;
+    periodId: entry.periodId, ledgerBookId: comparison.ledgerBookId, fundProfileId: comparison.fundProfileId,
+    [POSTED_EXPLANATION_RETURN_PARAM]: returnPath })}`;
 }
 
 function PostingEvidence({ entry }: { entry: PostedExplanationEntry }) {

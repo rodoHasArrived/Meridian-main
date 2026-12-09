@@ -16,7 +16,10 @@ journal support into recorded activity drivers, unclassified movement and an exp
 residual. It uses the ledger's normal-balance convention, preserves canonical instrument and
 account/dimension identity, cancels identical inherited closing lines once and retains unresolved
 entry counts even when their net is zero. It owns calculation only, with no posting or evidence
-approval authority. See [the domain contract](../../docs/domain/posted-balance-explanation.md).
+approval authority. Version 2 retains amount-bound support only for the exact fund/book/period,
+journal, line and side, and refuses applicable evidence retained or reviewed after the knowledge
+cutoff. General journal references remain unverified. See
+[the domain contract](../../docs/domain/posted-balance-explanation.md).
 
 The legacy external-GL review state store merges current retained documents across service
 instances in one process and compares the observed record and review dependencies before publication.

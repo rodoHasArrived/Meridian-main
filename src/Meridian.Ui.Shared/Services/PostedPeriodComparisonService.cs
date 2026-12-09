@@ -5,6 +5,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
+using Meridian.Ui.Shared.Endpoints;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -145,6 +146,10 @@ public sealed class PostedPeriodComparisonService(
                 Explanation = !Sha256Digest.FixedEquals(expectedPopulationHash!, hash)
                     ? PostedBalanceExplanationEngine.Unavailable(result, explainAccountKey, "StalePopulation",
                         "The retained comparison population or its provenance changed. Refresh the comparison before requesting an explanation.")
+                    : HasSourceDimensionMismatch(currentBasisRecords, currentProjected, explainAccountKey)
+                        || HasSourceDimensionMismatch(baselineBasisRecords, baselineProjected, explainAccountKey)
+                        ? PostedBalanceExplanationEngine.Unavailable(result, explainAccountKey, "Unavailable",
+                            "A contributing posted line's dimensional scope disagrees with its retained posting. The explanation cannot substitute another entity, account or financial scope.")
                     : PostedBalanceExplanationEngine.Build(result, explainAccountKey,
                         currentBasisRecords, baselineBasisRecords, currentProjected, baselineProjected)
             };
@@ -243,6 +248,31 @@ public sealed class PostedPeriodComparisonService(
         => period.Status is "SoftClosed" or "HardClosed";
     private static string Fingerprint(IReadOnlyList<LedgerJournalEntryRecord> current, IReadOnlyList<LedgerJournalEntryRecord> baseline)
         => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { current, baseline }));
+
+    // Reuse the exact line / legacy line-tag / journal-tag precedence that journal proof and
+    // posted comparisons use. Financial Operations must not invent a second dimension mapping.
+    private static bool HasSourceDimensionMismatch(IReadOnlyList<LedgerJournalEntryRecord> source,
+        IReadOnlyList<LedgerJournalEntryDto> projected, string accountKey)
+    {
+        var records = source.ToLookup(record => record.Entry.JournalEntryId);
+        foreach (var journal in projected)
+        {
+            foreach (var line in journal.Lines.Where(line => PostedComparisonAccountIdentity.CreateKey(line) == accountKey))
+            {
+                var matchingRecords = records[journal.JournalEntryId].Take(2).ToArray();
+                if (matchingRecords.Length != 1)
+                    return true;
+                var record = matchingRecords[0];
+                var matchingLines = record.Entry.Lines.Where(raw => raw.EntryId == line.EntryId).Take(2).ToArray();
+                if (matchingLines.Length != 1)
+                    return true;
+                var sourceDimensions = LedgerEndpoints.ResolveLineDimensions(record, matchingLines[0]);
+                if (PostedComparisonAccountIdentity.CreateKey(line with { Dimensions = sourceDimensions }) != accountKey)
+                    return true;
+            }
+        }
+        return false;
+    }
 
     public static IReadOnlyList<PostedPeriodComparisonLineDto> CompareLines(
         IReadOnlyList<LedgerJournalEntryDto> current, IReadOnlyList<LedgerJournalEntryDto> baseline)

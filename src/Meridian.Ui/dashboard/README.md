@@ -15,7 +15,10 @@ Accounting's existing posted-period comparison includes **Explain change** for a
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
 arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;
 scope changes discard pending reads. Journal links lead to existing amount proof, and JSON export
-retains the selected scope, source fingerprint and calculation. No financial calculation or action
+retains the selected scope, source fingerprint and calculation. The journal investigation retains
+a scoped return target with the resolved baseline, cutoff, account and expected population;
+returning requires explicit refresh if that population changed. Current amount-proof evaluation
+remains distinct from the comparison's historical cutoff. No financial calculation or action
 authority moves into the browser. See [posted balance explanations](../../../docs/operators/posted-balance-explanations.md).
 
 The adjacent posted trial-balance detail explicitly labels **Selected-period movement**, excluding
@@ -25,7 +28,7 @@ closing-balance comparison. Missing explanation metadata uses the shared value-s
 
 The synthetic rendered acceptance command is `node scripts/e2e-posted-balance-explanation.mjs`
 from this directory. It launches the real Vite app, mocks only the HTTP edge and exercises the
-comparison, source inspection, complete export, journal navigation, stale recovery and keyboard
+comparison, source inspection, complete export, journal amount proof, pinned return, stale recovery and keyboard
 focus at 1440×900 and 1366×768. Set `MERIDIAN_CHROMIUM_PATH` when using a separately installed
 Chromium. Server financial/authority expectations are covered independently by
 `PostedBalanceExplanationEndpointTests`; browser fixtures do not establish a connected deployment.

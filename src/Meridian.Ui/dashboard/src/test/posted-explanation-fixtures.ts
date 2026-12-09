@@ -58,7 +58,7 @@ export function postedExplanationFixture(): PostedPeriodComparison {
     populationHash: scope.populationHash, dimensions: null, measure: "ClosingBalances",
     explanation: {
       status: "Incomplete", reason: "One retained posting has no supported activity classification.",
-      engineVersion: "posted-balance-explanation-v1", accountKey: scope.accountKey, populationHash: scope.populationHash,
+      engineVersion: "posted-balance-explanation-v2", accountKey: scope.accountKey, populationHash: scope.populationHash,
       explanationHash: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", measure: "ClosingBalances", priorBalance: "100000", currentBalance: "72700",
       change: "-27300", classifiedChange: "-27650", unclassifiedChange: "350", reconciliationResidual: "0",
       arithmeticReconciled: true, evidenceVerification: "NotPerformed", missingEvidenceCount: 1,

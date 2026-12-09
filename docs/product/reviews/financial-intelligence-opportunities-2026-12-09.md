@@ -4,6 +4,7 @@
 **Owner:** core-team  
 **Reviewed:** 2026-12-09  
 **Baseline:** `8a26ac6e2d0b78b9c052833d554355c8f0969646`  
+**Follow-up main inspected:** `0025883a324df3a007333160bb031cc5e0793b73` (Polygon options integrity; integrated into this draft)
 **Change classification:** Level 2, financially consequential read-model and explanation behavior
 
 This dated assessment records product judgments, source inspection, the selected implementation
@@ -107,6 +108,8 @@ a feature in these pages is not evidence that a competitor lacks it.
 | [C6: Clearwater investment lifecycle](https://cwan.com/platform/investment-lifecycle/) | Connected portfolio, execution, risk, performance, multi-basis accounting and reconciliation. | Integrated breadth is not a unique promise. Meridian must prove a useful workflow for its intended segment. |
 | [C7: Portfolio Performance calculation](https://help.portfolio-performance.info/en/reference/view/reports/performance/calculation/) | Opening-to-closing value bridge, gains, income, fees, taxes, FX and transfers with detail panels. | A waterfall or categorized bridge alone does not distinguish an explanation engine. |
 | [C8: LEAN reality modeling](https://www.quantconnect.com/docs/v2/writing-algorithms/reality-modeling/key-concepts) | Configurable fill, fee, settlement, buying-power, option and financing assumptions. | Reuse an existing domain seam; another general simulator is a weak first investment. |
+| [C9: Addepar Addison](https://addepar.com/product-overview/addison) | Advertises portfolio questions grounded in the current portfolio/view, including performance-driver questions. | A conversational explanation interface alone is not a credible differentiation claim. Validate the scoped quantitative investigation and its unresolved evidence. |
+| [C10: QuantConnect reconciliation](https://www.quantconnect.com/docs/v2/writing-algorithms/live-trading/reconciliation) | Documents divergences from fee/fill models, data revisions, stale observations and execution assumptions. | The problem is credible, but research/live explanation requires retained comparable inputs and explicit model limitations. |
 
 **Differentiation hypothesis:** an operator can move from a scoped financial difference to exact
 contributions, unresolved amounts, evidence and a reproducible export inside an existing workflow,
@@ -519,7 +522,7 @@ correct classification, correct original economics, or independent verification.
 
 In the additive explanation contract, `Ready` describes arithmetic and retained activity
 classification only. `EvidenceVerification` remains `NotPerformed`. `MissingEvidenceCount` counts
-contributing entries with no retained evidence references; it does not check whether a referenced
+contributing entries with no applicable retained evidence references; it does not check whether a referenced
 artifact exists, is accessible, is current or proves the economics. Those questions stay with journal
 proof. Counts describe the change's contributors, excluding unchanged inherited lines that cancel;
 they are not a certification of every record supporting the current balance.
@@ -558,7 +561,7 @@ promote roadmap acceptance or release status.
 | Regression and acceptance sources | Engine, service and real-route HTTP fixtures; exact-decimal API admission tests; component workflow tests; a reproducible full-browser synthetic HTTP-edge workflow. Execution status is separate in Section 14. |
 | Documentation | This 25-opportunity assessment, the [domain contract](../../domain/posted-balance-explanation.md), [operator procedure](../../operators/posted-balance-explanations.md), source READMEs and reviewed fingerprints. |
 
-The engine version is `posted-balance-explanation-v1`. The maximum supported explanation contains
+The engine version is `posted-balance-explanation-v2`. The maximum supported explanation contains
 2,000 contributing entries; excess scope returns unavailable without a partial numeric result.
 There is no new database, migration, package dependency, accounting model, Security Master, live
 provider call, root navigation area or WPF presentation. The shared service is available for a later
@@ -637,7 +640,7 @@ a new population. No authoritative record changes during any step.
 | Liability increases from 50 to 80 through credits | Natural-balance change is +30, not -30. |
 | Prior revenue movement 150, current movement 200 | Revenue activity change is +50. It is not a cash balance or a cash receipt by itself. |
 | Prior expense movement 30, current movement 50 | Expense activity change is +20. Do not combine it with the revenue account's normal-balance delta as an unexplained total-return measure. |
-| Amount 9,007,199,254,740,993.01 and additional 0.02 | Exact result 9,007,199,254,740,993.03 survives transport/export; binary floating-point conversion is unacceptable. |
+| Amount 9,007,199,254,740,993.01 and additional 0.02 | Exact result 9,007,199,254,740,993.03 survives the explanation response/export and exact amount-proof values; this does not establish exact rendering in the inherited numeric journal grid. |
 | Same symbol, different canonical instruments or dimensions | Contributions retain separate identities; no accidental cross-instrument explanation. |
 | Source changes after the comparison is displayed | Expected population guard refuses the stale explanation; user refreshes and sees the new identity. |
 
@@ -775,6 +778,71 @@ states, useful source navigation, permission behavior, and appropriate operation
 suite does not establish production readiness or live-provider compatibility. Required hosted checks
 remain authoritative for integration and merge readiness.
 
+### Verified prior-head receipt and follow-up review
+
+The follow-up independently re-read the actual hosted status for head
+`e0b09c57acbdfc46975c0dac6e93446f5bb35368`, merge revision
+`fb0129defee25831087d195fd629642b18517129`, on 2026-12-09. It supersedes the failed earlier
+attempts above for that exact source revision, not for later edits.
+
+| Lane | Exact prior-head evidence |
+| --- | --- |
+| [Meridian CI](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48387892903) | All four lanes and quality/integration gates passed. The retained .NET receipt records 42,362 passed, zero failed and five skipped; 47 explanation cases and two permission cases passed. |
+| Browser and integration within that run | Retained receipts record 8,294 browser tests and 1,892 service-backed integration tests passed. Strict TypeScript and production browser build passed. These counts are lane-specific, not an additive unique-test count. |
+| [Schema control](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48387892925) | Passed; no migration introduced by this slice. |
+| [Golden Path](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48387893201), [Demo Smoke](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48387892881), [screenshots](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48387892864) | Passed. The receipts record 10 pilot and 82 W4 cases, 26 demo cases, and 98 route captures respectively. |
+| [Pipeline budget](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48387892902) | Passed. |
+
+Windows Desktop Build, CodeQL and draft/event-policy skipped companion lanes are not passes.
+Separate Generated Repair run `48387887300` failed before job startup; no source failure or bypass
+is inferred from that unexplained startup result. Prior local resource limits remain accurately
+recorded above. Human acceptance remains outstanding.
+
+The follow-up source and workflow review identified four concrete improvements within this same
+vertical slice:
+
+1. Bind projected dimensions to the canonical retained-line resolver, preserving line-specific
+   metadata precedence and legacy journal metadata. A changed projection must not explain a
+   different dimensional account.
+2. Refuse applicable evidence retained or reviewed after the selected knowledge cutoff. Keep the
+   original comparison readable and report the explanation as unavailable.
+3. Count an amount-bound evidence reference only for its exact fund/book/period/journal/line/side.
+   Evidence supporting a revenue counterpart cannot fill a cash line's evidence gap. General
+   journal-level references remain unverified pointers.
+4. Retain the resolved account, baseline, cutoff, measure and population through journal proof and
+   return. Revalidate on return; a stale source population requires explicit refresh. Current proof
+   evaluation remains distinct from the historical comparison's cutoff. Restore a nondefault
+   accounting basis in the parent ledger screen; intentional book, period or basis changes start
+   a new investigation instead of silently retaining the previous explanation's scope.
+
+The main change since the original baseline is merged Polygon options work, PR #4103. It does not
+replace this explanation workflow. Source README and generated-contract conflicts are reconciled
+through their maintained generators. Neither earlier passes nor a clean merge certify the follow-up;
+its own validation is reported separately in the draft PR.
+
+### Follow-up development receipt
+
+The evidence below applies to the reviewed follow-up working tree, including the integrated main
+revision above. The draft PR binds its final publication and hosted results to an exact commit.
+
+| Check | Observed follow-up result |
+| --- | --- |
+| Contracts Release compilation | Passed with zero errors; existing warnings remain. |
+| FinancialOperations Release compilation | Passed with zero errors and 401 existing/transitive warnings after relocating the isolated checkout to resolve a full scratch volume. The initial disk-capacity failure is not a pass. |
+| Ui.Shared Release compilation | Blocked by compiler exit 137 after 3 minutes 50 seconds. The new 15 C# regression cases have not executed locally. `validation-status` reported no active lock/process and build servers were shut down; the repository's documented hosted fallback applies. |
+| Full browser / maintained generation attempts | Workstation governance and canonical design-system asset checks passed; TypeScript compilation was killed with exit 137 in both the full-generation and isolated bounded-heap attempts, before a production bundle was produced. The full generation and first documentation-only retry also terminated without completion receipts under memory pressure. Those attempts are not successful maintained generation; final regeneration and publication checks are recorded in the PR. |
+| Focused explanation/comparison/journal/parent browser tests | Final follow-up run: 68 passed in four files, zero failed, with one worker and a 768 MiB Node heap (11.42 seconds). Seven parent-screen cases cover a real GAAP journal round trip, deliberate basis/book/period changes, same-value stale-guard preservation, and missing/unsupported return basis. Changed-file ESLint, script syntax and diff checks passed. |
+| Rendered synthetic browser investigation | Final-source rerun passed at 1440×900 and 1366×768. It exercised the actual amount-proof dialog, pinned return and changed-population refusal, alongside complete export while filtered. Eight explanation requests, two amount-proof requests, zero financial writes, zero uncaught exceptions and zero automated WCAG A/AA panel violations were observed. Root visually inspected the final panel. The earlier target crash and a local dependency-location failure remain failed attempts; neither was counted as a pass. This is a synthetic HTTP-edge workflow, not a deployed backend or human acceptance. |
+| Separate AI review | Backend evidence/dimension review found no remaining material issue. Browser review found nondefault basis restoration missing in the parent screen; its correction uses the existing route binding. The expanded tests also exposed report-default and URL-write-back timing races, which were corrected before the final passing run. Earlier failed attempts remain failed; this is not independent human approval. |
+| Assessment audit | All 25 scores independently recalculated; all nine ranking counts and all three flagship criteria verified. The inherited journal-grid numeric precision boundary is disclosed below. |
+| Source README, roadmap and migration inventory | README and roadmap validators passed with zero errors/warnings. Schema inventory checked 13 modules and 221 migration files with zero errors; this slice adds no physical migration. |
+| Maintained documentation generation | The subsequent `buildctl.py regen --fix --docs-only` completed and converged in two passes with no protection violations. Every required step, including the core automation profile, passed. Only the optional Docker UML renderer was unavailable. Browser production compilation remains separately blocked locally. Final committed-tree freshness and publication hooks are recorded in the PR. |
+| Current PR overlap | All nine other open PR file lists were inspected. Shared application projects or authored registry/history surfaces overlap #4058, #4080, #4082, #4083, #4087, #4093 and #4101. No inspected PR replaces the selected workflow. #4104 and #4094 have generated-document overlap only. |
+
+Only the five source/README modules reviewed for this slice receive refreshed source fingerprints.
+At the follow-up main revision, 19 unrelated stale modules remain; the earlier count of 22 belongs
+to the initial baseline. Neither count is a claim of a passing global source-hash check.
+
 ## 15. Known limitations
 
 The selected slice explains posted-record differences, not every economic cause. Historical posted
@@ -795,6 +863,12 @@ WPF feature parity, representative Windows accessibility/scaling, very large his
 real operating data quality and user demand need their own evidence. Where the implementation receipt
 does not establish a validation result, it remains unverified. Product acceptance and production
 certification are separate from this branch's development completion.
+
+The existing journal-detail debit/credit display still receives numeric fields, which can round
+values beyond JavaScript's exact numeric range. The selected explanation, its complete JSON export
+and the amount-proof passport retain exact decimal strings. Following a journal link does not
+upgrade that inherited display contract or make its current evidence a historical-cutoff proof.
+Migrating the existing journal display contract is a separate, explicitly scoped follow-up.
 
 ## 16. Product hypotheses requiring validation
 

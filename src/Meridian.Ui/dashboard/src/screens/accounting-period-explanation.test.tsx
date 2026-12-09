@@ -5,6 +5,7 @@ import { axe } from "jest-axe";
 import { AccountingPeriodComparison } from "./accounting-period-comparison";
 import type { PostedComparisonQuery, PostedPeriodComparison } from "@/lib/posted-period-comparison-api";
 import { postedComparisonOnlyFixture, postedExplanationFixture, POSTED_EXPLANATION_SCOPE as scope } from "@/test/posted-explanation-fixtures";
+import { POSTED_EXPLANATION_RETURN_PARAM } from "@/lib/posted-explanation-navigation";
 
 vi.mock("@/lib/table-workbench", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/table-workbench")>(), loadTableViews: vi.fn().mockResolvedValue([])
@@ -15,8 +16,8 @@ const periods = [{ id: scope.periodId, label: "December 2026", statusLabel: "Ope
 const route = `/accounting/ledger?view=trial-balance&comparison=closing`;
 type ComparisonService = NonNullable<ComponentProps<typeof AccountingPeriodComparison>["service"]>;
 
-function renderWorkflow(service: ComparisonService, bookId: string = scope.bookId) {
-  return render(<MemoryRouter initialEntries={[route]}><AccountingPeriodComparison bookId={bookId}
+function renderWorkflow(service: ComparisonService, bookId: string = scope.bookId, initialRoute = route) {
+  return render(<MemoryRouter initialEntries={[initialRoute]}><AccountingPeriodComparison bookId={bookId}
     periodId={scope.periodId} periodOptions={periods} service={service} measure="ClosingBalances" /></MemoryRouter>);
 }
 function syntheticService() {
@@ -327,4 +328,53 @@ it("does not render or export an internally inconsistent bridge even when the se
   expect(screen.queryByLabelText("Exact balance bridge")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Export analysis JSON" })).not.toBeInTheDocument();
   expect(screen.queryByText("Arithmetic reconciled")).not.toBeInTheDocument();
+});
+
+it("reopens the same account and resolved source cut after following a journal, including dimensions", async () => {
+  const scopedResponse = () => ({ ...postedExplanationFixture(), dimensions: { entityId: "entity-a" } });
+  const service = vi.fn().mockImplementation((query: PostedComparisonQuery) => Promise.resolve(query.explainAccountKey
+    ? scopedResponse() : { ...scopedResponse(), explanation: null }));
+  const view = renderWorkflow(service, scope.bookId, `${route}&dimensionEntityId=entity-a`);
+  await openExplanation();
+  const journal = new URL(screen.getAllByRole("link", { name: "Open journal and amount proof" })[0].getAttribute("href")!, "http://localhost");
+  const returnPath = journal.searchParams.get(POSTED_EXPLANATION_RETURN_PARAM)!;
+  const pinned = new URL(returnPath, "http://localhost");
+  expect(pinned.pathname).toBe("/accounting/ledger");
+  expect(Object.fromEntries(pinned.searchParams)).toMatchObject({ ledgerBookId: scope.bookId,
+    periodId: scope.periodId, baselinePeriodId: scope.baselinePeriodId, asOf: scope.asOf,
+    comparison: "closing", view: "trial-balance", accountingBasis: "Primary", dimensionEntityId: "entity-a",
+    explainAccountKey: scope.accountKey, expectedPopulationHash: scope.populationHash });
+  view.unmount();
+  service.mockClear();
+  renderWorkflow(service, scope.bookId, returnPath);
+  await screen.findByRole("table", { name: "Recorded change drivers" });
+  expect(screen.getByRole("heading", { name: "Explain change · Cash" })).toBeInTheDocument();
+  expect(service).toHaveBeenCalledTimes(2);
+  for (const [query] of service.mock.calls) expect(query).toMatchObject({ asOf: scope.asOf,
+    baselinePeriodId: scope.baselinePeriodId, dimensions: { dimensionEntityId: "entity-a" } });
+  expect(service.mock.calls[1][0]).toMatchObject({ explainAccountKey: scope.accountKey, expectedPopulationHash: scope.populationHash });
+  fireEvent.click(screen.getByRole("button", { name: "Close explanation" }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Explain change · Cash" })).not.toBeInTheDocument());
+});
+
+it("requires explicit refresh when retained source content changes while the operator inspects a journal", async () => {
+  const service = syntheticService();
+  const view = renderWorkflow(service);
+  await openExplanation();
+  const journal = new URL(screen.getAllByRole("link", { name: "Open journal and amount proof" })[0].getAttribute("href")!, "http://localhost");
+  const returnPath = journal.searchParams.get(POSTED_EXPLANATION_RETURN_PARAM)!;
+  view.unmount();
+  service.mockClear();
+  service.mockImplementation(() => Promise.resolve({ ...postedComparisonOnlyFixture(), populationHash: "d".repeat(64) }));
+  renderWorkflow(service, scope.bookId, returnPath);
+  await screen.findByText("Posted population changed");
+  expect(screen.queryByRole("table", { name: "Posted closing balance comparison" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Exact balance bridge")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Export analysis JSON" })).not.toBeInTheDocument();
+  expect(service).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh comparison" }));
+  await screen.findByRole("button", { name: "Explain change for Cash" });
+  expect(service).toHaveBeenCalledTimes(2);
+  expect(service.mock.calls[1][0]).toMatchObject({ asOf: scope.asOf, baselinePeriodId: scope.baselinePeriodId });
+  expect(screen.queryByRole("heading", { name: "Explain change · Cash" })).not.toBeInTheDocument();
 });

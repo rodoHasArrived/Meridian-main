@@ -9,6 +9,10 @@ namespace Meridian.Contracts.Domain.Models;
 /// </summary>
 public sealed record OptionChainSnapshot : MarketEventPayload
 {
+    /// <summary>Optional population and feed evidence; absent on older retained records.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OptionChainObservationMetadata? Observation { get; init; }
+
     /// <summary>
     /// Gets the timestamp of this chain snapshot.
     /// </summary>

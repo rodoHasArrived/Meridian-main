@@ -294,7 +294,10 @@ public static class OptionsEndpoints
             Calls: chain.Calls.Select(MapQuoteToDto).ToList(),
             Puts: chain.Puts.Select(MapQuoteToDto).ToList(),
             TotalContracts: chain.TotalContracts,
-            Timestamp: chain.Timestamp);
+            Timestamp: chain.Timestamp)
+        {
+            Observation = chain.Observation
+        };
     }
 
     private static OptionQuoteDto MapQuoteToDto(OptionQuote q)
@@ -326,6 +329,9 @@ public static class OptionsEndpoints
             NotionalValue: q.NotionalValue,
             SequenceNumber: q.SequenceNumber,
             Source: q.Source,
-            Timestamp: q.Timestamp);
+            Timestamp: q.Timestamp)
+        {
+            Observation = q.Observation
+        };
     }
 }

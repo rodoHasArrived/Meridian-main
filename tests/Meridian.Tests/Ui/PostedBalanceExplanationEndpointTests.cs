@@ -96,6 +96,92 @@ public sealed class PostedBalanceExplanationEndpointTests
     }
 
     [Theory]
+    [InlineData("retained", 0)]
+    [InlineData("reviewed", 0)]
+    [InlineData("retained", 1)]
+    [InlineData("reviewed", 1)]
+    public async Task CloseInvestigation_EvidenceKnowledgeBoundary_RejectsLaterSupportWithoutHidingPostedBalances(
+        string dateKind, int ticksAfterCutoff)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var original = fixture.Records[1];
+        var boundary = Fixture.Cutoff.AddTicks(ticksAfterCutoff);
+        var references = original.Entry.Metadata.EvidenceReferences.Select(reference => dateKind == "retained"
+            ? reference with { RetainedAtUtc = boundary }
+            : reference with { ReviewedAtUtc = boundary, ReviewedBy = "synthetic-reviewer", ReviewStatus = "Reviewed" }).ToArray();
+        fixture.Records[1] = original with
+        {
+            Entry = new JournalEntry(original.Entry.JournalEntryId,
+            original.Entry.Timestamp, original.Entry.Description, original.Entry.Lines,
+            original.Entry.Metadata with { EvidenceReferences = references })
+        };
+
+        using var comparison = await fixture.ReadAsync(fixture.Path);
+        using var result = await fixture.ReadAsync(fixture.ExplanationPath(comparison.RootElement));
+        result.RootElement.GetProperty("status").GetString().Should().Be("Ready");
+        Amount(Cash(result.RootElement), "currentBalance").Should().Be(72_700m);
+        var explanation = result.RootElement.GetProperty("explanation");
+        if (ticksAfterCutoff == 0)
+        {
+            explanation.GetProperty("status").GetString().Should().Be("Incomplete", "the separate unclassified receipt remains visible");
+            Amount(explanation, "currentBalance").Should().Be(72_700m);
+            explanation.GetProperty("evidenceVerification").GetString().Should().Be("NotPerformed");
+        }
+        else
+        {
+            explanation.GetProperty("status").GetString().Should().Be("Unavailable");
+            explanation.GetProperty("reason").GetString().Should().Contain("knowledge cutoff");
+            explanation.GetProperty("currentBalance").ValueKind.Should().Be(JsonValueKind.Null);
+            explanation.GetProperty("entries").GetArrayLength().Should().Be(0);
+        }
+        fixture.AssertReadOnly();
+    }
+
+    [Theory]
+    [InlineData("cash", true)]
+    [InlineData("journal", true)]
+    [InlineData("revenue-sibling", false)]
+    [InlineData("foreign-fund", false)]
+    [InlineData("foreign-book", false)]
+    [InlineData("foreign-period", false)]
+    [InlineData("wrong-side", false)]
+    [InlineData("missing-subject", false)]
+    public async Task CloseInvestigation_AmountBoundEvidence_StaysWithItsExactPosting(string supportScope, bool applies)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var original = fixture.Records[1]; // Coupon: Dr Cash 2,500 / Cr Interest income 2,500.
+        // Literal expected identity is constructed independently of the production scope helper.
+        var fund = supportScope == "foreign-fund" ? "another-fund" : "synthetic-portfolio";
+        var book = Fixture.Id(supportScope == "foreign-book" ? 999 : 20);
+        var period = supportScope == "foreign-period" ? Fixture.Id(998) : fixture.Current.PeriodId;
+        var line = Fixture.Id(supportScope == "revenue-sibling" ? 2002 : 1002);
+        var side = supportScope is "revenue-sibling" or "wrong-side" ? "credit" : "debit";
+        var subject = $"{fund}:{book:D}:{period:D}:{Fixture.Id(2):D}:{line:D}:{side}";
+        var references = original.Entry.Metadata.EvidenceReferences.Select(reference => reference with
+        {
+            SubjectType = supportScope == "journal" ? null : "ledger-amount",
+            SubjectId = supportScope is "journal" or "missing-subject" ? null : subject
+        }).ToArray();
+        fixture.Records[1] = original with
+        {
+            Entry = new JournalEntry(original.Entry.JournalEntryId,
+            original.Entry.Timestamp, original.Entry.Description, original.Entry.Lines,
+            original.Entry.Metadata with { EvidenceReferences = references })
+        };
+
+        using var comparison = await fixture.ReadAsync(fixture.Path);
+        using var result = await fixture.ReadAsync(fixture.ExplanationPath(comparison.RootElement));
+        var explanation = result.RootElement.GetProperty("explanation");
+        Amount(explanation, "currentBalance").Should().Be(72_700m);
+        explanation.GetProperty("missingEvidenceCount").GetInt32().Should().Be(applies ? 1 : 2);
+        explanation.GetProperty("evidenceVerification").GetString().Should().Be("NotPerformed");
+        var coupon = explanation.GetProperty("entries").EnumerateArray()
+            .Single(entry => entry.GetProperty("activityType").GetString() == "CouponReceived");
+        coupon.GetProperty("evidenceReferences").GetArrayLength().Should().Be(applies ? 1 : 0);
+        fixture.AssertReadOnly();
+    }
+
+    [Theory]
     [InlineData(null, "company", true)]
     [InlineData("tenant", null, true)]
     [InlineData("tenant", "company", false)]

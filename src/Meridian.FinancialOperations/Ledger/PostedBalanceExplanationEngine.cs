@@ -12,7 +12,7 @@ namespace Meridian.FinancialOperations.Ledger;
 /// </summary>
 public static partial class PostedBalanceExplanationEngine
 {
-    public const string EngineVersion = "posted-balance-explanation-v1";
+    public const string EngineVersion = "posted-balance-explanation-v2";
     public const int MaximumContributingEntries = 2000;
 
     private static readonly string[] Limitations =
@@ -20,7 +20,8 @@ public static partial class PostedBalanceExplanationEngine
         "Driver labels are retained posting activity types, not independently established economic causes.",
         "Arithmetic reconciliation does not independently verify the journals or their referenced evidence. Open journal proof to inspect source support.",
         "Only the selected posted book, accounting basis, functional currency, dimensions and knowledge cutoff are explained. Unposted or hypothetical changes are excluded.",
-        "Distinct unclassified or unsupported entries remain visible when their signed amounts offset to zero."
+        "Distinct unclassified or unsupported entries remain visible when their signed amounts offset to zero.",
+        "Amount-bound evidence references apply only to their exact fund, book, period, journal, line and debit or credit side. Other journal references remain unverified pointers."
     ];
 
     public static PostedBalanceExplanationDto Build(
@@ -76,7 +77,7 @@ public static partial class PostedBalanceExplanationEngine
                     line.Description, activity, record.PostingKind, record.RuleId, record.RuleVersion,
                     record.SourceEventId, record.SourceJournalEntryId, line.Account.SecurityId, line.Account.Symbol,
                     line.Account.FinancialAccountId, priorAmount, currentAmount, checked(currentAmount - priorAmount),
-                    record.Entry.Metadata.EvidenceReferences.Select(ToEvidence)
+                    source.EvidenceReferences.Select(ToEvidence)
                         .OrderBy(item => item.EvidenceId, StringComparer.Ordinal)
                         .ThenBy(item => item.Uri, StringComparer.Ordinal)
                         .ThenBy(item => item.SourceReference, StringComparer.Ordinal).ToArray()));

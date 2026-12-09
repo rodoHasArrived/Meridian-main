@@ -12,6 +12,60 @@ namespace Meridian.Tests.Ui;
 public sealed class PostedBalanceExplanationServiceTests
 {
     [Fact]
+    public async Task CloseInvestigation_ProjectedEntitySubstitution_RefusesExplanationWithoutReplacingComparison()
+    {
+        var record = Record(100m);
+        var metadata = record.Entry.Metadata with { Tags = new Dictionary<string, string> { ["entityId"] = "entity-a" } };
+        record = record with
+        {
+            Entry = new JournalEntry(record.Entry.JournalEntryId, record.Entry.Timestamp,
+            record.Entry.Description, record.Entry.Lines, metadata)
+        };
+        var fixture = new Fixture([record]);
+        static IReadOnlyList<LedgerJournalEntryDto> WrongEntity(IReadOnlyList<LedgerJournalEntryRecord> sources)
+            => Project(sources).Select(journal => journal with
+            {
+                Lines = journal.Lines.Select(line => line.AccountName == "Selected account"
+                    ? line with { Dimensions = line.Dimensions! with { EntityId = "entity-b" } } : line).ToArray()
+            }).ToArray();
+        var comparison = await fixture.Compare(projection: WrongEntity);
+        var result = await fixture.Compare(AccountKey(comparison), comparison.PopulationHash, projection: WrongEntity);
+
+        Assert.Equal("Ready", result.Status);
+        Assert.Equal(100m, Assert.Single(result.Lines, line => line.AccountName == "Selected account").CurrentBalance);
+        Assert.Equal("Unavailable", result.Explanation!.Status);
+        Assert.Contains("dimensional scope", result.Explanation.Reason, StringComparison.Ordinal);
+        Assert.Null(result.Explanation.CurrentBalance);
+        Assert.Empty(result.Explanation.Entries);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CloseInvestigation_LegacyDimensionMetadata_UsesExistingJournalAndLinePrecedence(bool lineOverride)
+    {
+        var record = Record(100m);
+        var tags = new Dictionary<string, string> { ["entityId"] = "journal-entity" };
+        if (lineOverride)
+            tags[$"lineDimensions.{record.Entry.Lines[0].EntryId:N}.entityId"] = "line-entity";
+        record = record with
+        {
+            Entry = new JournalEntry(record.Entry.JournalEntryId, record.Entry.Timestamp,
+            record.Entry.Description, record.Entry.Lines, record.Entry.Metadata with { Tags = tags })
+        };
+        var fixture = new Fixture([record]);
+        var comparison = await fixture.Compare();
+        var result = await fixture.Compare(AccountKey(comparison), comparison.PopulationHash);
+
+        Assert.Equal(lineOverride ? "line-entity" : "journal-entity",
+            Assert.Single(result.Lines, line => line.AccountName == "Selected account").Dimensions!.EntityId);
+        Assert.Equal("Ready", result.Explanation!.Status);
+        Assert.Equal(100m, result.Explanation.CurrentBalance);
+        Assert.Equal(100m, result.Explanation.ClassifiedChange);
+        Assert.Equal(0m, result.Explanation.ReconciliationResidual);
+    }
+
+    [Fact]
     public async Task ExplanationUsesTheSameStableReadPopulationAndNeverCallsAWrite()
     {
         var fixture = new Fixture([Record(1000m, "Opening", prior: true), Record(100m), Record(20m, null, evidence: false)]);
@@ -171,8 +225,9 @@ public sealed class PostedBalanceExplanationServiceTests
         }
 
         public Task<PostedPeriodComparisonDto> Compare(string? key = null, string? hash = null,
-            PostedComparisonMeasureDto measure = PostedComparisonMeasureDto.ClosingBalances)
-            => Service.GetAsync("tenant", "company", BookId, CurrentPeriodId, PriorPeriodId, Cutoff, null, Project,
+            PostedComparisonMeasureDto measure = PostedComparisonMeasureDto.ClosingBalances,
+            Func<IReadOnlyList<LedgerJournalEntryRecord>, IReadOnlyList<LedgerJournalEntryDto>>? projection = null)
+            => Service.GetAsync("tenant", "company", BookId, CurrentPeriodId, PriorPeriodId, Cutoff, null, projection ?? Project,
                 measure: measure, explainAccountKey: key, expectedPopulationHash: hash);
 
         private static LedgerAccountingPeriod Period(Guid id, int month)

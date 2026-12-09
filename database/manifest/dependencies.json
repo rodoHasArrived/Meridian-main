@@ -6508,6 +6508,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot"
     },
     {
@@ -6515,6 +6521,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionContractSpec"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata"
     },
     {
       "kind": "contract-set-member",
@@ -40983,8 +41001,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.OptionQuoteDto",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.OptionsChainResponse",
       "target": "contract:Meridian.Contracts.Api.OptionQuoteDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.OptionsChainResponse",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
     },
     {
       "kind": "contract-reference",
@@ -45405,6 +45435,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata",
+      "target": "contract:Meridian.Contracts.Operations.ProviderProvenanceSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
       "target": "contract:Meridian.Contracts.Domain.Enums.InstrumentType"
     },
@@ -45413,6 +45455,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
     },
     {
       "kind": "contract-reference",
@@ -45441,6 +45489,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
+      "target": "contract:Meridian.Contracts.Operations.ProviderProvenanceSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionQuote",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
     },
@@ -45449,6 +45509,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionQuote",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionContractSpec"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionQuote",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata"
     },
     {
       "kind": "contract-reference",
@@ -79580,7 +79646,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "0be140fa7310f124b07ccb0a4d75ad782b884857f0e3fc4f815a71ceb27babc2",
+  "fingerprint": "03789463d11c712a80c67831f85c18f1a3d54b32e49fcf497689719563df24c6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86139,6 +86205,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.OptionChainSnapshot"
@@ -86148,6 +86220,18 @@
       "id": "contract:Meridian.Contracts.Domain.Models.OptionContractSpec",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.OptionContractSpec"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.OptionObservationMetadata"
     },
     {
       "classification": "record",
@@ -117051,11 +117135,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4877,
-    "contract_set_memberships": 6521,
-    "edges": 13223,
+    "contract_references": 4885,
+    "contract_set_memberships": 6524,
+    "edges": 13234,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6504
+    "nodes": 6507
   }
 }

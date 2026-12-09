@@ -38,17 +38,21 @@ public sealed class OptionsChainProvenance
 
     internal bool CanQuery(int index) => _sources[index] is not null;
 
-    internal void Record(int index, bool requested, bool? hasData)
+    internal void Record(int index, bool requested, bool? hasData, ProviderProvenanceSource? observation = null)
     {
         if (_sources[index] is not { } source)
             return;
         FallbackOccurred |= index != _primaryIndex;
         _sources[index] = source with
         {
+            FeedLabel = observation?.FeedLabel ?? source.FeedLabel,
+            DataSemantics = observation?.DataSemantics ?? source.DataSemantics,
             Requests = source.Requests + (requested ? 1 : 0),
             ResponsesWithData = source.ResponsesWithData + (hasData == true ? 1 : 0),
             Unavailable = source.Unavailable + (hasData is null ? 1 : 0),
-            EmptyResponses = source.EmptyResponses + (hasData == false ? 1 : 0)
+            EmptyResponses = source.EmptyResponses + (hasData == false ? 1 : 0),
+            StaleResponses = source.StaleResponses + (observation?.StaleResponses ?? 0),
+            StaleResponsesAccepted = source.StaleResponsesAccepted + (observation?.StaleResponsesAccepted ?? 0)
         };
     }
 }

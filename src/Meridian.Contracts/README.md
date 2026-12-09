@@ -18,6 +18,13 @@ remain separate from independent evidence verification. Nullable unavailable ope
 become zero. Existing comparison/journal constructors remain compatible through additive
 properties. See [posted balance explanation](../../docs/domain/posted-balance-explanation.md).
 
+Option quotes and chains optionally carry `OptionObservationMetadata` and
+`OptionChainObservationMetadata`, reusing `ProviderProvenanceSource`. They retain receipt time,
+independent source timestamps/feed timeframes, response posture, pagination counts and the selected
+underlying observation even after strike filtering. Nanosecond values serialize as exact strings;
+missing legacy metadata is omitted. The options API DTOs forward this evidence without changing
+existing constructor signatures or legacy JSON when metadata is absent.
+
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
 `Operations/MarketDataInputEvidence.cs` retains observation-time provider, dataset/checkpoint,

@@ -3,6 +3,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
+using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 
 namespace Meridian.Tests.Ui;
@@ -48,7 +49,8 @@ internal static class PostedBalanceExplanationFixture
             record.Entry.Lines.Sum(line => line.Credit), record.Entry.IsBalanced,
             record.Entry.Lines.Select(line => new LedgerJournalEntryLineDto(line.EntryId, line.JournalEntryId,
                 line.Timestamp, line.Account.Name, line.Account.AccountType.ToString(), line.Account.Symbol,
-                line.Account.FinancialAccountId, line.Debit, line.Credit, line.Description)
+                line.Account.FinancialAccountId, line.Debit, line.Credit, line.Description,
+                LedgerEndpoints.ResolveLineDimensions(record, line))
             { SecurityId = line.Account.SecurityId }).ToArray(), record.AccountingBasis,
             record.AccountingPolicyId, record.AccountingPolicyVersion, record.RuleId, record.RuleVersion,
             record.SourceEventId, record.SourceJournalEntryId, record.PostingKind)).ToArray();

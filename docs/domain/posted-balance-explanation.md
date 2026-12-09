@@ -61,7 +61,12 @@ the available contributing lines. It is never assigned to an invented driver or 
 `NotPerformed`. Retained source references, hashes and review metadata are inspectable pointers;
 their presence alone does not establish current accessibility, independent approval, freshness,
 external completeness or content validity. `MissingEvidenceCount` exposes entries without
-retained references separately from missing activity classifications.
+applicable retained references separately from missing activity classifications. A reference bound
+to a specific `ledger-amount` subject supports only that exact fund, book, period, journal, line
+and debit/credit side. It cannot support a sibling line merely because both belong to one journal.
+General journal-level references remain unverified pointers. An applicable reference retained or
+reviewed after the comparison's knowledge cutoff makes the explanation unavailable; the system
+does not silently remove that dated support and present a complete historical explanation.
 
 ## Identity and input binding
 
@@ -96,7 +101,22 @@ The explanation carries its calculation version and result fingerprint for repro
 The comparison fingerprint preimages are version 2 and bind retained source metadata, including
 activity declarations, evidence references and rule/source-event identities. Equal amounts alone
 do not make two source populations equivalent. The explanation engine is independently versioned
-as `posted-balance-explanation-v1`.
+as `posted-balance-explanation-v2`. Version 2 adds applicable amount-subject evidence and evidence
+knowledge-date admission. The shared service also compares projected dimensions with the canonical
+retained-line resolver, including legacy journal metadata and line-specific metadata precedence.
+An inconsistent projection cannot establish an explanation for another dimensional account.
+
+## Investigation continuity
+
+Following a contributor to journal proof retains the resolved comparison scope, baseline,
+knowledge cutoff, selected account and expected population fingerprint in an internal return
+target. Returning revalidates that source population. A changed population requires an explicit
+refresh rather than silently replacing the investigation with newer amounts.
+
+Journal amount proof evaluates the evidence currently available to its existing proof service.
+Its evaluation time is separate from the retained comparison cutoff; inspecting current proof
+does not retroactively certify the historical explanation. Both times and verification limits
+must remain understandable in the workflow.
 
 ## Outcome states
 

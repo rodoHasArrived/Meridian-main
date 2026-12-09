@@ -5,6 +5,8 @@ import { getLedgerJournalEntryTaxResults } from "@/lib/ledger-tax-results-api";
 import { JournalEntryDetailScreen } from "@/screens/journal-entry-detail-screen";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import type { LedgerJournalLine, ManualJournalEntryDraft, ManualJournalEntryWorkbench } from "@/types";
+import { postedComparisonOnlyFixture, POSTED_EXPLANATION_SCOPE as explanationScope } from "@/test/posted-explanation-fixtures";
+import { postedExplanationReturnPath, POSTED_EXPLANATION_RETURN_PARAM } from "@/lib/posted-explanation-navigation";
 
 vi.mock("@/lib/ledger-tax-results-api", () => ({ getLedgerJournalEntryTaxResults: vi.fn() }));
 
@@ -123,6 +125,28 @@ describe("JournalEntryDetailScreen", () => {
     expect(screen.queryByText("Manual close adjustment")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
+
+  it("retains the investigation return path and evidence-time distinction when a posted journal is unavailable", async () => {
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockRejectedValueOnce(new Error("offline"));
+    const returnPath = postedExplanationReturnPath(postedComparisonOnlyFixture(), explanationScope.accountKey, "?view=trial-balance");
+    const query = new URLSearchParams({ journalEntryId: "retained-journal", periodId: explanationScope.periodId,
+      ledgerBookId: explanationScope.bookId, [POSTED_EXPLANATION_RETURN_PARAM]: returnPath });
+    await renderScreen(`/accounting/journal-entries/detail?${query}`);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Source unavailable");
+    expect(screen.getByRole("link", { name: "Return to posted change" })).toHaveAttribute("href", returnPath);
+    expect(screen.getByText(/Journal proof evaluates currently retained evidence separately/)).toHaveTextContent(explanationScope.asOf);
+  });
+
+  it.each(["https://foreign.example/accounting/ledger", "/accounting/journal-entries", "/accounting/ledger?ledgerBookId=another-book"])(
+    "does not offer a foreign or unpinned investigation return target: %s", async returnPath => {
+      vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockRejectedValueOnce(new Error("offline"));
+      const query = new URLSearchParams({ journalEntryId: "retained-journal", periodId: explanationScope.periodId,
+        ledgerBookId: explanationScope.bookId, [POSTED_EXPLANATION_RETURN_PARAM]: returnPath });
+      await renderScreen(`/accounting/journal-entries/detail?${query}`);
+      await screen.findByRole("alert");
+      expect(screen.queryByRole("link", { name: "Return to posted change" })).not.toBeInTheDocument();
+    }
+  );
 
   it("renders full detail for a manual draft entry", async () => {
     vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);

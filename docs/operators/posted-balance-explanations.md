@@ -27,7 +27,10 @@ prior period available. Live broker connections are not required for this workfl
    when the unclassified entry count is nonzero.
 5. Inspect contributing entries and retained source identifiers. Open a journal to use its
    existing amount-proof workflow. A journal link opens the journal and its lines; the
-   explanation also displays the precise entry identity to inspect.
+   explanation also displays the precise entry identity to inspect. Amount proof evaluates current
+   evidence; its evaluation time is separate from the comparison's retained knowledge cutoff.
+   Use the return-to-comparison action to resume the same account, periods and cutoff. If the
+   retained population changed, explicitly refresh before investigating the replacement result.
 6. Resolve the stated investigation through the owning accounting/evidence workflow.
    This read-only view does not approve, post, alter or reclassify records.
 7. Export the scoped JSON result when another reviewer needs the same arithmetic and source
@@ -51,7 +54,7 @@ cash balance is a payable. The direction follows the account's existing normal b
 | Arithmetic reconciled | The displayed components reconcile exactly to the compared amounts |
 | Recorded activity classification | The journal retained that activity label; the view did not infer it |
 | Unclassified entry | A contributing posting lacks an activity classification |
-| Missing evidence reference | A contributing posting has no retained source-reference pointer |
+| Missing evidence reference | A contributing posting has no applicable retained source-reference pointer; a sibling amount's proof does not count |
 | Independent verification not performed | This calculation has not independently verified the economics or its source artifacts |
 
 A zero arithmetic residual does not show that an imported opening balance, economic event,
@@ -98,6 +101,7 @@ been measured; user comparison sessions remain an acceptance task.
 | Condition | Response |
 | --- | --- |
 | Source population changed after comparison | Refresh the comparison and reselect the account; do not apply new evidence to old totals |
+| Applicable support was retained or reviewed after the cutoff | Choose a supported later cutoff or investigate the dated evidence; the earlier explanation is unavailable |
 | No compatible prior period | Choose a completed prior fiscal period in the same book |
 | Unsupported dimension, basis, policy or currency | Resolve the incompatibility through the existing owning workflow |
 | Source service unavailable | Retry after restoring retained-ledger access; an empty result is not a substitute |
