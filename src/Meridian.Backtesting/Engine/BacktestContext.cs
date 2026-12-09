@@ -65,7 +65,10 @@ internal sealed class BacktestContext(
             request.ProviderParameters,
             accountId,
             TakeProfitPrice: request.TakeProfitPrice,
-            StopLossPrice: request.StopLossPrice);
+            StopLossPrice: request.StopLossPrice)
+        {
+            TargetLotId = request.TargetLotId
+        };
 
         _pendingOrders.Add(order);
         return order.OrderId;

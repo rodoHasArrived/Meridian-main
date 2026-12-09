@@ -486,8 +486,9 @@ verify_workflows() {
   # Audit finding P9: ~65 of 75 tests/scripts suites were wired to no CI lane and several
   # had rotted unnoticed. The runner gates every suite except the tracked quarantine list
   # in build/scripts/ci/script-test-quarantine.json, which it prints on every run.
+  # Hosted runners have four cores; Meridian CI sets four module processes. Local runs keep two.
   run_step "Run repo script test suite (quarantine-aware)" \
-    "$python_cmd" build/scripts/ci/run-script-tests.py
+    "$python_cmd" build/scripts/ci/run-script-tests.py --workers "${MERIDIAN_CI_SCRIPT_TEST_WORKERS:-2}"
 }
 
 # Check the whole selected lane before its first restore, build, or dependency install.

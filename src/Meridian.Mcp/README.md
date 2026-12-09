@@ -13,7 +13,7 @@ last_reviewed: 2026-12-07
 
 ## Purpose
 
-Meridian MCP is the minimal MCP host surface for tools, prompts, and resources: repository tooling, read-only ledger reads and read-only operations reads (inbox, reconciliation breaks, close readiness, Security Master, audit trail).
+Meridian MCP is the minimal MCP host surface for tools, prompts, and resources: repository tooling (navigation, guidance, audits and preview-first edits), read-only ledger reads, read-only operations reads (inbox, reconciliation breaks, close readiness, Security Master, audit trail) and read-only strategy-run reads.
 
 ## Layer responsibility
 
@@ -23,6 +23,15 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
+- `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs` and
+  `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
+- `Tools/AdrTools.cs`, `Tools/ConventionTools.cs`, `Tools/KnownErrorTools.cs`,
+  `Tools/ProviderTools.cs` and `Tools/AuditTools.cs` - repository guidance and audit tools; see
+  [Repository guidance and audit tools](#repository-guidance-and-audit-tools).
+- `Resources/AdrResources.cs`, `Resources/ConventionResources.cs` and
+  `Resources/TemplateResources.cs` - the `mdc://` guidance resources.
+- `Tools/RepoNavigationTools.cs`, `Resources/RepoNavigationResources.cs` and
+  `Services/RepoNavigationCatalog.cs` - read-only orientation over the committed navigation dataset.
 - `Tools/ToolProcessRunner.cs` and `Tools/ToolProcessExecution.cs` - bounded tool execution and
   operating-system process containment.
 - `Prompts/` - the `implement_provider`, `review_code`, and `write_tests` prompt builders.
@@ -180,6 +189,67 @@ Behavior an assistant can rely on:
 tests run the tools through a real operator session against the real endpoints, including the
 company boundary, and check that every allowlisted route is a mapped GET endpoint.
 
+### Repository navigation reads
+
+`RepoNavigationTools` answer "where does this live and what do I read first" from the committed
+`docs/ai/generated/repo-navigation.json`. They need no API session and never write.
+
+| Tool | Answers |
+|---|---|
+| `route_task` | Best subsystem and task route for a task (optionally with the files it will touch): start projects, docs to read first, recommended skill and agent |
+| `find_subsystem` | Subsystems whose keywords match a topic, with their projects and key contracts |
+| `find_entrypoints` | Curated entrypoints, contracts, related docs and catalogued symbols of one project |
+| `find_related_projects` | A project's references and its consumers from the dependency graph — check consumers before changing a shared contract |
+| `find_authoritative_docs` | Catalogued documents and route docs for a topic |
+
+Resources: `mdc://repo-navigation/catalog` (full JSON) and `mdc://repo-navigation/quick-start`
+(condensed Markdown). Every answer names the dataset's `generatedAt` stamp; a missing or corrupt
+dataset, an unknown project, or a request with no keyword match returns an explicit message and no
+inferred answer. Matching is keyword substring matching with the weights of
+`build/scripts/ai/context_budget.py`, not semantic search. Inputs are capped at 2,000 characters and
+50 target files.
+### Strategy-run reads
+
+`StrategyRunTools` lets an assistant follow a strategy from research into deployment without the
+workstation open: find the runs, ask whether a paper or live run is trading like the backtest it
+descends from, see what changed between strategy versions and whether that change was assessed,
+say which instruments drove a result, and read the review packet. They use the same session
+client, allowlist (`LedgerApiClient.OperationsReadRoutes`), credentials and refusal wording as the
+operations reads.
+
+#### Strategy-run tool routing
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which runs exist for a strategy, mode or status, and their identifiers and lineage | `list_strategy_runs` | none (`mode`, `status`, `strategyId`, `limit` optional) |
+| Is this paper or live run trading like its research (frequency, turnover, fill size, commission, drawdown) | `compare_run_with_research` | `runId` (`researchRunId` optional) |
+| Did the strategy version change between research and this run, and was the change assessed | `get_strategy_revision_assessment` | `runId` (`againstRunId` optional) |
+| Exactly which parameters or definition lines changed between two versions | `get_strategy_version_diff` | `runId` (`againstRunId` optional) |
+| Which instruments drove a run's realized and unrealized P&L and commissions | `get_strategy_run_attribution` | `runId` |
+| Everything a reviewer reads before acting on a run | `get_strategy_run_review_packet` | `runId` (`fundAccountId` optional) |
+
+A typical drift investigation: `list_strategy_runs` with `mode: "Paper,Live"` to find the deployed
+run, `compare_run_with_research` for its readings, then `get_strategy_revision_assessment` when the
+comparison reports a different strategy version, and `get_strategy_run_attribution` to name the
+instruments behind an out-of-range reading.
+
+Behavior an assistant can rely on, in addition to the operations-read guarantees:
+
+- **Read-only.** No tool starts, pauses, stops, promotes, approves or submits; those stay in the
+  workstation's governed flows. Per-run access is enforced by the same endpoint filter the
+  workstation uses, so another company's run reads exactly like an unknown one.
+- **Filters the server would ignore are refused.** The run history drops an unknown `mode` and
+  returns every run, so `mode` must be `Backtest`, `Paper` or `Live` (comma-separated for several);
+  `status` must be a `StrategyRunStatus` name. Run identifiers are single path segments.
+- **Financial meaning is relayed unchanged.** Comparison readings are arithmetic observations of
+  retained figures against stated ranges, not a statistical test and not a cause; `small-sample`
+  means too little was observed to read. Simulated (backtest, paper) and live results are different
+  evidence and must not be added together. A within-range reading says nothing about future
+  profitability.
+
+`StrategyRunToolsTests` covers routes, encoding, refusals and validation; the workstation endpoint
+tests run the tools through real operator sessions, including the company boundary.
+
 ### Preview-first repository edits
 
 The repo edit tools expose a thin MCP wrapper over `build/scripts/ai/ai-edit-tool.py`:
@@ -212,6 +282,25 @@ executable and `/bin/sh`; startup fails closed when either containment prerequis
 The Linux boundary is process-group based rather than cgroup based, so repository-edit tools must
 not deliberately create a new session or otherwise detach themselves from the inherited process
 group.
+
+### Repository guidance and audit tools
+
+These tools read the checked-out repository under `MDC_REPO_ROOT`; none calls the host API.
+
+| Tool | Returns |
+| --- | --- |
+| `list_adrs`, `get_adr(id)` | The ADR index (active and historical) or one ADR's text. `id` accepts `007`, `ADR-007` or `7`. |
+| `get_coding_conventions`, `get_anti_patterns` | Must-follow C# conventions and the anti-pattern list. |
+| `get_known_errors(area)`, `search_known_errors(query)` | Entries from `docs/ai/ai-known-errors.md`, filtered by area token or keyword. |
+| `list_providers` | Providers found by scanning `[DataSource]` attributes under the adapters folder. This is a source scan, not a statement of runtime registration or credentials. |
+| `get_provider_template(type)` | A scaffold for `streaming`, `historical`, `symbol-search`, `factory`, `config` or `constants`. |
+| `run_code_audit(pathFilter)`, `run_provider_audit`, `run_test_audit`, `run_full_audit` | Run `build/scripts/ai-repo-updater.py` (`audit-code`, `audit-providers`, `audit-tests`, `audit`) with a 60-second limit and return its findings as Markdown. They need Python on the host. |
+| `get_diff_summary` | `ai-repo-updater.py diff-summary`: a summary of uncommitted changes. |
+
+Resources: `mdc://adrs` and `mdc://adrs/{id}` (ADRs), `mdc://conventions` (coding conventions),
+`mdc://known-errors` (the known-errors registry), `mdc://guides/{name}` (`providers`, `testing`,
+`storage`, `fsharp`, `code-review` or `provider-implementation`) and `mdc://templates/{type}`
+(provider scaffolds), alongside the two repository-navigation resources above.
 
 ## Audit hardening (2026-11)
 

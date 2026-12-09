@@ -19,5 +19,11 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Skender.Stock.Indicators" />
+    <PackageReference Include="QLNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- BSD-3-Clause requires the QLNet notice in every binary distribution. -->
+    <None Include="THIRD-PARTY-NOTICES.QLNet.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
   </ItemGroup>
 </Project>

@@ -178,6 +178,36 @@ mapping profile, or uploaded file.
    Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
    and requires a fresh fetch before certification.
 
+### Securities borrow on each account
+
+Each account card shows a **Securities borrow (provider reported)** panel whenever the account
+has a short position or the evidence has a borrow row. Every figure comes from the broker's borrow
+section. Meridian estimates nothing in this panel and posts nothing to the ledger.
+
+- **Daily borrow cost** and **Borrow collateral** are totals of the broker's figures. If any row is
+  missing the figure, the panel shows `Not fully reported`. If the rows use different currencies,
+  it shows `Mixed currencies (not totalled)`. An unreported cost is never shown as zero.
+- **Shorts without borrow** lists each short symbol that has no matching borrow row.
+- The panel flags recalled and unavailable borrows. `Recall due` means the broker reports the
+  borrow as recalled, or its recall date is on or before the snapshot date. `Recall scheduled`
+  means the recall date falls within the next 5 calendar days. `Unavailable` covers both
+  `Unavailable` and `LocateRequired`.
+
+The panel raises these alerts:
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `BORROW_RECALLED` | Critical | The borrow is recalled or its recall date has passed. |
+| `BORROW_RECALL_SCHEDULED` | Warning | The recall date falls within 5 calendar days. |
+| `BORROW_UNAVAILABLE` | Warning | The borrow is unavailable or still needs a locate. |
+| `SHORT_WITHOUT_BORROW` | Warning | The broker reports borrows, but none for this short. |
+| `BORROW_NOT_REPORTED` | Info | The evidence has no borrow section, so the short is unverified. |
+| `BORROW_COST_INCOMPLETE` | Info | Some rows report no cost, or rows use different currencies. |
+
+A due recall raises a `Normal` account to `Warning`. It does not make the account `Critical`,
+because only the broker's own margin figures do that, so an account with a due recall can still
+be certified. Meridian never buys in or covers automatically. Confirm the borrow with the broker.
+
 ## Compare Financing Costs Across Accounts
 
 The Margin Control Center (`/accounting/margin-control`) ends with **Financing costs by account**.
@@ -209,6 +239,25 @@ How to read it:
   account's balances, the charges still show and the margin loan reads as not reported.
 - **Events not tied to an account** come from a multi-account delivery whose event names no
   account, or names one with no account section in the same file. They are counted and excluded.
+
+### Borrow fee check
+
+Below the borrow positions, **Borrow fee check** compares two broker figures for each borrowed
+symbol: the daily cost stated on the latest statement, and the borrow fee charged on the latest
+fee date for that symbol within the selected dates. Fees from several rows on the same date are
+added together. Earlier dates are never added, because the position may have been a different
+size then. Meridian posts nothing and does not create a break.
+
+| Check | Meaning |
+| --- | --- |
+| `Matched` | The latest daily fee is within 5% of the stated cost (at least 0.01). |
+| `Differs` | It is not. Ask the broker about the rate, the quantity or a missed charge. |
+| `No fee charged` | A borrow with a stated cost had no charged fee in the dates. Widen the dates, or check activity paging. |
+| `Fee without borrow` | A fee was charged for a symbol with no borrow on the latest statement, often a short that has since closed. |
+| `Cost not reported` | The borrow states no daily cost, so there is nothing to compare; it is not compared as zero. |
+| `Dates too far apart` | The latest fee date is more than 5 days from the borrow statement date, so they describe different positions. |
+
+Only charged fees count. Accrued borrow lines and fees in another currency never match a borrow.
 
 ```powershell
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/financing-costs?from=2026-07-01&to=2026-07-31" -WebSession $operatorSession

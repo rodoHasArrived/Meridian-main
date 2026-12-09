@@ -72,6 +72,9 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
     /// <inheritdoc />
     public virtual string CoverageFeed => "default";
 
+    /// <inheritdoc cref="IHistoricalDataProvider.DeclaredDailyPriceBasis" />
+    public virtual HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.Unknown;
+
     /// <summary>
     /// Human-readable display name.
     /// </summary>
@@ -423,7 +426,7 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
         return exception;
     }
 
-    private static string RedactSensitiveQueryParameters(string url)
+    private string RedactSensitiveQueryParameters(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
         {
@@ -448,7 +451,7 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
             }
 
             var key = parts[i][..equalsIndex];
-            if (!IsSensitiveQueryKey(key))
+            if (!IsSensitiveQueryKey(key) && !IsSensitiveQueryParameter(key))
             {
                 continue;
             }
@@ -459,6 +462,12 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
         builder.Query = string.Join('&', parts);
         return builder.Uri.ToString();
     }
+
+    /// <summary>
+    /// Names an additional query parameter that carries a credential and must be redacted from
+    /// request logs. The common credential names are always redacted.
+    /// </summary>
+    protected virtual bool IsSensitiveQueryParameter(string key) => false;
 
     private static bool IsSensitiveQueryKey(string key) =>
         key.Equals("apikey", StringComparison.OrdinalIgnoreCase) ||

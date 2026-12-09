@@ -56,6 +56,33 @@ public sealed record CashFlowEventRow(string Date, string StreamId, string Openi
     public static string Exact(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 }
 
+/// <summary>One retained run as listed from its packet; an unverifiable packet shows only its identity and failure.</summary>
+public sealed record CashFlowRetainedRunRow(Guid RunId, bool Verified, string Retained, string Request, string Events, string NetCash, string OutputHash)
+{
+    public static CashFlowRetainedRunRow From(ContractualCashFlowRunSummary s)
+    {
+        if (!s.Verified)
+            return new(s.RunId, false, s.RunId.ToString("D"), $"Unverifiable: {s.VerificationFailure ?? "the retained packet could not be verified."}", string.Empty, string.Empty, string.Empty);
+        var inputs = new List<string> { s.CalculationProfile is { Length: > 0 } profile ? $"profile {profile}" : "retained terms" };
+        if (s.HypotheticalContract == true)
+            inputs.Add("hypothetical contract");
+        if (s.ExerciseCount is > 0)
+            inputs.Add($"{s.ExerciseCount} exercise(s)");
+        if (s.PrepaymentCount is > 0)
+            inputs.Add($"{s.PrepaymentCount} prepayment(s)");
+        if (s.CurvePinCount is > 0)
+            inputs.Add($"{s.CurvePinCount} curve pin(s)");
+        if (s.Horizon is { } horizon)
+            inputs.Add($"horizon {horizon:yyyy-MM-dd}");
+        return new(s.RunId, true,
+            $"{s.RecordedAt:O} by {(string.IsNullOrWhiteSpace(s.Actor) ? "unknown actor" : s.Actor)}",
+            $"valuation {s.ValuationDate:yyyy-MM-dd} · known by {s.KnowledgeCutoff:O} · {s.RateScenario ?? StructuredCashFlowScenario.Base} · {string.Join(" · ", inputs)}",
+            (s.EventCount ?? 0).ToString(CultureInfo.InvariantCulture),
+            s.TotalNetCash is { } net ? $"{CashFlowEventRow.Exact(net)} {s.Currency}".Trim() : "Unavailable",
+            s.OutputHash ?? string.Empty);
+    }
+}
+
 /// <summary>
 /// Desktop parity for the browser cash-flow scenario workbench over the shared contractual cash-flow
 /// routes: hypothetical valuation date, knowledge cutoff, horizon, rate shock, exercise selections and one
@@ -87,6 +114,9 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     private string _replayStatus = string.Empty;
     private string _compareRunIdText = string.Empty;
     private ContractualCashFlowRunComparison? _comparison;
+    private CashFlowRetainedRunRow? _selectedRetainedRun;
+    private string _retainedRunsStatus = "Retained runs have not been listed yet.";
+    private CancellationTokenSource? _listing;
 
     public ContractualCashFlowScenarioViewModel(IWorkstationContractualCashFlowApiClient client, string subjectKind, Guid subjectId, string subjectLabel)
     {
@@ -102,6 +132,18 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
             "Net cash deltas by date",
             "No net cash differences",
             "Compare two retained runs of this subject to list dated net cash differences.");
+        RetainedRunsTable = new WorkstationTableModel<CashFlowRetainedRunRow>(
+            RetainedRuns,
+            [
+                new("Retained", nameof(CashFlowRetainedRunRow.Retained), 210),
+                new("Request", nameof(CashFlowRetainedRunRow.Request), 320),
+                new("Events", nameof(CashFlowRetainedRunRow.Events), 70),
+                new("Net cash", nameof(CashFlowRetainedRunRow.NetCash), 130),
+                new("Output hash", nameof(CashFlowRetainedRunRow.OutputHash), 160)
+            ],
+            "Retained cash-flow runs",
+            "No retained runs",
+            "Retain a calculated preview to keep a replayable packet; retained runs of this record are listed here.");
         EventsTable = new WorkstationTableModel<CashFlowEventRow>(
             Events,
             [
@@ -121,8 +163,10 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
             "Preview a scenario to list the projected contractual events.");
         _client = client ?? throw new ArgumentNullException(nameof(client));
         DraftCheck = new PreparerDraftCheckViewModel(client);
-        if (!ContractualCashFlowSubjectKinds.IsSupported(subjectKind)) throw new ArgumentException("Unsupported contractual cash-flow subject kind.", nameof(subjectKind));
-        if (subjectId == Guid.Empty) throw new ArgumentException("A subject identity is required.", nameof(subjectId));
+        if (!ContractualCashFlowSubjectKinds.IsSupported(subjectKind))
+            throw new ArgumentException("Unsupported contractual cash-flow subject kind.", nameof(subjectKind));
+        if (subjectId == Guid.Empty)
+            throw new ArgumentException("A subject identity is required.", nameof(subjectId));
         SubjectKind = subjectKind;
         SubjectId = subjectId;
         SubjectLabel = subjectLabel ?? string.Empty;
@@ -131,6 +175,9 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
         LoadRunCommand = new AsyncRelayCommand(LoadRunAsync, () => !IsBusy && Guid.TryParse(RunIdText, out _));
         VerifyReplayCommand = new AsyncRelayCommand(VerifyReplayAsync, () => !IsBusy && _loadedRun is not null);
         CompareRunsCommand = new AsyncRelayCommand(CompareRunsAsync, () => !IsBusy && _loadedRun is not null && Guid.TryParse(CompareRunIdText, out _));
+        RefreshRunsCommand = new AsyncRelayCommand(RefreshRunsAsync);
+        OpenSelectedRunCommand = new AsyncRelayCommand(OpenSelectedRunAsync, () => !IsBusy && SelectedRetainedRun is { Verified: true } row && row.RunId != _loadedRun?.RunId);
+        CompareSelectedRunCommand = new AsyncRelayCommand(CompareSelectedRunAsync, () => !IsBusy && _loadedRun is not null && SelectedRetainedRun is { Verified: true } row && row.RunId != _loadedRun.RunId);
     }
 
     public string SubjectKind { get; }
@@ -151,6 +198,19 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     public IAsyncRelayCommand LoadRunCommand { get; }
     public IAsyncRelayCommand VerifyReplayCommand { get; }
     public IAsyncRelayCommand CompareRunsCommand { get; }
+    /// <summary>Lists this subject's retained runs so one can be reopened without its identity in hand.</summary>
+    public IAsyncRelayCommand RefreshRunsCommand { get; }
+    public IAsyncRelayCommand OpenSelectedRunCommand { get; }
+    public IAsyncRelayCommand CompareSelectedRunCommand { get; }
+    public ObservableCollection<CashFlowRetainedRunRow> RetainedRuns { get; } = new();
+    /// <summary>Dense-table projection of <see cref="RetainedRuns"/> for the workstation grid control.</summary>
+    public WorkstationTableModel<CashFlowRetainedRunRow> RetainedRunsTable { get; }
+    public CashFlowRetainedRunRow? SelectedRetainedRun
+    {
+        get => _selectedRetainedRun;
+        set { if (SetProperty(ref _selectedRetainedRun, value)) NotifyCommands(); }
+    }
+    public string RetainedRunsStatusText { get => _retainedRunsStatus; private set => SetProperty(ref _retainedRunsStatus, value); }
     public ObservableCollection<CashFlowDateDelta> CashDeltas { get; } = new();
     /// <summary>Dense-table projection of <see cref="CashDeltas"/> for the workstation grid control.</summary>
     public WorkstationTableModel<CashFlowDateDelta> CashDeltasTable { get; }
@@ -190,7 +250,7 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
         : string.Empty;
     public string RunText => _run is { } run ? $"Run {run.RunId:D} retained {run.RecordedAt:O} by {run.Actor}. Replay needs no live terms, calendars or curves." : string.Empty;
     public string LoadedRunText => _loadedRun is { } run
-        ? $"Run {run.RunId:D} · {run.SubjectKind} · recorded {run.RecordedAt:O} by {run.Actor} · valuation {run.Request.ValuationDate:yyyy-MM-dd} · {run.Request.RateScenario} · {run.Result.Events.Count} events · output {run.Result.Evidence.OutputHash}"
+        ? $"Run {run.RunId:D} · {run.SubjectKind} · recorded {run.RecordedAt:O} by {run.Actor} · valuation {run.Request.ValuationDate:yyyy-MM-dd} · {run.Request.RateScenario}{(run.Request.CalculationProfile is { Length: > 0 } profile ? $" · profile {profile}" : string.Empty)} · {run.Result.Events.Count} events · output {run.Result.Evidence.OutputHash}"
         : string.Empty;
 
     /// <summary>Builds the hypothetical request, or returns the reason it cannot be built.</summary>
@@ -233,13 +293,16 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     {
         DraftCheck.SetRetainedTarget(null, null);
         var request = TryBuildRequest(out var refusal);
-        if (request is null) { StatusText = refusal!; return; }
+        if (request is null)
+        { StatusText = refusal!; return; }
         var token = Begin("Previewing scenario…");
         try
         {
             var response = await _client.PreviewAsync(SubjectKind, SubjectId, request, token).ConfigureAwait(true);
-            if (token.IsCancellationRequested) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Cash-flow scenario could not be previewed", response.StatusCode, response.ErrorMessage); return; }
+            if (token.IsCancellationRequested)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Cash-flow scenario could not be previewed", response.StatusCode, response.ErrorMessage); return; }
             _run = null;
             Apply(response.Data, rebuildExercises: true);
             StatusText = response.Data.IsCalculated
@@ -255,13 +318,16 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     {
         DraftCheck.SetRetainedTarget(null, null);
         var request = TryBuildRequest(out var refusal);
-        if (request is null) { StatusText = refusal!; return; }
+        if (request is null)
+        { StatusText = refusal!; return; }
         var token = Begin("Retaining run…");
         try
         {
             var response = await _client.RetainRunAsync(SubjectKind, SubjectId, new CreateContractualCashFlowRunRequest(_runId, request), token).ConfigureAwait(true);
-            if (token.IsCancellationRequested) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Cash-flow run could not be retained", response.StatusCode, response.ErrorMessage); return; }
+            if (token.IsCancellationRequested)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Cash-flow run could not be retained", response.StatusCode, response.ErrorMessage); return; }
             if (response.Data.RunId == Guid.Empty || response.Data.Result is null)
             { StatusText = "The projection became blocked before it could be retained; preview again and review the blockers."; return; }
             if (response.Data.SubjectId != SubjectId || response.Data.SubjectKind != SubjectKind || response.Data.RunId != _runId)
@@ -273,6 +339,7 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
             RaisePropertyChanged(nameof(Run));
             RaisePropertyChanged(nameof(RunText));
             StatusText = $"Run {response.Data.RunId:D} retained by {response.Data.Actor}.";
+            _ = RefreshRunsAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!token.IsCancellationRequested) StatusText = $"Cash-flow run could not be retained: {ex.Message}"; }
@@ -282,14 +349,17 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     private async Task LoadRunAsync()
     {
         DraftCheck.SetRetainedTarget(null, null);
-        if (!Guid.TryParse(RunIdText, out var runId)) { StatusText = "Enter a retained run identity."; return; }
+        if (!Guid.TryParse(RunIdText, out var runId))
+        { StatusText = "Enter a retained run identity."; return; }
         ClearComparison();
         var token = Begin("Loading retained run…");
         try
         {
             var response = await _client.GetRunAsync(SubjectKind, SubjectId, runId, token).ConfigureAwait(true);
-            if (token.IsCancellationRequested) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Retained cash-flow run could not be loaded", response.StatusCode, response.ErrorMessage); return; }
+            if (token.IsCancellationRequested)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Retained cash-flow run could not be loaded", response.StatusCode, response.ErrorMessage); return; }
             if (response.Data.SubjectId != SubjectId || response.Data.SubjectKind != SubjectKind || response.Data.RunId != runId)
                 throw new InvalidOperationException("The retained run does not match the exact selected subject and run identity.");
             _loadedRun = response.Data;
@@ -305,15 +375,70 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
         finally { End(token); }
     }
 
+    /// <summary>
+    /// Reads the retained-run list independently of the scenario operation, so listing never cancels a preview
+    /// and a preview never hides the list. Nothing is recalculated; rows come from the retained packets.
+    /// </summary>
+    private async Task RefreshRunsAsync()
+    {
+        _listing?.Cancel();
+        var listing = new CancellationTokenSource();
+        _listing = listing;
+        RetainedRunsStatusText = "Listing retained runs…";
+        try
+        {
+            var response = await _client.ListRunsAsync(SubjectKind, SubjectId, listing.Token).ConfigureAwait(true);
+            if (listing.IsCancellationRequested)
+                return;
+            if (response is not { Success: true, Data: { } runs })
+            {
+                RetainedRunsStatusText = response?.StatusCode is 401 or 403
+                    ? "Retained runs unavailable: this session lacks the view permission for the subject."
+                    : Refused("Retained runs could not be listed", response?.StatusCode ?? 0, response?.ErrorMessage);
+                return;
+            }
+            var selected = SelectedRetainedRun?.RunId;
+            RetainedRuns.Clear();
+            foreach (var run in runs)
+                RetainedRuns.Add(CashFlowRetainedRunRow.From(run));
+            SelectedRetainedRun = RetainedRuns.FirstOrDefault(r => r.RunId == selected);
+            RetainedRunsStatusText = RetainedRuns.Count == 0
+                ? "No runs retained for this record yet. Retain a calculated preview to keep a replayable packet."
+                : $"{RetainedRuns.Count} retained run(s), newest first. Select one to open it, or to compare it with the open run.";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!listing.IsCancellationRequested) RetainedRunsStatusText = $"Retained runs could not be listed: {ex.Message}"; }
+        finally { if (ReferenceEquals(_listing, listing)) _listing = null; }
+    }
+
+    private Task OpenSelectedRunAsync()
+    {
+        if (SelectedRetainedRun is not { Verified: true } row)
+            return Task.CompletedTask;
+        RunIdText = row.RunId.ToString("D");
+        return LoadRunAsync();
+    }
+
+    private Task CompareSelectedRunAsync()
+    {
+        if (SelectedRetainedRun is not { Verified: true } row || _loadedRun is null)
+            return Task.CompletedTask;
+        CompareRunIdText = row.RunId.ToString("D");
+        return CompareRunsAsync();
+    }
+
     private async Task VerifyReplayAsync()
     {
-        if (_loadedRun is not { } run) return;
+        if (_loadedRun is not { } run)
+            return;
         var token = Begin("Verifying replay…");
         try
         {
             var response = await _client.PreviewAsync(SubjectKind, SubjectId, run.Request, token).ConfigureAwait(true);
-            if (token.IsCancellationRequested) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Replay verification could not run", response.StatusCode, response.ErrorMessage); return; }
+            if (token.IsCancellationRequested)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Replay verification could not run", response.StatusCode, response.ErrorMessage); return; }
             var fresh = response.Data;
             var retained = run.Result.Evidence;
             ReplayStatusText = !fresh.IsCalculated
@@ -340,18 +465,23 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
 
     private async Task CompareRunsAsync()
     {
-        if (_loadedRun is not { } run || !Guid.TryParse(CompareRunIdText, out var other)) return;
-        if (other == run.RunId) { StatusText = "Choose two different retained runs to compare."; return; }
+        if (_loadedRun is not { } run || !Guid.TryParse(CompareRunIdText, out var other))
+            return;
+        if (other == run.RunId)
+        { StatusText = "Choose two different retained runs to compare."; return; }
         ClearComparison();
         var token = Begin("Comparing retained runs…");
         try
         {
             var response = await _client.CompareRunsAsync(SubjectKind, SubjectId, run.RunId, other, token).ConfigureAwait(true);
-            if (token.IsCancellationRequested) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Retained runs could not be compared", response.StatusCode, response.ErrorMessage); return; }
+            if (token.IsCancellationRequested)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Retained runs could not be compared", response.StatusCode, response.ErrorMessage); return; }
             _comparison = response.Data;
             CashDeltas.Clear();
-            foreach (var delta in response.Data.CashDeltas) CashDeltas.Add(delta);
+            foreach (var delta in response.Data.CashDeltas)
+                CashDeltas.Add(delta);
             BlockerDeltas.Clear();
             foreach (var delta in response.Data.BlockerDeltas)
                 BlockerDeltas.Add($"{(delta.Side == "LeftOnly" ? "Only in first" : "Only in second")}: {delta.Code}{(delta.StreamId is null ? string.Empty : $" ({delta.StreamId})")}: {delta.Message}");
@@ -368,9 +498,11 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     {
         _result = result;
         Events.Clear();
-        foreach (var e in result.Events) Events.Add(CashFlowEventRow.From(e));
+        foreach (var e in result.Events)
+            Events.Add(CashFlowEventRow.From(e));
         Blockers.Clear();
-        foreach (var b in result.Blockers) Blockers.Add($"{b.Code}{(b.StreamId is null ? string.Empty : $" ({b.StreamId})")}: {b.Message}");
+        foreach (var b in result.Blockers)
+            Blockers.Add($"{b.Code}{(b.StreamId is null ? string.Empty : $" ({b.StreamId})")}: {b.Message}");
         ExerciseCalculations.Clear();
         foreach (var c in result.ExerciseCalculations)
             ExerciseCalculations.Add($"{c.Selection.Side} {c.Selection.StreamId} on {c.Selection.ExerciseDate:yyyy-MM-dd}: dirty consideration {CashFlowEventRow.Exact(c.DirtyConsideration)} · premium {CashFlowEventRow.Exact(c.Premium)} · accrued {CashFlowEventRow.Exact(c.AccruedInterest)} · clean floor {CashFlowEventRow.Exact(c.CleanFloor)}");
@@ -381,7 +513,8 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
             foreach (var entry in result.ExerciseEligibility)
             {
                 var choice = new CashFlowExerciseChoiceViewModel(entry, OnExerciseEdited);
-                if (previous.TryGetValue(Key(entry), out var old)) { choice.Include = old.Include; choice.ExerciseDate = old.ExerciseDate; choice.NoticeDate = old.NoticeDate; choice.Amount = old.Amount; choice.NoticeEvidenceId = old.NoticeEvidenceId; }
+                if (previous.TryGetValue(Key(entry), out var old))
+                { choice.Include = old.Include; choice.ExerciseDate = old.ExerciseDate; choice.NoticeDate = old.NoticeDate; choice.Amount = old.Amount; choice.NoticeEvidenceId = old.NoticeEvidenceId; }
                 Exercises.Add(choice);
             }
         }
@@ -397,7 +530,8 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
     /// <summary>Any edit invalidates the previewed result and the run identity bound to the previous request.</summary>
     private void Edit<T>(ref T field, T value)
     {
-        if (!SetProperty(ref field, value)) return;
+        if (!SetProperty(ref field, value))
+            return;
         Invalidate();
     }
 
@@ -445,7 +579,8 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
 
     private void End(CancellationToken token)
     {
-        if (_operation is null || token != _operation.Token) return;
+        if (_operation is null || token != _operation.Token)
+            return;
         _operation = null;
         IsBusy = false;
     }
@@ -457,6 +592,8 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
         LoadRunCommand.NotifyCanExecuteChanged();
         VerifyReplayCommand.NotifyCanExecuteChanged();
         CompareRunsCommand.NotifyCanExecuteChanged();
+        OpenSelectedRunCommand.NotifyCanExecuteChanged();
+        CompareSelectedRunCommand.NotifyCanExecuteChanged();
         RaisePropertyChanged(nameof(CanRetain));
     }
 }

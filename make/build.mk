@@ -6,7 +6,7 @@
         build build-quick build-web-workstation run run-backfill run-selftest \
         lint format format-check \
         watch watch-build \
-        install-hooks hooks-status uninstall-hooks push-readiness setup-dev \
+        install-hooks hooks-status uninstall-hooks push-readiness pr-overlap setup-dev \
         clean \
         benchmark bench-quick bench-filter bench-velocity \
         publish publish-linux publish-windows publish-macos \
@@ -76,6 +76,9 @@ uninstall-hooks: ## Remove Meridian's core.hooksPath and restore any previous va
 
 push-readiness: ## Predict pre-push hook results and publication readiness (read-only; BASE=origin/main)
 	@$(BUILDCTL) push-readiness --base $(or $(BASE),origin/main)
+
+pr-overlap: ## List open PRs touching the same src/<Project>/ dirs and new uses of removed names (read-only; BASE=origin/main)
+	@$(BUILDCTL) pr-overlap --base $(or $(BASE),origin/main)
 
 setup-dev: install-hooks setup-config ## Full local dev setup (hooks, config, restore, build)
 	@echo "$(BLUE)Setting up development environment...$(NC)"

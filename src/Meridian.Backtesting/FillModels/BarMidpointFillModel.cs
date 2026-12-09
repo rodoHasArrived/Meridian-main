@@ -31,9 +31,11 @@ internal sealed class BarMidpointFillModel(
     decimal volatilityMultiplier = 50m,
     IReadOnlyDictionary<string, decimal>? tickSizes = null,
     decimal maxParticipationRate = 0m,
-    FillConservatism conservatism = FillConservatism.Conservative) : IFillModel
+    FillConservatism conservatism = FillConservatism.Conservative) : IParticipationAwareFillModel
 {
-    public OrderFillResult TryFill(Order order, MarketEvent evt)
+    public OrderFillResult TryFill(Order order, MarketEvent evt) => TryFill(order, evt, long.MaxValue);
+
+    public OrderFillResult TryFill(Order order, MarketEvent evt, long availableVolume)
     {
         if (evt.Payload is not HistoricalBar bar)
             return new OrderFillResult(order, [], RemoveOrder: false);
@@ -66,7 +68,7 @@ internal sealed class BarMidpointFillModel(
         // Volume-constrained participation: cap fill at (bar.Volume * maxParticipationRate).
         // When the cap is active and partial fills are disabled, leave the order working.
         var remainingAbsolute = order.RemainingQuantity;
-        var fillableAbsolute = ComputeFillableQuantity(remainingAbsolute, bar.Volume);
+        var fillableAbsolute = Math.Min(ComputeFillableQuantity(remainingAbsolute, bar.Volume), Math.Max(availableVolume, 0L));
 
         if (fillableAbsolute == 0)
         {

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-08
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -64,8 +64,47 @@ without them. See the [2026-12-07 review](repository-quality-review-2026-12-07.m
 | `LeanApiModels.cs`, `AccountManagementOptions`, `IProviderModuleSettingsSchema`, `FinnhubConstants` | No consumer found. Public wire, options or provider contracts; `LayerBoundaryTests` asserts `FinnhubConstants` exists. | Retain. |
 | `config/score-reason-registry.json`, `build/scripts/duplication-audit.ps1`, the `Sharpino` package | Referenced by one document each, or by nothing; `Sharpino` is described as staged for migration work. | Owner decision. |
 
-No `#if false`, `#if LEGACY_*`, `#if DEPRECATED_*`, `TODO remove`, `FIXME remove`,
-`HACK remove`, or `NotImplementedException` candidates were found under `src/**` in this pass.
+### 2026-12-08 pass: removals
+
+Each type below had zero references outside its declaring file (C#, F#, XAML, configuration and
+docs searched), no attribute-based discovery, and no DI resolution. The solution was built without
+them.
+
+| Removed | Evidence | Notes |
+| --- | --- | --- |
+| `StartupRequest`, `WizardSummary`, `StatusSnapshot`, `FSharpInteropJsonContext`, `ScoreExplanationProjection` (with `ScoreReasonProjection`), `PositionExtensions`, `CompositeMarketDataStore` | 2026-12-07 candidates, re-verified. | Behavior unchanged: nothing constructed or called them. |
+| `ContractVerificationExtensions`, `ContractVerificationHostedService`, `ContractVerificationService` | `AddContractVerification` and `VerifyContracts` were never called by any host, so the service never ran. | `docs/reference/data-uniformity.md` claimed it validated providers; corrected. |
+| `CashSyncOrchestrationService`, `ICashSyncOrchestrationService` and its 14 records, plus `CashSyncOrchestrationServiceTests` | Registered in `WorkstationServiceCollectionExtensions` and never resolved; no endpoint or view used it. | The registration line was removed with it. The tests covered only this service. |
+| `DirectLendingWorkflowSupport` (internal) | None of its five static methods was called. | Mention removed from `.github/prompts/explain-architecture.prompt.yml`. |
+| WPF `Workstation/Primitives`, `Workstation/Layout` and `Workstation/Diagnostics` control files | No XAML maps those namespaces; each class is an empty subclass. The live controls of the same names are in `Workstation/Controls`. | 22 empty or slot-only control classes. |
+| WPF `AuditTimelineViewModel`, `RoutingMatrixViewModel`, `InspectorViewModel`, `LoadingStateViewModel`, `ValidationStateViewModel`, `DataQualityViewModelBase`, `DiagnosticsViewModel`, `ErrorStateViewModel`, `DetailWorkspaceViewModelBase`, `AsyncCommandViewModel`, `ConsoleEntryKindToBrushConverter` | Zero references, XAML included. | `WorkspaceViewModelBase`, `TableViewModel`, `FilterableTableViewModel`, `BatchedObservableCollection` and `CommandViewModel` are used and stay. |
+
+Checked and kept in this pass: `CashForecastSelection` (an extension class whose method is called in
+the same file), `CompositeProviderOptions` and `CollateralCall` (public options and contract records;
+see the rules below), `TemplateBrokerageGateway` (a copy-target scaffold with tests), and the
+`[Obsolete]` members of `IAggregatePortfolioService` (deprecated 2026-12-04 with a two-minor-release
+window recorded in `docs/reference/contract-compatibility-matrix.md`).
+
+### 2026-12-08 pass: dependencies and UI contract interfaces
+
+Complements the removals above (which landed in #4074). Each item was re-checked against `src`,
+`tests`, XAML, configuration and docs, and `tests/Meridian.Tests` builds without it.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `Polly.Extensions`, `prometheus-net.AspNetCore`, `OpenTelemetry.Exporter.Prometheus.AspNetCore`, `Serilog.Settings.Configuration` | No type or extension method used; no `ReadFrom.Configuration`, `MapMetrics`, `UseHttpMetrics` or `AddPrometheusExporter` call. The `Serilog` appsettings section is bound by `LoggingOptions`, not by the settings package. | Removed: project references and central versions. `prometheus-net` itself stays (used in five projects). |
+| `Microsoft.Extensions.ObjectPool` in `Meridian.Infrastructure` | No use in code. | Project reference removed. Central version kept: `prometheus-net` 8.2.1 depends on the package and `test_central_package_versions.py` asserts the pin. |
+| Central versions with no `PackageReference` | Transitive pinning is on, so each was checked against the `libraries` section of every `project.assets.json` after `dotnet restore Meridian.sln --force` with full WPF, `EnableLeanIntegration` and `EnableIbApiSmoke` on, portable and with `-r win-x64` / `-r win-arm64`. `Newtonsoft.Json` resolves in 18 projects, `MaterialDesignColors` in the two WPF projects and `xunit.v3` in `Meridian.FSharp.Tests`, so those pins are live. `System.Threading.Channels`, `System.IO.Compression` 4.3.0, `System.Net.WebSockets.Client` 4.3.2 and `System.Net.Http.Json` resolve in no graph; their APIs come from the shared framework. `System.Text.Json` also resolves nowhere. | The four inert versions removed. `Newtonsoft.Json`, `MaterialDesignColors` and `xunit.v3` stay as transitive pins. `System.Text.Json` stays: `test_central_package_versions.py` asserts it alongside the `System.IO.Pipelines` pin, so retiring it is an owner decision. |
+| Six interfaces in `Meridian.Ui.Services/Contracts/` (`IThemeService`, `IMessagingService`, `IArchiveHealthService`, `IBackgroundTaskSchedulerService`, `IOfflineTrackingPersistenceService`, `IPendingOperationsQueueService`) | No implementation or consumer; left over from the shared-interface promotion step in `docs/development/refactor-map.md`. | Removed. `AppTheme` (seven consumers) moved to `Contracts/AppTheme.cs`. |
+
+Candidates found in the same pass, not acted on:
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `ConnectivityProbeService` | Never registered, but `IConnectivityProbeService` is resolved optionally by backfill registration, `BackfillWorkerService` and `DiagnosticsPageViewModel`, so those lookups always get `null`. | Owner decision: register it (behavior change) or remove the optional lookups. |
+| WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter` | No code, XAML or DI reference found. | Candidate for a Windows-validated change. |
+| `ProviderOperationsResults.cs` (8 of 12 result classes), `BrokerAdapterTemplate.cs`, unused DTOs in `Contracts/Domain/MarketDataModels.cs`, unused nested constant classes in the Finnhub, Polygon, Alpaca and IB adapters | Declaration-only. Public contracts, scaffolds or provider reference constants. | Retain until each owner reviews; not removed as cleanup. |
+| `BrokerStatementNormalizer` and the unwired DataIntegration monitors | Unreferenced. | Retain: held for the data-quality activation lane (#3918), per the 2026-12-03 opportunity review. |
 
 ## Removal Rules
 

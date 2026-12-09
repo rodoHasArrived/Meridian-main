@@ -51,6 +51,7 @@ export * from "./types/workstation-1";
 export * from "./types/workstation-2";
 export * from "./types/workstation-3";
 export * from "./types/workstation-4";
+export * from "./types/margin-borrow";
 export * from "./types/margin-stress";
 export * from "./types/treasury-cash";
 export * from "./types/workstation-5";

@@ -60,43 +60,131 @@ public static class ThreeWayFillMatcher
             ];
         }
 
-        var unmatchedLedger = ledger.Fills.ToList();
-        var unmatchedBroker = broker.Fills.ToList();
+        // Each stage looks candidates up by the identity it pairs on instead of testing every
+        // remaining broker fill, so a day's fills pair in near-linear time. Within a candidate
+        // group, the earliest broker fill in snapshot order still wins every tie, as before.
+        var ledgerFills = ledger.Fills;
+        var brokerFills = broker.Fills;
+        var ledgerPaired = new bool[ledgerFills.Count];
+        var brokerPaired = new bool[brokerFills.Count];
         var pairs = new List<(ThreeWayFillDto Ledger, ThreeWayFillDto Broker)>();
 
         // 1. Exact broker activity id (fills recovered over REST carry it into the journal).
-        foreach (var ledgerFill in unmatchedLedger.Where(fill => fill.BrokerActivityId is not null).ToArray())
+        var byActivityId = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
+        for (var b = 0; b < brokerFills.Count; b++)
         {
-            var brokerFill = unmatchedBroker.FirstOrDefault(fill =>
-                string.Equals(fill.BrokerActivityId, ledgerFill.BrokerActivityId, StringComparison.Ordinal));
-            if (brokerFill is not null)
-                Pair(ledgerFill, brokerFill);
+            if (brokerFills[b].BrokerActivityId is not { } activityId)
+                continue;
+            if (!byActivityId.TryGetValue(activityId, out var queue))
+                byActivityId[activityId] = queue = new Queue<int>();
+            queue.Enqueue(b);
+        }
+        for (var l = 0; l < ledgerFills.Count; l++)
+        {
+            if (ledgerFills[l].BrokerActivityId is { } activityId
+                && byActivityId.TryGetValue(activityId, out var queue) && queue.TryDequeue(out var b))
+                Pair(l, b);
         }
 
         // 2. Client order id, when the broker side mapped it; partial fills pair by quantity, then time.
-        foreach (var ledgerFill in unmatchedLedger.Where(fill => fill.ClientOrderId is not null).ToArray())
+        var byClientOrderId = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var b = 0; b < brokerFills.Count; b++)
         {
-            var brokerFill = unmatchedBroker
-                .Where(fill => string.Equals(fill.ClientOrderId, ledgerFill.ClientOrderId, StringComparison.Ordinal)
-                    && SameInstrument(fill, ledgerFill))
-                .OrderBy(fill => fill.Quantity == ledgerFill.Quantity ? 0 : 1)
-                .ThenBy(fill => (fill.ExecutedAtUtc - ledgerFill.ExecutedAtUtc).Duration())
-                .FirstOrDefault();
-            if (brokerFill is not null)
-                Pair(ledgerFill, brokerFill);
+            if (brokerPaired[b] || brokerFills[b].ClientOrderId is not { } clientOrderId)
+                continue;
+            if (!byClientOrderId.TryGetValue(clientOrderId, out var group))
+                byClientOrderId[clientOrderId] = group = [];
+            group.Add(b);
+        }
+        for (var l = 0; l < ledgerFills.Count; l++)
+        {
+            var ledgerFill = ledgerFills[l];
+            if (ledgerPaired[l] || ledgerFill.ClientOrderId is not { } clientOrderId
+                || !byClientOrderId.TryGetValue(clientOrderId, out var group))
+                continue;
+            var best = -1;
+            var bestQuantityRank = 0;
+            var bestDistance = TimeSpan.Zero;
+            foreach (var b in group)
+            {
+                var fill = brokerFills[b];
+                if (brokerPaired[b] || !SameInstrument(fill, ledgerFill))
+                    continue;
+                var quantityRank = fill.Quantity == ledgerFill.Quantity ? 0 : 1;
+                var distance = (fill.ExecutedAtUtc - ledgerFill.ExecutedAtUtc).Duration();
+                if (best < 0 || quantityRank < bestQuantityRank
+                    || quantityRank == bestQuantityRank && distance < bestDistance)
+                    (best, bestQuantityRank, bestDistance) = (b, quantityRank, distance);
+            }
+            if (best >= 0)
+                Pair(l, best);
         }
 
-        // 3. Economic match for streamed fills that carry neither id on the broker side.
-        foreach (var ledgerFill in unmatchedLedger.ToArray())
+        // 3. Economic match for streamed fills that carry neither id on the broker side. Candidates
+        // share symbol, side and quantity; each group is ordered by execution time so only fills
+        // inside the time window are examined.
+        var byEconomics = new Dictionary<EconomicKey, List<int>>(EconomicKeyComparer.Instance);
+        for (var b = 0; b < brokerFills.Count; b++)
         {
-            var brokerFill = unmatchedBroker
-                .Where(fill => SameInstrument(fill, ledgerFill) && fill.Quantity == ledgerFill.Quantity
-                    && Math.Abs(fill.Price - ledgerFill.Price) <= priceTolerance
-                    && (fill.ExecutedAtUtc - ledgerFill.ExecutedAtUtc).Duration() <= timeWindow)
-                .OrderBy(fill => (fill.ExecutedAtUtc - ledgerFill.ExecutedAtUtc).Duration())
-                .FirstOrDefault();
-            if (brokerFill is not null)
-                Pair(ledgerFill, brokerFill);
+            if (brokerPaired[b])
+                continue;
+            var fill = brokerFills[b];
+            var key = new EconomicKey(fill.Symbol, fill.Side, fill.Quantity);
+            if (!byEconomics.TryGetValue(key, out var group))
+                byEconomics[key] = group = [];
+            group.Add(b);
+        }
+        foreach (var group in byEconomics.Values)
+            group.Sort((left, right) => brokerFills[left].ExecutedAtUtc.UtcTicks != brokerFills[right].ExecutedAtUtc.UtcTicks
+                ? brokerFills[left].ExecutedAtUtc.UtcTicks.CompareTo(brokerFills[right].ExecutedAtUtc.UtcTicks)
+                : left.CompareTo(right));
+        for (var l = 0; l < ledgerFills.Count; l++)
+        {
+            var ledgerFill = ledgerFills[l];
+            if (ledgerPaired[l] || timeWindow < TimeSpan.Zero
+                || !byEconomics.TryGetValue(new EconomicKey(ledgerFill.Symbol, ledgerFill.Side, ledgerFill.Quantity), out var group))
+                continue;
+            var ledgerTicks = ledgerFill.ExecutedAtUtc.UtcTicks;
+            var windowTicks = timeWindow.Ticks;
+            // First fill no earlier than the window start; ticks are bounded, so the difference cannot overflow.
+            int low = 0, high = group.Count;
+            while (low < high)
+            {
+                var mid = (low + high) >>> 1;
+                if (brokerFills[group[mid]].ExecutedAtUtc.UtcTicks - ledgerTicks < -windowTicks)
+                    low = mid + 1;
+                else
+                    high = mid;
+            }
+            var best = -1;
+            var bestDistance = TimeSpan.Zero;
+            for (var i = low; i < group.Count; i++)
+            {
+                var b = group[i];
+                var fill = brokerFills[b];
+                if (fill.ExecutedAtUtc.UtcTicks - ledgerTicks > windowTicks)
+                    break;
+                if (brokerPaired[b] || Math.Abs(fill.Price - ledgerFill.Price) > priceTolerance)
+                    continue;
+                var distance = (fill.ExecutedAtUtc - ledgerFill.ExecutedAtUtc).Duration();
+                if (best < 0 || distance < bestDistance || distance == bestDistance && b < best)
+                    (best, bestDistance) = (b, distance);
+            }
+            if (best >= 0)
+                Pair(l, best);
+        }
+
+        var unmatchedBroker = new List<ThreeWayFillDto>();
+        for (var b = 0; b < brokerFills.Count; b++)
+        {
+            if (!brokerPaired[b])
+                unmatchedBroker.Add(brokerFills[b]);
+        }
+        var unmatchedLedger = new List<ThreeWayFillDto>();
+        for (var l = 0; l < ledgerFills.Count; l++)
+        {
+            if (!ledgerPaired[l])
+                unmatchedLedger.Add(ledgerFills[l]);
         }
 
         var checks = new List<ThreeWayReconciliationCheckDto>();
@@ -121,11 +209,11 @@ public static class ThreeWayFillMatcher
         }
         return checks;
 
-        void Pair(ThreeWayFillDto ledgerFill, ThreeWayFillDto brokerFill)
+        void Pair(int ledgerIndex, int brokerIndex)
         {
-            unmatchedLedger.Remove(ledgerFill);
-            unmatchedBroker.Remove(brokerFill);
-            pairs.Add((ledgerFill, brokerFill));
+            ledgerPaired[ledgerIndex] = true;
+            brokerPaired[brokerIndex] = true;
+            pairs.Add((ledgerFills[ledgerIndex], brokerFills[brokerIndex]));
         }
     }
 
@@ -184,4 +272,23 @@ public static class ThreeWayFillMatcher
     private static bool SameInstrument(ThreeWayFillDto left, ThreeWayFillDto right)
         => string.Equals(left.Symbol, right.Symbol, StringComparison.OrdinalIgnoreCase)
             && string.Equals(left.Side, right.Side, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Symbol and side compared as <see cref="SameInstrument"/> does, plus exact quantity.</summary>
+    private readonly record struct EconomicKey(string? Symbol, string? Side, decimal Quantity);
+
+    private sealed class EconomicKeyComparer : IEqualityComparer<EconomicKey>
+    {
+        public static readonly EconomicKeyComparer Instance = new();
+
+        public bool Equals(EconomicKey left, EconomicKey right)
+            => left.Quantity == right.Quantity
+                && string.Equals(left.Symbol, right.Symbol, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(left.Side, right.Side, StringComparison.OrdinalIgnoreCase);
+
+        // decimal hashes by value, so 100 and 100.00 share a group exactly as == pairs them.
+        public int GetHashCode(EconomicKey key) => HashCode.Combine(
+            key.Symbol is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Symbol),
+            key.Side is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Side),
+            key.Quantity);
+    }
 }

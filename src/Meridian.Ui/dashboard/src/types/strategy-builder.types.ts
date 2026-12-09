@@ -272,6 +272,11 @@ export interface StrategyBuilderBacktestRequest {
   /** Read only bars stored from these sources; omitted reads every stored bar. */
   barSources?: string[];
   /**
+   * Run only against this sealed research working set (`/api/storage/working-sets`). The run is
+   * refused when the stored data no longer matches the seal or the set does not cover the run.
+   */
+  workingSetId?: string | null;
+  /**
    * Name of one of the definition's series to split trades by: those entered while it was above
    * zero against those entered while it was not. A name that is not a series is refused with 400.
    */
@@ -508,6 +513,23 @@ export interface StrategyBuilderBacktestResponse {
   regimes?: StrategyBuilderRegimeResult[] | null;
   /** Which source each instrument's bars came from; null when the engine recorded none. */
   dataSources?: StrategyBuilderDataSource[] | null;
+  /** The sealed research working set the run read; null when it read the data root as is. */
+  workingSet?: ResearchWorkingSetEvidence | null;
+}
+
+/** The sealed research working set a run read, verified immediately before replay. */
+export interface ResearchWorkingSetEvidence {
+  workingSetId: string;
+  name: string;
+  /** SHA-256 over the sealed partitions' paths, sizes and hashes. */
+  datasetIdentity: string;
+  sealedAtUtc: string;
+  verifiedAtUtc: string;
+  partitionsVerified: number;
+  /** Symbols with weekdays in the run's range that have no sealed partition. */
+  coverageGaps: string[];
+  /** `NotEstablished`: Meridian does not record the provider's licensing terms. */
+  usageRights: string;
 }
 
 /** Whether the closed trades' average return is distinguishable from zero. Returns are fractions of notional. */

@@ -126,7 +126,8 @@ public sealed class StrategyBuilderBacktestService(
             DelistingPolicy: DelistingPolicy.Hold)
         {
             ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
-            BarSources = request.BarSources
+            BarSources = request.BarSources,
+            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim()
         };
 
         BacktestResult result;
@@ -248,7 +249,8 @@ public sealed class StrategyBuilderBacktestService(
             Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null,
             TradeSignificance: significance,
             Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
-            DataSources: dataSources);
+            DataSources: dataSources,
+            WorkingSet: result.ResearchWorkingSet);
     }
 
     /// <summary>

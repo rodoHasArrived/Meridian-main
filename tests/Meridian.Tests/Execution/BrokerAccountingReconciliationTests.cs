@@ -57,15 +57,89 @@ public sealed class BrokerAccountingReconciliationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ReconcileAsync(cancellation.Token));
     }
 
-    private sealed class SyntheticBroker : IBrokeragePositionSync, IBrokeragePortfolioSync, IBrokerageActivitySync
+    [Fact]
+    public async Task BrokerWithoutMarginFigure_IsNotComparedAsAZeroLoan()
+    {
+        // The local book carries no loan; the broker (like IB with positive base cash) does not show a debit.
+        // Before, the missing figure defaulted to 0 and silently "agreed"; it must be reported as not compared.
+        var report = await ReconcileCashOnlyAsync(brokerMarginBalance: null, accountSnapshotMarginLoan: null);
+
+        report.AccountingBreaks.Should().NotContain(b => b.Reference == "MarginLoan");
+        report.CoverageIssues.Should().Contain(issue => issue.Contains("Margin loan was not compared", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BrokerReportedMarginLoan_BreaksAgainstALocalBookWithNoLoan()
+    {
+        var fromBalance = await ReconcileCashOnlyAsync(brokerMarginBalance: 250m, accountSnapshotMarginLoan: null);
+        fromBalance.AccountingBreaks.Should().ContainSingle(b => b.Reference == "MarginLoan")
+            .Which.Should().Match<BrokerAccountingBreak>(b => b.LocalAmount == 0m && b.BrokerAmount == 250m);
+
+        // The rich account snapshot is the broker's own loan figure and takes precedence over the balance debit.
+        var fromAccount = await ReconcileCashOnlyAsync(brokerMarginBalance: 250m, accountSnapshotMarginLoan: 400m);
+        fromAccount.AccountingBreaks.Should().ContainSingle(b => b.Reference == "MarginLoan")
+            .Which.BrokerAmount.Should().Be(400m);
+
+        var agreed = await ReconcileCashOnlyAsync(brokerMarginBalance: 0m, accountSnapshotMarginLoan: null);
+        agreed.AccountingBreaks.Should().BeEmpty();
+        agreed.CoverageIssues.Should().NotContain(issue => issue.Contains("Margin loan", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ActivityFromSeparateSource_IsMatchedByProvider()
+    {
+        var registry = new PortfolioRegistry();
+        registry.Register("run", new PaperTradingPortfolio([new("cash-only", "Cash", AccountKind.Brokerage, 1_000m)]));
+        var service = new PositionReconciliationService(
+            [("cash-only", new CashOnlyBroker(0m, null))], registry,
+            Microsoft.Extensions.Options.Options.Create(new PositionSyncOptions()), NullLogger<PositionReconciliationService>.Instance,
+            [new SyntheticBroker(), new SeparateActivity("cash-only")]);
+
+        var report = (await service.ReconcileAsync()).Single();
+
+        report.AccountingBreaks.Should().ContainSingle(b => b.Reference == "separate-unknown",
+            "activity for the provider comes from its own registered activity source, not another provider's");
+    }
+
+    private static async Task<ReconciliationReport> ReconcileCashOnlyAsync(decimal? brokerMarginBalance, decimal? accountSnapshotMarginLoan)
+    {
+        var registry = new PortfolioRegistry();
+        registry.Register("run", new PaperTradingPortfolio([new("cash-only", "Cash", AccountKind.Brokerage, 1_000m)]));
+        var service = new PositionReconciliationService(
+            [("cash-only", new CashOnlyBroker(brokerMarginBalance, accountSnapshotMarginLoan))], registry,
+            Microsoft.Extensions.Options.Options.Create(new PositionSyncOptions()), NullLogger<PositionReconciliationService>.Instance);
+        return (await service.ReconcileAsync()).Single();
+    }
+
+    private sealed class CashOnlyBroker(decimal? marginBalance, decimal? accountMarginLoan) : IBrokeragePortfolioSync
+    {
+        public string ProviderId => "cash-only";
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+        {
+            var asOf = DateTimeOffset.UtcNow;
+            return Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                new("cash-only", externalAccountId, "Cash", "active", "USD", asOf),
+                new(1_000m, 1_000m, 1_000m, "USD", marginBalance),
+                [], asOf,
+                AccountSnapshot: accountMarginLoan is null ? null : new BrokerageAccountSnapshotDto(
+                    "cash-only", externalAccountId, asOf, "USD", "ACTIVE", BrokerageMarginRegime.RegulationT,
+                    1_000m, 1_000m, 1_000m, MarginLoan: accountMarginLoan),
+                IsComplete: true));
+        }
+    }
+
+    private sealed class SeparateActivity(string providerId) : IBrokerageActivitySync
+    {
+        public string ProviderId => providerId;
+        public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(string externalAccountId, DateTimeOffset? since = null, CancellationToken ct = default)
+            => Task.FromResult(new BrokerageActivitySnapshotDto(providerId, externalAccountId, DateTimeOffset.UtcNow,
+                [], [], [], Activities: [new("separate-unknown", "VENDOR_NEW", BrokerageActivityCategory.Other,
+                    BrokerageActivitySubtype.Other, DateTimeOffset.UtcNow, "USD", -1m)]));
+    }
+
+    private sealed class SyntheticBroker : IBrokeragePortfolioSync, IBrokerageActivitySync
     {
         public string ProviderId => "synthetic";
-        public Task<IReadOnlyList<BrokeragePositionDto>> GetCurrentPositionsAsync(string accountId, CancellationToken ct = default)
-            => throw new InvalidOperationException("Full accounting reconciliation must use one coherent portfolio snapshot.");
-        public Task<BrokerageAccountSummaryDto> GetAccountSummaryAsync(string accountId, CancellationToken ct = default)
-            => Task.FromResult(new BrokerageAccountSummaryDto(accountId, "Synthetic", 990m));
-        public Task<IReadOnlyList<string>> GetAllAccountsAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<string>>(["synthetic"]);
         public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();

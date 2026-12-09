@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Backfill;
+using Meridian.ProviderSdk;
 
 namespace Meridian.Infrastructure.Adapters.Core;
 
@@ -297,6 +298,13 @@ public sealed record BackfillJobOptions
     /// Batch size for date ranges (days per request).
     /// </summary>
     public int BatchSizeDays { get; init; } = 365;
+
+    /// <summary>
+    /// Optional source requirement. When set, each request is served only by sources that satisfy
+    /// it (price basis, currency, intended use, market, pinned sources), and a request no eligible
+    /// source can serve fails instead of using an incompatible source.
+    /// </summary>
+    public HistoricalSourcePolicy? SourcePolicy { get; init; }
 }
 
 /// <summary>

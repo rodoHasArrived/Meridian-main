@@ -4,6 +4,8 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Mcp.Services;
 using Meridian.Mcp.Tools;
+using Meridian.Strategies.Models;
+using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -108,6 +110,61 @@ public sealed partial class WorkstationEndpointsTests
 
         LedgerApiClient.OperationsReadRoutes.Select(route => "/" + route)
             .Should().OnlyContain(route => getRoutes.Contains(route), "an operations tool must only read a route the workstation serves as GET");
+    }
+
+    [Fact]
+    public async Task McpStrategyRunTools_FollowAPaperRunToItsResearch_WithinTheOperatorsCompanyOnly()
+    {
+        var loginCalls = new int[1];
+        await using var app = await CreateMcpAuthenticationHostAsync(Guid.NewGuid(), Guid.NewGuid(), loginCalls);
+        var repository = app.Services.GetRequiredService<IStrategyRepository>();
+        var paper = BuildReconciliationReadyRun("mcp-paper-a") with
+        {
+            RunType = RunType.Paper,
+            ParentRunId = "mcp-company-a",
+            ParameterSet = new Dictionary<string, string> { ["workstationTenantId"] = "company-a", ["workstationCompanyId"] = "company-a" },
+        };
+        await repository.RecordRunAsync(paper);
+
+        using var aliceHttp = app.GetTestClient();
+        aliceHttp.BaseAddress = new Uri("https://localhost/");
+        var alice = new StrategyRunTools(new LedgerApiClient(aliceHttp, new("alice", McpFixturePassword)));
+
+        using (var all = JsonDocument.Parse(await alice.ListStrategyRunsAsync()))
+            all.RootElement.EnumerateArray().Select(run => run.GetProperty("runId").GetString())
+                .Should().BeEquivalentTo(["mcp-company-a", "mcp-paper-a"], "another company's run must not be listed");
+
+        using (var deployed = JsonDocument.Parse(await alice.ListStrategyRunsAsync(mode: "paper, live")))
+            deployed.RootElement.EnumerateArray().Select(run => run.GetProperty("runId").GetString())
+                .Should().Equal(["mcp-paper-a"], "the mode filter must reach the server instead of being dropped");
+
+        using (var comparison = JsonDocument.Parse(await alice.CompareRunWithResearchAsync("mcp-paper-a")))
+        {
+            comparison.RootElement.GetProperty("researchRunId").GetString()
+                .Should().Be("mcp-company-a", "the nearest backtest among the run's parents is its research");
+            comparison.RootElement.GetProperty("status").GetString().Should().Be(StrategyRunResearchComparisonTokens.StatusCompared);
+            comparison.RootElement.GetProperty("method").GetString().Should().Contain("not a statistical test");
+            comparison.RootElement.GetProperty("measures").GetArrayLength().Should().BeGreaterThan(0);
+        }
+
+        using (var backtest = JsonDocument.Parse(await alice.CompareRunWithResearchAsync("mcp-company-a")))
+            backtest.RootElement.GetProperty("status").GetString().Should().Be(StrategyRunResearchComparisonTokens.StatusNotDeployed);
+
+        using (var attribution = JsonDocument.Parse(await alice.GetStrategyRunAttributionAsync("mcp-paper-a")))
+            attribution.RootElement.GetProperty("runId").GetString().Should().Be("mcp-paper-a");
+
+        using var bobHttp = app.GetTestClient();
+        bobHttp.BaseAddress = aliceHttp.BaseAddress;
+        var bob = new StrategyRunTools(new LedgerApiClient(bobHttp, new("bob", McpFixturePassword)));
+        (await bob.CompareRunWithResearchAsync("mcp-paper-a")).Should()
+            .Be("Research comparison not found or not visible to this operator. This is not evidence that the record does not exist.",
+                "another company's run must read exactly like an unknown one");
+        (await bob.GetStrategyRunAttributionAsync("mcp-paper-a")).Should().Contain("not found or not visible");
+        using (var bobRuns = JsonDocument.Parse(await bob.ListStrategyRunsAsync()))
+            bobRuns.RootElement.EnumerateArray().Select(run => run.GetProperty("runId").GetString())
+                .Should().Equal(["mcp-company-b"]);
+
+        loginCalls[0].Should().Be(2);
     }
 
     private static string NormalizeRoute(string pattern) =>

@@ -1,0 +1,319 @@
+using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Config;
+using Meridian.Execution.Logging;
+using Meridian.Infrastructure.Adapters.Declarative;
+using Meridian.ProviderSdk;
+using Serilog;
+
+namespace Meridian.Infrastructure.Adapters.Core;
+
+/// <summary>One source tried while serving a requirement.</summary>
+/// <param name="SourceId">Source asked.</param>
+/// <param name="Outcome">
+/// <c>served</c>, <c>empty</c> (answered with no bars), <c>failed</c> (error, throttle, timeout or
+/// refused response) or <c>refused-observations</c> (bars returned that contradict the requirement).
+/// </param>
+/// <param name="Detail">Explanation safe to show an operator.</param>
+/// <param name="BarsReturned">Bars the source returned, admitted or not.</param>
+public sealed record HistoricalSourceAttempt(string SourceId, string Outcome, string? Detail, int BarsReturned);
+
+/// <summary>Bars served for a requirement, with the decision and every attempt that explains them.</summary>
+/// <param name="Decision">Which sources were eligible and why others were excluded.</param>
+/// <param name="Status">
+/// <c>served</c>; <c>empty</c> when every eligible source answered with no bars; <c>unavailable</c>
+/// when no source was eligible or every eligible source failed.
+/// </param>
+/// <param name="ServedBy">The single source the bars came from. Sources are never mixed in one answer.</param>
+/// <param name="Bars">Admitted bars, ordered by session.</param>
+/// <param name="Attempts">Sources tried, in order.</param>
+public sealed record HistoricalSourceReadResult(
+    HistoricalSourceDecision Decision,
+    string Status,
+    string? ServedBy,
+    IReadOnlyList<HistoricalBar> Bars,
+    IReadOnlyList<HistoricalSourceAttempt> Attempts);
+
+/// <summary>
+/// Serves daily bars for a <see cref="HistoricalSourceRequirement"/> from registered providers —
+/// native adapters and declarative instances alike — through <see cref="HistoricalSourceResolver"/>:
+/// only sources that satisfy every mandatory constraint are tried, in rank order, and failover never
+/// leaves that eligible set. Returned bars are checked again against the requirement, so a source
+/// that answers with another instrument or price basis is refused rather than substituted.
+/// </summary>
+/// <remarks>
+/// Bars are taken from one source per request; observations from different sources are never
+/// merged into one answer here. Each provider keeps its own rate limits, concurrency gates and
+/// evidence. Results are acquisition observations, never accounting records.
+/// </remarks>
+public sealed class ResolvedHistoricalSourceReader
+{
+    private readonly Dictionary<string, IHistoricalDataProvider> _providers;
+    private readonly Dictionary<string, HistoricalSourceCandidate> _candidates;
+    private readonly ILogger _log;
+
+    /// <param name="providers">Providers that can be asked. Duplicate names keep the first.</param>
+    /// <param name="declared">
+    /// Candidates with declared semantics and entitlements, for example from
+    /// <see cref="DeclarativeConnectorRuntime.DescribeCandidates"/>. They replace the description
+    /// inferred for a provider with the same name, and may name sources that cannot currently be
+    /// asked (disabled, rejected or inactive) so the decision explains their exclusion.
+    /// </param>
+    /// <param name="log">Logger.</param>
+    /// <param name="declarations">Operator declarations (permitted uses, currency) for compiled providers.</param>
+    public ResolvedHistoricalSourceReader(
+        IEnumerable<IHistoricalDataProvider> providers,
+        IEnumerable<HistoricalSourceCandidate>? declared = null,
+        ILogger? log = null,
+        IEnumerable<HistoricalSourceDeclarationConfig>? declarations = null)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        _log = log ?? Log.ForContext<ResolvedHistoricalSourceReader>();
+        _providers = new(StringComparer.OrdinalIgnoreCase);
+        _candidates = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var provider in providers)
+        {
+            if (provider is null || !_providers.TryAdd(provider.Name, provider))
+                continue;
+            _candidates[provider.Name] = Describe(provider);
+        }
+
+        foreach (var declaration in declarations ?? [])
+        {
+            if (declaration?.ProviderId is { } id && _candidates.TryGetValue(id.Trim(), out var described) && described.Kind == "native")
+                _candidates[described.SourceId] = ApplyDeclaration(described, declaration);
+        }
+
+        foreach (var candidate in declared ?? [])
+        {
+            if (candidate is null)
+                continue;
+            // A declared source with no provider to ask can only be explained, never served.
+            _candidates[candidate.SourceId] = _providers.ContainsKey(candidate.SourceId) || candidate.State != "active"
+                ? candidate
+                : candidate with { State = "inactive", StateDetail = "The source is not activated in this host." };
+        }
+    }
+
+    /// <summary>Every source this reader knows about, as resolution sees it.</summary>
+    public IReadOnlyCollection<HistoricalSourceCandidate> Candidates => _candidates.Values;
+
+    /// <summary>Describes a provider from what it states about itself; native adapters declare no basis or entitlements up front.</summary>
+    public static HistoricalSourceCandidate Describe(IHistoricalDataProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if (provider is DeclarativeHistoricalDataProvider declarative)
+        {
+            return new(declarative.Name, "declarative", "active", declarative.Priority, declarative.Provenance.PriceBasis,
+                declarative.Provenance.Currency, declarative.Capabilities.SupportedMarkets, declarative.PermittedUses, declarative.Instruments);
+        }
+
+        var basis = provider.DeclaredDailyPriceBasis;
+        return new(provider.Name, "native", "active", provider.Priority, basis == HistoricalPriceBasis.Unknown ? null : basis, null,
+            provider.Capabilities?.SupportedMarkets ?? [], null);
+    }
+
+    /// <summary>
+    /// Applies an operator declaration to a compiled provider's description. Invalid values leave
+    /// the description unchanged for that field: an unreadable entitlement never widens access.
+    /// </summary>
+    public static HistoricalSourceCandidate ApplyDeclaration(HistoricalSourceCandidate candidate, HistoricalSourceDeclarationConfig declaration)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(declaration);
+        var uses = candidate.PermittedUses;
+        if (declaration.PermittedUses is { } declared)
+        {
+            var parsed = declared.Select(static u => string.IsNullOrWhiteSpace(u) || char.IsAsciiDigit(u.Trim()[0]) ? null : HistoricalSourceResolver.ParseUse(u)).ToArray();
+            // Any unreadable entry: declare nothing beyond what parsed cleanly.
+            uses = parsed.Where(static u => u is not null).Select(static u => u!.Value).Distinct().ToArray();
+        }
+
+        var currency = declaration.Currency is { Length: 3 } c && c.All(char.IsAsciiLetter) ? c.ToUpperInvariant() : candidate.DeclaredCurrency;
+        return candidate with { PermittedUses = uses, DeclaredCurrency = currency };
+    }
+
+    /// <summary>Resolves the requirement without contacting any provider.</summary>
+    public HistoricalSourceDecision Resolve(HistoricalSourceRequirement requirement)
+        => HistoricalSourceResolver.Resolve(requirement, _candidates.Values);
+
+    /// <summary>Resolves the requirement and asks eligible sources in order until one serves it.</summary>
+    public async Task<HistoricalSourceReadResult> ReadAsync(HistoricalSourceRequirement requirement, CancellationToken ct = default)
+    {
+        var decision = Resolve(requirement);
+        var attempts = new List<HistoricalSourceAttempt>();
+        if (!decision.IsResolved)
+            return new(decision, "unavailable", null, [], attempts);
+
+        foreach (var sourceId in decision.EligibleInOrder)
+        {
+            ct.ThrowIfCancellationRequested();
+            var provider = _providers[sourceId];
+            IReadOnlyList<HistoricalBar> bars;
+            try
+            {
+                bars = await provider.GetDailyBarsAsync(requirement.Symbol.Trim(), requirement.From, requirement.To, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning("Historical source {Source} could not serve {Symbol}: {Reason}", sourceId, LogSanitizer.Sanitize(requirement.Symbol), ex.GetType().Name);
+                attempts.Add(new(sourceId, "failed", $"{ex.GetType().Name}: {ex.Message}", 0));
+                continue;
+            }
+
+            var refusal = Contradiction(requirement, bars);
+            if (refusal is not null)
+            {
+                _log.Warning("Historical source {Source} returned observations that contradict the requirement for {Symbol}: {Reason}",
+                    sourceId, LogSanitizer.Sanitize(requirement.Symbol), LogSanitizer.Sanitize(refusal));
+                attempts.Add(new(sourceId, "refused-observations", refusal, bars.Count));
+                continue;
+            }
+
+            if (bars.Count == 0)
+            {
+                attempts.Add(new(sourceId, "empty", "The source answered with no bars for the requested sessions.", 0));
+                continue;
+            }
+
+            attempts.Add(new(sourceId, "served", null, bars.Count));
+            return new(decision, "served", sourceId, bars.OrderBy(static b => b.SessionDate).ToArray(), attempts);
+        }
+
+        var status = attempts.Count > 0 && attempts.All(static a => a.Outcome == "empty") ? "empty" : "unavailable";
+        return new(decision, status, null, [], attempts);
+    }
+
+    private static string? Contradiction(HistoricalSourceRequirement requirement, IReadOnlyList<HistoricalBar> bars)
+    {
+        var symbol = requirement.Symbol.Trim();
+        foreach (var bar in bars)
+        {
+            if (!string.Equals(bar.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
+                return $"A bar is for '{bar.Symbol}', not the requested '{symbol}'.";
+            if (requirement.PriceBasis is { } basis && bar.PriceBasis != basis)
+                return $"A bar for {bar.SessionDate:yyyy-MM-dd} has {bar.PriceBasis} prices; {basis} was required.";
+            if (requirement.From is { } from && bar.SessionDate < from || requirement.To is { } to && bar.SessionDate > to)
+                return $"A bar for {bar.SessionDate:yyyy-MM-dd} lies outside the requested sessions.";
+        }
+
+        return null;
+    }
+}
+
+/// <summary>Raised when no eligible source could serve a requirement under a source policy.</summary>
+public sealed class HistoricalSourceUnavailableException(string message, HistoricalSourceReadResult result) : Exception(message)
+{
+    /// <summary>The decision and attempts that explain the outcome.</summary>
+    public HistoricalSourceReadResult Result { get; } = result;
+}
+
+/// <summary>
+/// Applies a <see cref="HistoricalSourcePolicy"/> to backfill: daily bars are served through
+/// <see cref="ResolvedHistoricalSourceReader"/> over the given sources, so only sources that satisfy
+/// the policy's price basis, currency, use, market and pinning are tried, and returned bars that
+/// contradict it are refused. When no eligible source serves, the request fails with
+/// <see cref="HistoricalSourceUnavailableException"/> instead of falling back to an incompatible source.
+/// </summary>
+/// <remarks>
+/// It replaces composite routing for the run it is used in: composite health ordering, rate-limit
+/// rotation and cross-validation do not apply, and observations from different sources are never
+/// merged for one symbol. Coverage is recorded under a feed that names the policy so it never
+/// mixes with coverage written without one.
+/// </remarks>
+public sealed class SourcePolicyHistoricalDataProvider : IHistoricalDataProvider
+{
+    private readonly ResolvedHistoricalSourceReader _reader;
+    private readonly HistoricalSourcePolicy _policy;
+    private readonly ILogger _log;
+
+    /// <param name="name">Provider name the run was requested under (kept so routing and receipts are unchanged).</param>
+    /// <param name="sources">Candidate sources. Composites are skipped; their underlying providers should be passed instead.</param>
+    /// <param name="policy">The policy every acquisition must satisfy.</param>
+    /// <param name="declarations">Operator declarations for compiled providers.</param>
+    /// <param name="log">Logger.</param>
+    public SourcePolicyHistoricalDataProvider(
+        string name,
+        IEnumerable<IHistoricalDataProvider> sources,
+        HistoricalSourcePolicy policy,
+        IEnumerable<HistoricalSourceDeclarationConfig>? declarations = null,
+        ILogger? log = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(policy);
+        var problems = policy.Validate();
+        if (problems.Count > 0)
+            throw new ArgumentException(string.Join(" ", problems), nameof(policy));
+
+        Name = name;
+        _policy = policy;
+        _log = log ?? Log.ForContext<SourcePolicyHistoricalDataProvider>();
+        _reader = new ResolvedHistoricalSourceReader(
+            sources.Where(static s => s is not null and not CompositeHistoricalDataProvider and not SourcePolicyHistoricalDataProvider),
+            log: _log, declarations: declarations);
+    }
+
+    /// <inheritdoc />
+    public string Name { get; }
+
+    /// <inheritdoc />
+    public string DisplayName => $"{Name} ({_policy.Describe()})";
+
+    /// <inheritdoc />
+    public string Description => $"Sources eligible for {_policy.Describe()}, tried in resolved order.";
+
+    /// <inheritdoc />
+    public string CoverageFeed => "policy:" + _policy.Describe();
+
+    /// <summary>The policy applied.</summary>
+    public HistoricalSourcePolicy Policy => _policy;
+
+    /// <summary>The sources resolution considers.</summary>
+    public IReadOnlyCollection<HistoricalSourceCandidate> Candidates => _reader.Candidates;
+
+    /// <summary>Raised after every symbol request with the decision and attempts.</summary>
+    public event Action<HistoricalSourceReadResult>? Resolved;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        var result = await _reader.ReadAsync(_policy.ToRequirement(symbol, from, to), ct).ConfigureAwait(false);
+        try
+        {
+            Resolved?.Invoke(result);
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Source policy observer failed for {Symbol}", LogSanitizer.Sanitize(symbol));
+        }
+
+        switch (result.Status)
+        {
+            case "served":
+                _log.Information("Source policy {Policy} served {Symbol} from {Source} ({Bars} bars)",
+                    _policy.Describe(), LogSanitizer.Sanitize(symbol), result.ServedBy, result.Bars.Count);
+                return result.Bars;
+            case "empty":
+                return [];
+            default:
+                throw new HistoricalSourceUnavailableException(Explain(symbol, result), result);
+        }
+    }
+
+    private string Explain(string symbol, HistoricalSourceReadResult result)
+    {
+        if (!result.Decision.IsResolved)
+        {
+            var reasons = result.Decision.Evaluations
+                .Select(e => $"{e.SourceId}: {string.Join(", ", e.Findings.Where(static f => f.Blocking).Select(static f => f.Code))}");
+            return $"No source satisfies {_policy.Describe()} for {symbol}. Excluded: {string.Join("; ", reasons)}.";
+        }
+
+        return $"Every source eligible under {_policy.Describe()} failed for {symbol}: " +
+               string.Join("; ", result.Attempts.Select(static a => $"{a.SourceId} {a.Outcome}"));
+    }
+}

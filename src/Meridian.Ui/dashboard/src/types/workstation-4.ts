@@ -1,3 +1,4 @@
+import type { FinancingBorrowFeeCheck, MarginBorrowFinancing } from "./margin-borrow";
 import type {
   EvidenceVaultIdentity,
   FinancialRecordExplorerDto,
@@ -189,6 +190,7 @@ export interface MarginControlAccount {
   certifiedBy?: string | null;
   certifiedAtUtc?: string | null;
   certificationNote?: string | null;
+  borrowFinancing?: MarginBorrowFinancing | null;
 }
 
 export interface MarginControlPrimeSummary {
@@ -263,6 +265,7 @@ export interface FinancingCostAccount {
   borrowPositions: FinancingBorrowPosition[];
   evidencePaths: string[];
   notes: string[];
+  borrowFeeChecks?: FinancingBorrowFeeCheck[] | null;
 }
 
 export interface FinancingCostCurrencyTotal {
