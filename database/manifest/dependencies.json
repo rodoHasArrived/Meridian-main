@@ -1330,6 +1330,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.BackfillSourcePolicyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.BackfillStatistics"
     },
     {
@@ -40593,6 +40599,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.BackfillRequestDto",
+      "target": "contract:Meridian.Contracts.Api.BackfillSourcePolicyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.BackfillResultDto",
       "target": "contract:Meridian.Contracts.Api.SymbolBackfillResult"
     },
@@ -79310,7 +79322,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "6287da638694c13aee276bfb83bf9cd8b369db9b948a024a82ca4e264126c59a",
+  "fingerprint": "cfcb133f48baeea8da9b6797212398b7d1a195d86205838f313a3d353d3ff522",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -80688,6 +80700,12 @@
       "id": "contract:Meridian.Contracts.Api.BackfillRoutingProviderChange",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.BackfillRoutingProviderChange"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.BackfillSourcePolicyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.BackfillSourcePolicyDto"
     },
     {
       "classification": "class",
@@ -116685,11 +116703,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4863,
-    "contract_set_memberships": 6490,
-    "edges": 13178,
+    "contract_references": 4864,
+    "contract_set_memberships": 6491,
+    "edges": 13180,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6488
+    "nodes": 6489
   }
 }
