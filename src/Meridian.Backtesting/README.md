@@ -92,6 +92,14 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   strategy-builder routes.
 - `WalkForward/` - `WalkForwardService`.
 - `Plugins/` - `StrategyPluginLoader` for strategy plugins.
+- `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
+  modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
+  `BrokerFeeScheduleCommissionModel` for single-currency cash equities.
+- `Interop/` - engine-neutral `EngineScenario`, normalized `EngineRunResult`, the independent
+  `ReferenceScenarioCalculator`, `CrossEngineReconciler`, `EngineRunManifest`,
+  `NativeScenarioRunner` and the isolated `NautilusWorkerClient` (worker in
+  `tools/interop/nautilus_worker.py`). Results are simulation observations and never post to the
+  ledger. See `docs/integrations/external-engine-interop.md`.
 
 ## Important workflows
 
@@ -728,6 +736,8 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedN
 dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --logger "console;verbosity=normal"
 dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --filter "FullyQualifiedName~BacktestPreflightServiceTests|FullyQualifiedName~MeridianNativeBacktestStudioEngineTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~BacktestStudioRunOrchestratorTests" --logger "console;verbosity=normal"
+# External engine interop; set MERIDIAN_NAUTILUS_PYTHON to also exercise the real NautilusTrader engine
+dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --filter "FullyQualifiedName~Meridian.Backtesting.Tests.Interop" --logger "console;verbosity=normal"
 ```
 
 ## Change rules

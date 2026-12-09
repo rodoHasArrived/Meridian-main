@@ -254,6 +254,41 @@ public sealed class BondAnalyticsEndpointsTests
 
 
     [Fact]
+    public async Task Analytics_IndependentCheckIsOptInAndSerializesBesideMeridianFigures()
+    {
+        var securityId = Guid.NewGuid();
+        var service = Substitute.For<IBondAnalyticsService>();
+        var context = new BondCalculationContext(new DateTimeOffset(2026, 10, 29, 0, 0, 0, TimeSpan.Zero));
+        service.CalculateAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+            new BondAnalyticsResult(securityId, "USD", "synthetic", context, BondYieldConvention.NominalPeriodic,
+                CleanPrice: 100m, DirtyPrice: 100m, AccruedInterest: 0m, YieldToMaturity: 0.05m, CurrentYield: 0.05m,
+                MacaulayDuration: 1.9m, ModifiedDuration: 1.85m, Convexity: 4.5m, Dv01: 0.0185m, YieldToWorst: 0.05m,
+                CashFlows: [], ExerciseYields: [], Inputs: [], Blockers: [], Capabilities: [], Diagnostics: [])
+            {
+                IndependentCheck = call.Arg<BondAnalyticsRequest>().IncludeIndependentCheck
+                    ? new BondPricingIndependentCheckResult(BondPricingIndependentCheckStatus.Agreed, "QLNet", "1.13.2",
+                        BondPricingMath.ModelVersion, "synthetic",
+                        [new("DirtyPrice", 100m, 100.0000000001m, 0.0000000001m, 0.000001m, true)], null)
+                    : null
+            });
+        await using var app = await CreateAppAsync(service);
+        var client = app.GetTestClient();
+
+        using (var plain = JsonDocument.Parse(await client.GetStringAsync(
+                   $"/api/reference-data/bonds/{securityId}/analytics?asOf=2026-10-29T00:00:00Z&cleanPrice=100")))
+            Assert.False(plain.RootElement.TryGetProperty("independentCheck", out _));
+
+        using var json = JsonDocument.Parse(await client.GetStringAsync(
+            $"/api/reference-data/bonds/{securityId}/analytics?asOf=2026-10-29T00:00:00Z&cleanPrice=100&independentCheck=true"));
+        await service.Received(1).CalculateAsync(Arg.Is<BondAnalyticsRequest>(r => r.IncludeIndependentCheck), Arg.Any<CancellationToken>());
+        var check = json.RootElement.GetProperty("independentCheck");
+        Assert.Equal("Agreed", check.GetProperty("status").GetString());
+        Assert.Equal("QLNet", check.GetProperty("engine").GetString());
+        Assert.Equal("100.0000000001", check.GetProperty("comparisons")[0].GetProperty("independent").GetString());
+        Assert.Equal("100", json.RootElement.GetProperty("dirtyPrice").GetString());
+    }
+
+    [Fact]
     public async Task Analytics_ReturnsExactDecimalStrings()
     {
         var securityId = Guid.NewGuid();

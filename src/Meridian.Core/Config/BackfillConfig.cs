@@ -23,6 +23,10 @@ namespace Meridian.Core.Config;
 /// <param name="Jobs">Job management configuration.</param>
 /// <param name="Providers">Configuration for individual data providers.</param>
 /// <param name="OperationalBudgets">Provider administrator policies keyed by historical provider ID.</param>
+/// <param name="DeclarativeConnectors">
+/// Configuration-only historical providers: each entry is a provider instance backed by a
+/// declarative connector definition file. See docs/development/declarative-connectors.md.
+/// </param>
 /// <param name="PricingPlans">
 /// Operator-declared commercial pricing plans keyed by historical provider ID. Used only to model
 /// acquisition cost in previews and receipts; never to purchase, change, or enforce a subscription.
@@ -49,6 +53,7 @@ public sealed record BackfillConfig(
     IReadOnlyDictionary<string, ProviderValidationProfile>? ValidationProfiles = null,
     ProviderValidationProfileAudit[]? ValidationProfileAudit = null,
     Dictionary<string, BackfillOperationalBudgetConfig>? OperationalBudgets = null,
+    DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null,
     Dictionary<string, ProviderPricingPlanConfig[]>? PricingPlans = null
 );
 
