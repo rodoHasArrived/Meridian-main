@@ -89,7 +89,7 @@ describe("population-bound posted explanations", () => {
     expect(params.get("asOf")).toBe(POSTED_EXPLANATION_SCOPE.asOf);
     expect(params.get("entityId")).toBe("entity-a");
     expect(params.get("measure")).toBe("ClosingBalances");
-    expect(options.allowDevelopmentFallback).toBe(false);
+    expect(options).toMatchObject({ allowDevelopmentFallback: false });
     expect(result.explanation).toMatchObject({ arithmeticReconciled: true, status: "Incomplete", unclassifiedChange: "350", evidenceVerification: "NotPerformed" });
   });
 

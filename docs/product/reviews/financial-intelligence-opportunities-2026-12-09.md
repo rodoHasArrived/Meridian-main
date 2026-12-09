@@ -448,8 +448,13 @@ the core residual/unknown case and equal-amount changed-provenance refusal. This
 source inspection only; execution evidence and the final user workflow belong to the receipt below.
 
 The implementation branch is `codex/financial-intelligence-workflow`, based on the baseline above.
-The pull request and its immutable head provide the publication receipt; the review stays in draft
-and does not promote roadmap acceptance or release status.
+[Draft PR #4102](https://github.com/rodoHasArrived/Meridian-main/pull/4102) contains the implementation,
+subsequent corrections and current hosted receipts. Its first published head was
+`1460f7a230eae54705edb4ec381e047221cd0e8e`; its file tree matched the locally validated commit
+`082004b6de47b066dfe139edc5349bee2cb9f132` exactly. The shell had no push credentials, so the connected
+GitHub integration published the same tree after the normal tracked pre-push hook passed. All 56
+uploaded file hashes and the complete tree were verified. The review stays in draft and does not
+promote roadmap acceptance or release status.
 
 | Implemented surface | Result and boundary |
 | --- | --- |
@@ -568,13 +573,17 @@ accuracy during operator acceptance. The fixture itself establishes arithmetic e
 | Documentation structure and DocFX source/configuration checks | Passed; documentation structure retained 635 existing warnings. New document local links passed. |
 | `git diff --check`, file-size, inline SHA-256 and test-skip ratchets | Passed at the inspected development state; final publication checks remain separate. |
 | Opportunity-score arithmetic and assessment structure | All 25 scores match the disclosed formula; all 18 assessment sections are present. These checks do not validate demand. |
+| Maintained documentation generation | `buildctl.py regen --fix --docs-only` converged successfully. Required generators and the core documentation-automation profile passed. The optional Docker UML renderer was unavailable; browser compilation remains a separate lane. |
+| Static contract/schema checks | `generate-contract-manifest.py --check` found zero changed outputs; migration inventory checked 13 modules and 221 migration files with zero errors. Physical catalog, policies and migration manifests were unchanged. |
+| Normal publication hooks | Thirteen C#/VB files passed the pre-commit formatting hook. `push-readiness --base origin/main --run-pre-push` passed the tracked hook and matched the exact regenerated tree. It separately flagged 204 transitive database-gated tests as unavailable locally. |
+| Reviewed generated-output freshness | Passed after the reviewed generated outputs were committed. The preceding pre-commit `verify-docs` attempt correctly stopped at this check while those outputs were still uncommitted; that attempt is not described as a full-lane pass. |
 
 ### Capacity blockers and unverified lanes
 
 The full `Meridian.Tests` Release build could not complete `Meridian.Ui.Shared` in this environment.
 Serial attempts ended with compiler exit 137 or an explicit Roslyn out-of-memory error. A later
 bounded attempt was interrupted and has no final result. The new backend and HTTP test sources have
-therefore **not yet executed**; their expected scenarios are not reported as passes. The full dashboard
+therefore **not executed locally**; local expected scenarios are not reported as passes. The full dashboard
 `npm run build` likewise reached TypeScript checking and was killed with exit 137, including a bounded
 1.5 GiB Node attempt. Focused browser tests and the rendered workflow do not establish full TypeScript
 or production-bundle success.
@@ -585,8 +594,8 @@ pushing the branch and using the GitHub-hosted **Targeted Test** workflow when l
 unreliable. The intended focused .NET filter is
 `FullyQualifiedName~PostedBalanceExplanation|FullyQualifiedName~PostedPeriodComparison` in
 `tests/Meridian.Tests/Meridian.Tests.csproj`. Hosted checks remain the authoritative integration result.
-Until their actual result is attached to the draft PR, backend execution and full host/browser
-compilation remain unverified.
+The [PR checks](https://github.com/rodoHasArrived/Meridian-main/pull/4102/checks) are the current
+hosted receipt. Local capacity failures are not a claim about those subsequent hosted outcomes.
 
 Full solution, Windows WPF, PostgreSQL integration, live-provider and independent human acceptance
 were not run. No schema or persistent store changed. Broader recommended accounting/provenance and
@@ -600,9 +609,27 @@ without review. The internal-link check finds an existing `../readme.md` target 
 at the baseline. Neither global check is described as passing. Only the five reviewed source modules
 are eligible for this branch's fingerprint refresh.
 
-Final regeneration, pre-push and hosted results are recorded with publication; an unexecuted or
-blocked lane remains an acceptance requirement. This record must be updated if subsequent validation
-changes these observations.
+### Initial hosted receipt and correction
+
+The initial hosted revision paired branch head `1460f7a230eae54705edb4ec381e047221cd0e8e` with
+GitHub's PR merge commit `d6718d17e07e1ae7a1297fe0da7984b9c6ec5a0d` against the baseline above.
+[Schema-control verification](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48379926038/job/148574820955)
+passed, including 137 tooling tests and disposable PostgreSQL verification. This proves the
+schema/contract lane, not the explanation calculation.
+
+The first Meridian CI browser and .NET asset-preparation jobs found three TypeScript errors in the
+new tests: an overly broad mock type, an optional request-options value and an untyped accessibility
+matcher. These were corrected without removing assertions or changing production behavior. The
+three focused frontend suites then passed again, 67/67, with changed-file ESLint and diff checks.
+The initial .NET job stopped before C# compilation/test execution, and is not evidence for those
+tests. Follow the current PR's head and check results for the subsequent full compilation and financial
+regression receipt. An unexecuted or failed lane remains an acceptance requirement.
+
+The separate [Golden Path pilot job](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48379926081/job/148574823626)
+did compile FinancialOperations, Ui.Shared and the main test assembly, including the new C# test
+sources, on that initial merge revision. Its selected pilot harness ran 10 tests with zero failures
+or skips. That establishes hosted C# compilation and pilot-harness execution; its filter did not
+execute the new explanation-specific financial regressions.
 
 Required behavioral coverage includes the independent examples above; both measures; dimensions,
 currency and basis separation; canonical identity; missing classification/evidence; unknown offsetting

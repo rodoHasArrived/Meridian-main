@@ -1,6 +1,6 @@
 # Explain a Posted Balance Change
 
-**Status:** active operator procedure
+**Status:** draft operator procedure; independent human acceptance pending
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-09
 

@@ -1,6 +1,6 @@
 # Posted Balance Explanation
 
-**Status:** active implementation guidance
+**Status:** draft implementation guidance; independent human acceptance pending
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-09
 

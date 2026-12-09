@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { axe } from "jest-axe";
 import { AccountingPeriodComparison } from "./accounting-period-comparison";
@@ -12,8 +13,9 @@ vi.mock("@/lib/table-workbench", async importOriginal => ({
 const periods = [{ id: scope.periodId, label: "December 2026", statusLabel: "Open" },
   { id: scope.baselinePeriodId, label: "November 2026", statusLabel: "HardClosed" }];
 const route = `/accounting/ledger?view=trial-balance&comparison=closing`;
+type ComparisonService = NonNullable<ComponentProps<typeof AccountingPeriodComparison>["service"]>;
 
-function renderWorkflow(service: ReturnType<typeof vi.fn>, bookId: string = scope.bookId) {
+function renderWorkflow(service: ComparisonService, bookId: string = scope.bookId) {
   return render(<MemoryRouter initialEntries={[route]}><AccountingPeriodComparison bookId={bookId}
     periodId={scope.periodId} periodOptions={periods} service={service} measure="ClosingBalances" /></MemoryRouter>);
 }
@@ -63,7 +65,7 @@ it("completes comparison → exact bridge → driver → journal proof and retur
   fireEvent.click(within(sources).getByText("1 retained reference · posting identity"));
   expect(within(sources).getByText(entry.entryId)).toBeVisible();
   expect(sources).toHaveTextContent("synthetic-evidence-1");
-  expect(await axe(view.container)).toHaveNoViolations();
+  expect((await axe(view.container)).violations).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Close explanation" }));
   expect(screen.queryByLabelText("Exact balance bridge")).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
