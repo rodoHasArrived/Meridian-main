@@ -11,6 +11,13 @@ last_reviewed: 2026-12-05
 
 # src/Meridian.Ui.Shared
 
+The options chain and quote endpoint mappers preserve nullable quote prices/sizes and
+`OptionObservationProvenance`, including separate delayed-underlying and quote source times.
+`CoveredCallChainProviderFactory` excludes contracts with an absent bid or ask before producing
+strategy candidates; it never substitutes zero. The options service retains its existing routing
+and failure fallback. Typed adapter failures do not change the existing endpoint's unavailable/null
+contract, and cache coverage/identity changes remain separate work.
+
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before

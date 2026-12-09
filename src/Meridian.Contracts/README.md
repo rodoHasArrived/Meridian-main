@@ -11,6 +11,16 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Contracts
 
+`OptionQuote` retains missing bid/ask prices and sizes as null, separately from source-supplied
+zero. Spread, midpoint and per-contract premium notional remain unavailable when required prices
+are absent. `OptionObservationProvenance` carries acquisition time and independent quote, trade,
+underlying and daily observations; absent reporting sessions remain unknown. Original nanoseconds
+serialize as exact decimal strings to avoid JavaScript integer rounding. `OptionQuoteDto` and
+`OptionsChainResponse` carry the same optional observation evidence. Existing numeric construction
+remains source-compatible; consumers must handle nullable quote-side fields. Days to expiration
+use known acquisition time rather than stale component time; put/call ratios require every included
+contract's corresponding volume or open-interest observation.
+
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
 `Operations/MarketDataInputEvidence.cs` retains observation-time provider, dataset/checkpoint,

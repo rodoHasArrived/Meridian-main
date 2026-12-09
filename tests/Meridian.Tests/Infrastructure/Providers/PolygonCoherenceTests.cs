@@ -1,5 +1,6 @@
 using System.Net;
 using FluentAssertions;
+using Meridian.Core.Exceptions;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Polygon;
@@ -18,9 +19,10 @@ public sealed class PolygonCoherenceTests
         var factory = new TestHttpClientFactory(http);
         var provider = new PolygonOptionsChainProvider(factory, apiKey: "short-key");
 
-        var expirations = await provider.GetExpirationsAsync("AAPL");
+        var retrieve = () => provider.GetExpirationsAsync("AAPL");
 
-        expirations.Should().BeEmpty();
+        var failure = await retrieve.Should().ThrowAsync<ProviderSearchException>();
+        failure.Which.Failure.Should().Be(ProviderSearchFailure.CredentialsUnavailable);
         handler.RequestCount.Should().Be(0);
     }
 

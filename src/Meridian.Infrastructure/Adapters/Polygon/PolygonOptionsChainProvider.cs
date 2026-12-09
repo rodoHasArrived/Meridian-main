@@ -1,9 +1,12 @@
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
@@ -15,7 +18,7 @@ namespace Meridian.Infrastructure.Adapters.Polygon;
 /// <summary>
 /// Options chain provider using the Polygon.io REST API (v3).
 /// Provides option chain snapshots, greeks, and contract discovery for US equity options.
-/// Free tier supports delayed quotes; a paid subscription unlocks real-time data.
+/// Snapshot availability and each component's freshness depend on the subscribed plan.
 /// </summary>
 /// <remarks>
 /// API Documentation:
@@ -33,27 +36,23 @@ namespace Meridian.Infrastructure.Adapters.Polygon;
     EnvironmentVariables = new[] { "POLYGON_API_KEY", "POLYGON__APIKEY" },
     DisplayName = "API Key",
     Description = "Polygon.io API key from https://polygon.io/dashboard/api-keys")]
-public sealed class PolygonOptionsChainProvider : IOptionsChainProvider
+public sealed partial class PolygonOptionsChainProvider : IOptionsChainProvider
 {
     private const string BaseUrl = PolygonEndpoints.RestBase;
-    private const int MinApiKeyLength = PolygonApiKeyLimits.MinLength;
     private const int DefaultPageLimit = 250;
+    internal const int MaxReferencePages = 100;
+    internal const int MaxSnapshotPages = 40;
 
     private readonly string? _apiKey;
     private readonly HttpClient _http;
-    private readonly ILogger _log;
-
-    // --------------------------------------------------------------------- //
-    //  IProviderMetadata                                                      //
-    // --------------------------------------------------------------------- //
+    private readonly TimeProvider _timeProvider;
 
     public string ProviderId => "polygon";
     public string ProviderDisplayName => "Polygon.io Options";
-    public string ProviderDescription => "US equity option chains with greeks and IV via Polygon.io REST API.";
+    public string ProviderDescription => "US equity and index option observations via Polygon.io REST API.";
     public int ProviderPriority => 15;
     public ProviderCapabilities ProviderCapabilities => ProviderCapabilities.OptionsChain();
 
-    /// <inheritdoc/>
     public OptionsChainCapabilities Capabilities { get; } = new()
     {
         SupportsGreeks = true,
@@ -62,552 +61,228 @@ public sealed class PolygonOptionsChainProvider : IOptionsChainProvider
         SupportsIndexOptions = true,
         SupportsHistorical = false,
         SupportsStreaming = false,
-        SupportedInstrumentTypes = new[]
-        {
-            InstrumentType.EquityOption,
-            InstrumentType.IndexOption
-        }
+        SupportedInstrumentTypes = new[] { InstrumentType.EquityOption, InstrumentType.IndexOption }
     };
 
-    /// <summary>
-    /// Creates a new Polygon options chain provider.
-    /// </summary>
-    /// <param name="apiKey">Polygon API key (falls back to POLYGON_API_KEY env var).</param>
-    /// <param name="httpClientFactory">
-    /// Required <see cref="IHttpClientFactory"/> to create the underlying HTTP client (ADR-010).
-    /// A named client "<c>polygon-options</c>" is created so shared resilience
-    /// policies and handler lifetimes are centrally managed.
-    /// </param>
-    /// <param name="httpClient">Optional pre-built HTTP client (test-only override).</param>
-    /// <param name="log">Optional logger.</param>
     public PolygonOptionsChainProvider(
         IHttpClientFactory httpClientFactory,
         string? apiKey = null,
         HttpClient? httpClient = null,
-        ILogger? log = null)
+        ILogger? log = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(httpClientFactory);
         _apiKey = apiKey ?? Environment.GetEnvironmentVariable("POLYGON_API_KEY");
-        _http = httpClient
-            ?? httpClientFactory.CreateClient(HttpClientNames.PolygonOptions);
-        _log = log ?? Log.ForContext<PolygonOptionsChainProvider>();
-
+        _http = httpClient ?? httpClientFactory.CreateClient(HttpClientNames.PolygonOptions);
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _http.DefaultRequestHeaders.Add("User-Agent", "Meridian/1.0");
+        // The optional logger is retained for constructor compatibility. Admission errors are
+        // typed and credential-free; OptionsChainService owns routing and failure telemetry.
     }
 
-    // --------------------------------------------------------------------- //
-    //  IOptionsChainProvider                                                  //
-    // --------------------------------------------------------------------- //
+    public bool IsCredentialsConfigured =>
+        !string.IsNullOrWhiteSpace(_apiKey) && _apiKey.Length >= PolygonApiKeyLimits.MinLength;
 
-    /// <inheritdoc/>
-    public async Task<IReadOnlyList<DateOnly>> GetExpirationsAsync(
-        string underlyingSymbol,
-        CancellationToken ct = default)
+    public async Task<IReadOnlyList<DateOnly>> GetExpirationsAsync(string underlyingSymbol, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
-        if (!IsConfigured)
-        {
-            _log.Warning("Polygon API key not configured; cannot fetch expirations for {Symbol}", underlyingSymbol);
-            return Array.Empty<DateOnly>();
-        }
-
-        // Use the reference contracts endpoint to discover available expirations
-        // GET /v3/reference/options/contracts?underlying_ticker={symbol}&limit=1000&apiKey={key}
-        var url = $"{BaseUrl}/v3/reference/options/contracts" +
-                  $"?underlying_ticker={Uri.EscapeDataString(underlyingSymbol)}" +
-                  $"&limit={DefaultPageLimit}" +
-                  $"&apiKey={_apiKey}";
-
-        try
-        {
-            using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                _log.Warning("Polygon expirations request failed: {StatusCode} for {Symbol}",
-                    response.StatusCode, underlyingSymbol);
-                return Array.Empty<DateOnly>();
-            }
-
-            var json = await response.Content.ReadFromJsonAsync(
-                PolygonOptionsJsonContext.Default.PolygonReferenceContractsResponse,
-                ct).ConfigureAwait(false);
-
-            if (json?.Results is not { } results)
-                return Array.Empty<DateOnly>();
-
-            var expirations = results
-                .Where(r => r.ExpirationDate is not null)
-                .Select(r => DateOnly.Parse(r.ExpirationDate!))
-                .Distinct()
-                .OrderBy(d => d)
-                .ToArray();
-
-            _log.Debug("Polygon fetched {Count} expirations for {Symbol}", expirations.Length, underlyingSymbol);
-            return expirations;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _log.Error(ex, "Error fetching Polygon expirations for {Symbol}", underlyingSymbol);
-            return Array.Empty<DateOnly>();
-        }
+        var symbol = ValidateRequest(underlyingSymbol, ct);
+        var contracts = await ReadContractsAsync(symbol, null, ct).ConfigureAwait(false);
+        return contracts.Values.Select(c => c.Expiration).Distinct().OrderBy(d => d).ToArray();
     }
 
-    /// <inheritdoc/>
     public async Task<IReadOnlyList<decimal>> GetStrikesAsync(
-        string underlyingSymbol,
-        DateOnly expiration,
-        CancellationToken ct = default)
+        string underlyingSymbol, DateOnly expiration, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
-        if (!IsConfigured)
-        {
-            _log.Warning("Polygon API key not configured; cannot fetch strikes for {Symbol}", underlyingSymbol);
-            return Array.Empty<decimal>();
-        }
-
-        var expirationStr = expiration.ToString("yyyy-MM-dd");
-
-        // GET /v3/reference/options/contracts?underlying_ticker={symbol}&expiration_date={date}&limit=1000&apiKey={key}
-        var url = $"{BaseUrl}/v3/reference/options/contracts" +
-                  $"?underlying_ticker={Uri.EscapeDataString(underlyingSymbol)}" +
-                  $"&expiration_date={expirationStr}" +
-                  $"&limit={DefaultPageLimit}" +
-                  $"&apiKey={_apiKey}";
-
-        try
-        {
-            using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                _log.Warning("Polygon strikes request failed: {StatusCode} for {Symbol} {Expiration}",
-                    response.StatusCode, underlyingSymbol, expirationStr);
-                return Array.Empty<decimal>();
-            }
-
-            var json = await response.Content.ReadFromJsonAsync(
-                PolygonOptionsJsonContext.Default.PolygonReferenceContractsResponse,
-                ct).ConfigureAwait(false);
-
-            if (json?.Results is not { } results)
-                return Array.Empty<decimal>();
-
-            var strikes = results
-                .Where(r => r.StrikePrice is not null)
-                .Select(r => r.StrikePrice!.Value)
-                .Distinct()
-                .OrderBy(s => s)
-                .ToArray();
-
-            return strikes;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _log.Error(ex, "Error fetching Polygon strikes for {Symbol} {Expiration}", underlyingSymbol, expirationStr);
-            return Array.Empty<decimal>();
-        }
+        var symbol = ValidateRequest(underlyingSymbol, ct);
+        var contracts = await ReadContractsAsync(symbol, expiration, ct).ConfigureAwait(false);
+        return contracts.Values.Select(c => c.Strike).Distinct().OrderBy(s => s).ToArray();
     }
 
-    /// <inheritdoc/>
     public async Task<OptionChainSnapshot?> GetChainSnapshotAsync(
-        string underlyingSymbol,
-        DateOnly expiration,
-        int? strikeRange = null,
-        CancellationToken ct = default)
+        string underlyingSymbol, DateOnly expiration, int? strikeRange = null, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
-        if (!IsConfigured)
-        {
-            _log.Warning("Polygon API key not configured; cannot fetch chain for {Symbol}", underlyingSymbol);
+        var symbol = ValidateRequest(underlyingSymbol, ct);
+        if (strikeRange is < 0 or > (int.MaxValue - 1) / 2)
+            throw new ArgumentOutOfRangeException(nameof(strikeRange));
+
+        // Reference data is indispensable: snapshots omit additional deliverables and the
+        // vanilla/binary classification. A multiplier of 100 does not prove standard terms.
+        var contracts = await ReadContractsAsync(symbol, expiration, ct).ConfigureAwait(false);
+        var path = $"/v3/snapshot/options/{Uri.EscapeDataString(symbol)}";
+        var url = $"{BaseUrl}{path}?expiration_date={FormatDate(expiration)}&limit={DefaultPageLimit}";
+        var results = await ReadPagesAsync(url, path, MaxSnapshotPages,
+            PolygonOptionsJsonContext.Default.PolygonSnapshotResponse, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        if (contracts.Count == 0 && results.Count == 0)
             return null;
-        }
+        if (contracts.Count != results.Count)
+            throw Failure(ProviderSearchFailure.IncompleteResponse, "Reference and snapshot coverage differ.");
 
-        var expirationStr = expiration.ToString("yyyy-MM-dd");
-
-        // GET /v3/snapshot/options/{underlyingAsset}?expiration_date={date}&limit=250&apiKey={key}
-        var url = $"{BaseUrl}/v3/snapshot/options/{Uri.EscapeDataString(underlyingSymbol)}" +
-                  $"?expiration_date={expirationStr}" +
-                  $"&limit={DefaultPageLimit}" +
-                  $"&apiKey={_apiKey}";
-
-        try
-        {
-            using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                _log.Warning("Polygon chain snapshot failed: {StatusCode} for {Symbol} {Expiration}",
-                    response.StatusCode, underlyingSymbol, expirationStr);
-                return null;
-            }
-
-            var json = await response.Content.ReadFromJsonAsync(
-                PolygonOptionsJsonContext.Default.PolygonSnapshotResponse,
-                ct).ConfigureAwait(false);
-
-            if (json?.Results is not { } results || results.Count == 0)
-            {
-                _log.Information("Polygon returned empty chain for {Symbol} {Expiration}", underlyingSymbol, expirationStr);
-                return null;
-            }
-
-            return MapToChainSnapshot(underlyingSymbol, expiration, results, strikeRange);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _log.Error(ex, "Error fetching Polygon chain for {Symbol} {Expiration}", underlyingSymbol, expirationStr);
-            return null;
-        }
+        return MapToChainSnapshot(symbol, expiration, contracts, results, strikeRange, _timeProvider.GetUtcNow(), ct);
     }
 
-    /// <inheritdoc/>
-    public async Task<OptionQuote?> GetOptionQuoteAsync(
-        OptionContractSpec contract,
-        CancellationToken ct = default)
+    public async Task<OptionQuote?> GetOptionQuoteAsync(OptionContractSpec contract, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(contract);
-        if (!IsConfigured)
+        var symbol = ValidateRequest(contract.UnderlyingSymbol, ct);
+        var ticker = GetRequestedTicker(contract);
+        var referencePath = $"/v3/reference/options/contracts/{Uri.EscapeDataString(ticker)}";
+        var reference = await ReadResponseAsync($"{BaseUrl}{referencePath}", referencePath,
+            PolygonOptionsJsonContext.Default.PolygonSingleContractResponse, ct).ConfigureAwait(false);
+        if (reference.Results is null)
+            throw Failure(ProviderSearchFailure.MalformedPayload, "Contract reference is missing.");
+        var verified = MapContract(reference.Results, symbol, contract.Expiration);
+        if (!string.Equals(verified.OccSymbol, ticker, StringComparison.Ordinal)
+            || verified.Strike != contract.Strike || verified.Right != contract.Right
+            || verified.Style != contract.Style || verified.Multiplier != contract.Multiplier
+            || verified.InstrumentType != contract.InstrumentType)
+            throw Failure(ProviderSearchFailure.MalformedPayload, "Requested and returned contract economics differ.");
+
+        var path = $"/v3/snapshot/options/{Uri.EscapeDataString(symbol)}/{Uri.EscapeDataString(ticker)}";
+        var snapshot = await ReadResponseAsync($"{BaseUrl}{path}", path,
+            PolygonOptionsJsonContext.Default.PolygonSingleSnapshotResponse, ct).ConfigureAwait(false);
+        if (snapshot.Results is null)
+            throw Failure(ProviderSearchFailure.MalformedPayload, "Contract snapshot is missing.");
+        ct.ThrowIfCancellationRequested();
+        return MapToOptionQuote(verified, snapshot.Results, _timeProvider.GetUtcNow(), snapshot.RequestId);
+    }
+
+    private async Task<Dictionary<string, OptionContractSpec>> ReadContractsAsync(
+        string symbol, DateOnly? expiration, CancellationToken ct)
+    {
+        const string path = "/v3/reference/options/contracts";
+        var filter = expiration.HasValue ? $"&expiration_date={FormatDate(expiration.Value)}" : string.Empty;
+        var url = $"{BaseUrl}{path}?underlying_ticker={Uri.EscapeDataString(symbol)}{filter}&limit={DefaultPageLimit}";
+        var records = await ReadPagesAsync(url, path, MaxReferencePages,
+            PolygonOptionsJsonContext.Default.PolygonReferenceContractsResponse, ct).ConfigureAwait(false);
+        var contracts = new Dictionary<string, OptionContractSpec>(StringComparer.Ordinal);
+        foreach (var record in records)
         {
-            _log.Warning("Polygon API key not configured; cannot fetch quote for {Symbol}", contract.UnderlyingSymbol);
-            return null;
+            ct.ThrowIfCancellationRequested();
+            var contract = MapContract(record, symbol, expiration);
+            if (!contracts.TryAdd(contract.OccSymbol!, contract))
+                throw Failure(ProviderSearchFailure.MalformedPayload, "Duplicate reference contract identity.");
         }
+        return contracts;
+    }
 
-        var occSymbol = contract.ToOccSymbol();
+    private async Task<IReadOnlyList<TItem>> ReadPagesAsync<TItem>(
+        string firstUrl, string path, int maxPages,
+        JsonTypeInfo<PolygonOptionsPage<TItem>> typeInfo, CancellationToken ct)
+    {
+        var records = new List<TItem>();
+        var pages = new HashSet<string>(StringComparer.Ordinal);
+        var cursors = new HashSet<string>(StringComparer.Ordinal);
+        string? next = firstUrl;
+        for (var page = 0; next is not null; page++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (page >= maxPages)
+                throw Failure(ProviderSearchFailure.IncompleteResponse, "Options pagination exceeded its page ceiling.");
+            var uri = ValidatePageUri(next, path);
+            if (!pages.Add(PolygonPagination.GetPageIdentity(uri)))
+                throw Failure(ProviderSearchFailure.IncompleteResponse, "Options pagination repeated a page.");
+            var cursor = ReadCursor(uri);
+            if (cursor is not null && !cursors.Add(cursor))
+                throw Failure(ProviderSearchFailure.IncompleteResponse, "Options pagination repeated a cursor.");
 
-        // GET /v3/snapshot/options/{underlyingAsset}/{optionsTicker}?apiKey={key}
-        var url = $"{BaseUrl}/v3/snapshot/options/{Uri.EscapeDataString(contract.UnderlyingSymbol)}" +
-                  $"/{Uri.EscapeDataString(occSymbol)}" +
-                  $"?apiKey={_apiKey}";
+            var response = await ReadResponseAsync(uri.AbsoluteUri, path, typeInfo, ct).ConfigureAwait(false);
+            if (response.Results is null || response.Results.Count > DefaultPageLimit
+                || response.Results.Any(static item => item is null))
+                throw Failure(ProviderSearchFailure.MalformedPayload, "Options page has an invalid result collection.");
+            if (response.NextUrl is not null && string.IsNullOrWhiteSpace(response.NextUrl))
+                throw Failure(ProviderSearchFailure.MalformedPayload, "Options page has an empty continuation.");
+            if (response.Results.Count == 0 && response.NextUrl is not null)
+                throw Failure(ProviderSearchFailure.IncompleteResponse, "An empty options page claims further results.");
+            foreach (var item in response.Results)
+            {
+                if (item is PolygonOptionSnapshotResult snapshot)
+                    snapshot.RequestId = response.RequestId;
+            }
+            records.AddRange(response.Results);
+            next = response.NextUrl;
+        }
+        return records;
+    }
 
+    private async Task<T> ReadResponseAsync<T>(string url, string path, JsonTypeInfo<T> typeInfo, CancellationToken ct)
+        where T : IPolygonOptionsResponse
+    {
+        var uri = ValidatePageUri(url, path);
         try
         {
-            using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
+            using var response = await _http.GetAsync(uri, ct).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.PartialContent || response.Content.Headers.ContentRange is not null)
+                throw Failure(ProviderSearchFailure.IncompleteResponse, "Options endpoint returned partial HTTP content.");
             if (!response.IsSuccessStatusCode)
-            {
-                _log.Debug("Polygon quote not found: {StatusCode} for {OccSymbol}", response.StatusCode, occSymbol);
-                return null;
-            }
-
-            var json = await response.Content.ReadFromJsonAsync(
-                PolygonOptionsJsonContext.Default.PolygonSingleSnapshotResponse,
-                ct).ConfigureAwait(false);
-
-            if (json?.Results is null)
-                return null;
-
-            return MapToOptionQuote(contract, json.Results, DateTimeOffset.UtcNow);
+                throw Failure(response.StatusCode switch
+                {
+                    HttpStatusCode.TooManyRequests => ProviderSearchFailure.Throttled,
+                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ProviderSearchFailure.CredentialsUnavailable,
+                    _ => ProviderSearchFailure.TransportError
+                }, "Options endpoint did not return a successful response.");
+            var result = await response.Content.ReadFromJsonAsync(typeInfo, ct).ConfigureAwait(false);
+            if (result is null || !string.Equals(result.Status, "OK", StringComparison.OrdinalIgnoreCase))
+                throw Failure(ProviderSearchFailure.MalformedPayload, "Options endpoint did not attest a successful payload.");
+            return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _log.Error(ex, "Error fetching Polygon quote for {OccSymbol}", occSymbol);
-            return null;
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw Failure(ProviderSearchFailure.TransportError, "Options endpoint timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            // Transport exceptions may include authenticated URLs. Never export the exception
+            // body, the raw next_url, or an inner exception containing provider credentials.
+            throw Failure(ProviderSearchFailure.TransportError, "Options transport failed.");
+        }
+        catch (JsonException)
+        {
+            throw Failure(ProviderSearchFailure.MalformedPayload, "Options endpoint returned malformed JSON.");
         }
     }
 
-    // --------------------------------------------------------------------- //
-    //  Mapping helpers                                                        //
-    // --------------------------------------------------------------------- //
-
-    /// <summary>
-    /// Returns <see langword="true"/> when Polygon API credentials are available and this provider can make live requests.
-    /// Exposed internally so the DI registration can select the first configured provider.
-    /// </summary>
-    public bool IsCredentialsConfigured =>
-        !string.IsNullOrWhiteSpace(_apiKey) && _apiKey.Length >= MinApiKeyLength;
-
-    private bool IsConfigured => IsCredentialsConfigured;
-
-    private static OptionChainSnapshot? MapToChainSnapshot(
-        string underlyingSymbol,
-        DateOnly expiration,
-        IReadOnlyList<PolygonOptionSnapshotResult> results,
-        int? strikeRange)
+    private Uri ValidatePageUri(string url, string path)
     {
-        var now = DateTimeOffset.UtcNow;
-
-        // Polygon returns the underlying price in the greeks/day sections
-        decimal underlyingPrice = results
-            .Select(r => r.UnderlyingAsset?.Price)
-            .FirstOrDefault(p => p.HasValue) ?? 0m;
-
-        var calls = new List<OptionQuote>();
-        var puts = new List<OptionQuote>();
-        var strikeSet = new SortedSet<decimal>();
-
-        foreach (var result in results)
+        try
         {
-            if (result.Details is null)
-                continue;
-
-            var right = result.Details.ContractType?.ToUpperInvariant() == "PUT"
-                ? OptionRight.Put
-                : OptionRight.Call;
-
-            var contract = new OptionContractSpec(
-                UnderlyingSymbol: underlyingSymbol,
-                Strike: result.Details.StrikePrice ?? 0m,
-                Expiration: expiration,
-                Right: right,
-                Style: result.Details.ExerciseStyle?.ToUpperInvariant() == "EUROPEAN"
-                    ? OptionStyle.European
-                    : OptionStyle.American,
-                Multiplier: (ushort)(result.Details.SharesPerContract ?? 100),
-                Exchange: "POLYGON",
-                Currency: "USD",
-                OccSymbol: result.Ticker,
-                InstrumentType: InstrumentType.EquityOption);
-
-            var quote = MapToOptionQuote(contract, result, now);
-            if (quote is null)
-                continue;
-
-            strikeSet.Add(contract.Strike);
-
-            if (right == OptionRight.Call)
-                calls.Add(quote);
-            else
-                puts.Add(quote);
+            var uri = PolygonPagination.GetAuthenticatedPageUri(url, _apiKey!);
+            if (!string.Equals(uri.AbsolutePath, new Uri($"{BaseUrl}{path}").AbsolutePath, StringComparison.Ordinal))
+                throw Failure(ProviderSearchFailure.MalformedPayload, "Options continuation changed the endpoint.");
+            return uri;
         }
-
-        if (calls.Count == 0 && puts.Count == 0)
-            return null;
-
-        // Apply strike range filter if requested
-        IReadOnlyList<decimal> strikes = strikeSet.ToArray();
-        if (strikeRange.HasValue && underlyingPrice > 0m)
+        catch (InvalidOperationException ex) when (ex is not ProviderSearchException)
         {
-            // Keep only strikes within strikeRange increments of ATM
-            var sortedStrikes = strikes.OrderBy(s => Math.Abs(s - underlyingPrice)).Take(strikeRange.Value * 2 + 1).ToHashSet();
-            calls = calls.Where(c => sortedStrikes.Contains(c.Contract.Strike)).ToList();
-            puts = puts.Where(p => sortedStrikes.Contains(p.Contract.Strike)).ToList();
-            strikes = sortedStrikes.OrderBy(s => s).ToArray();
+            throw Failure(ProviderSearchFailure.MalformedPayload, "Options continuation is not on the trusted REST origin.");
         }
-
-        return new OptionChainSnapshot(
-            Timestamp: now,
-            UnderlyingSymbol: underlyingSymbol,
-            UnderlyingPrice: underlyingPrice > 0m ? underlyingPrice : 1m,
-            Expiration: expiration,
-            Strikes: strikes,
-            Calls: calls,
-            Puts: puts,
-            InstrumentType: InstrumentType.EquityOption,
-            SequenceNumber: 0,
-            Source: "polygon");
     }
 
-    private static OptionQuote? MapToOptionQuote(
-        OptionContractSpec contract,
-        PolygonOptionSnapshotResult result,
-        DateTimeOffset now)
+    private static string? ReadCursor(Uri uri)
     {
-        if (result.Day is null && result.LastQuote is null)
-            return null;
-
-        decimal bid = result.LastQuote?.Bid ?? 0m;
-        decimal ask = result.LastQuote?.Ask ?? 0m;
-        decimal last = result.Day?.Close ?? 0m;
-        decimal underlyingPrice = result.UnderlyingAsset?.Price ?? 1m;
-        decimal? iv = result.ImpliedVolatility.HasValue ? (decimal)result.ImpliedVolatility.Value : null;
-        decimal? delta = result.Greeks?.Delta.HasValue == true ? (decimal)result.Greeks.Delta!.Value : null;
-        decimal? gamma = result.Greeks?.Gamma.HasValue == true ? (decimal)result.Greeks.Gamma!.Value : null;
-        decimal? theta = result.Greeks?.Theta.HasValue == true ? (decimal)result.Greeks.Theta!.Value : null;
-        decimal? vega = result.Greeks?.Vega.HasValue == true ? (decimal)result.Greeks.Vega!.Value : null;
-        long? openInterest = result.OpenInterest;
-        long? volume = (long?)result.Day?.Volume;
-
-        if (bid <= 0m && ask <= 0m && last <= 0m)
-            return null;
-
-        return new OptionQuote(
-            Timestamp: now,
-            Symbol: result.Ticker ?? contract.ToOccSymbol(),
-            Contract: contract,
-            BidPrice: bid,
-            BidSize: result.LastQuote?.BidSize ?? 0,
-            AskPrice: ask,
-            AskSize: result.LastQuote?.AskSize ?? 0,
-            UnderlyingPrice: underlyingPrice > 0m ? underlyingPrice : 1m,
-            LastPrice: last > 0m ? last : null,
-            ImpliedVolatility: iv,
-            Delta: delta,
-            Gamma: gamma,
-            Theta: theta,
-            Vega: vega,
-            OpenInterest: openInterest,
-            Volume: volume,
-            SequenceNumber: 0,
-            Source: "polygon");
+        var values = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Split('=', 2))
+            .Where(p => string.Equals(Uri.UnescapeDataString(p[0]), "cursor", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (values.Length > 1 || values.Length == 1 && (values[0].Length != 2 || values[0][1].Length == 0))
+            throw Failure(ProviderSearchFailure.MalformedPayload, "Options continuation has an invalid cursor.");
+        return values.Length == 0 ? null : Uri.UnescapeDataString(values[0][1]);
     }
-}
 
-// --------------------------------------------------------------------- //
-//  Polygon REST API response models (internal)                           //
-// --------------------------------------------------------------------- //
+    private string ValidateRequest(string underlyingSymbol, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
+        ct.ThrowIfCancellationRequested();
+        if (!IsCredentialsConfigured)
+            throw Failure(ProviderSearchFailure.CredentialsUnavailable, "Polygon options credentials are unavailable.");
+        return underlyingSymbol.Trim().ToUpperInvariant();
+    }
 
-internal sealed class PolygonReferenceContractsResponse
-{
-    [JsonPropertyName("results")]
-    public List<PolygonContractReference>? Results { get; set; }
-
-    [JsonPropertyName("status")]
-    public string? Status { get; set; }
-
-    [JsonPropertyName("next_url")]
-    public string? NextUrl { get; set; }
-}
-
-internal sealed class PolygonContractReference
-{
-    [JsonPropertyName("ticker")]
-    public string? Ticker { get; set; }
-
-    [JsonPropertyName("underlying_ticker")]
-    public string? UnderlyingTicker { get; set; }
-
-    [JsonPropertyName("expiration_date")]
-    public string? ExpirationDate { get; set; }
-
-    [JsonPropertyName("strike_price")]
-    public decimal? StrikePrice { get; set; }
-
-    [JsonPropertyName("contract_type")]
-    public string? ContractType { get; set; }
-
-    [JsonPropertyName("exercise_style")]
-    public string? ExerciseStyle { get; set; }
-
-    [JsonPropertyName("shares_per_contract")]
-    public int? SharesPerContract { get; set; }
-}
-
-internal sealed class PolygonSnapshotResponse
-{
-    [JsonPropertyName("results")]
-    public List<PolygonOptionSnapshotResult>? Results { get; set; }
-
-    [JsonPropertyName("status")]
-    public string? Status { get; set; }
-}
-
-internal sealed class PolygonSingleSnapshotResponse
-{
-    [JsonPropertyName("results")]
-    public PolygonOptionSnapshotResult? Results { get; set; }
-
-    [JsonPropertyName("status")]
-    public string? Status { get; set; }
-}
-
-internal sealed class PolygonOptionSnapshotResult
-{
-    [JsonPropertyName("ticker")]
-    public string? Ticker { get; set; }
-
-    [JsonPropertyName("implied_volatility")]
-    public double? ImpliedVolatility { get; set; }
-
-    [JsonPropertyName("open_interest")]
-    public long? OpenInterest { get; set; }
-
-    [JsonPropertyName("greeks")]
-    public PolygonGreeks? Greeks { get; set; }
-
-    [JsonPropertyName("day")]
-    public PolygonDayData? Day { get; set; }
-
-    [JsonPropertyName("last_quote")]
-    public PolygonLastQuote? LastQuote { get; set; }
-
-    [JsonPropertyName("details")]
-    public PolygonContractDetails? Details { get; set; }
-
-    [JsonPropertyName("underlying_asset")]
-    public PolygonUnderlyingAsset? UnderlyingAsset { get; set; }
-}
-
-internal sealed class PolygonGreeks
-{
-    [JsonPropertyName("delta")]
-    public double? Delta { get; set; }
-
-    [JsonPropertyName("gamma")]
-    public double? Gamma { get; set; }
-
-    [JsonPropertyName("theta")]
-    public double? Theta { get; set; }
-
-    [JsonPropertyName("vega")]
-    public double? Vega { get; set; }
-}
-
-internal sealed class PolygonDayData
-{
-    [JsonPropertyName("close")]
-    public decimal Close { get; set; }
-
-    [JsonPropertyName("volume")]
-    public double Volume { get; set; }
-
-    [JsonPropertyName("open")]
-    public decimal Open { get; set; }
-
-    [JsonPropertyName("high")]
-    public decimal High { get; set; }
-
-    [JsonPropertyName("low")]
-    public decimal Low { get; set; }
-}
-
-internal sealed class PolygonLastQuote
-{
-    [JsonPropertyName("bid")]
-    public decimal Bid { get; set; }
-
-    [JsonPropertyName("bid_size")]
-    public long BidSize { get; set; }
-
-    [JsonPropertyName("ask")]
-    public decimal Ask { get; set; }
-
-    [JsonPropertyName("ask_size")]
-    public long AskSize { get; set; }
-}
-
-internal sealed class PolygonContractDetails
-{
-    [JsonPropertyName("contract_type")]
-    public string? ContractType { get; set; }
-
-    [JsonPropertyName("expiration_date")]
-    public string? ExpirationDate { get; set; }
-
-    [JsonPropertyName("exercise_style")]
-    public string? ExerciseStyle { get; set; }
-
-    [JsonPropertyName("strike_price")]
-    public decimal? StrikePrice { get; set; }
-
-    [JsonPropertyName("shares_per_contract")]
-    public int? SharesPerContract { get; set; }
-}
-
-internal sealed class PolygonUnderlyingAsset
-{
-    [JsonPropertyName("price")]
-    public decimal Price { get; set; }
-
-    [JsonPropertyName("ticker")]
-    public string? Ticker { get; set; }
-}
-
-/// <summary>
-/// JSON serialization context for Polygon options API responses (ADR-014).
-/// </summary>
-[JsonSerializable(typeof(PolygonReferenceContractsResponse))]
-[JsonSerializable(typeof(PolygonSnapshotResponse))]
-[JsonSerializable(typeof(PolygonSingleSnapshotResponse))]
-[JsonSerializable(typeof(PolygonOptionSnapshotResult))]
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
-internal sealed partial class PolygonOptionsJsonContext : JsonSerializerContext
-{
+    private static string FormatDate(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static ProviderSearchException Failure(ProviderSearchFailure kind, string message) => new(kind, message);
 }

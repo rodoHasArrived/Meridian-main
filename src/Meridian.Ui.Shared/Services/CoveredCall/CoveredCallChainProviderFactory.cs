@@ -249,6 +249,11 @@ public sealed class CoveredCallChainProviderFactory : ICoveredCallChainProviderF
         var result = new List<OptionCandidateInfo>(snapshot.Calls.Count);
         foreach (var call in snapshot.Calls)
         {
+            // A strategy candidate requires both source quote sides. Missing prices cannot
+            // become measured zero premiums through the nonnullable strategy contract.
+            if (call.BidPrice is not { } bid || call.AskPrice is not { } ask)
+                continue;
+
             var contract = call.Contract;
             var dte = Math.Max(0, contract.Expiration.DayNumber - scanDate.DayNumber);
 
@@ -264,8 +269,8 @@ public sealed class CoveredCallChainProviderFactory : ICoveredCallChainProviderF
                 Expiration: contract.Expiration,
                 Style: contract.Style,
                 Multiplier: (int)contract.Multiplier,
-                Bid: call.BidPrice,
-                Ask: call.AskPrice,
+                Bid: bid,
+                Ask: ask,
                 DaysToExpiration: dte,
                 OpenInterest: call.OpenInterest ?? 0L,
                 Volume: call.Volume ?? 0L,
