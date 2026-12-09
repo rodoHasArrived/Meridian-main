@@ -150,6 +150,41 @@ describe("bond analytics panel", () => {
     expect(screen.queryByRole("table", { name: "Projected bond payments" })).not.toBeInTheDocument();
   });
 
+  it("requests the independent check only when opted in and shows a divergence as an alert", async () => {
+    const diverged: BondAnalyticsResult = {
+      ...result(),
+      independentCheck: {
+        status: "Diverged",
+        engine: "QLNet",
+        engineVersion: "1.13.2",
+        meridianModelVersion: "bond-pricing-math-v1",
+        method: "QLNet InterestRate discounting",
+        comparisons: [
+          { measure: "DirtyPrice", meridian: "100.125", independent: "100.1251", absoluteDifference: "0.0001", tolerance: "0.000001", withinTolerance: false },
+          { measure: "Dv01", meridian: "0.031", independent: "0.031", absoluteDifference: "0", tolerance: "0.00000001", withinTolerance: true }
+        ],
+        reason: "Measures outside tolerance: DirtyPrice.",
+        scope: "Independent analytical cross-check of the pricing kernel."
+      }
+    };
+    const calculate = vi.fn().mockResolvedValueOnce(result()).mockResolvedValueOnce(diverged);
+    render(<BondAnalyticsPanel securityId={SECURITY_ID} calculate={calculate} />);
+    submitPrice();
+    await screen.findByText("Calculation ready.");
+    expect(calculate.mock.calls[0][1]).not.toHaveProperty("independentCheck");
+    expect(screen.queryByRole("region", { name: "Independent pricing check" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Independent check/ }));
+    submitPrice();
+    await screen.findByText("Calculation ready.");
+    expect(calculate.mock.calls[1][1]).toEqual(expect.objectContaining({ independentCheck: "true" }));
+    const section = screen.getByRole("region", { name: "Independent pricing check" });
+    expect(within(section).getByRole("alert")).toHaveTextContent("Independent check diverged");
+    expect(within(section).getByText(/Engine QLNet 1.13.2/)).toBeInTheDocument();
+    expect(within(section).getByText("Outside tolerance")).toBeInTheDocument();
+    // Meridian's own figures are still the headline values.
+    expect(screen.getAllByText("100.125").length).toBeGreaterThan(0);
+  });
   it("shows unsupported reasons without substituting calculated metrics", async () => {
     const blocked = {
       ...result(),

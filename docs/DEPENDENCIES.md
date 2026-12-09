@@ -109,6 +109,7 @@ for them.
 | QuantConnect.Common | Lean shared types |
 | QuantConnect.Indicators | Technical indicators |
 | Skender.Stock.Indicators | Technical analysis helpers |
+| QLNet | Independent bond-pricing cross-check engine (BSD-3-Clause; see [third-party components](reference/third-party-components.md)) |
 | System.Reactive | Reactive extensions |
 
 ### Desktop, scripting, and interoperability
