@@ -116,7 +116,7 @@ public sealed class NautilusWorkerClientTests : IDisposable
         var scenario = RoundTrip() with
         {
             Instrument = new ScenarioInstrument("ESZ6", null, "USD", 2, 50m, ScenarioInstrumentKind.Future),
-            Orders = [new ScheduledOrder(0, ScenarioOrderSide.Buy, 1.5m, ScenarioOrderType.Limit, 99m)]
+            Orders = [new ScheduledOrder(0, ScenarioOrderSide.Buy, 1.5m, ScenarioOrderType.Limit, 99.005m)]
         };
 
         var result = await Client(runner).RunAsync(scenario);
@@ -124,7 +124,7 @@ public sealed class NautilusWorkerClientTests : IDisposable
         result.Status.Should().Be(EngineRunStatus.Rejected);
         result.Unsupported.Should().Contain(u => u.Contains("Future"))
             .And.Contain(u => u.Contains("multiplier"))
-            .And.Contain(u => u.Contains("Limit"))
+            .And.Contain(u => u.Contains("price grid"))
             .And.Contain(u => u.Contains("fractional"));
         runner.Calls.Should().Be(0);
     }
@@ -201,6 +201,149 @@ public sealed class NautilusWorkerClientTests : IDisposable
 
         json.Should().Contain("\"close\":\"100.5\"").And.Contain("\"perUnit\":\"0.005\"").And.Contain("\"barSpec\":\"1-DAY\"");
         json.Should().NotContain("sm-0001-secret-id");
+    }
+
+    private static readonly EngineScenario TwoLimits = RoundTrip(0.01m) with
+    {
+        Orders =
+        [
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.Limit, 100.60m),
+            new ScheduledOrder(1, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.Limit, 102.50m)
+        ]
+    };
+
+    private const string LimitSettings = "\"limitFillModel\":\"l1-bar-marketable-at-submission-close-else-touch-at-limit\",\"probFillOnLimit\":\"1\",\"liquidityConsumption\":false,\"barAdaptiveHighLowOrdering\":false,\"limitTimeInForce\":\"gtc\"";
+
+    private static string CompletedWithLimits(string fills, string limitSettings = LimitSettings)
+        => Completed(fills, """{"USD":"99749.0"}""").Replace("\"randomSeed\":0}", "\"randomSeed\":0," + limitSettings + "}");
+
+    private const string MarketFill = """{"tradeId":"T-1","barIndex":0,"side":"buy","orderType":"market","quantity":"100","price":"100.5","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767646800000000000"}""";
+    private const string LimitBuyFill = """{"tradeId":"T-2","barIndex":0,"side":"buy","orderType":"limit","limitPrice":"100.6","liquiditySide":"taker","quantity":"100","price":"100.5","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767646800000000000"}""";
+    private const string LimitSellFill = """{"tradeId":"T-3","barIndex":1,"side":"sell","orderType":"limit","limitPrice":"102.5","liquiditySide":"maker","quantity":"100","price":"102.5","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767819600000000000"}""";
+
+    [Fact]
+    public void LimitRequest_CarriesTheLimitPriceAsADecimalStringAndGoodTilCancelled()
+    {
+        var json = NautilusWorkerClient.BuildRequest(TwoLimits);
+
+        json.Should().Contain("\"type\":\"limit\",\"limitPrice\":\"100.6\",\"timeInForce\":\"gtc\"")
+            .And.Contain("\"type\":\"market\"");
+        json.Should().NotContain("\"type\":\"market\",\"limitPrice\"");
+    }
+
+    [Fact]
+    public async Task LimitFills_AreMatchedToTheirOwnOrder_AndTheConventionIsDeclaredOnlyUnderTheObservedSettings()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), Ok(CompletedWithLimits($"[{MarketFill},{LimitBuyFill},{LimitSellFill}]")));
+
+        var result = await Client(runner).RunAsync(TwoLimits);
+
+        result.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", result.Errors));
+        result.Fills.Where(f => f.OrderType == ScenarioOrderType.Limit).Select(f => (f.LimitPrice, f.Price))
+            .Should().Equal((100.60m, 100.5m), (102.50m, 102.5m));
+        result.EffectiveAssumptions[EngineAssumptionKeys.LimitFillConvention]
+            .Should().Be(LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit);
+
+        // Any other probability of filling at the limit is not the convention the adapter was validated under.
+        var probabilistic = new ScriptedRunner(Ok(Probe),
+            Ok(CompletedWithLimits($"[{MarketFill},{LimitBuyFill},{LimitSellFill}]", LimitSettings.Replace("\"probFillOnLimit\":\"1\"", "\"probFillOnLimit\":\"0.5\""))));
+        (await Client(probabilistic).RunAsync(TwoLimits)).EffectiveAssumptions[EngineAssumptionKeys.LimitFillConvention].Should().Be("unknown");
+    }
+
+    [Fact]
+    public async Task LimitFillWorseThanItsLimit_FailsClosed()
+    {
+        var worse = LimitSellFill.Replace("\"price\":\"102.5\"", "\"price\":\"102.4\"");
+        var runner = new ScriptedRunner(Ok(Probe), Ok(CompletedWithLimits($"[{MarketFill},{LimitBuyFill},{worse}]")));
+
+        var result = await Client(runner).RunAsync(TwoLimits);
+
+        result.Status.Should().Be(EngineRunStatus.Failed);
+        result.Errors.Should().ContainSingle(e => e.Contains("worse than its order's limit price 102.5"));
+    }
+
+    [Fact]
+    public async Task LimitFillForALimitPriceNobodyScheduled_OrMislabelledAsMarket_FailsClosed()
+    {
+        var unknownLimit = LimitBuyFill.Replace("\"limitPrice\":\"100.6\"", "\"limitPrice\":\"100.7\"");
+        var mislabelled = LimitSellFill.Replace("\"orderType\":\"limit\",\"limitPrice\":\"102.5\",", "\"orderType\":\"market\",");
+
+        var first = await Client(new ScriptedRunner(Ok(Probe), Ok(CompletedWithLimits($"[{MarketFill},{unknownLimit}]")))).RunAsync(TwoLimits);
+        var second = await Client(new ScriptedRunner(Ok(Probe), Ok(CompletedWithLimits($"[{MarketFill},{mislabelled}]")))).RunAsync(TwoLimits);
+
+        first.Status.Should().Be(EngineRunStatus.Failed);
+        first.Errors.Should().ContainSingle(e => e.Contains("does not match any scheduled order") && e.Contains("@ 100.7"));
+        second.Status.Should().Be(EngineRunStatus.Failed);
+        second.Errors.Should().ContainSingle(e => e.Contains("does not match any scheduled order"));
+    }
+
+    private static readonly EngineScenario OneStop = RoundTrip(0.01m) with
+    {
+        Orders =
+        [
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.StopMarket, StopPrice: 101.50m)
+        ]
+    };
+
+    private const string StopSettings = "\"stopMarketFillModel\":\"l1-bar-touch-at-stop-gap-at-open\",\"stopTriggerType\":\"LAST_PRICE\",\"rejectStopOrders\":true,\"barAdaptiveHighLowOrdering\":false";
+
+    private static string CompletedWithStops(string fills, string stopSettings = StopSettings)
+        => Completed(fills, """{"USD":"79747.0"}""").Replace("\"randomSeed\":0}", "\"randomSeed\":0," + stopSettings + "}");
+
+    // Bar 1 (close 2026-01-06T21:00Z) has high 102.00 and opens 100.60, so a 101.50 buy stop fills at the stop.
+    private const string StopFill = """{"tradeId":"T-4","barIndex":0,"side":"buy","orderType":"stop_market","stopPrice":"101.5","liquiditySide":"taker","quantity":"100","price":"101.5","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767733200000000000"}""";
+
+    [Fact]
+    public void StopMarketRequest_CarriesTheStopPriceAndGoodTilCancelled()
+    {
+        var json = NautilusWorkerClient.BuildRequest(OneStop);
+
+        json.Should().Contain("\"type\":\"stop_market\",\"stopPrice\":\"101.5\",\"timeInForce\":\"gtc\"");
+    }
+
+    [Fact]
+    public async Task StopLimitScenario_IsRejectedBeforeLaunchWithTheObservedReason()
+    {
+        var runner = new ScriptedRunner();
+        var scenario = SyntheticEngineScenarios.StopLimitLadder();
+
+        var result = await Client(runner).RunAsync(scenario);
+
+        result.Status.Should().Be(EngineRunStatus.Rejected);
+        result.Unsupported.Should().OnlyContain(u => u.Contains("outside the bar's traded range"));
+        runner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task StopMarketFill_IsMatchedToItsStop_AndDeclaresTheConventionOnlyUnderTheObservedSettings()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{StopFill}]")));
+
+        var result = await Client(runner).RunAsync(OneStop);
+
+        result.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", result.Errors));
+        result.Fills.Single(f => f.OrderType == ScenarioOrderType.StopMarket).StopPrice.Should().Be(101.50m);
+        result.EffectiveAssumptions[EngineAssumptionKeys.StopMarketFillConvention].Should().Be(StopFillConventions.TouchAtStopGapAtOpen);
+
+        var mid = new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{StopFill}]", StopSettings.Replace("LAST_PRICE", "MID_POINT"))));
+        (await Client(mid).RunAsync(OneStop)).EffectiveAssumptions[EngineAssumptionKeys.StopMarketFillConvention].Should().Be("unknown");
+    }
+
+    [Fact]
+    public async Task StopFillStampedOnItsSubmissionBar_OrForAnUnscheduledStop_FailsClosed()
+    {
+        var early = StopFill.Replace("1767733200000000000", "1767646800000000000");
+        var wrongStop = StopFill.Replace("\"stopPrice\":\"101.5\"", "\"stopPrice\":\"101.6\"");
+
+        var first = await Client(new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{early}]")))).RunAsync(OneStop);
+        var second = await Client(new ScriptedRunner(Ok(Probe), Ok(CompletedWithStops($"[{MarketFill},{wrongStop}]")))).RunAsync(OneStop);
+
+        first.Status.Should().Be(EngineRunStatus.Failed);
+        first.Errors.Should().ContainSingle(e => e.Contains("cannot fill before the next bar"));
+        second.Status.Should().Be(EngineRunStatus.Failed);
+        second.Errors.Should().ContainSingle(e => e.Contains("stop 101.6"));
     }
 
     private static WorkerProcessOutcome Ok(string stdout, int exitCode = 0) => new(true, exitCode, stdout, string.Empty, false, null);

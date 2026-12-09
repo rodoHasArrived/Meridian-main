@@ -68,14 +68,38 @@ public static class CrossEngineReconciler
             [EngineDiscrepancyCategory.ExtraFill] = [EngineAssumptionKeys.FillConvention],
             [EngineDiscrepancyCategory.Fee] = [EngineAssumptionKeys.FeePerUnit],
             [EngineDiscrepancyCategory.FeeCurrency] = [EngineAssumptionKeys.Currency],
-            [EngineDiscrepancyCategory.Position] = [EngineAssumptionKeys.FillConvention],
+            [EngineDiscrepancyCategory.Position] =
+            [
+                EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention,
+                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention
+            ],
             [EngineDiscrepancyCategory.EndingCash] =
             [
-                EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.FeePerUnit, EngineAssumptionKeys.SlippageBps,
-                EngineAssumptionKeys.Currency
+                EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention,
+                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention,
+                EngineAssumptionKeys.FeePerUnit, EngineAssumptionKeys.SlippageBps, EngineAssumptionKeys.Currency
             ],
             [EngineDiscrepancyCategory.FillQuantity] = []
         };
+
+    /// <summary>
+    /// For a limit order's fills, timing and price follow the limit convention instead of the
+    /// market-order convention; a limit price takes no slippage.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> LimitOrderExplainedBy = OrderLevel(EngineAssumptionKeys.LimitFillConvention);
+
+    /// <summary>A stop order's timing and price follow its own stop convention (stop-market slippage is zero in scenarios).</summary>
+    private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> StopMarketOrderExplainedBy = OrderLevel(EngineAssumptionKeys.StopMarketFillConvention);
+
+    private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> StopLimitOrderExplainedBy = OrderLevel(EngineAssumptionKeys.StopLimitFillConvention);
+
+    private static Dictionary<EngineDiscrepancyCategory, string[]> OrderLevel(string key) => new()
+    {
+        [EngineDiscrepancyCategory.FillPrice] = [key],
+        [EngineDiscrepancyCategory.FillTime] = [key],
+        [EngineDiscrepancyCategory.MissingFill] = [key],
+        [EngineDiscrepancyCategory.ExtraFill] = [key]
+    };
 
     /// <param name="left">Run treated as the baseline.</param>
     /// <param name="right">Run compared against it.</param>
@@ -96,7 +120,9 @@ public static class CrossEngineReconciler
         var discrepancies = new List<EngineDiscrepancy>();
 
         var differingAssumptions = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var key in EngineAssumptionKeys.Comparable)
+        var compared = EngineAssumptionKeys.Comparable.Concat(EngineAssumptionKeys.ComparableWhenDeclared.Where(key =>
+            left.EffectiveAssumptions.ContainsKey(key) || right.EffectiveAssumptions.ContainsKey(key)));
+        foreach (var key in compared)
         {
             left.EffectiveAssumptions.TryGetValue(key, out var leftValue);
             right.EffectiveAssumptions.TryGetValue(key, out var rightValue);
@@ -114,17 +140,35 @@ public static class CrossEngineReconciler
             return new CrossEngineReconciliation(left.Engine, right.Engine, false, differingAssumptions.Count == 0, discrepancies);
         }
 
+        var orderType = ScenarioOrderType.Market;
+
         string? Attribute(EngineDiscrepancyCategory category)
-            => ExplainedBy[category].FirstOrDefault(differingAssumptions.Contains);
+        {
+            var specific = orderType switch
+            {
+                ScenarioOrderType.Limit => LimitOrderExplainedBy,
+                ScenarioOrderType.StopMarket => StopMarketOrderExplainedBy,
+                ScenarioOrderType.StopLimit => StopLimitOrderExplainedBy,
+                _ => null
+            };
+            return (specific is not null && specific.TryGetValue(category, out var keys) ? keys : ExplainedBy[category])
+                .FirstOrDefault(differingAssumptions.Contains);
+        }
 
         void Add(EngineDiscrepancyCategory category, string subject, string? l, string? r, decimal? difference)
             => discrepancies.Add(new EngineDiscrepancy(category, subject, l, r, difference, Attribute(category)));
 
         var leftFills = Group(left.Fills);
         var rightFills = Group(right.Fills);
-        foreach (var key in leftFills.Keys.Union(rightFills.Keys).OrderBy(k => k.BarIndex).ThenBy(k => k.Side))
+        foreach (var key in leftFills.Keys.Union(rightFills.Keys).OrderBy(k => k.BarIndex).ThenBy(k => k.Side).ThenBy(k => k.Type).ThenBy(k => k.LimitPrice).ThenBy(k => k.StopPrice))
         {
-            var subject = $"order at bar {key.BarIndex} ({key.Side.ToString().ToLowerInvariant()})";
+            orderType = key.Type;
+            var subject = key.Type == ScenarioOrderType.Market
+                ? $"order at bar {key.BarIndex} ({key.Side.ToString().ToLowerInvariant()})"
+                : $"{TypeLabel(key.Type)} {key.Side.ToString().ToLowerInvariant()}"
+                  + (key.StopPrice is { } stop ? $" stop {Format(stop)}" : string.Empty)
+                  + (key.LimitPrice is { } limit ? $" @ {Format(limit)}" : string.Empty)
+                  + $" submitted at bar {key.BarIndex}";
             var hasLeft = leftFills.TryGetValue(key, out var l);
             var hasRight = rightFills.TryGetValue(key, out var r);
             if (!hasRight)
@@ -151,6 +195,7 @@ public static class CrossEngineReconciler
                 Add(EngineDiscrepancyCategory.Fee, subject, Format(l.Fee), Format(r.Fee), r.Fee - l.Fee);
         }
 
+        orderType = ScenarioOrderType.Market;
         foreach (var currency in left.EndingCash.Keys.Union(right.EndingCash.Keys, StringComparer.OrdinalIgnoreCase)
                      .Select(c => c.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal))
         {
@@ -178,9 +223,17 @@ public static class CrossEngineReconciler
 
     private sealed record FillGroup(decimal Quantity, decimal AveragePrice, decimal Fee, string FeeCurrency, DateTimeOffset? LastEventTimeUtc);
 
-    private static Dictionary<(int BarIndex, ScenarioOrderSide Side), FillGroup> Group(IReadOnlyList<NormalizedFill> fills)
+    private static string TypeLabel(ScenarioOrderType type) => type switch
+    {
+        ScenarioOrderType.StopMarket => "stop-market",
+        ScenarioOrderType.StopLimit => "stop-limit",
+        _ => type.ToString().ToLowerInvariant()
+    };
+
+    private static Dictionary<(int BarIndex, ScenarioOrderSide Side, ScenarioOrderType Type, decimal? LimitPrice, decimal? StopPrice), FillGroup> Group(
+        IReadOnlyList<NormalizedFill> fills)
         => fills
-            .GroupBy(f => (f.SubmittedBarIndex, f.Side))
+            .GroupBy(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice, f.StopPrice))
             .ToDictionary(
                 g => g.Key,
                 g =>

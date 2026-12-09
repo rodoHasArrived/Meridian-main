@@ -22,7 +22,13 @@ public enum ScenarioOrderSide
 public enum ScenarioOrderType
 {
     Market,
-    Limit
+    Limit,
+
+    /// <summary>A stop that becomes a market order once the bar's price path reaches the stop price.</summary>
+    StopMarket,
+
+    /// <summary>A stop that becomes a limit order at <see cref="ScheduledOrder.LimitPrice"/> once triggered.</summary>
+    StopLimit
 }
 
 /// <summary>
@@ -53,13 +59,20 @@ public sealed record ScenarioBar(
     decimal Close,
     long Volume);
 
-/// <summary>An order the strategy submits when bar <paramref name="BarIndex"/> closes.</summary>
+/// <summary>
+/// An order the strategy submits when bar <paramref name="BarIndex"/> closes. Limit and stop orders
+/// are good-til-cancelled: they work until they fill or the scenario ends, and an unfilled remainder
+/// at the end is reported, never filled at a substitute price.
+/// </summary>
+/// <param name="LimitPrice">Limit price for <see cref="ScenarioOrderType.Limit"/> and <see cref="ScenarioOrderType.StopLimit"/>.</param>
+/// <param name="StopPrice">Trigger price for <see cref="ScenarioOrderType.StopMarket"/> and <see cref="ScenarioOrderType.StopLimit"/>.</param>
 public sealed record ScheduledOrder(
     int BarIndex,
     ScenarioOrderSide Side,
     decimal Quantity,
     ScenarioOrderType Type = ScenarioOrderType.Market,
-    decimal? LimitPrice = null);
+    decimal? LimitPrice = null,
+    decimal? StopPrice = null);
 
 /// <summary>
 /// A self-contained, engine-neutral backtest: one instrument, raw bars, a fixed order schedule,
@@ -112,6 +125,9 @@ public sealed record EngineScenario(
             var bar = Bars[i];
             if (bar.Open <= 0 || bar.High <= 0 || bar.Low <= 0 || bar.Close <= 0)
                 problems.Add($"Bar {i}: prices must be positive.");
+            if (Instrument.PricePrecision is >= 0 and <= 9
+                && !(OnPriceGrid(bar.Open) && OnPriceGrid(bar.High) && OnPriceGrid(bar.Low) && OnPriceGrid(bar.Close)))
+                problems.Add($"Bar {i}: prices have more than {Instrument.PricePrecision} decimal places; engines would round them differently.");
             if (bar.High < Math.Max(bar.Open, bar.Close) || bar.Low > Math.Min(bar.Open, bar.Close))
                 problems.Add($"Bar {i}: high and low must bound open and close.");
             if (bar.Volume < 0)
@@ -122,22 +138,72 @@ public sealed record EngineScenario(
                 problems.Add($"Bar {i}: one bar per session date, in order.");
         }
 
-        var position = 0m;
+        // A limit buy may never fill, so only market buys count as inventory a later sell may use;
+        // every sell (market or limit) is counted as if it fills. The schedule can then never sell
+        // short in a cash account, whichever limit orders fill.
+        var assuredPosition = 0m;
         foreach (var (order, index) in Orders.OrderBy(o => o.BarIndex).Select((o, i) => (o, i)))
         {
             if (order.BarIndex < 0 || order.BarIndex >= Bars.Count)
                 problems.Add($"Order {index}: bar index {order.BarIndex} is outside the {Bars.Count} bars.");
             if (order.Quantity <= 0)
                 problems.Add($"Order {index}: quantity must be positive.");
-            if (order.Type == ScenarioOrderType.Limit && order.LimitPrice is not > 0)
-                problems.Add($"Order {index}: a limit order needs a positive limit price.");
-            position += order.Side == ScenarioOrderSide.Buy ? order.Quantity : -order.Quantity;
-            if (position < 0)
-                problems.Add($"Order {index}: the schedule would sell short; scenarios model a cash account.");
+            var needsLimit = order.Type is ScenarioOrderType.Limit or ScenarioOrderType.StopLimit;
+            var needsStop = order.Type is ScenarioOrderType.StopMarket or ScenarioOrderType.StopLimit;
+            if (needsLimit && order.LimitPrice is not > 0)
+                problems.Add($"Order {index}: a {order.Type} order needs a positive limit price.");
+            if (needsLimit && order.LimitPrice is > 0 and var limit
+                && Instrument.PricePrecision is >= 0 and <= 9 && !OnPriceGrid(limit))
+                problems.Add($"Order {index}: limit price {CanonicalDecimal.Format(limit)} is not on the {Instrument.PricePrecision}-decimal price grid.");
+            if (!needsLimit && order.LimitPrice is not null)
+                problems.Add($"Order {index}: a {(order.Type == ScenarioOrderType.Market ? "market" : order.Type.ToString())} order cannot carry a limit price.");
+            if (needsStop && order.StopPrice is not > 0)
+                problems.Add($"Order {index}: a {order.Type} order needs a positive stop price.");
+            if (needsStop && order.StopPrice is > 0 and var stop)
+            {
+                if (Instrument.PricePrecision is >= 0 and <= 9 && !OnPriceGrid(stop))
+                    problems.Add($"Order {index}: stop price {CanonicalDecimal.Format(stop)} is not on the {Instrument.PricePrecision}-decimal price grid.");
+                // A stop already through the market when submitted is a market order in disguise: brokers
+                // and NautilusTrader reject it while bar engines trigger it on the next bar. Refuse it so
+                // no engine's answer to an ill-formed order is mistaken for a fill rule.
+                if (order.BarIndex >= 0 && order.BarIndex < Bars.Count)
+                {
+                    var close = Bars[order.BarIndex].Close;
+                    if (order.Side == ScenarioOrderSide.Buy ? stop <= close : stop >= close)
+                        problems.Add($"Order {index}: stop {CanonicalDecimal.Format(stop)} is already through the submission close {CanonicalDecimal.Format(close)}; a stop must be outside the market when submitted.");
+                }
+            }
+
+            if (!needsStop && order.StopPrice is not null)
+                problems.Add($"Order {index}: a {order.Type} order cannot carry a stop price.");
+            if (order.Side == ScenarioOrderSide.Buy)
+            {
+                if (order.Type == ScenarioOrderType.Market)
+                    assuredPosition += order.Quantity;
+            }
+            else
+            {
+                assuredPosition -= order.Quantity;
+            }
+
+            if (assuredPosition < 0)
+                problems.Add($"Order {index}: the schedule would sell short; scenarios model a cash account, and only market buys count as inventory.");
         }
 
         return problems;
     }
+
+    private bool OnPriceGrid(decimal price)
+        => decimal.Round(price, Instrument.PricePrecision, MidpointRounding.ToEven) == price;
+
+    /// <summary>True when any scheduled order is a (plain) limit order.</summary>
+    public bool HasLimitOrders => Orders.Any(order => order.Type == ScenarioOrderType.Limit);
+
+    /// <summary>True when any scheduled order is a stop-market order.</summary>
+    public bool HasStopMarketOrders => Orders.Any(order => order.Type == ScenarioOrderType.StopMarket);
+
+    /// <summary>True when any scheduled order is a stop-limit order.</summary>
+    public bool HasStopLimitOrders => Orders.Any(order => order.Type == ScenarioOrderType.StopLimit);
 
     /// <summary>
     /// SHA-256 over a canonical text rendering of every field that changes what an engine
@@ -166,7 +232,9 @@ public sealed record EngineScenario(
         {
             text.Append(order.BarIndex.ToString(CultureInfo.InvariantCulture)).Append('|').Append(order.Side).Append('|')
                 .Append(CanonicalDecimal.Format(order.Quantity)).Append('|').Append(order.Type).Append('|')
-                .Append(order.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) : "-").Append('\n');
+                .Append(order.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) : "-")
+                // Appended only when present, so scenarios without stops keep their earlier hash.
+                .Append(order.StopPrice is { } stop ? "|stop " + CanonicalDecimal.Format(stop) : string.Empty).Append('\n');
         }
 
         return CanonicalDecimal.Sha256(text.ToString());

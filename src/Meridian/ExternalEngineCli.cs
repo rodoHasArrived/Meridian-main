@@ -2,6 +2,7 @@ using System.Globalization;
 using Meridian.Application.Commands;
 using Meridian.Backtesting.Interop;
 using Meridian.Backtesting.Portfolio.BrokerFees;
+using Meridian.Backtesting.Sdk;
 
 namespace Meridian;
 
@@ -12,7 +13,9 @@ namespace Meridian;
 /// <list type="bullet">
 ///   <item><c>--external-engines</c>: component provenance, NautilusTrader readiness, broker fee schedules.</item>
 ///   <item><c>--fee-quote --schedule &lt;id&gt; --instrument &lt;class&gt; --quantity &lt;n&gt; --price &lt;p&gt;</c>: price one order with a ported schedule.</item>
-///   <item><c>--cross-engine-check [--output &lt;dir&gt;]</c>: run the synthetic round trip on the native engine and NautilusTrader and reconcile.</item>
+///   <item><c>--cross-engine-check [--scenario round-trip|limit-ladder|stop-market-ladder|stop-limit-ladder] [--native-fill-conservatism conservative|optimistic] [--output &lt;dir&gt;]</c>:
+///   run a synthetic scenario on the native engine and NautilusTrader, check each against the independent expectation for its
+///   declared conventions, and reconcile. A scenario with limit orders also reports the expectation under every limit convention.</item>
 /// </list>
 /// NautilusTrader is located through <c>--nautilus-python</c> or <c>MERIDIAN_NAUTILUS_PYTHON</c>.
 /// </summary>
@@ -131,11 +134,26 @@ internal static class ExternalEngineCli
 
     private static async Task<int> CrossEngineCheckAsync(string[] args, CancellationToken ct)
     {
-        var scenario = SyntheticEngineScenarios.RoundTrip(
-            decimal.TryParse(CliArguments.GetValue(args, "--fee-per-share"), NumberStyles.Number, CultureInfo.InvariantCulture, out var fee) ? fee : 0.005m);
+        var scenarioName = CliArguments.GetValue(args, "--scenario") ?? "round-trip";
+        if (!SyntheticEngineScenarios.ByName.TryGetValue(scenarioName, out var create))
+        {
+            Console.Error.WriteLine($"Unknown --scenario '{scenarioName}'. Known: {string.Join(", ", SyntheticEngineScenarios.ByName.Keys)}");
+            return 2;
+        }
+
+        if (!Enum.TryParse<FillConservatism>(CliArguments.GetValue(args, "--native-fill-conservatism") ?? nameof(FillConservatism.Conservative),
+                ignoreCase: true, out var conservatism) || !Enum.IsDefined(conservatism))
+        {
+            Console.Error.WriteLine("--native-fill-conservatism must be conservative or optimistic.");
+            return 2;
+        }
+
+        var scenario = create();
+        if (decimal.TryParse(CliArguments.GetValue(args, "--fee-per-share"), NumberStyles.Number, CultureInfo.InvariantCulture, out var fee))
+            scenario = scenario with { PerUnitCommission = fee, Version = scenario.Version + "+fee" + CanonicalDecimal.Format(fee) };
         Console.WriteLine($"Scenario {scenario.ScenarioId} v{scenario.Version} (synthetic, hash {scenario.ContentHash()[..16]})");
 
-        var report = await CrossEngineCheck.RunAsync(scenario, NautilusClient(args), TimeProvider.System, ct).ConfigureAwait(false);
+        var report = await CrossEngineCheck.RunAsync(scenario, NautilusClient(args), TimeProvider.System, conservatism, ct).ConfigureAwait(false);
         foreach (var entry in report.Entries)
         {
             var result = entry.Result;
@@ -147,9 +165,12 @@ internal static class ExternalEngineCli
                 Console.WriteLine($"  warning: {warning}");
             if (result.Status != EngineRunStatus.Completed)
                 continue;
-            Console.WriteLine($"  fill convention {result.EffectiveAssumptions[EngineAssumptionKeys.FillConvention]}, fee/share {result.EffectiveAssumptions[EngineAssumptionKeys.FeePerUnit]}");
+            Console.WriteLine($"  fill convention {result.EffectiveAssumptions[EngineAssumptionKeys.FillConvention]}, fee/share {result.EffectiveAssumptions[EngineAssumptionKeys.FeePerUnit]}"
+                + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.LimitFillConvention, out var limitConvention) ? $", limit convention {limitConvention}" : string.Empty)
+                + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopMarketFillConvention, out var stopMarketConvention) ? $", stop-market convention {stopMarketConvention}" : string.Empty)
+                + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopLimitFillConvention, out var stopLimitConvention) ? $", stop-limit convention {stopLimitConvention}" : string.Empty));
             foreach (var fill in result.Fills)
-                Console.WriteLine($"  bar {fill.SubmittedBarIndex} {fill.Side,-4} {CanonicalDecimal.Format(fill.Quantity)} @ {CanonicalDecimal.Format(fill.Price)}  fee {CanonicalDecimal.Format(fill.Fee)} {fill.FeeCurrency}");
+                Console.WriteLine($"  bar {fill.SubmittedBarIndex} {fill.OrderType.ToString().ToLowerInvariant(),-10} {fill.Side,-4} {CanonicalDecimal.Format(fill.Quantity)} @ {CanonicalDecimal.Format(fill.Price)}  fee {CanonicalDecimal.Format(fill.Fee)} {fill.FeeCurrency}  ({fill.EventTimeUtc:yyyy-MM-dd})");
             Console.WriteLine($"  ending cash {string.Join(", ", result.EndingCash.Select(p => $"{CanonicalDecimal.Format(p.Value)} {p.Key}"))}");
             if (entry.AgainstReference is { } check)
             {
@@ -167,6 +188,32 @@ internal static class ExternalEngineCli
                 Console.WriteLine($"  {Describe(discrepancy)}");
             if (pair.Unexplained.Count > 0)
                 Console.WriteLine($"  {pair.Unexplained.Count} difference(s) are not explained by any declared assumption.");
+        }
+
+        if (report.LimitConventionSensitivity.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Independent expectation under each limit convention (market orders: next-bar midpoint)");
+            foreach (var outcome in report.LimitConventionSensitivity)
+            {
+                var cash = string.Join(", ", outcome.Reference.EndingCash.Select(p => $"{CanonicalDecimal.Format(p.Value)} {p.Key}"));
+                var limitFills = outcome.Reference.Fills.Where(f => f.OrderType == ScenarioOrderType.Limit)
+                    .Select(f => $"{CanonicalDecimal.Format(f.Price)}@{f.EventTimeUtc:MM-dd}");
+                Console.WriteLine($"  {outcome.LimitFillConvention,-52} cash {cash}  limit fills {string.Join(" ", limitFills)}");
+            }
+        }
+
+        if (report.StopConventionSensitivity.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Independent expectation under each engine family's stop conventions (market orders: next-bar midpoint)");
+            foreach (var outcome in report.StopConventionSensitivity)
+            {
+                var cash = string.Join(", ", outcome.Reference.EndingCash.Select(p => $"{CanonicalDecimal.Format(p.Value)} {p.Key}"));
+                var stopFills = outcome.Reference.Fills.Where(f => f.OrderType is ScenarioOrderType.StopMarket or ScenarioOrderType.StopLimit)
+                    .Select(f => $"{CanonicalDecimal.Format(f.Price)}@{f.EventTimeUtc:MM-dd}");
+                Console.WriteLine($"  {outcome.Family.Name,-26} cash {cash}  stop fills {string.Join(" ", stopFills)}");
+            }
         }
 
         if (CliArguments.GetValue(args, "--output") is { } output)

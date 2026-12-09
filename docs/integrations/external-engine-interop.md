@@ -2,11 +2,12 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-08
 **Governance:** Level 2 (financially consequential: commission schedules and simulation results)
 
 This is the technical integration assessment for reusing code from QuantConnect LEAN and
-NautilusTrader in Meridian, and the record of the first implementation batch. It covers what was
+NautilusTrader in Meridian, and the record of the first three implementation batches (batch 2,
+limit orders across engines, is §5a; batch 3, stop orders, is §5b). It covers what was
 inspected, what was adopted and how, what was rejected and why, and how to extend the integration
 without creating a second provider, accounting or execution architecture.
 
@@ -41,6 +42,25 @@ fee and cash differences to `feePerUnit` instead of reporting an unexplained bre
 
 Operators reach all of this through three host CLI verbs: `--external-engines`, `--fee-quote` and
 `--cross-engine-check`.
+
+**Batch 2 (2026-12-08)** extends the scenario contract to good-til-cancelled **limit orders** on all
+three paths — the reference calculation, Meridian's native engine and NautilusTrader — and names
+the bar-level limit fill rule each one uses as a declared assumption (`limitFillConvention`). LEAN's
+`EquityFillModel` limit rule is ported (Apache-2.0) as one of four named conventions, with LEAN's
+own test cases. A synthetic limit ladder is built so the four conventions give four different
+outcomes; both engines match the independent expectation for their declared convention exactly,
+and every native-versus-NautilusTrader difference is attributed. Two findings: NautilusTrader fills
+a limit that is marketable at submission on the submission bar at the close, and both NautilusTrader
+and Meridian's optimistic mode fill a resting limit **at the limit even when the bar gaps through
+it**, a price no trade printed.
+
+**Batch 3 (2026-12-08)** adds good-til-cancelled **stop-market and stop-limit** orders with two more
+declared assumptions (`stopMarketFillConvention`, `stopLimitFillConvention`) and ports LEAN's
+`StopMarketFill`/`StopLimitFill` rules with LEAN's tests. For stop-market orders, LEAN, Meridian's
+conservative mode and NautilusTrader 1.231.0 turn out to use the **same** rule, and the real engine
+agrees with the independent expectation exactly. NautilusTrader stop-limit orders are **refused**:
+on bars they were observed filling outside the bar's traded range (a buy at 101.00 on a bar that
+traded 101.10–101.40), so there is no rule to compare them against yet.
 
 ## 2. Current Meridian baseline
 
@@ -84,13 +104,20 @@ source level* and are not used to justify implementation.
 | `WebullFeeSchedule` | `Common/Orders/Fees/WebullFeeModel.cs` | Selective source port | Yes |
 | `AlpacaFeeSchedule` | `Common/Orders/Fees/AlpacaFeeModel.cs` | Selective source port | Yes |
 | `LeanBrokerFeeScheduleTests` | `Tests/Common/Orders/Fees/{InteractiveBrokers,Webull,Alpaca}FeeModelTests.cs` | Test cases re-expressed (values only) | n/a |
+| `LeanEquityLimitFillRule` (batch 2) | `Common/Orders/Fills/EquityFillModel.cs`, private `LimitFill(Security, Order, decimal)` | Selective source port of the trade-bar rule | Yes — explicit bar input instead of `Security`/`GetBestEffortTradeBar`; exchange-hours and cancellation checks left to the caller |
+| `LeanEquityStopFillRule` (batch 3) | `Common/Orders/Fills/EquityFillModel.cs`, `StopMarketFill` and `StopLimitFill` | Selective source port of the trade-bar rules | Yes — explicit bar input; zero slippage; trigger state carried by the caller instead of `StopTriggered`/`StopTriggeredTime` |
+| `StopFillConventionTests` (LEAN cases) | `Tests/Common/Orders/Fills/EquityFillModelTests.StopMarketFill.cs` (`PerformsStopMarketFillBuy/Sell`, `StopMarketOrderFillsAtOpenWithUnfavourableGap`) and `EquityFillModelTests.StopLimitFill.cs` (both tests) | Test cases re-expressed | n/a |
+| `LimitFillConventionTests` (LEAN cases) | `Tests/Common/Orders/Fills/EquityFillModelTests.LimitFill.cs` (`PerformsLimitFillBuy/Sell`, `LimitOrderFillsAtLimitPriceWithFavorableGap`, `LimitOrderFillsAtOpenWithFavorableGap`) | Test cases re-expressed (bars and limits) | n/a |
 | `tools/interop/nautilus_worker.py` | Calls NautilusTrader public API (`BacktestEngine`, `Equity`, `PerContractFeeModel`, `FillModel`, `Strategy`) | Meridian-authored client of an unmodified library | n/a |
 
 Implemented independently by Meridian (not upstream code): `EngineScenario`, `EngineRunResult`,
 `ReferenceScenarioCalculator`, `CrossEngineReconciler`, `EngineRunManifest`,
 `NautilusWorkerClient`, `NativeScenarioRunner`, `CrossEngineCheck`, `ExternalComponentCatalog`,
-`ExternalEngineCli`. NautilusTrader's design informed the protocol shape but no NautilusTrader code
-is copied.
+`ExternalEngineCli`; in batch 2 `LimitFillConventions`, the limit-order paths of the reference
+calculator, native runner, reconciler and worker, and `SyntheticEngineScenarios.LimitLadder`.
+NautilusTrader's design informed the protocol shape but no NautilusTrader code is copied. The
+NautilusTrader limit convention is a description of **observed behaviour** of the 1.231.0 wheel,
+written in Meridian's own words, not a port.
 
 ## 5. Selected implementation batch
 
@@ -135,6 +162,161 @@ nautechsystems.nautilus-trader@1.231.0: Completed — submission-bar-close, fee/
   differs from the independent expectation only in feePerUnit-explained fee and cash
 Native vs NautilusTrader: differ; assumptions are not identical — every difference attributed
 ```
+
+## 5a. Batch 2 — limit orders across engines
+
+Baseline for batch 2: `origin/main` @ `b645acd206fc450c05319d3cdc7c3b59362f6d28` (2026-12-08) merged
+with the batch 1 branch (`claude/bold-ramanujan-ugf41f` @ `51bb173c`, PR #4062, still open). LEAN
+was re-inspected at the same commit `0ab297a8e6fe` (`Common/Orders/Fills`, `Tests/Common/Orders/Fills`).
+NautilusTrader behaviour was observed on the 1.231.0 wheel with small probe strategies before any
+adapter code was written.
+
+### What a limit order means on bars
+
+Bars carry no queue position and no intrabar path, so every engine must assume when a resting
+limit fills and at what price. Batch 2 names four such assumptions and makes each run declare one:
+
+| `limitFillConvention` | Used by | Marketable at submission | Resting: fills when (buy; sells mirror) | Price |
+|---|---|---|---|---|
+| `next-bar-trade-through-gap-at-open` | LEAN `EquityFillModel` (ported rule) | Waits for next bar | low **<** limit | open if open < limit, else limit |
+| `next-bar-open-at-or-through-else-trade-through` | Meridian native, `FillConservatism.Conservative` (default) | Waits for next bar | open ≤ limit, or low < limit | open if open ≤ limit, else limit |
+| `next-bar-touch-at-limit` | Meridian native, `FillConservatism.Optimistic` | Waits for next bar | low ≤ limit | limit, **even on a gap** |
+| `submission-close-if-marketable-else-touch-at-limit` | NautilusTrader 1.231.0, L1 bars, `prob_fill_on_limit=1`, no liquidity consumption | **Fills on the submission bar at the close** (taker) | low ≤ limit | limit, **even on a gap** (maker) |
+
+The only difference between LEAN and Meridian's conservative rule is a bar that opens exactly at
+the limit and never trades through it: Meridian fills at the open, LEAN waits.
+
+### What shipped
+
+| Part | What |
+|---|---|
+| Contract | `ScheduledOrder` limit orders are good-til-cancelled; `NormalizedFill` carries `OrderType` and `LimitPrice` so each limit order is compared with itself; `EngineAssumptionKeys.LimitFillConvention` is compared whenever either run declares it (`ComparableWhenDeclared`), so market-only runs are unaffected and an undeclared convention never looks equal. Validation rejects limit prices and bar prices off the instrument's price grid, market orders carrying a limit price, and schedules whose sells rely on limit buys that may never fill. |
+| LEAN reuse | `LeanEquityLimitFillRule`, ported from `EquityFillModel.LimitFill`, with LEAN's own test cases. |
+| Reference | `ReferenceScenarioCalculator.Calculate(scenario, fillConvention, limitFillConvention)` evaluates every convention independently of any engine and refuses a limit scenario without a named convention. Unfilled limits stay unfilled and are reported. |
+| Native | `NativeScenarioRunner.RunAsync(scenario, FillConservatism)` places limits as `GoodTilCancelled` and declares the matching convention. |
+| NautilusTrader | Worker adapter 1.1.0 submits GTC limits, states `bar_adaptive_high_low_ordering=False` and `liquidity_consumption=False` explicitly, and reports each fill's order type, limit and maker/taker side. The client maps the declared settings to a convention only when they are exactly the observed ones (otherwise `unknown`), and fails the run when a fill matches no scheduled limit or is worse than its own limit. |
+| Reconciliation | Limit-order fill price, time and presence are attributed to `limitFillConvention`; market orders still to `fillConvention`. |
+| Operator workflow | `--cross-engine-check --scenario limit-ladder [--native-fill-conservatism optimistic]` prints each engine's limit fills, the native-versus-NautilusTrader attribution, and the **independent expectation under every limit convention** (`limit-convention-sensitivity.json` with `--output`), so an operator sees how much a result depends on an assumption the bars cannot settle. |
+
+### Observed output (abridged, this container)
+
+```text
+meridian.native-backtest (adapter 1.1.0): Completed — limit convention next-bar-open-at-or-through-else-trade-through
+  ending cash 70113 USD — matches the independent expectation for its declared convention
+nautechsystems.nautilus-trader@1.231.0 (adapter 1.1.0): Completed — limit convention submission-close-if-marketable-else-touch-at-limit
+  ending cash 70163 USD — matches the independent expectation for its declared convention
+Native vs NautilusTrader: differ; assumptions are not identical
+  FillPrice limit buy @ 100.6 submitted at bar 0: 100.6 vs 100.5 [explained by limitFillConvention]
+  FillTime  limit buy @ 99.8  submitted at bar 0: 02-05 vs 02-03 [explained by limitFillConvention]
+  FillPrice limit sell @ 102  submitted at bar 0: 102.5 vs 102  [explained by limitFillConvention]
+Independent expectation under each limit convention (market orders: next-bar midpoint)
+  next-bar-trade-through-gap-at-open                   cash 70213 USD
+  next-bar-open-at-or-through-else-trade-through       cash 70113 USD
+  next-bar-touch-at-limit                              cash 70063 USD
+  submission-close-if-marketable-else-touch-at-limit   cash 70073 USD
+```
+
+On a $100,000 account trading 700 shares, the limit assumption alone moves ending cash by up to
+$150 on six bars. Agreement between two engines would not have revealed which of these is right;
+the bars cannot say.
+
+### Findings
+
+1. **NautilusTrader fills marketable limits at submission.** A buy limit at or above the submission
+   bar's close fills immediately at that close, as a taker, on the same bar. LEAN and Meridian wait
+   for the next bar. For daily bars this is a full session of difference in fill time.
+2. **Touch conventions fill gapped bars at the limit.** A resting buy at 100 on a bar that trades
+   only at 98 fills at 100 under NautilusTrader's L1 bar execution and Meridian's optimistic mode.
+   It never violates the limit, but no trade printed at 100. The trade-through conventions fill at
+   the 98 open. `LimitFillConventionTests.NoConvention_EverFillsWorseThanTheLimit` sweeps
+   8,721 bar shapes for both sides and all four conventions: no convention ever fills worse than the limit, and only the trade-through
+   conventions are guaranteed to fill inside the bar's range.
+3. **Bar volume.** NautilusTrader splits bar volume across the open, high, low and close; with
+   `liquidity_consumption=True` a 100-share limit on a 10-share bar fills 2 shares and stays partially
+   filled. The adapter fixes the setting to `False` and declares it; participation-limited fills
+   are not compared yet (opportunity #38).
+
+## 5b. Batch 3 — stop orders across engines
+
+Same baseline and pins as batch 2. LEAN `EquityFillModel` stop rules and their tests were read at
+`0ab297a8e6fe`; NautilusTrader stop behaviour was probed on the 1.231.0 wheel (26 bar shapes for
+stop-market and stop-limit, buys and sells) before adapter code was written.
+
+| Convention | Used by | Trigger (buy; sells mirror) | Fill |
+|---|---|---|---|
+| **Stop-market** `next-bar-touch-at-stop-gap-at-open` | LEAN (ported), Meridian `Conservative`, NautilusTrader 1.231.0 (observed, `TriggerType.LAST_PRICE`) | high ≥ stop | the stop; the open if the bar opened at or through it |
+| **Stop-market** `next-bar-touch-trigger-bar-open-close-midpoint` | Meridian `Optimistic` | high ≥ stop | (open + close) / 2 of the trigger bar, which can beat the stop |
+| **Stop-limit** `strict-trigger-close-inside-limit-then-trade-through-gap-at-open` | LEAN (ported) | high **>** stop | trigger bar: only if close < limit, at min(high, limit); later bars: LEAN limit rule |
+| **Stop-limit** `touch-trigger-worst-in-limit-then-open-at-or-through-else-trade-through` | Meridian `Conservative` | high ≥ stop | trigger bar: if limit ≥ max(stop, open), at min(limit, high); later bars: Meridian conservative limit rule |
+| **Stop-limit** `touch-trigger-then-touch-at-limit` | Meridian `Optimistic` | high ≥ stop | from the trigger bar: at the limit when low ≤ limit |
+| **Stop-limit** (none) | NautilusTrader 1.231.0 | — | **refused by the adapter** (see finding 2) |
+
+### What shipped
+
+- **Contract.** `ScenarioOrderType.StopMarket`/`StopLimit` and `ScheduledOrder.StopPrice`.
+  Validation refuses the following:
+  - missing or off-grid stops;
+  - stops on market or limit orders, and limits on stop-market orders;
+  - a stop already through the submission close. That is a market order in disguise: NautilusTrader
+    rejects it (`reject_stop_orders`), while bar engines trigger it on the next bar.
+
+  Stop buys never count as inventory for later sells. Scenario hashes are unchanged for scenarios
+  without stops; the limit ladder's hash is pinned in a test.
+- **LEAN reuse.** `LeanEquityStopFillRule`, ported, with LEAN's own test cases.
+- **Reference and native engine.**
+  - `ReferenceScenarioCalculator` evaluates both stop conventions and refuses stop scenarios that
+    have no named convention.
+  - `NativeScenarioRunner` (adapter 1.2.0) places good-til-cancelled stops and declares the
+    conventions that match `BarOrderPricing` for each conservatism mode. The native fill rules
+    themselves are unchanged.
+- **NautilusTrader.**
+  - Worker adapter 1.2.0 runs good-til-cancelled stop-market orders with `TriggerType.LAST_PRICE`,
+    and states `reject_stop_orders=True` explicitly.
+  - It refuses stop-limit orders, with the reason in the `unsupported` list.
+  - The client maps the declared settings to the stop-market convention only when they are exactly
+    the observed ones.
+  - The client fails the run when a stop fill matches no scheduled stop, or is stamped at or before
+    its submission bar.
+- **Reconciliation.** Stop fill price, time and presence are attributed to the order type's own
+  stop convention.
+- **Operator workflow.** `--cross-engine-check --scenario stop-market-ladder|stop-limit-ladder`. Stop
+  scenarios also print the independent expectation under each engine family's conventions
+  (`stop-convention-sensitivity.json`); a family with no characterised rule for an order type in the
+  scenario is left out.
+
+### Observed output (abridged, this container)
+
+```text
+stop-market-ladder
+  meridian.native-backtest (adapter 1.2.0): 59334 USD — matches its declared conventions
+  nautechsystems.nautilus-trader@1.231.0 (adapter 1.2.0): 59424 USD — matches its declared conventions
+  Native vs NautilusTrader: only the market buy differs [explained by fillConvention]
+  families: quantconnect-lean 59334 | meridian-conservative 59334 | meridian-optimistic 59454 | nautilus 59334
+stop-limit-ladder
+  meridian.native-backtest: 69615 USD — matches its declared conventions
+  nautechsystems.nautilus-trader: Rejected — stop-limit not characterised
+  families: quantconnect-lean 69585 (b2, b3) | meridian-conservative 69615 (b1, b1) | meridian-optimistic 69585 (b1, b1)
+```
+
+### Findings
+
+1. **Stop-market fills agree across all three codebases.** NautilusTrader's L1 bar execution, LEAN's
+   `EquityFillModel` and Meridian's conservative mode all fill at the stop, or at the open on a gap.
+   This is the first rule where all three agree. Agreement is still checked against the independent
+   expectation, and is not taken as proof that the rule matches live markets.
+2. **NautilusTrader 1.231.0 stop-limit fills on bars can fall outside the bar's range.** A buy
+   (stop 101.00, limit 101.50) on a bar that opened at 101.20 and traded 101.10–101.40 filled at
+   101.00. In other shapes the fill landed at the low, at the stop or at the limit, depending on the
+   O→H→L→C path. The adapter refuses stop-limit orders until this is characterised (opportunity
+   #40). `tests/scripts/test_nautilus_worker.py::StopLimitObservationTests` re-runs the case whenever
+   NautilusTrader is installed, so an upgrade re-checks it.
+3. **Meridian's optimistic stop-market fill can beat the stop.** On the ladder, a 101.20 buy stop
+   fills at the 100.80 trigger-bar midpoint. `FillConservatism.Optimistic` already documents this
+   and flags it in the bias disclosure; the sensitivity report now puts a number on it (+120 USD on
+   the ladder).
+4. **LEAN ignores a bare touch of a stop-limit's stop.** LEAN uses a strict trigger, so a stop-limit
+   whose stop the bar only touches does not trigger; Meridian's conservative mode triggers it. On
+   the ladder this moves both stop-limit fills by one or two bars.
 
 ## 6. Findings by investigative pass
 
@@ -254,7 +436,7 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 14 | Tardis crypto L2 replay import | NautilusTrader Tardis adapter | Storage import | Isolated process | M / medium | LGPL + data licence | CSV import | 48 | D |
 | 15 | NautilusTrader margin models in scenario | `LeveragedMarginModel`, `StandardMarginModel` | Margin realism | Worker | M / medium | LGPL | Meridian financing rules | 50 | D |
 | 16 | Multi-currency scenarios with FX conversion | Meridian + NautilusTrader multi-currency accounts | Scenario contract | Worker | M / medium | LGPL | Single-currency only | 54 | D |
-| 17 | Limit/stop order scenarios | Both engines | Scenario contract | Worker + native | M / low | — | Market only | 58 | R |
+| 17 | Limit order scenarios (stop orders remain #37) | Both engines | Scenario contract | Worker + native | M / low | — | Market only | 58 | ✓ (batch 2) |
 | 18 | Option pricing parity (LEAN QLNet-based models) | LEAN `Common/Securities/Option/*`, `QLNet` | Instruments | Package | L / high | Apache-2.0 + QLNet BSD | Existing pricing | 40 | X |
 | 19 | LEAN indicators via `QuantConnect.Indicators` package | `Indicators/*`, NuGet 2.5.17414 | QuantScript | Package | M / high | Apache-2.0, heavy closure | Skender | 35 | X |
 | 20 | Selective port of LEAN indicators missing from Skender (e.g. `HurstExponent`, `CrossSectionalInformationCoefficient`, breadth indicators) | `Indicators/*.cs` + `Tests/Indicators` | Indicator registry | Source port | M / medium | Apache-2.0 | Skender only | 57 | R |
@@ -272,6 +454,13 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 32 | Arrow IPC interchange for large scenarios | `pyarrow` / Apache Arrow | Worker protocol | Library | M / low | Apache-2.0 | JSON | 45 | D |
 | 33 | Engine throughput benchmark on synthetic workloads | `benchmarks/` | Performance evidence | Native | S / low | — | None | 47 | R |
 | 34 | Rust FFI binding to NautilusTrader core | `crates/*` | Native engine | FFI | L / very high | LGPL static-link concerns | Worker | 20 | X |
+| 35 | LEAN equity limit-fill rule as a named reference convention | LEAN `Common/Orders/Fills/EquityFillModel.cs` + `Tests/Common/Orders/Fills/EquityFillModelTests.LimitFill.cs` | `LimitFillConventions`, reference calculator | Source port | S / low | Apache-2.0 | Describe in prose | 66 | ✓ (batch 2) |
+| 36 | Limit-convention sensitivity report (model-uncertainty view) | Meridian-authored over #35 | `--cross-engine-check`, evidence JSON | Native | S / low | — | None | 62 | ✓ (batch 2) |
+| 37 | Stop-market and stop-limit scenarios; port LEAN `StopMarketFill`/`StopLimitFill` rules with their tests | LEAN `EquityFillModel.cs`, `EquityFillModelTests.Stop*.cs`; NautilusTrader `reject_stop_orders`, trigger types | Scenario contract | Source port + worker | M / low | Apache-2.0 | Limits only | 60 | ✓ (batch 3; NautilusTrader stop-limit refused, see #40) |
+| 38 | Participation-limited fills compared across engines | NautilusTrader `liquidity_consumption`; Meridian `MaxParticipationRate` | Scenario contract | Worker + native | M / medium | LGPL (unmodified) | No volume limit | 52 | R |
+| 40 | Characterise NautilusTrader stop-limit bar fills (path-dependent, observed outside bar range) and either name the rule or report upstream | NautilusTrader `crates/execution/src/matching_engine` trigger handling | Worker | Probe + worker | S–M / low | LGPL (unmodified) | Keep refusing | 50 | R |
+| 41 | Day and IOC time in force across engines | Meridian `BarTimeInForce`; NautilusTrader `TimeInForce.DAY/IOC`; LEAN `TimeInForce` | Scenario contract | Worker + native | M / medium | — | GTC only | 48 | R |
+| 39 | Native "trade-through gap at open" mode matching LEAN exactly | Uses #35 | `FillConservatism` | Native | S / low | — | Document the one-bar difference | 41 | D (behaviour change needs product decision) |
 
 ## 8. Licensing and third-party component inventory
 
@@ -281,6 +470,8 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | NautilusTrader | 1.231.0 (PyPI wheel) | LGPL-3.0-or-later | Unmodified library imported by an operator-installed Python process | **No** | Meridian does not redistribute, modify or link NautilusTrader; the worker is a separate program using its public API | If Meridian ever bundles a Python environment containing NautilusTrader, LGPL §4 distribution terms (licence text, source offer, replaceability) apply — **independent review required before any such packaging** |
 | NautilusTrader transitive dependencies (numpy, pandas, msgspec, pyarrow, etc.) | Per wheel metadata | Various (mostly BSD/MIT/Apache) | Installed by operator | No | n/a | Review if bundled |
 | Exchange/broker rate tables inside LEAN fee models | As of LEAN commit | Facts published by brokers | Data in ported code | Yes | Attribution via provenance | Rates change; schedules are versioned by upstream commit and must not be presented as current broker pricing without verification |
+| QuantConnect LEAN equity stop-fill rules (2 methods, ported; batch 3) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityStopFillRule.cs`; this inventory | None beyond the fee-model port |
+| QuantConnect LEAN equity limit-fill rule (1 method, ported; batch 2) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityLimitFillRule.cs`; this inventory | None beyond the fee-model port |
 
 Process separation does not by itself settle LGPL questions; it is chosen here because Meridian
 neither ships nor modifies NautilusTrader. No commercial datasets, credentials or restricted
@@ -292,6 +483,14 @@ reference data are included; all test and CLI data is synthetic.
   port rule changes, update `LeanFeeProvenance.LeanCommit` and the header commit, re-derive test
   values from the upstream tests, and run `LeanBrokerFeeScheduleTests`. The schedule `Version`
   changes with the commit, so earlier quotes stay distinguishable.
+- **LEAN stop rules:** as for the limit rule, against `StopMarketFill`, `StopLimitFill`,
+  `EquityFillModelTests.StopMarketFill.cs` and `EquityFillModelTests.StopLimitFill.cs`.
+- **NautilusTrader stop behaviour:** on any version change, rerun the stop-market real-engine test
+  and `StopLimitObservationTests`; the stop-limit refusal stays until #40 names a rule.
+- **LEAN limit rule:** diff `EquityFillModel.LimitFill` and `EquityFillModelTests.LimitFill.cs`
+  between commits; port rule changes into `LeanEquityLimitFillRule` and the test cases into
+  `LimitFillConventionTests`. A changed rule needs a new convention name, not an edit in place, so
+  earlier evidence keeps its meaning.
 - **NautilusTrader:** install the candidate in a scratch environment, set
   `MERIDIAN_NAUTILUS_PYTHON`, run the `NautilusWorkerIntegrationTests` and `--cross-engine-check`,
   then change `NautilusWorkerOptions.SupportedEngineVersion` and
@@ -336,30 +535,35 @@ reference data are included; all test and CLI data is synthetic.
 
 ## 11. Regression coverage and validation
 
-Tests live in `tests/Meridian.Backtesting.Tests/Interop/` (73 tests):
+Tests live in `tests/Meridian.Backtesting.Tests/Interop/` (73 tests in batch 1, 119 after batch 2)
+and `tests/scripts/test_nautilus_worker.py` (5, then 8); batch 3 brings these to 157 and 11:
 
 | Scenario from the brief | Coverage |
 |---|---|
 | 1 Indicator equivalence | Not applicable: indicators not adopted (Pass A); fee-model parity with LEAN's upstream test values instead (`LeanBrokerFeeScheduleTests`) |
-| 2 Deterministic external simulation | `NautilusWorkerIntegrationTests` (real engine): fill timing, quantities, prices, fees, ending cash, empty positions, byte-identical reproduction |
-| 3 Cross-engine comparison | Native vs reference (exact), native vs submission-close (all attributed), deliberate fee change identified and attributed, same-assumption drift flagged unexplained, tolerance handling |
+| 2 Deterministic external simulation | `NautilusWorkerIntegrationTests` (real engine): fill timing, quantities, prices, fees, ending cash, empty positions, byte-identical reproduction; batch 2 adds the limit ladder on the real engine (exact agreement with the reference for the observed convention, 70,163 USD, position 300, reproducible) |
+| 3 Cross-engine comparison | Native vs reference (exact), native vs submission-close (all attributed), deliberate fee change identified and attributed, same-assumption drift flagged unexplained, tolerance handling; batch 2: native limit ladder vs reference under both conservatism modes (exact), native vs LEAN rule (one order differs, attributed to `limitFillConvention`, cash Δ 100), same-convention limit price drift flagged unexplained, undeclared limit convention never presumed equal |
 | 4 Provider data identity | Scenario validation rejects malformed bars/short sales; fee schedules refuse currency mismatches; request carries no canonical id. Provider-observation quarantine itself is out of scope for this batch |
 | 5 Unavailability | Missing Python, missing package, unvalidated version, crash, timeout, cancellation |
 | 6 Idempotency | Duplicate fill ids fail closed; out-of-order fills matched correctly; unmatched and over-fills fail closed |
 | 7 Authority | Results typed as observations; no interop type references ledger/execution (design-level, see §9) |
-| 8 Capability mismatch | Futures, multipliers, limit orders, fractional quantity rejected before any process starts; unported fee branches unsupported |
-| 9 Version drift | Engine version, dataset and assumption changes each change the experiment key; formatting-only changes do not |
-| 10 Numerical integrity | 1%-of-trade-value cap below minimum, INR vs USD, maker/taker and base/quote currency fees, per-currency cash comparison |
+| 8 Capability mismatch | Batch 3: NautilusTrader stop-limit refused before launch with the observed reason; stops already through the market, missing/off-grid stops and mismatched price fields refused by validation. Earlier: futures, multipliers, off-grid limit prices, fractional quantity rejected before any process starts; unported fee branches unsupported; worker refuses non-GTC limits, unknown order types and market orders carrying a limit; a limit scenario without a named convention is refused by the reference |
+| 9 Version drift | Engine version, dataset and assumption changes each change the experiment key; formatting-only changes do not; batch 2: conservative vs optimistic native runs are different experiments; result hashes distinguish which limit order filled |
+| 10 Numerical integrity | Batch 3: touch-at-stop never fills better than the stop and always inside the bar (swept); no stop-limit convention fills worse than its limit, and only the optimistic one can fill outside the bar (swept); LEAN stop parity cases; the NautilusTrader stop-limit range violation is pinned in Python. Earlier: 1%-of-trade-value cap below minimum, INR vs USD, maker/taker and base/quote currency fees, per-currency cash comparison; batch 2: limit price protection swept over 8,721 bar shapes, touch-convention gap fills pinned, price-grid validation, limit fills worse than their limit fail the NautilusTrader run, a limit fill matching no scheduled limit fails it |
 
 Validation commands run for this batch are listed in the pull request under "Checks actually run".
-The two real-engine tests run against NautilusTrader only when `MERIDIAN_NAUTILUS_PYTHON` is set;
+The four real-engine tests (three for batches 1–2, one stop-market ladder for batch 3) run against NautilusTrader only when `MERIDIAN_NAUTILUS_PYTHON` is set;
 otherwise they log that the real-engine path was **not** exercised. Standard CI does not install
 NautilusTrader, so CI covers the unavailable path and all fake-runner tests only.
 
 ## 12. Known limitations
 
-- Scenarios are single-instrument, single-currency, cash-account, daily or minute bars, market
-  orders, flat per-unit commission. The native adapter supports USD only (legacy single account).
+- Scenarios are single-instrument, single-currency, cash-account, daily or minute bars, market and
+  good-til-cancelled limit, stop-market and stop-limit orders, flat per-unit commission. No day or
+  IOC time in force (#41), no participation limits (#38), no stops already through the market at
+  submission. NautilusTrader runs no stop-limit orders (#40). The native adapter supports USD only (legacy single account).
+- The NautilusTrader limit convention was observed on 1.231.0 with L1 bars; another version or
+  setting maps to `unknown` until it is observed and named.
 - Fee schedules are not yet selectable from backtest presets or the workstation (opportunity #7).
 - Rates are LEAN's model of broker pricing at the pinned commit, not verified current broker pricing.
 - Linux and macOS containment of the worker is lifecycle containment, not a security sandbox
@@ -373,11 +577,16 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 - Financial review that LEAN's fee models are acceptable as *modelled* broker costs and that the
   unsupported branches are the right refusals.
 - Operator acceptance of the CLI workflow and exit-code semantics.
+- Batch 3: financial review of the stop conventions in §5b, and whether the NautilusTrader stop-limit
+  observation should be reported upstream.
+- Batch 2: financial review of the four limit conventions as stated in §5a, and a product decision
+  on whether Meridian's optimistic mode should keep filling gapped bars at the limit (finding 2).
 
 ## 14. Recommended next batches
 
 1. Fee schedules in backtest presets and the workstation (#7, #12), plus IBKR futures and crypto
    exchange schedules (#29, #30), plus broker-cost comparison (#31).
 2. LEAN market-hours and symbol-properties as attributed Security Master reference observations (#5, #6).
-3. Limit/stop and L2 book scenarios through the worker for matching-engine comparison (#17, #9).
+3. Participation-limited fills (#38), day/IOC time in force (#41), characterise NautilusTrader
+   stop-limit (#40), then L2 book scenarios through the worker for matching-engine comparison (#9).
 4. Indicator registry over Skender, then selective LEAN indicator ports with upstream tests (#21, #20).

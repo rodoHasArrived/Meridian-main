@@ -40,6 +40,9 @@ public sealed record EngineIdentity(string ComponentId, string? EngineVersion, s
 /// <param name="FeeCurrency">Currency the commission was charged in.</param>
 /// <param name="EventTimeUtc">When the engine says the fill happened.</param>
 /// <param name="EngineFillId">The engine's own fill or trade id; used only to detect duplicates.</param>
+/// <param name="OrderType">Type of the scheduled order the fill belongs to.</param>
+/// <param name="LimitPrice">The scheduled order's limit price, for limit and stop-limit orders; identifies which order filled.</param>
+/// <param name="StopPrice">The scheduled order's stop price, for stop orders; identifies which order filled.</param>
 public sealed record NormalizedFill(
     int SubmittedBarIndex,
     ScenarioOrderSide Side,
@@ -48,7 +51,10 @@ public sealed record NormalizedFill(
     decimal Fee,
     string FeeCurrency,
     DateTimeOffset? EventTimeUtc,
-    string EngineFillId);
+    string EngineFillId,
+    ScenarioOrderType OrderType = ScenarioOrderType.Market,
+    decimal? LimitPrice = null,
+    decimal? StopPrice = null);
 
 /// <summary>Canonical names for the assumptions engines declare about a run.</summary>
 public static class EngineAssumptionKeys
@@ -68,8 +74,32 @@ public static class EngineAssumptionKeys
     /// <summary>Settlement currency of the account.</summary>
     public const string Currency = "currency";
 
+    /// <summary>
+    /// When and at what price a good-til-cancelled limit order fills against bars; one of
+    /// <see cref="LimitFillConventions"/>. Declared only by runs whose scenario has limit orders.
+    /// </summary>
+    public const string LimitFillConvention = "limitFillConvention";
+
+    /// <summary>
+    /// When a stop-market order triggers on a bar and at what price it fills; one of
+    /// <see cref="StopFillConventions"/>. Declared only by runs whose scenario has stop-market orders.
+    /// </summary>
+    public const string StopMarketFillConvention = "stopMarketFillConvention";
+
+    /// <summary>
+    /// When a stop-limit order triggers, and how its limit leg fills on the trigger bar and after;
+    /// one of <see cref="StopFillConventions"/>. Declared only by runs whose scenario has stop-limit orders.
+    /// </summary>
+    public const string StopLimitFillConvention = "stopLimitFillConvention";
+
     /// <summary>The assumptions that must agree before two runs' numbers are comparable.</summary>
     public static IReadOnlyList<string> Comparable { get; } = [FillConvention, FeePerUnit, SlippageBps, AccountType, Currency];
+
+    /// <summary>
+    /// Assumptions that only some scenarios need. They are compared whenever either run declares
+    /// them, and a run that leaves one undeclared is never presumed to agree with one that does.
+    /// </summary>
+    public static IReadOnlyList<string> ComparableWhenDeclared { get; } = [LimitFillConvention, StopMarketFillConvention, StopLimitFillConvention];
 }
 
 /// <summary>Canonical values of <see cref="EngineAssumptionKeys.FillConvention"/>.</summary>
@@ -115,6 +145,9 @@ public sealed record EngineRunResult(
         foreach (var fill in Fills.OrderBy(f => f.SubmittedBarIndex).ThenBy(f => f.Side).ThenBy(f => f.Price))
         {
             text.Append(fill.SubmittedBarIndex.ToString(CultureInfo.InvariantCulture)).Append('|').Append(fill.Side).Append('|')
+                .Append(fill.OrderType == ScenarioOrderType.Market ? string.Empty : fill.OrderType + "|")
+                .Append(fill.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) + "|" : string.Empty)
+                .Append(fill.StopPrice is { } stop ? "stop " + CanonicalDecimal.Format(stop) + "|" : string.Empty)
                 .Append(CanonicalDecimal.Format(fill.Quantity)).Append('|').Append(CanonicalDecimal.Format(fill.Price)).Append('|')
                 .Append(CanonicalDecimal.Format(fill.Fee)).Append('|').Append(fill.FeeCurrency.ToUpperInvariant()).Append('\n');
         }
