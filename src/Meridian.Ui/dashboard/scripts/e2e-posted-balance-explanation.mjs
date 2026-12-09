@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global process, URLSearchParams, fetch, setTimeout, URL, document, window, console, requestAnimationFrame */
 /**
  * Synthetic browser acceptance for the existing Trial balance → Explain change workflow.
  * Runs the real application in Chromium; only the HTTP edge supplies synthetic ledger records.
@@ -124,6 +125,14 @@ try {
   assert.match(await panel.innerText(), /Recorded classification incomplete/);
   assert.match(await panel.innerText(), /Independent evidence verification: not performed/);
   assert.match(await panel.innerText(), /72,700.00 USD/);
+  const detailRail = page.getByRole("region", { name: "Trial-balance detail scroll area", exact: true });
+  await detailRail.getByText("Selected-period movement", { exact: true }).waitFor();
+  const detailText = await detailRail.innerText();
+  assert.match(detailText, /27,300/);
+  assert.match(detailText, /Net credit movement/);
+  assert.match(detailText, /Selected-period movement excludes opening balances/);
+  assert.match(detailText, /Closing balances vs prior close for cumulative balances/);
+  assert.doesNotMatch(detailText, /Credit \/ payable|Debit \/ asset/);
   assert.match(await panel.innerText(), /27,650.00/);
   assert.match(await panel.innerText(), /5 contributing postings · 1 unclassified · 1 without retained evidence references/);
   assert.ok(explanationRequests.length > 0);
@@ -186,7 +195,7 @@ try {
   assert.deepEqual(writes, [], "explanation navigation issues no financial writes");
   assert.deepEqual(exceptions, [], "rendered workflow has no uncaught browser exceptions");
   console.log(JSON.stringify({ result: "PASS", scope: "synthetic HTTP-edge browser workflow", viewports: ["1440x900", "1366x768"],
-    checks: ["existing route", "pinned scope", "keyboard focus", "exact bridge", "unclassified evidence", "driver drill-down", "source references", "complete JSON receipt", "journal navigation", "stale recovery", "read-only", "WCAG A/AA"],
+    checks: ["existing route", "pinned scope", "keyboard focus", "exact bridge", "period movement distinct from closing balance", "unclassified evidence", "driver drill-down", "source references", "complete JSON receipt", "journal navigation", "stale recovery", "read-only", "WCAG A/AA"],
     accessibilityViolations: 0, explanationRequests: explanationRequests.length, financialWrites: writes.length, uncaughtExceptions: exceptions.length }, null, 2));
 } catch (error) {
   console.error(error);

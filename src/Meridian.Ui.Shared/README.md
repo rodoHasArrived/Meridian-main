@@ -19,6 +19,11 @@ calculation; this host adapter cannot grant posting or verification authority. J
 retain canonical security identity through the shared projection. See
 [the operator workflow](../../docs/operators/posted-balance-explanations.md).
 
+The explanation driver and entry tables register saved views under the same read permissions as
+the posted-period comparison endpoint. Personal saved views remain tenant- and actor-scoped;
+financial reads retain their separate tenant/company and ledger-book ownership checks. Saved
+display preferences do not grant posting, evidence-verification or execution authority.
+
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before

@@ -86,6 +86,7 @@ it("exports the full frozen analysis even while a driver filter is selected", as
     renderWorkflow(syntheticService());
     await openExplanation();
     fireEvent.click(screen.getByRole("button", { name: "Inspect postings for CouponReceived" }));
+    expect(screen.getByRole("button", { name: "Export selected driver CSV", hidden: true })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Export analysis JSON" }));
     await screen.findByText(/Analysis receipt downloaded/);
     expect(clicked[0].download).toBe("posted-balance-explanation-2026-12-09.json");
@@ -103,6 +104,26 @@ it("exports the full frozen analysis even while a driver filter is selected", as
     expect(receipt.response.explanation.evidenceVerification).toBe("NotPerformed");
     await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:synthetic-analysis"));
   } finally { click.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it("keeps missing retained metadata explicit without implying independent evidence verification", async () => {
+  const response = postedExplanationFixture();
+  const entry = response.explanation!.entries[0];
+  entry.ruleId = null;
+  entry.sourceEventId = null;
+  entry.evidenceReferences[0].contentHash = null;
+  entry.evidenceReferences[0].reviewStatus = null;
+  const service = vi.fn().mockResolvedValueOnce(postedComparisonOnlyFixture()).mockResolvedValue(response);
+  renderWorkflow(service);
+  await openExplanation();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Inspect postings for CouponReceived" })); });
+  const sources = screen.getByRole("table", { name: "Contributing posted entries" });
+  fireEvent.click(within(sources).getByText("1 retained reference · posting identity"));
+  expect(within(sources).getByText("Rule").nextElementSibling).toHaveTextContent("Not available");
+  expect(within(sources).getByText("Source event").nextElementSibling).toHaveTextContent("Not available");
+  expect(sources).toHaveTextContent("Content hash: Not available");
+  expect(sources).toHaveTextContent("Recorded review: Not available; independent verification not performed here.");
+  expect(screen.getByText("Independent evidence verification: not performed")).toBeInTheDocument();
 });
 
 it("keeps an old host's missing explanation unavailable and leaves a recovery path", async () => {

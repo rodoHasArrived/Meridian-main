@@ -18,6 +18,9 @@ links reuse the existing governed amount-proof workflow. Rebuild the host-served
 `dashboard/` after integration. See [the operator workflow](../../docs/operators/posted-balance-explanations.md)
 and the dashboard README for validation and source boundaries.
 
+Posted trial-balance detail distinguishes selected-period movement from the comparison's cumulative
+closing balance. Debit/credit labels follow the account's normal side without changing ledger amounts.
+
 The Data workspace links a low-completeness observation to retained stream intervals for the selected symbol and UTC day. The host-served browser bundle consumes the shared quality API. See the [operator runbook](../../docs/operators/operator-runbook.md).
 
 The existing Posted Ledger view downloads complete-period journal CSV files from the authorized

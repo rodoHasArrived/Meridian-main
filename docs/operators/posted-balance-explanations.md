@@ -36,6 +36,14 @@ prior period available. Live broker connections are not required for this workfl
 Changing book, period, baseline, basis, cutoff or dimension scope withdraws the old selected
 explanation. A response for a previous scope cannot replace the current selection.
 
+Table CSV exports follow their labeled scope, including a selected driver. **Export analysis JSON**
+always retains the complete admitted explanation, even while a driver filter is active.
+
+The adjacent trial-balance detail labels its amount **Selected-period movement**. It excludes
+opening balances and can differ from the cumulative closing balance in the comparison. A net
+credit movement in an asset cash account describes a decrease; it does not mean the closing
+cash balance is a payable. The direction follows the account's existing normal balance side.
+
 ## Interpretation
 
 | What the view says | What it establishes |

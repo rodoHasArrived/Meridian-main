@@ -244,6 +244,95 @@ P18 is a proposed cross-domain use of retained disagreements, not a claim of a n
     medium cost. Synthetic prior/revised artifacts can establish expected differences. E6/E7 are strong
     foundations, but numeric grid differences do not establish economic causation.
 
+### Rationale for capabilities prominent in the other rankings
+
+These opportunities rank highly under a particular lens while scoring below the aggregate leaders.
+The rationales apply the same qualitative factors and evidence boundaries as the top ten. Scores
+remain prioritization judgments rather than empirical demand estimates.
+
+**P11, 82 — evidence expiry preview.** Observation refreshes are assumed frequent, and expired
+support can undermine financially consequential conclusions. Existing audit and validation offerings
+(C3/C4) make novelty conditional. Contextual warnings have low switching cost, but require dependencies
+between conclusions and evidence, observation dates and governed validity rules. Dependency on live
+providers is low for retained evidence; maintaining expiry policies and downstream mappings is
+substantial. Synthetic withdrawal and expiry cases can establish exactly which conclusions become
+unsupported. E5/E6 provide reuse. The 82 score reflects strong expected frequency and testability,
+tempered by incomplete dependency coverage and maintenance.
+
+**P12, 82 — reproducible investigation export.** Investigation handoffs recur, and irreproducible
+results can obstruct review or prompt incorrect corrections. Existing accounting and audit
+capabilities (C3/C6) limit novelty claims. An export fits the current workflow with low switching cost.
+It requires retained inputs, exact scope, versions and authorized evidence access; live feeds are
+unnecessary when that population is complete. Format evolution and disclosure rules create continuing
+maintenance. An independent reviewer can reconstruct synthetic totals from the package. E4/E6 provide
+reuse. The 82 score rewards feasibility and testability while recognizing indirect financial benefit
+and conditional input coverage.
+
+**P13, 80 — model-input comparability gate.** Comparisons recur in research and financial review;
+incompatible units, dates or policies can mislead decisions despite plausible totals. Existing
+scenario and modeling products (C1/C8) mean a comparison gate needs a concrete workflow advantage.
+Contextual checks have low switching cost, but require metadata completeness across participating
+models. Retained comparisons need few live provider calls; rule maintenance grows with models and
+conventions. Synthetic equivalent and deliberately incompatible inputs give independent acceptance
+expectations. E1/E9/E10 make architectural reuse particularly strong. The 80 score reflects that
+strength, offset by compatibility maintenance and an unproven differentiation hypothesis.
+
+**P14, 79 — decision sensitivity ranking.** Assumption testing supports repeated portfolio decisions,
+with consequences depending on whether an assumption changes the chosen action. C1/C2/C5 already
+document scenario capabilities. A contextual comparison is easy to try, but needs a complete supported
+baseline, explicit variable ranges and comparable outputs. Provider dependence rises when fees,
+financing or market inputs must refresh; each model adds maintenance. A synthetic change in one
+variable can establish an independently expected financial difference. E8 provides a reusable
+projection seam. The 79 score rewards useful, testable decision support but falls below the leaders
+because coverage and model maintenance remain substantial.
+
+**P15, 79 — recurring-break investigation.** Recurring breaks can consume repeated investigation
+effort and conceal material exposures. Existing validation workflows (C4) limit differentiation.
+Extending current cases has low switching cost and modest dependency on live providers, provided
+case identity, declared causes and source amounts are retained. Taxonomy changes and unreliable cause
+labels require maintenance; recurrence does not prove a common economic cause. Synthetic repeated
+cases can verify grouping, material amounts and source navigation without duplicate processing. E11
+already supplies recurrence summaries. The 79 score reflects fast reuse and testability, with lower
+novelty and additional work needed to join cases to financial exposure.
+
+**P17, 78 — execution outcome explanation.** Questions about execution state are assumed frequent
+for active traders, and confusing acknowledgments, fills, settlement and posting can have severe
+consequences. Competition from integrated platforms (C6) limits differentiation. A read-only timeline
+lowers switching cost, but trustworthy adoption requires complete identifiers, status history and
+correction coverage. Different broker semantics create substantial external dependency and continuing
+maintenance. Synthetic partial fills, cancellations and late corrections can establish supported
+state expectations independently. E2 provides a lineage seam. The 78 score retains high usefulness
+and testability, while feasibility is only 2 because incomplete counterparty evidence can invalidate
+the explanation.
+
+**P18, 76 — provider disagreement consequences.** Provider disagreements can recur when retained
+observations are reconciled, but severity depends on whether they change a financial conclusion.
+Existing validation offerings (C4) make differentiation a hypothesis about consequences. A preview
+connected to retained evidence has low switching cost. It requires matched instrument identity,
+price basis, dates and coverage; provider semantics and refresh availability remain external
+dependencies, with substantial adapter maintenance. Synthetic alternative prices can produce
+independently known valuation differences. E5/E13 supply partial foundations. The 76 score reflects
+promising differentiation and testability, limited by high coverage burden and feasibility 2.
+
+**P19, 76 — thesis-to-outcome record.** Thesis review may improve later decisions, but depends on
+users recording assumptions and revisiting outcomes; expected frequency is lower than daily
+operations. Existing investment and research workflows (C6/C8) make differentiation unproven.
+Deliberate capture creates more switching effort than a read-only investigation. Evidence must
+include dated thesis versions, assumptions and attributable outcomes. Retained results reduce
+dependency on live providers, while source coverage and attribution rules add maintenance. Synthetic
+original and realized records can test faithful comparison without establishing causation. E10
+offers reusable version evidence. The 76 score reflects platform potential, discounted for adoption
+friction, conditional frequency and incomplete attribution.
+
+**P25, 71 — close blocker prioritization.** Close blockers recur, and missed reviews can affect
+reporting, but navigation prioritization creates indirect financial value. C6 documents established
+accounting integration, so novelty remains weak. Existing close context keeps switching cost and
+dependency on live providers low. Useful ranking requires reliable blocker states, ownership,
+materiality and evidence links; changing workflows and stale links still need maintenance. Synthetic
+blocked tasks can verify the correct next action and permission boundary. Existing accounting
+guidance provides a practical path. The 71 score favors a fast, testable increment but assigns
+usefulness 3 and differentiation 2 because it improves an established workflow.
+
 ### Nine requested rankings
 
 Entries are ordered within each row. These are different views of the same portfolio; “most
@@ -463,6 +552,7 @@ promote roadmap acceptance or release status.
 | Shared comparison service | Optional paired `explainAccountKey` and `expectedPopulationHash` selectors. Population fingerprint v2 includes retained provenance, so equal-amount source changes invalidate a stale displayed explanation. No independent financial query or write path is added. |
 | Existing authorized HTTP route | The period-comparison endpoint retains tenant/company/book access checks and exact decimal JSON. Unsupported selectors, malformed requests and unavailable populations remain explicit. |
 | Browser Accounting workflow | An **Explain change** action opens the contextual panel, with bridge, source-declared driver groups, contributor inspection, existing journal navigation, complete JSON export, keyboard focus and stale-population recovery. Both existing comparison measures are supported. |
+| Adjacent posted trial-balance detail | Explicitly labels selected-period movement, excludes opening balances and respects normal debit/credit direction. A negative cash movement is not labeled a payable; the cumulative closing amount remains in its comparison. |
 | Response admission | The browser checks returned scope, original account identity, entry identities, counts and exact-decimal consistency before display. It does not substitute its own financial result or claim independent verification. |
 | Export | Receipt schema `meridian.posted-balance-explanation-receipt`, version 1, retains the request, complete supported response and evidence limitations. A screen filter does not truncate the exported population. |
 | Regression and acceptance sources | Engine, service and real-route HTTP fixtures; exact-decimal API admission tests; component workflow tests; a reproducible full-browser synthetic HTTP-edge workflow. Execution status is separate in Section 14. |
@@ -565,9 +655,9 @@ accuracy during operator acceptance. The fixture itself establishes arithmetic e
 | Check | Observed result |
 | --- | --- |
 | Release compilation of `Meridian.Contracts` and `Meridian.FinancialOperations` | Passed, including the new contracts and engine. Existing warnings remain; this is not a full host build. |
-| Three focused browser suites | 67 tests passed: API admission 40, explanation component 17, existing comparison 10. Includes large exact decimals, fractional currency amounts, stale scope, missing evidence, invalid identity and export behavior. |
+| Six focused browser and design-system suites | 154 tests passed: API admission 40, explanation component 18, existing comparison 10, posted-ledger adapter 43, Trial Balance screen 16 and design-system ratchets 27. Includes exact financial payloads, source identity, missing metadata, export behavior and correct period-movement direction. The standalone vocabulary ratchet reports zero ad hoc placeholders. The 18 component tests passed again after confirming that explicitly labeled driver CSV exports are available while full JSON retains every admitted entry. |
 | Changed frontend file ESLint and workstation governance | Passed. |
-| Rendered synthetic HTTP-edge browser workflow | Passed at 1440×900 and 1366×768 using Playwright and headless Chromium 158. Verified keyboard focus, exact bridge, driver filter, retained source inspection, full JSON export, journal navigation, stale refusal/recovery and no financial write requests or uncaught page exceptions. Automated WCAG A/AA checks on the explanation panel found zero violations after correcting a warning-text contrast issue. This uses the actual browser application with synthetic HTTP responses, not a deployed financial backend. |
+| Rendered synthetic HTTP-edge browser workflow | Passed at 1440×900 and 1366×768 using Playwright and headless Chromium 158. Verified keyboard focus, exact bridge, separate period-movement and cumulative-closing labels, driver filter, retained source inspection, full JSON export, journal navigation, stale refusal/recovery and no financial write requests or uncaught page exceptions. Automated WCAG A/AA checks on the explanation panel found zero violations after correcting a warning-text contrast issue. This uses the actual browser application with synthetic HTTP responses, not a deployed financial backend. |
 | Separate AI review | Three concrete response-admission findings corrected and covered by tests; static follow-up found them resolved. No independent human acceptance has occurred. |
 | Source README and roadmap registry validators | Passed with zero errors and warnings. The source module registry passed its JSON schema; generated README block precheck found no issues. |
 | Documentation structure and DocFX source/configuration checks | Passed; documentation structure retained 635 existing warnings. New document local links passed. |
@@ -597,10 +687,10 @@ unreliable. The intended focused .NET filter is
 The [PR checks](https://github.com/rodoHasArrived/Meridian-main/pull/4102/checks) are the current
 hosted receipt. Local capacity failures are not a claim about those subsequent hosted outcomes.
 
-Full solution, Windows WPF, PostgreSQL integration, live-provider and independent human acceptance
-were not run. No schema or persistent store changed. Broader recommended accounting/provenance and
-Golden Path checks should run on the hosted branch after compilation; they are not inferred from
-the synthetic UI result.
+Full-solution, Windows WPF, PostgreSQL-backed business integration and live-provider checks were not
+run locally. Independent human acceptance remains outstanding. No physical database schema or
+persistent store changed. Hosted compilation, schema and Golden Path results are recorded separately
+below and must remain bound to their tested revision.
 
 Two inherited documentation findings remain distinct from this change. Global source-hash validation
 identified 22 unrelated stale/missing module fingerprints, which were preserved rather than refreshed
@@ -630,6 +720,48 @@ did compile FinancialOperations, Ui.Shared and the main test assembly, including
 sources, on that initial merge revision. Its selected pilot harness ran 10 tests with zero failures
 or skips. That establishes hosted C# compilation and pilot-harness execution; its filter did not
 execute the new explanation-specific financial regressions.
+
+### Subsequent hosted receipt
+
+Head `0fa0a8429c0c85101b4caaf27ffb39fd75df8b16`, tested as merge revision
+`817780d1141fe790087a52ca86cfab4ac1bd2f91`, cleared the initial TypeScript diagnostics.
+Its [documentation and workflow lane](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802934/job/148581875586)
+passed; the workflow-script suite recorded 2,848 tests, zero failures/errors and 17 skips. Thirteen
+doc-rule advisory findings were printed, so the lane's success is not a claim that every individual
+advisory rule passed. The [schema-control run](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802248)
+also passed.
+
+The [Golden Path pilot](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802289/job/148581512669)
+passed 10/10 tests, with Browser W4 also passing. The
+[seeded demo smoke](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802368/job/148581512006)
+passed 26/26 tests and built its browser assets. The
+[screenshot workflow](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802497/job/148581512415)
+validated 98/98 route captures at the exact head. These checks are distinct from the selected
+explanation's financial regression cases and synthetic rendered investigation.
+
+The [full browser lane](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802934/job/148581876146)
+then found six ad hoc missing-value strings in the new panel under the existing design-system
+vocabulary ratchet. They were replaced with the shared value-state label without changing the
+ratchet or weakening financial unavailable/unverified states. Rendered review also identified an
+adjacent period-only movement mislabeled as a balance/payable; the scoped display correction keeps
+amounts unchanged and distinguishes movement from cumulative closing balance. Follow the draft PR's
+current revision for the correction's full hosted browser result. No failed lane is treated as passed.
+
+The [hosted .NET job](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802934/job/148581876240)
+compiled the C# test projects and executed all **47 new explanation cases successfully**: 20 engine,
+14 service and 13 real-route HTTP cases, with zero failures or skips in those three classes. This
+receipt was checked against the actual TRX in artifact `16327041216`, whose archive digest matched
+the hosted upload. The entire roster recorded 42,359 passed, one failed and five skipped. Its sole
+failure identified the two new explanation table IDs missing from the host's saved-view permission
+map. The correction registers both under the existing posted-comparison read permissions and adds
+two explicit permission-regression cases. The failed full roster remains unaccepted until rerun;
+the 47 financial passes are bound to the revision above.
+
+The [service-backed integration gate](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48381802934/job/148581876168)
+passed **1,892 tests**, with zero failures or skips: 197 tax-lot/journal cases, 1,664 remaining main
+integration cases, 21 direct-lending cases, eight demo cases and two rehearsal cases. These use
+disposable hosted infrastructure, not live financial accounts. The corrected revision's required
+checks and independent human acceptance remain separate requirements.
 
 Required behavioral coverage includes the independent examples above; both measures; dimensions,
 currency and basis separation; canonical identity; missing classification/evidence; unknown offsetting

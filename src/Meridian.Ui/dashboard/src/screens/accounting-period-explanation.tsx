@@ -7,7 +7,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TimeText } from "@/components/ui/time-text";
 import { formatTaxDecimal } from "@/lib/ledger-tax-results-format";
-import { pluralizeCount } from "@/lib/format";
+import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { postedExplanationQuery, serializePostedExplanationReceipt, validatePostedPeriodComparison,
   type PostedComparisonLine, type PostedComparisonQuery, type PostedExplanationEntry, type PostedPeriodComparison } from "@/lib/posted-period-comparison-api";
 import type { ApiRequestOptions } from "@/lib/api";
@@ -71,7 +71,7 @@ export function AccountingPeriodExplanation({ id, comparison, accountKey, dimens
     Basis: comparison.accountingBasis, Measure: query.measure!, Account: account.accountName, "Account key": accountKey,
     "As of": comparison.asOf, "Current period": comparison.current.periodId, "Baseline period": comparison.baseline!.periodId,
     "Dimension scope": JSON.stringify(comparison.dimensions ?? {}), Population: comparison.populationHash,
-    "Explanation fingerprint": explanation?.explanationHash ?? "Unavailable", "Evidence verification": "Not performed" };
+    "Explanation fingerprint": explanation?.explanationHash ?? VALUE_STATE_LABELS.unavailable, "Evidence verification": "Not performed" };
 
   function exportReceipt() {
     if (!response) return;
@@ -134,7 +134,7 @@ export function AccountingPeriodExplanation({ id, comparison, accountKey, dimens
           ]} />
         <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">{driverLabel ? `Postings · ${driverLabel}` : "Contributing posted entries"}</h4>{selectedDriver ? <Button variant="outline" size="sm" onClick={() => setSelectedDriver(null)}>Show all contributing postings</Button> : null}</div>
         <TableWorkbench workbenchId="accounting-explanation-entries" sourceKey={`${sourceKey}:${selectedDriver ?? "all"}`} sourceDescription="Exact retained posting identities supporting the selected calculated change. Open each journal to inspect its amount proof."
-          exportContext={{ ...context, "Driver filter": driverLabel ?? "All contributing postings" }} completePopulation={!selectedDriver} exportLabel={selectedDriver ? "Export selected driver CSV" : "Export CSV"}
+          exportContext={{ ...context, "Driver filter": driverLabel ?? "All contributing postings" }} completePopulation exportLabel={selectedDriver ? "Export selected driver CSV" : "Export CSV"}
           ariaLabel="Contributing posted entries" rows={entries} getRowId={entry => `${entry.periodId}:${entry.journalEntryId}:${entry.entryId}`}
           getSearchText={entry => `${entry.description} ${entry.activityType ?? "unclassified"} ${entry.entryId} ${entry.journalEntryId} ${entry.symbol ?? ""}`}
           emptyText="No contributing postings for this selection." columns={[
@@ -155,7 +155,7 @@ export function AccountingPeriodExplanation({ id, comparison, accountKey, dimens
 }
 
 function exactAmount(value: string | null, currency?: string): string {
-  if (value === null) return "Unavailable";
+  if (value === null) return VALUE_STATE_LABELS.unavailable;
   const formatted = formatTaxDecimal(value, 2);
   return `${formatted.startsWith("-") ? `(${formatted.slice(1)})` : formatted}${currency ? ` ${currency}` : ""}`;
 }
@@ -185,7 +185,7 @@ function journalPath(comparison: PostedPeriodComparison, entry: PostedExplanatio
 
 function PostingEvidence({ entry }: { entry: PostedExplanationEntry }) {
   return <TechnicalDetails label={`${pluralizeCount(entry.evidenceReferences.length, "retained reference")} · posting identity`}>
-    <dl className="space-y-1 text-xs"><div><dt>Entry</dt><dd className="break-all font-mono">{entry.entryId}</dd></div><div><dt>Recorded</dt><dd><TimeText value={entry.recordedAtUtc} precision="second" /></dd></div><div><dt>Activity</dt><dd>{entry.activityType ?? "Unclassified"}</dd></div><div><dt>Rule</dt><dd>{entry.ruleId ? `${entry.ruleId} · ${entry.ruleVersion ?? "Version unavailable"}` : "Not retained"}</dd></div><div><dt>Source event</dt><dd className="break-all">{entry.sourceEventId ?? "Not retained"}</dd></div>{entry.securityId ? <div><dt>Canonical security</dt><dd className="break-all">{entry.securityId}{entry.symbol ? ` · ${entry.symbol}` : ""}</dd></div> : null}{entry.sourceJournalEntryId ? <div><dt>Correction source journal</dt><dd className="break-all">{entry.sourceJournalEntryId}</dd></div> : null}</dl>
-    {entry.evidenceReferences.length ? <ul className="mt-2 space-y-2 text-xs">{entry.evidenceReferences.map((evidence, index) => <li key={`${index}:${evidence.evidenceId}`} className="space-y-1 border-t border-border pt-2"><p>{evidence.kind} · {evidence.sourceSystem}</p><p className="break-all">Reference: {evidence.evidenceId} · {evidence.sourceReference ?? "Source record unavailable"}</p><p className="break-all">Retained URI: {evidence.uri}</p><p className="break-all">Content hash: {evidence.contentHash ?? "Not retained"}</p><p>Retained <TimeText value={evidence.retainedAtUtc} precision="second" /> by {evidence.retainedBy}</p><p>Recorded review: {evidence.reviewStatus ?? "Not retained"}; independent verification not performed here.</p></li>)}</ul> : <p className="mt-2 text-xs">No retained evidence reference. This posting is not independently verified.</p>}
+    <dl className="space-y-1 text-xs"><div><dt>Entry</dt><dd className="break-all font-mono">{entry.entryId}</dd></div><div><dt>Recorded</dt><dd><TimeText value={entry.recordedAtUtc} precision="second" /></dd></div><div><dt>Activity</dt><dd>{entry.activityType ?? "Unclassified"}</dd></div><div><dt>Rule</dt><dd>{entry.ruleId ? `${entry.ruleId} · ${entry.ruleVersion ?? "Version unavailable"}` : VALUE_STATE_LABELS.unavailable}</dd></div><div><dt>Source event</dt><dd className="break-all">{entry.sourceEventId ?? VALUE_STATE_LABELS.unavailable}</dd></div>{entry.securityId ? <div><dt>Canonical security</dt><dd className="break-all">{entry.securityId}{entry.symbol ? ` · ${entry.symbol}` : ""}</dd></div> : null}{entry.sourceJournalEntryId ? <div><dt>Correction source journal</dt><dd className="break-all">{entry.sourceJournalEntryId}</dd></div> : null}</dl>
+    {entry.evidenceReferences.length ? <ul className="mt-2 space-y-2 text-xs">{entry.evidenceReferences.map((evidence, index) => <li key={`${index}:${evidence.evidenceId}`} className="space-y-1 border-t border-border pt-2"><p>{evidence.kind} · {evidence.sourceSystem}</p><p className="break-all">Reference: {evidence.evidenceId} · {evidence.sourceReference ?? "Source record unavailable"}</p><p className="break-all">Retained URI: {evidence.uri}</p><p className="break-all">Content hash: {evidence.contentHash ?? VALUE_STATE_LABELS.unavailable}</p><p>Retained <TimeText value={evidence.retainedAtUtc} precision="second" /> by {evidence.retainedBy}</p><p>Recorded review: {evidence.reviewStatus ?? VALUE_STATE_LABELS.unavailable}; independent verification not performed here.</p></li>)}</ul> : <p className="mt-2 text-xs">No retained evidence reference. This posting is not independently verified.</p>}
   </TechnicalDetails>;
 }

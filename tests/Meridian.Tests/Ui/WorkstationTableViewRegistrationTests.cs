@@ -63,6 +63,18 @@ public sealed class WorkstationTableViewRegistrationTests
     public void PreviouslyMissingTables_AreRegistered(string tableId)
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
 
+    [Theory]
+    [InlineData("accounting-explanation-drivers")]
+    [InlineData("accounting-explanation-entries")]
+    public void PostedExplanationSavedViews_UseThePostedComparisonReadPermissions(string tableId)
+    {
+        WorkstationEndpoints.WorkstationTablePermissions[tableId].Should().BeEquivalentTo(new[]
+        {
+            UserPermission.AdminMaintenance, UserPermission.ManageDirectLending,
+            UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports
+        });
+    }
+
     [Fact]
     public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
     {

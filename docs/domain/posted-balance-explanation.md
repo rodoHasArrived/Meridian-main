@@ -30,6 +30,10 @@ balance comparisons use the prior period's full close. Posting-period membership
 comparison's explicit `asOf` knowledge cutoff remain authoritative. A new explanation does
 not redefine fiscal periods, effective dates or accounting basis.
 
+The adjacent posted trial-balance detail remains a selected-period movement and excludes
+opening balances. Its movement label and debit/credit direction do not describe a cumulative
+asset or payable. Use the explicitly selected closing-balance comparison for cumulative amounts.
+
 Amounts use the account's existing normal-balance convention: debit minus credit for assets
 and expenses, credit minus debit for liabilities, equity and revenue. Functional currency
 comes from the selected book; incompatible retained currency, basis or policy blocks the

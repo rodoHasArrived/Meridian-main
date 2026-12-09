@@ -18,6 +18,11 @@ scope changes discard pending reads. Journal links lead to existing amount proof
 retains the selected scope, source fingerprint and calculation. No financial calculation or action
 authority moves into the browser. See [posted balance explanations](../../../docs/operators/posted-balance-explanations.md).
 
+The adjacent posted trial-balance detail explicitly labels **Selected-period movement**, excluding
+opening balances. Its debit/credit movement label respects the account's normal side; it does not
+infer an asset or payable from the amount's sign. Cumulative closing amounts remain in the existing
+closing-balance comparison. Missing explanation metadata uses the shared value-state vocabulary.
+
 The synthetic rendered acceptance command is `node scripts/e2e-posted-balance-explanation.mjs`
 from this directory. It launches the real Vite app, mocks only the HTTP edge and exercises the
 comparison, source inspection, complete export, journal navigation, stale recovery and keyboard
