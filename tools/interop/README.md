@@ -1,0 +1,20 @@
+# External engine workers
+
+`nautilus_worker.py` runs one deterministic bar backtest on the unmodified, operator-installed
+[NautilusTrader](https://github.com/nautechsystems/nautilus_trader) package (LGPL-3.0-or-later).
+Meridian starts it per run through `NautilusWorkerClient` inside its `ContainedProcess` boundary,
+writes one `meridian.engine-run-request/v1` JSON document to stdin and reads one
+`meridian.engine-run-result/v1` document from stdout.
+
+```bash
+python -m venv .venv-nautilus && .venv-nautilus/bin/pip install -r tools/interop/requirements-nautilus.txt
+export MERIDIAN_NAUTILUS_PYTHON=$PWD/.venv-nautilus/bin/python
+dotnet run --project src/Meridian -- --cross-engine-check --output artifacts/cross-engine
+```
+
+The worker accepts only what it can run faithfully (one cash equity, one currency, whole-share
+market orders, per-unit or no commission, zero slippage) and rejects everything else with an
+explicit `unsupported` list. It reports the commission rate NautilusTrader actually applied, which
+can differ from the requested rate because NautilusTrader rounds `Money` to currency precision.
+
+See [docs/integrations/external-engine-interop.md](../../docs/integrations/external-engine-interop.md).

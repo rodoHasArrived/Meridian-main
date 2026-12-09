@@ -1,0 +1,383 @@
+# External Financial Engine Interoperability (LEAN and NautilusTrader)
+
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-07
+**Governance:** Level 2 (financially consequential: commission schedules and simulation results)
+
+This is the technical integration assessment for reusing code from QuantConnect LEAN and
+NautilusTrader in Meridian, and the record of the first implementation batch. It covers what was
+inspected, what was adopted and how, what was rejected and why, and how to extend the integration
+without creating a second provider, accounting or execution architecture.
+
+## 1. Executive summary
+
+Meridian now uses external financial technology in two ways, each chosen for its license and
+coupling:
+
+1. **Selective source port from LEAN (Apache-2.0).** Seven broker commission schedules from LEAN's
+   `Common/Orders/Fees` (Interactive Brokers Pro Fixed, Charles Schwab, TradeStation for US and
+   non-US residents, Tastytrade, Webull, Alpaca) are ported into
+   `src/Meridian.Backtesting/Portfolio/BrokerFees/`. The rate tables and rules are LEAN's; the
+   inputs are an explicit `BrokerFeeRequest`, and every branch LEAN throws on or that was not
+   ported returns an explicit *unsupported* outcome rather than a zero fee. Parity tests replay
+   LEAN's own upstream test cases.
+2. **Isolated-process interoperability with NautilusTrader (LGPL-3.0-or-later).** The unmodified
+   `nautilus_trader` package, installed by the operator, runs one deterministic bar backtest per
+   short-lived Python worker (`tools/interop/nautilus_worker.py`) inside Meridian's
+   `ContainedProcess` boundary. Meridian sends an engine-neutral scenario as JSON and receives a
+   normalized result; nothing from NautilusTrader is linked into or shipped with Meridian.
+
+On top of both, Meridian gains a **cross-engine financial reconciliation** capability: the same
+synthetic scenario runs on Meridian's native engine and NautilusTrader, each run is checked against
+an **independent reference calculation for its own declared fill convention**, and the two engines'
+differences are attributed to the specific declared assumptions that explain them. Every run
+produces a manifest with scenario, assumption and result hashes, engine version and adapter version.
+
+The first real finding came from this capability: NautilusTrader stores a per-unit commission in a
+`Money` value at the currency's precision, so a `$0.005`/share rate is charged as `$0.01`/share in a
+USD account. Meridian's worker reports the rate actually used, and the reconciler attributes the
+fee and cash differences to `feePerUnit` instead of reporting an unexplained break.
+
+Operators reach all of this through three host CLI verbs: `--external-engines`, `--fee-quote` and
+`--cross-engine-check`.
+
+## 2. Current Meridian baseline
+
+| Item | Value |
+|---|---|
+| Baseline | `origin/main` @ `62fa557ab8ec74f8711e7faeb8000e54363f8ae7` (2026-12-07) |
+| Target framework | .NET 10 (`global.json` SDK 10.0.100), central package management (`Directory.Packages.props`) |
+| Native engine | `src/Meridian.Backtesting/Engine/BacktestEngine.cs`; bar fills via `FillModels/BarMidpointFillModel.cs`; commissions via `Portfolio/ICommissionModel.cs` (`FixedCommissionModel`, `PerShareCommissionModel`, `PercentageCommissionModel`) |
+| Engine selection | `BacktestEngineMode` has a single value, `Managed` |
+| Default fill timing | `FillTiming.NextBar`; market orders fill at `(open + close) / 2` of the next bar plus slippage |
+| Process isolation | `src/Meridian.ProcessIsolation/ContainedProcess.cs` (Windows Job Object; recursive tree termination elsewhere), already used by `Meridian.QuantScript` |
+| Existing LEAN integration | Optional `EnableLeanIntegration=true` build of JSONL `BaseData` readers and a sample algorithm (`src/Meridian/Integrations/Lean/`, [guide](lean-integration.md)); `QuantConnect.*` 2.5.17414 package versions are declared but excluded from default builds |
+| Existing indicators | `Skender.Stock.Indicators` 2.7.4 in `Meridian.Instruments` and `Meridian.QuantScript` |
+| Existing NautilusTrader use | None |
+
+Open pull requests checked for overlap on 2026-12-07 (#4018–#4059): none touch
+`src/Meridian.Backtesting/Interop`, broker fee schedules or external engines. #4039 changes backtest
+replay spooling and #4040 adds sealed research working sets in `Meridian.Backtesting`; this batch
+adds new files and one project reference there and does not edit their code paths.
+
+## 3. Upstream repositories and inspected versions
+
+| Upstream | Revision inspected | License | Access |
+|---|---|---|---|
+| [QuantConnect/Lean](https://github.com/QuantConnect/Lean) | `0ab297a8e6fe1f5468a13e4d4a4d4c7a47cd01f9` (master, 2026-12-07) | Apache-2.0 (`LICENSE`) | Sparse clone of `Indicators`, `Common/Orders/{Fees,Fills,Slippage}`, `Common/Securities/Interfaces`, `Data/market-hours`, `Data/symbol-properties`, `Tests/Indicators`, `Tests/Common/Orders/Fees` |
+| [nautechsystems/nautilus_trader](https://github.com/nautechsystems/nautilus_trader) | `3cee2aff714205b2fb365ed42bd10934bf2cca95` (develop, 2026-12-07); runtime package **1.231.0** from PyPI | LGPL-3.0-or-later (`LICENSE`) | Sparse clone of `crates/execution/src`, `crates/backtest/src`, `crates/model/src/orderbook`, `ADAPTERS.md`; runtime behaviour exercised through the installed wheel |
+| `QuantConnect.Indicators` / `QuantConnect.Common` NuGet 2.5.17414 | nuspec inspected | Apache-2.0 | Dependency closure recorded in §6 (Pass A) |
+
+LEAN brokerage plugins live in separate `QuantConnect/Lean.Brokerages.*` repositories that this
+session's GitHub scope could not enumerate; findings about them below are marked *not inspected at
+source level* and are not used to justify implementation.
+
+## 4. Source-code reuse inventory
+
+| Meridian artifact | Upstream source | Kind | Modified |
+|---|---|---|---|
+| `InteractiveBrokersFixedFeeSchedule` | `Common/Orders/Fees/InteractiveBrokersFeeModel.cs` (equity, options, FX branches; futures/CFD tables not ported) | Selective source port | Yes — inputs, unsupported outcomes |
+| `CharlesSchwabFeeSchedule` | `Common/Orders/Fees/CharlesSchwabFeeModel.cs` | Selective source port | Yes |
+| `TradeStationFeeSchedule` | `Common/Orders/Fees/TradeStationFeeModel.cs` | Selective source port | Yes |
+| `TastytradeFeeSchedule` | `Common/Orders/Fees/TastytradeFeeModel.cs` | Selective source port | Yes — position effect is caller-supplied |
+| `WebullFeeSchedule` | `Common/Orders/Fees/WebullFeeModel.cs` | Selective source port | Yes |
+| `AlpacaFeeSchedule` | `Common/Orders/Fees/AlpacaFeeModel.cs` | Selective source port | Yes |
+| `LeanBrokerFeeScheduleTests` | `Tests/Common/Orders/Fees/{InteractiveBrokers,Webull,Alpaca}FeeModelTests.cs` | Test cases re-expressed (values only) | n/a |
+| `tools/interop/nautilus_worker.py` | Calls NautilusTrader public API (`BacktestEngine`, `Equity`, `PerContractFeeModel`, `FillModel`, `Strategy`) | Meridian-authored client of an unmodified library | n/a |
+
+Implemented independently by Meridian (not upstream code): `EngineScenario`, `EngineRunResult`,
+`ReferenceScenarioCalculator`, `CrossEngineReconciler`, `EngineRunManifest`,
+`NautilusWorkerClient`, `NativeScenarioRunner`, `CrossEngineCheck`, `ExternalComponentCatalog`,
+`ExternalEngineCli`. NautilusTrader's design informed the protocol shape but no NautilusTrader code
+is copied.
+
+## 5. Selected implementation batch
+
+| Part | What shipped |
+|---|---|
+| A. Component foundation | `ExternalComponentDescriptor` / `ExternalComponentCatalog`: id, upstream repository and path, pinned version or commit, SPDX license, integration mechanism, modification flag, operator-install flag. Every fee outcome and engine manifest carries one. |
+| B. LEAN component reuse | Seven broker fee schedules (`IBrokerFeeSchedule`, `BrokerFeeScheduleCatalog`) and `BrokerFeeScheduleCommissionModel`, which adapts a schedule to the native engine's `ICommissionModel` for single-currency cash equities and throws rather than guessing elsewhere. |
+| C. NautilusTrader interoperability | `NautilusWorkerClient` (probe, version gate, capability preflight, contained run, strict result parsing) and the Python worker. |
+| D. Financial comparison | `ReferenceScenarioCalculator`, `NativeScenarioRunner`, `CrossEngineReconciler` with assumption attribution, `EngineRunManifest` reproducibility keys, `CrossEngineCheck` orchestration and JSON evidence written with `AtomicFileWriter`. |
+| E. User-facing workflow | Host CLI verbs (below). |
+
+### Operator workflow
+
+```bash
+# What is integrated, where it came from, and whether NautilusTrader is ready
+dotnet run --project src/Meridian -- --external-engines
+
+# Price one order with a LEAN-derived schedule
+dotnet run --project src/Meridian -- --fee-quote --schedule lean.interactive-brokers.fixed \
+  --instrument equity --quantity 10 --price 0.20            # 0.02 USD (1% cap below the $1 minimum)
+
+# Run the synthetic round trip on the native engine and NautilusTrader, reconcile, keep evidence
+pip install -r tools/interop/requirements-nautilus.txt       # into a Python of your choice
+export MERIDIAN_NAUTILUS_PYTHON=/path/to/that/python
+dotnet run --project src/Meridian -- --cross-engine-check --output artifacts/cross-engine
+```
+
+`--cross-engine-check` exits `0` when every difference is explained by a declared assumption,
+`6` (data integrity) when any difference is unexplained. Without NautilusTrader the native run and
+its reference check still run, and the NautilusTrader entry is an explicit `Unavailable` with the
+pinned install command.
+
+Observed output on the baseline (abridged):
+
+```text
+meridian.native-backtest: Completed — next-bar-open-close-midpoint, fee/share 0.005
+  bar 0 Buy 100 @ 101.175  fee 0.5;  bar 2 Sell 100 @ 101.7  fee 0.5;  cash 100051.5 USD
+  matches the independent expectation for its declared convention
+nautechsystems.nautilus-trader@1.231.0: Completed — submission-bar-close, fee/share 0.01
+  warning: per-unit commission 0.005 USD was rounded by the engine to 0.01 (currency precision 2)
+  bar 0 Buy 100 @ 100.5  fee 1;  bar 2 Sell 100 @ 102.4  fee 1;  cash 100188 USD
+  differs from the independent expectation only in feePerUnit-explained fee and cash
+Native vs NautilusTrader: differ; assumptions are not identical — every difference attributed
+```
+
+## 6. Findings by investigative pass
+
+**A — Direct code reuse.** LEAN's 170+ indicator files (`Indicators/`) depend on `IndicatorBase`,
+`IBaseData`, `Symbol` and, through the `QuantConnect.Indicators` package, on `QuantConnect.Common`,
+`QuantConnect.pythonnet` 2.0.50, `QLNet`, `Newtonsoft.Json`, `NodaTime`, `protobuf-net`,
+`fasterflect` and others, built for net9.0. Referencing the package would pull Python.NET and a
+second JSON stack into Meridian's research path; porting indicators one by one duplicates
+`Skender.Stock.Indicators`, which Meridian already uses. LEAN's fee models, by contrast, are small,
+self-contained rule tables with strong upstream tests — the best reuse-to-risk ratio found, and the
+basis of this batch. LEAN's `Common/Orders/Slippage` (`VolumeShareSlippageModel`,
+`MarketImpactSlippageModel`) are the next-best port candidates.
+
+**B — Brokerage connectivity.** NautilusTrader ships Interactive Brokers, Binance, Bybit, Coinbase,
+Kraken, OKX, Deribit, dYdX and others as Python/Rust adapters (`ADAPTERS.md`); reusing them means
+running NautilusTrader's live `TradingNode` out of process. LEAN brokerages are separate repos
+coupled to LEAN's `IBrokerage` and algorithm manager (*not inspected at source level*). Neither can
+be exposed as an `IBrokerageGateway` without a durable order-identity bridge; live execution through
+an external engine is out of scope and must stay behind Meridian's governed execution path.
+
+**C — Market data.** NautilusTrader's Databento and Tardis adapters (data only) are the most
+valuable connectivity reuse candidates; their value depends on the operator's own dataset
+licences. A worker that writes Databento DBN/L2 data into Meridian's ingestion path (with provider
+attribution) is a deferred opportunity.
+
+**D — Indicators and research.** See Pass A. Recommended: an indicator registry over the existing
+Skender package with warm-up and output metadata, before adding any second indicator library.
+
+**E — Reality models.** LEAN fee models adopted. LEAN fill models (`EquityFillModel`,
+`FutureFillModel`) assume LEAN's `Security` cache and exchange hours; Meridian's own
+`BarMidpointFillModel` / `OrderBookFillModel` already cover bar and book fills. NautilusTrader's
+`crates/execution/src/models/{fee,fill,latency}.rs` and margin models are reachable through the
+worker.
+
+**F — Microstructure and matching.** NautilusTrader's `crates/execution/src/matching_engine`
+(price-time priority, `inflight.rs` latency queue, `settlement.rs`, `spread.rs`) and
+`crates/model/src/orderbook` (L1/L2/L3 book, `own.rs` own-order tracking) are the strongest
+candidate for L2/L3 simulation realism; Meridian's `OrderBookFillModel` uses a queue-ahead
+fraction, not queue position. Integration path: extend the worker to book data (deferred, §9).
+
+**G — External backtesting engines.** Feasible through the scenario contract for strategies that
+reduce to scheduled or rule-based orders. Non-equivalence is explicit: fill convention, fee
+precision, account model and order types are declared assumptions, and unsupported features are
+rejected before launch.
+
+**H — Cross-engine reconciliation.** Implemented. Agreement between engines is never treated as
+correctness: each engine is checked against `ReferenceScenarioCalculator` for its own convention,
+undeclared assumptions are never presumed equal, and cash is compared per currency only.
+
+**I — Strategy compatibility.** Running imported LEAN/NautilusTrader strategies is possible only
+as untrusted code in a contained worker. Deferred; needs a strategy manifest, permissions and
+resource limits (`ContainedProcessLimits` with hard limits on Windows).
+
+**J — Corporate actions and identity.** LEAN's map/factor files and NautilusTrader's instrument
+definitions are reference observations at best; Meridian's Security Master and corporate-action
+services stay authoritative. Scenarios send engines the ticker only, never the canonical id.
+
+**K — Calendars and instrument economics.** LEAN `Data/market-hours/market-hours-database.json`
+and `Data/symbol-properties/symbol-properties-database.csv` (Apache-2.0) are high-value seed data
+for trading sessions, tick sizes, lot sizes and multipliers. Recommended next batch, imported as
+attributed, versioned reference observations under Security Master governance.
+
+**L — Execution recovery.** NautilusTrader's `crates/execution/src/reconciliation`
+(`orders.rs`, `positions.rs`, `ids.rs`, with property tests) is a useful reference for
+fill/position reconciliation semantics; not copied (LGPL). The worker client already applies the
+principles: duplicate fill ids fail closed, unknown fills fail closed, overfills fail closed.
+
+**M — Runtime architecture.** Evaluated: native .NET reference (LEAN packages — rejected, §10),
+Rust FFI to NautilusTrader (rejected: LGPL static-link obligations, ABI churn, build toolchain),
+gRPC sidecar (rejected for now: lifecycle cost without a long-running need), **one-shot JSON over
+stdin/stdout worker (chosen)**: no shared memory, trivial upgrade independence, per-run fault
+isolation, ~1–2 s start-up per run. Arrow/Parquet interchange is the upgrade path for large
+datasets.
+
+**N — Authority and security.** External results are `external-simulation-observation`s; no
+interop type references the ledger, portfolio records or execution gateways. The worker receives
+only the scenario document, runs with `PYTHONNOUSERSITE=1` and `-I` isolated mode, has no
+credentials passed explicitly, and is terminated on timeout or cancellation.
+
+**O — Licensing.** See §8.
+
+**P — Performance.** No performance claims are made. Measured on this container: a NautilusTrader
+worker run of the 4-bar scenario took ≈0.5 s wall time once Python's file cache was warm, and
+≈25 s for the first probe-plus-run in a fresh container (cold import of the wheel), dominated by
+start-up; the native engine run takes ≈0.1–0.7 s including
+temporary JSONL replay. Throughput comparisons need a larger synthetic workload (deferred).
+
+**Q — Discoverability.** CLI verbs list provenance, readiness and schedules. Workstation (browser
+and WPF) surfaces are a recommended follow-up over a shared read model (§9).
+
+**R — Unconventional.** Implemented: independent financial-model verification and assumption-drift
+detection (the fee-precision finding). Recommended: broker-cost comparison across schedules for a
+given trade blotter; strategy portability certification using the scenario contract.
+
+## 7. Prioritized opportunity portfolio
+
+Scores are judgement on the requested weighting (value 20, reuse 20, correctness 15, fit 10,
+capability 10, maintainability 10, licensing 5, performance 5, readiness 5), not measurements.
+Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D** deferred, **X** rejected,
+**✓** implemented in this batch.
+
+| # | Opportunity | Upstream location | Meridian seam | Mechanism | Effort / maintenance | Licensing | Simpler alternative | Score | Status |
+|---|---|---|---|---|---|---|---|---:|---|
+| 1 | Broker fee schedules (IBKR, Schwab, TradeStation, Tastytrade, Webull, Alpaca) | LEAN `Common/Orders/Fees/*` | `ICommissionModel`, presets | Source port | S / low (rate updates) | Apache-2.0 | Hand-typed rate cards | 84 | ✓ |
+| 2 | Cross-engine reconciliation with attribution | Meridian-authored | Backtesting | Native | M / low | MIT | Manual diffing | 82 | ✓ |
+| 3 | NautilusTrader isolated backtest worker | `nautilus_trader` 1.231.0 public API | Scenario contract | Isolated process | M / medium (version pins) | LGPL, unmodified | None | 78 | ✓ |
+| 4 | Reproducibility manifests for engine runs | Meridian-authored | Research evidence | Native | S / low | MIT | Logs | 76 | ✓ |
+| 5 | Exchange hours / holidays seed data | LEAN `Data/market-hours/market-hours-database.json` | Security Master, calendars | Data import with attribution | M / medium | Apache-2.0 data | Manual calendars | 74 | R |
+| 6 | Symbol properties (tick, lot, multiplier) seed data | LEAN `Data/symbol-properties/symbol-properties-database.csv` | Security Master trading parameters | Data import | M / medium | Apache-2.0 data | Provider lookups | 72 | R |
+| 7 | Fee schedule selection in backtest presets (`BacktestCommissionKind.BrokerSchedule` + schedule id) | Uses #1 | `CostAndFillSettings`, preset store, UI | Native wiring | M / low | — | CLI only | 71 | R |
+| 8 | Volume-share and market-impact slippage ports | LEAN `Common/Orders/Slippage/{VolumeShare,MarketImpact}SlippageModel.cs` | `IFillModel` | Source port | S / low | Apache-2.0 | Existing `MarketImpactFillModel` | 63 | R |
+| 9 | L2/L3 book simulation via NautilusTrader worker | `crates/execution/src/matching_engine/*`, `crates/model/src/orderbook/*` | `OrderBookFillModel` comparison | Isolated process | L / medium | LGPL | Queue-ahead fraction | 66 | R |
+| 10 | Latency model comparison | `crates/execution/src/models/latency.rs` | Execution realism | Worker | M / medium | LGPL | Fixed delay | 52 | D |
+| 11 | Fee-precision drift check in CI (engine-assumption ratchet) | Meridian-authored | Test suite | Native | S / low | — | None | 64 | R |
+| 12 | Workstation panel for engine readiness and reconciliation | Meridian-authored | `Meridian.Ui.Shared` read model, browser + WPF | Native | M / low | — | CLI | 60 | R |
+| 13 | Databento historical/L2 import worker | NautilusTrader Databento adapter | `IHistoricalDataProvider` | Isolated process | L / medium | LGPL + data licence | Direct Databento client | 55 | D |
+| 14 | Tardis crypto L2 replay import | NautilusTrader Tardis adapter | Storage import | Isolated process | M / medium | LGPL + data licence | CSV import | 48 | D |
+| 15 | NautilusTrader margin models in scenario | `LeveragedMarginModel`, `StandardMarginModel` | Margin realism | Worker | M / medium | LGPL | Meridian financing rules | 50 | D |
+| 16 | Multi-currency scenarios with FX conversion | Meridian + NautilusTrader multi-currency accounts | Scenario contract | Worker | M / medium | LGPL | Single-currency only | 54 | D |
+| 17 | Limit/stop order scenarios | Both engines | Scenario contract | Worker + native | M / low | — | Market only | 58 | R |
+| 18 | Option pricing parity (LEAN QLNet-based models) | LEAN `Common/Securities/Option/*`, `QLNet` | Instruments | Package | L / high | Apache-2.0 + QLNet BSD | Existing pricing | 40 | X |
+| 19 | LEAN indicators via `QuantConnect.Indicators` package | `Indicators/*`, NuGet 2.5.17414 | QuantScript | Package | M / high | Apache-2.0, heavy closure | Skender | 35 | X |
+| 20 | Selective port of LEAN indicators missing from Skender (e.g. `HurstExponent`, `CrossSectionalInformationCoefficient`, breadth indicators) | `Indicators/*.cs` + `Tests/Indicators` | Indicator registry | Source port | M / medium | Apache-2.0 | Skender only | 57 | R |
+| 21 | Indicator registry with warm-up/output metadata | Meridian over Skender (+#20) | Strategy designer | Native | M / low | — | Ad-hoc calls | 61 | R |
+| 22 | Run LEAN algorithms (C#/Python) out of process | LEAN `Launcher`, Docker image | Research | Isolated process/container | L / high | Apache-2.0 | Rewrite strategy | 45 | D |
+| 23 | Run NautilusTrader strategies out of process | NautilusTrader `Strategy` | Research | Worker | L / high | LGPL | Rewrite | 44 | D |
+| 24 | Live brokerage via NautilusTrader `TradingNode` | NautilusTrader adapters | `IBrokerageGateway` | Isolated process | L / very high | LGPL | Meridian's own adapters | 30 | X (governance) |
+| 25 | Live brokerage via LEAN brokerage plugins | `QuantConnect/Lean.Brokerages.*` (not inspected) | `IBrokerageGateway` | Package | L / very high | Varies per plugin | Meridian adapters | 25 | X |
+| 26 | Execution reconciliation reference tests | `crates/execution/src/reconciliation/{orders,positions}.rs` | Execution recovery tests | Reference only | M / low | LGPL (no copy) | Own scenarios | 50 | D |
+| 27 | Corporate-action factor files as observations | LEAN map/factor files (data repo) | Corporate-action reconciliation | Data import | M / medium | Data licence varies | Provider actions | 46 | D |
+| 28 | Futures continuous-contract mapping | LEAN `Common/Securities/Future/*` | Instruments | Source port | M / medium | Apache-2.0 | Provider mapping | 42 | D |
+| 29 | IBKR futures fee tables | LEAN `InteractiveBrokersFeeModel.cs` futures branch | #1 | Source port | S / medium (table churn) | Apache-2.0 | Unsupported outcome | 55 | R |
+| 30 | Crypto exchange fee schedules (Binance, Bybit, Coinbase, Kraken) | LEAN `Common/Orders/Fees/*FeeModel.cs` | #1 | Source port | S / low | Apache-2.0 | None | 53 | R |
+| 31 | Broker-cost comparison for a trade blotter | Meridian over #1 | Reporting / TCA | Native | S / low | — | Spreadsheet | 59 | R |
+| 32 | Arrow IPC interchange for large scenarios | `pyarrow` / Apache Arrow | Worker protocol | Library | M / low | Apache-2.0 | JSON | 45 | D |
+| 33 | Engine throughput benchmark on synthetic workloads | `benchmarks/` | Performance evidence | Native | S / low | — | None | 47 | R |
+| 34 | Rust FFI binding to NautilusTrader core | `crates/*` | Native engine | FFI | L / very high | LGPL static-link concerns | Worker | 20 | X |
+
+## 8. Licensing and third-party component inventory
+
+| Component | Version / commit | License | Integration | Shipped by Meridian | Obligations met | Open questions |
+|---|---|---|---|---|---|---|
+| QuantConnect LEAN fee models (6 files, ported) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream copyright and license header retained; prominent modification notice with date in `LeanBrokerFeeSchedules.cs`; this inventory | LEAN has no `NOTICE` file at the inspected commit; confirm none is added before release |
+| NautilusTrader | 1.231.0 (PyPI wheel) | LGPL-3.0-or-later | Unmodified library imported by an operator-installed Python process | **No** | Meridian does not redistribute, modify or link NautilusTrader; the worker is a separate program using its public API | If Meridian ever bundles a Python environment containing NautilusTrader, LGPL §4 distribution terms (licence text, source offer, replaceability) apply — **independent review required before any such packaging** |
+| NautilusTrader transitive dependencies (numpy, pandas, msgspec, pyarrow, etc.) | Per wheel metadata | Various (mostly BSD/MIT/Apache) | Installed by operator | No | n/a | Review if bundled |
+| Exchange/broker rate tables inside LEAN fee models | As of LEAN commit | Facts published by brokers | Data in ported code | Yes | Attribution via provenance | Rates change; schedules are versioned by upstream commit and must not be presented as current broker pricing without verification |
+
+Process separation does not by itself settle LGPL questions; it is chosen here because Meridian
+neither ships nor modifies NautilusTrader. No commercial datasets, credentials or restricted
+reference data are included; all test and CLI data is synthetic.
+
+### Upgrade procedure
+
+- **LEAN fee schedules:** diff `Common/Orders/Fees` between the pinned commit and the candidate,
+  port rule changes, update `LeanFeeProvenance.LeanCommit` and the header commit, re-derive test
+  values from the upstream tests, and run `LeanBrokerFeeScheduleTests`. The schedule `Version`
+  changes with the commit, so earlier quotes stay distinguishable.
+- **NautilusTrader:** install the candidate in a scratch environment, set
+  `MERIDIAN_NAUTILUS_PYTHON`, run the `NautilusWorkerIntegrationTests` and `--cross-engine-check`,
+  then change `NautilusWorkerOptions.SupportedEngineVersion` and
+  `tools/interop/requirements-nautilus.txt` together. Never track `develop`. Until updated, other
+  versions are refused unless `--allow-untested-engine-version` is given, and the version always
+  appears in the manifest and its reproducibility key.
+
+## 9. Architecture decisions and authority boundaries
+
+- **No new project.** The interop layer lives in `src/Meridian.Backtesting/Interop` and
+  `Portfolio/BrokerFees`; the only new dependency is a project reference to
+  `Meridian.ProcessIsolation`. No package versions were added.
+- **Engine-neutral scenario, not engine adapters to Meridian internals.** Engines exchange a
+  scenario and a normalized result; neither engine sees Meridian storage, Security Master ids,
+  ledger or credentials.
+- **Declared assumptions are part of the result.** `fillConvention`, `feePerUnit` (effective,
+  after any engine rounding), `slippageBps`, `accountType`, `currency`. Missing declarations are
+  mismatches, so results under different or unknown assumptions never look comparable.
+- **Fail closed.** Unsupported instrument kinds, multipliers, order types, fractional quantities,
+  short sales, unsupported fee branches and currency mismatches are rejected with reasons; duplicate,
+  unmatched or over-filled worker fills make the run `Failed`; a version change between probe and
+  run makes it `Failed`.
+- **Authority.** Engine outputs are simulation observations. Nothing in the batch posts journals,
+  changes positions of record, routes orders or writes to the data root. `NativeScenarioRunner`
+  replays from a private temporary root it deletes afterwards.
+- **Extending without duplication.** New engines implement a runner that returns `EngineRunResult`
+  with canonical assumption keys and register an `ExternalComponentDescriptor`; new fee schedules
+  implement `IBrokerFeeSchedule` and join `BrokerFeeScheduleCatalog`. Do not add a parallel
+  commission interface, a second reconciliation model, or an execution path that bypasses
+  `IExecutionGateway` governance.
+
+## 10. Rejected alternatives
+
+- **`QuantConnect.Indicators` / `QuantConnect.Common` package references** — Python.NET, QLNet,
+  Newtonsoft and protobuf-net closure, net9.0 target, and overlap with Skender.
+- **Recreating fee rules by hand** — would lose upstream test parity and provenance.
+- **NautilusTrader via Rust FFI or in-process Python** — LGPL static-link and ABI concerns, crash
+  coupling, and Python runtime in the Meridian process.
+- **Long-running gRPC sidecar** — unnecessary for one-shot research runs.
+- **Live execution through either engine** — outside this batch's authority; would bypass governed
+  execution.
+
+## 11. Regression coverage and validation
+
+Tests live in `tests/Meridian.Backtesting.Tests/Interop/` (73 tests):
+
+| Scenario from the brief | Coverage |
+|---|---|
+| 1 Indicator equivalence | Not applicable: indicators not adopted (Pass A); fee-model parity with LEAN's upstream test values instead (`LeanBrokerFeeScheduleTests`) |
+| 2 Deterministic external simulation | `NautilusWorkerIntegrationTests` (real engine): fill timing, quantities, prices, fees, ending cash, empty positions, byte-identical reproduction |
+| 3 Cross-engine comparison | Native vs reference (exact), native vs submission-close (all attributed), deliberate fee change identified and attributed, same-assumption drift flagged unexplained, tolerance handling |
+| 4 Provider data identity | Scenario validation rejects malformed bars/short sales; fee schedules refuse currency mismatches; request carries no canonical id. Provider-observation quarantine itself is out of scope for this batch |
+| 5 Unavailability | Missing Python, missing package, unvalidated version, crash, timeout, cancellation |
+| 6 Idempotency | Duplicate fill ids fail closed; out-of-order fills matched correctly; unmatched and over-fills fail closed |
+| 7 Authority | Results typed as observations; no interop type references ledger/execution (design-level, see §9) |
+| 8 Capability mismatch | Futures, multipliers, limit orders, fractional quantity rejected before any process starts; unported fee branches unsupported |
+| 9 Version drift | Engine version, dataset and assumption changes each change the experiment key; formatting-only changes do not |
+| 10 Numerical integrity | 1%-of-trade-value cap below minimum, INR vs USD, maker/taker and base/quote currency fees, per-currency cash comparison |
+
+Validation commands run for this batch are listed in the pull request under "Checks actually run".
+The two real-engine tests run against NautilusTrader only when `MERIDIAN_NAUTILUS_PYTHON` is set;
+otherwise they log that the real-engine path was **not** exercised. Standard CI does not install
+NautilusTrader, so CI covers the unavailable path and all fake-runner tests only.
+
+## 12. Known limitations
+
+- Scenarios are single-instrument, single-currency, cash-account, daily or minute bars, market
+  orders, flat per-unit commission. The native adapter supports USD only (legacy single account).
+- Fee schedules are not yet selectable from backtest presets or the workstation (opportunity #7).
+- Rates are LEAN's model of broker pricing at the pinned commit, not verified current broker pricing.
+- Linux and macOS containment of the worker is lifecycle containment, not a security sandbox
+  (see `ContainedProcess` remarks); Windows adds Job Object containment.
+- Python start-up dominates worker run time; no throughput benchmark was performed.
+
+## 13. Independent review requirements
+
+- Licensing review of the Apache-2.0 port notice and of any future packaging that would include
+  NautilusTrader (LGPL).
+- Financial review that LEAN's fee models are acceptable as *modelled* broker costs and that the
+  unsupported branches are the right refusals.
+- Operator acceptance of the CLI workflow and exit-code semantics.
+
+## 14. Recommended next batches
+
+1. Fee schedules in backtest presets and the workstation (#7, #12), plus IBKR futures and crypto
+   exchange schedules (#29, #30), plus broker-cost comparison (#31).
+2. LEAN market-hours and symbol-properties as attributed Security Master reference observations (#5, #6).
+3. Limit/stop and L2 book scenarios through the worker for matching-engine comparison (#17, #9).
+4. Indicator registry over Skender, then selective LEAN indicator ports with upstream tests (#21, #20).

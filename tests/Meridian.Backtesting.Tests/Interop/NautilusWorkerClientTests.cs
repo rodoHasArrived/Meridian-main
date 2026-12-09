@@ -1,0 +1,226 @@
+using FluentAssertions;
+using Meridian.Backtesting.Interop;
+using Xunit;
+using static Meridian.Backtesting.Tests.Interop.EngineScenarioFixtures;
+
+namespace Meridian.Backtesting.Tests.Interop;
+
+/// <summary>
+/// Failure-mode and protocol tests for the NautilusTrader worker client, driven by a scripted
+/// process runner so they run without Python. The real-engine path is in NautilusWorkerIntegrationTests.
+/// </summary>
+public sealed class NautilusWorkerClientTests : IDisposable
+{
+    private const string Probe = """{"schema":"meridian.engine-run-result/v1","status":"available","engine":{"name":"nautilus_trader","version":"1.231.0","adapterVersion":"1.0.0"},"errors":[],"warnings":[],"unsupported":[],"fills":[],"endingCash":{},"positions":[]}""";
+
+    private readonly string _script = Path.Combine(Path.GetTempPath(), $"nautilus-worker-{Guid.NewGuid():N}.py");
+
+    public NautilusWorkerClientTests() => File.WriteAllText(_script, "# stand-in");
+
+    public void Dispose() => File.Delete(_script);
+
+    private NautilusWorkerClient Client(ScriptedRunner runner, bool allowUntested = false)
+        => new(new NautilusWorkerOptions
+        {
+            // Any existing absolute executable; the scripted runner never launches it.
+            PythonExecutable = Environment.ProcessPath!,
+            WorkerScriptPath = _script,
+            Timeout = TimeSpan.FromSeconds(5),
+            AllowUntestedEngineVersion = allowUntested
+        }, runner);
+
+    private static string Completed(string fills, string cash = """{"USD":"100188"}""", string version = "1.231.0")
+        => $$$"""{"schema":"meridian.engine-run-result/v1","status":"completed","engine":{"name":"nautilus_trader","version":"{{{version}}}","adapterVersion":"1.0.0"},"errors":[],"warnings":[],"unsupported":[],"fills":{{{fills}}},"endingCash":{{{cash}}},"positions":[],"effectiveAssumptions":{"accountType":"CASH","fillTiming":"submitted-on-bar-close-fills-at-close","effectiveFeePerUnit":"0.01","slippageProbability":"0","omsType":"NETTING","barExecution":true,"randomSeed":0}}""";
+
+    private const string BuyFill = """{"tradeId":"T-1","barIndex":0,"side":"buy","quantity":"100","price":"100.5","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767646800000000000"}""";
+    private const string SellFill = """{"tradeId":"T-2","barIndex":2,"side":"sell","quantity":"100","price":"102.4","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767819600000000000"}""";
+
+    [Fact]
+    public async Task MissingPython_IsUnavailableWithInstallGuidance()
+    {
+        var client = new NautilusWorkerClient(new NautilusWorkerOptions
+        {
+            PythonExecutable = "definitely-not-a-python-" + Guid.NewGuid().ToString("N"),
+            WorkerScriptPath = _script
+        }, new ScriptedRunner());
+
+        var result = await client.RunAsync(RoundTrip());
+
+        result.Status.Should().Be(EngineRunStatus.Unavailable);
+        result.Errors.Single().Should().Contain(NautilusWorkerOptions.PythonEnvironmentVariable);
+    }
+
+    [Fact]
+    public async Task MissingNautilusPackage_IsUnavailableWithPinnedInstallCommand()
+    {
+        var runner = new ScriptedRunner(Ok("""{"schema":"meridian.engine-run-result/v1","status":"unavailable","engine":{"name":"nautilus_trader","version":null},"errors":["nautilus_trader is not installed: No module named 'nautilus_trader'"]}""", 3));
+
+        var result = await Client(runner).RunAsync(RoundTrip());
+
+        result.Status.Should().Be(EngineRunStatus.Unavailable);
+        result.Errors.Single().Should().Contain("pip install nautilus_trader==1.231.0");
+        runner.Calls.Should().Be(1, "no run is attempted once the probe fails");
+    }
+
+    [Fact]
+    public async Task UnvalidatedEngineVersion_IsUnavailableUnlessExplicitlyAllowed()
+    {
+        var probe = Probe.Replace("1.231.0", "1.240.0");
+
+        var refused = await Client(new ScriptedRunner(Ok(probe))).RunAsync(RoundTrip());
+        var allowed = await Client(new ScriptedRunner(Ok(probe), Ok(Completed($"[{BuyFill},{SellFill}]", version: "1.240.0"))), allowUntested: true)
+            .RunAsync(RoundTrip());
+
+        refused.Status.Should().Be(EngineRunStatus.Unavailable);
+        refused.Engine.EngineVersion.Should().Be("1.240.0");
+        allowed.Status.Should().Be(EngineRunStatus.Completed);
+        allowed.Engine.EngineVersion.Should().Be("1.240.0");
+        allowed.Warnings.Should().Contain(w => w.Contains("not the validated version"));
+    }
+
+    [Fact]
+    public async Task WorkerCrash_IsFailedWithStderrContext()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), new WorkerProcessOutcome(true, 139, string.Empty, "Segmentation fault in matching engine", false, null));
+
+        var result = await Client(runner).RunAsync(RoundTrip());
+
+        result.Status.Should().Be(EngineRunStatus.Failed);
+        result.Errors.Single().Should().Contain("139").And.Contain("Segmentation fault");
+    }
+
+    [Fact]
+    public async Task Timeout_IsReportedAsTimedOut()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), new WorkerProcessOutcome(true, null, string.Empty, string.Empty, true, null));
+
+        (await Client(runner).RunAsync(RoundTrip())).Status.Should().Be(EngineRunStatus.TimedOut);
+    }
+
+    [Fact]
+    public async Task Cancellation_Propagates()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var runner = new ScriptedRunner(Ok(Probe)) { HonourCancellation = true };
+
+        var run = () => Client(runner).RunAsync(RoundTrip(), cts.Token);
+
+        await run.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task UnsupportedScenario_IsRejectedBeforeAnyProcessStarts()
+    {
+        var runner = new ScriptedRunner();
+        var scenario = RoundTrip() with
+        {
+            Instrument = new ScenarioInstrument("ESZ6", null, "USD", 2, 50m, ScenarioInstrumentKind.Future),
+            Orders = [new ScheduledOrder(0, ScenarioOrderSide.Buy, 1.5m, ScenarioOrderType.Limit, 99m)]
+        };
+
+        var result = await Client(runner).RunAsync(scenario);
+
+        result.Status.Should().Be(EngineRunStatus.Rejected);
+        result.Unsupported.Should().Contain(u => u.Contains("Future"))
+            .And.Contain(u => u.Contains("multiplier"))
+            .And.Contain(u => u.Contains("Limit"))
+            .And.Contain(u => u.Contains("fractional"));
+        runner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CompletedRun_IsNormalizedWithEngineDeclaredAssumptions()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), Ok("library noise on stdout\n" + Completed($"[{BuyFill},{SellFill}]")));
+
+        var result = await Client(runner).RunAsync(RoundTrip());
+
+        result.Status.Should().Be(EngineRunStatus.Completed);
+        result.Fills.Select(f => (f.SubmittedBarIndex, f.Price, f.Fee)).Should().Equal((0, 100.5m, 1m), (2, 102.4m, 1m));
+        result.Fills[0].EventTimeUtc.Should().Be(RoundTrip().Bars[0].CloseTimeUtc);
+        result.EffectiveAssumptions[EngineAssumptionKeys.FillConvention].Should().Be(BarFillConventions.SubmissionBarClose);
+        result.EffectiveAssumptions[EngineAssumptionKeys.FeePerUnit].Should().Be("0.01");
+        result.EndingCash["USD"].Should().Be(100_188m);
+    }
+
+    [Fact]
+    public async Task DuplicateFillNotification_FailsClosedInsteadOfCountingTwice()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), Ok(Completed($"[{BuyFill},{BuyFill},{SellFill}]")));
+
+        var result = await Client(runner).RunAsync(RoundTrip());
+
+        result.Status.Should().Be(EngineRunStatus.Failed);
+        result.Fills.Should().BeEmpty();
+        result.Errors.Should().Contain(e => e.Contains("T-1") && e.Contains("more than once"));
+    }
+
+    [Fact]
+    public async Task OutOfOrderFills_AreAcceptedAndMatchedToTheirOrders()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), Ok(Completed($"[{SellFill},{BuyFill}]")));
+
+        var result = await Client(runner).RunAsync(RoundTrip());
+        var reconciliation = CrossEngineReconciler.Reconcile(
+            ReferenceScenarioCalculator.Calculate(RoundTrip(0.01m), BarFillConventions.SubmissionBarClose), result);
+
+        result.Status.Should().Be(EngineRunStatus.Completed);
+        reconciliation.Agrees.Should().BeTrue(string.Join("; ", reconciliation.Discrepancies));
+    }
+
+    [Fact]
+    public async Task FillForAnUnscheduledOrderOrOverfill_FailsClosed()
+    {
+        var stray = BuyFill.Replace("\"barIndex\":0", "\"barIndex\":1").Replace("T-1", "T-9");
+        var overfill = BuyFill.Replace("\"quantity\":\"100\"", "\"quantity\":\"150\"");
+
+        (await Client(new ScriptedRunner(Ok(Probe), Ok(Completed($"[{stray}]")))).RunAsync(RoundTrip()))
+            .Status.Should().Be(EngineRunStatus.Failed);
+        (await Client(new ScriptedRunner(Ok(Probe), Ok(Completed($"[{overfill}]")))).RunAsync(RoundTrip()))
+            .Errors.Should().Contain(e => e.Contains("more than the 100 ordered"));
+    }
+
+    [Fact]
+    public async Task EngineVersionChangingBetweenProbeAndRun_FailsClosed()
+    {
+        var runner = new ScriptedRunner(Ok(Probe), Ok(Completed($"[{BuyFill},{SellFill}]", version: "1.232.0")));
+
+        var result = await Client(runner).RunAsync(RoundTrip());
+
+        result.Status.Should().Be(EngineRunStatus.Failed);
+        result.Errors.Single().Should().Contain("environment changed");
+    }
+
+    [Fact]
+    public void Request_CarriesDecimalStringsAndNoMeridianIdentityBeyondTheTicker()
+    {
+        var scenario = RoundTrip() with { Instrument = new ScenarioInstrument("SYNTH", "sm-0001-secret-id", "USD") };
+
+        var json = NautilusWorkerClient.BuildRequest(scenario);
+
+        json.Should().Contain("\"close\":\"100.5\"").And.Contain("\"perUnit\":\"0.005\"").And.Contain("\"barSpec\":\"1-DAY\"");
+        json.Should().NotContain("sm-0001-secret-id");
+    }
+
+    private static WorkerProcessOutcome Ok(string stdout, int exitCode = 0) => new(true, exitCode, stdout, string.Empty, false, null);
+
+    private sealed class ScriptedRunner(params WorkerProcessOutcome[] outcomes) : IWorkerProcessRunner
+    {
+        private readonly Queue<WorkerProcessOutcome> _outcomes = new(outcomes);
+
+        public int Calls { get; private set; }
+        public bool HonourCancellation { get; init; }
+
+        public Task<WorkerProcessOutcome> RunAsync(string executable, IReadOnlyList<string> arguments, string standardInput,
+            TimeSpan timeout, CancellationToken ct)
+        {
+            if (HonourCancellation)
+                ct.ThrowIfCancellationRequested();
+            Calls++;
+            return Task.FromResult(_outcomes.Count > 0
+                ? _outcomes.Dequeue()
+                : throw new InvalidOperationException("Unexpected worker launch."));
+        }
+    }
+}
