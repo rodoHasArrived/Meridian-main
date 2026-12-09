@@ -1,11 +1,11 @@
 {
-  "total_files": 1104,
+  "total_files": 1107,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 293,
+  "todo_count": 294,
   "health_score": 82,
-  "signal_digest": "sha256:0ca4ed091df7a337cac3785d99afef35ea3e227da84d13e7c030a72af967c47c",
+  "signal_digest": "sha256:04e1ce55e599008548ff583e8ce112aaef73b4c4e81f7df117cd2ebf5654ce17",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2792,6 +2792,13 @@
     },
     {
       "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-fintech-acquisition-assessment-2026-12-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -8051,6 +8058,20 @@
       "path": "src/Meridian.Mcp/README.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Optimization/README.md",
+      "has_heading": true,
+      "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
