@@ -15,7 +15,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Maps accounting-provider discovery, configuration, and integration operations to the shared HTTP API.
 /// </summary>
-public static class AccountingSystemEndpoints
+public static partial class AccountingSystemEndpoints
 {
     public static void MapAccountingSystemEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
@@ -707,6 +707,8 @@ public static class AccountingSystemEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .RequireFundScopedWriteTenant()
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        MapTrialBalanceFileEndpoints(group, jsonOptions);
     }
 
     private static bool HasAccountingAccess(HttpContext context)

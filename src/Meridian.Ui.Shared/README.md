@@ -667,7 +667,7 @@ revocation; current applicability is assessed separately.
 Focused synthetic tests are `SinglePrincipalAttestationStoreTests`,
 `SinglePrincipalAttestationAdditionalTests`, `SinglePrincipalAttestationEndpointTests` and
 `EvidenceAttestationSubjectResolverTests`. They do not establish economic-policy acceptance.
-The [policy disposition](../../docs/product/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12)
+The [policy disposition](../../docs/product/history/single-principal-attestation-policy-proposal-2026-11-02.md#12-development-disposition--2026-11-12)
 records the development scope and outstanding acceptance evidence.
 
 `PreparerAttestationEvidenceProjectionService` attaches separate evidence-task disclosures to
@@ -1830,6 +1830,16 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
   provider adapters that expose configurable workflow registrations through
   `Meridian.Contracts.Extensibility`.
 - Shared read models - DTOs and compatibility shims consumed by browser and desktop clients.
+- `Streaming/` - `QuoteStreamBroadcaster`, `ReportRunStreamBroadcaster` and
+  `StreamConnectionRegistry`, the server side of the workstation quote stream
+  (`Endpoints/WorkstationEndpoints.Stream.cs`) and the reporting-run stream
+  (`Endpoints/FundStructureEndpoints.ReportingRunStream.cs`).
+- `Workflows/` - `WorkflowRegistry`, `WorkflowLibraryService`, workflow presets and the file-backed
+  operator preference, scope, surface-visit and personal-workspace stores.
+- `Evidence/` - besides the statement-reconciliation files below, the evidence graph and packet
+  validation services and `FileEvidenceArtifactStore` (the evidence vault).
+- `LeanAutoExportService.cs`, `LeanSymbolMapper.cs` and `Endpoints/LeanEndpoints.cs` - the LEAN
+  engine integration and data auto-export.
 - `Evidence/StatementReconciliationReportWorkflowService.cs` - tenant/company-scoped persisted coordinator for
   statement retention, import, Evidence Vault linkage, reconciliation gating, restart recovery, and
   hash-verified JSON/CSV reconciliation support artifacts.

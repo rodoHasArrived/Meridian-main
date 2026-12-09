@@ -95,7 +95,7 @@ The adaptation validator checks that:
 
 - the design document exists and still mentions the expected modules, contexts, root workspaces, and
   screen inventory;
-- the adaptation names Version 1.7 and its Section 22.7 direction;
+- the adaptation names Version 1.8 and its Section 22.7 direction;
 - every recommended module has a physical project and source registry entry;
 - every module descriptor exposes its bounded context and required facets;
 - the financial baseline remains bounded, the two adopted W13 contexts remain planned with exact

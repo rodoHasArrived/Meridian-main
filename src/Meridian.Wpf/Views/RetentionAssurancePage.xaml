@@ -229,8 +229,9 @@
                                    FontSize="16" Foreground="{StaticResource ErrorColorBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock Text="Legal Holds" Style="{StaticResource CardHeaderStyle}" />
                     </StackPanel>
-                    <TextBlock Text="Files under legal hold are protected from deletion regardless of retention policy"
-                               FontSize="12" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,12" />
+                    <TextBlock Text="Holds are kept by the Meridian host and honoured by its retention sweep and by cleanup on this desktop. They never expire; to release one, type the reason in the Reason box and click Release."
+                               FontSize="12" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                    <TextBlock x:Name="HostHoldStatusText" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,12" TextWrapping="Wrap" />
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

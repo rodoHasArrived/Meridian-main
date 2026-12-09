@@ -690,6 +690,16 @@ public sealed class AutoConfigurationService
     }
 
     private static (bool HasCredentials, string[] Missing) CheckCredentials(ProviderDescriptor descriptor)
+        => CheckCredentials(descriptor, Environment.GetEnvironmentVariable);
+
+    /// <summary>
+    /// A required variable is satisfied by its own value or by an alternative name for it. When a
+    /// provider needs several variables (Alpaca's key id and secret), an alternative only stands in
+    /// for the variable whose name it ends with, so one alternative cannot satisfy both.
+    /// </summary>
+    internal static (bool HasCredentials, string[] Missing) CheckCredentials(
+        ProviderDescriptor descriptor,
+        Func<string, string?> readEnvironment)
     {
         if (descriptor.RequiredEnvVars.Length == 0)
             return (true, Array.Empty<string>());
@@ -698,17 +708,17 @@ public sealed class AutoConfigurationService
 
         foreach (var envVar in descriptor.RequiredEnvVars)
         {
-            var value = Environment.GetEnvironmentVariable(envVar);
+            if (!string.IsNullOrEmpty(readEnvironment(envVar)))
+                continue;
 
-            // Check alternatives if main not set
-            if (string.IsNullOrEmpty(value))
-            {
-                var altFound = descriptor.AlternativeEnvVars.Any(alt =>
-                    !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(alt)));
+            var alternatives = descriptor.RequiredEnvVars.Length == 1
+                ? descriptor.AlternativeEnvVars
+                : descriptor.AlternativeEnvVars
+                    .Where(alt => alt.EndsWith(envVar, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
 
-                if (!altFound)
-                    missing.Add(envVar);
-            }
+            if (!alternatives.Any(alt => !string.IsNullOrEmpty(readEnvironment(alt))))
+                missing.Add(envVar);
         }
 
         return (missing.Count == 0, missing.ToArray());

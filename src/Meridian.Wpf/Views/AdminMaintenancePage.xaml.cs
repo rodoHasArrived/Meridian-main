@@ -135,7 +135,7 @@ public partial class AdminMaintenancePage : Page
     private async System.Threading.Tasks.Task ApplyRetention_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         var result = MessageBox.Show(
-            "This will delete data older than the retention period. This action cannot be undone. Continue?",
+            "This runs the host's retention enforcement now. It deletes expired market data that no preservation hold or retained backtest covers, and keeps a receipt with each deleted file's hash. Deleted files cannot be recovered. Continue?",
             "Apply Retention Policies",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning);

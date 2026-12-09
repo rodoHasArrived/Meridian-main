@@ -37,5 +37,19 @@ state. Plans are working inputs, not status sources; live roadmap status stays i
 | [Platform Review Follow-ups (2026-12)](platform-review-follow-ups-2026-12.md) | Shared decision/approval record, reporting status contracts for WPF parity, and archive de-duplication (`W1-DATA-DEDUP-001`) |
 | [Browser Workstation UX Program](browser-workstation-ux-program.md) | Delivery contract for the shared browser shell, authorized triage, browsing, investigation and source-backed charts; integrated with Design System 4.3 |
 
-When a plan is finished or superseded, move it to
-[`archive/docs/plans/`](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/README.md) and update the register.
+When a plan is finished or superseded, either delete it (with the owner's approval) and link its
+last copy by commit SHA, or keep it in place with a status note and a replacement link, as
+[documentation ownership](../../documentation-ownership.md) describes. The repository no longer
+keeps an `archive/` folder. Update the register either way.
+
+## Plan sets
+
+Several plans above cover one subject and were written as successive layers. Start from the
+canonical plan; the others are supporting records. These are not duplicates to merge: each one
+holds proposals, phase evidence or delivered-scope boundaries the others do not repeat.
+
+| Subject | Canonical plan | Supporting plans and how they relate |
+| --- | --- | --- |
+| Browser workstation UX | [UX Review and Improvement Plan (2026-11)](web-workstation-ux-review-plan-2026-11.md), the plan the roadmap registry indexes | [Consolidation Plan (2026-11-13)](workstation-ux-consolidation-plan-2026-11.md) is a newer review that builds on it. [UX Implementation (2026-11)](browser-workstation-ux-roadmap-2026-11.md) records one delivered program and its evidence. [Review Step Plan (2026-11-30)](workstation-review-step-plan-2026-11.md) builds on both. [Browser Workstation UX Program](browser-workstation-ux-program.md) is implemented. The [2026-07 improvements plan](web-ui-improvements-implementation-plan-2026-07.md) is superseded. |
+| Security Master integrity | [Security Master Review Remediation](security-master-review-remediation-plan.md); its slices and owner decisions stay authoritative | [Integrity and Traceability](security-master-integrity-implementation-plan.md) turns the 2026-11-18 review into further slices and defers to the remediation plan. The 2026-12-06 [historical valuation review](../../status/evidence/security-master-historical-valuation-review.md) awaits independent review. |
+| Intercompany | [Intercompany Contracts and Entity Controls](intercompany-entity-controls.md) records the delivered P1–P5 stages | [Gaps and Proposals (2026-11)](intercompany-gaps-and-proposals-2026-11.md) is the follow-up gap review of what remains. |

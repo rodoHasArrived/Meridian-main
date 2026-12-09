@@ -31,7 +31,8 @@ These variables control auth, mutation safety, runtime mode, and diagnostics beh
 | `MERIDIAN_INSTALLATION_ENVIRONMENT` | `Meridian:Installation:Environment` | Declares this installation's environment classification (`production`, `research`, `demonstration`, `development`, `rehearsal`, `disaster-recovery`) reported at `/api/workstation/host-identity`. The configuration value wins when both are set; unset or unrecognised values report `unclassified`. Never copied with a data root. See [ADR-037](../adr/037-local-first-personal-workspace-authority.md). | An unset value leaves clients unable to tell production from a rehearsal or research copy; a copied data root is still re-identified but carries no classification. |
 | `MDC_API_KEY` | Runtime auth middleware | Enables API-key enforcement for `/api/*` routes. | Leaving unset in shared/non-local environments can expose mutation endpoints. |
 | `MDC_API_KEY_ROLE` | Runtime auth middleware | Role a validated API key carries. `ReadOnly` (explicit or defaulted), `Analysis`, and `Executive` hold no `Manage`, `Modify`, `Execute`, or `Admin` permission, so all three are limited to `GET`, `HEAD`, and `OPTIONS`, plus routes declaring `ExportData` and the few `POST` routes carrying an explicit non-mutating declaration (each still enforces its own permission). See the method cap in `docs/reference/api-reference.md`. | Naming a broad role turns a single shared key into that role's full reach; an unknown value fails requests closed. |
-| `MDC_AUTH_MODE` | Runtime auth middleware | Auth mode selector for UI/API auth pipeline. | Incorrect mode can disable expected permission checks. |
+| `MDC_AUTH_MODE` | Runtime auth middleware | `optional`, `required`, or `auto`; any other value stops startup. Unset or `auto`: `required` for packaged/customer builds and outside Development/Test, `optional` in Development/Test. The lifecycle supervisor starts the host with `required`; the seeded demo sets `optional` when unset. | Incorrect mode can disable expected permission checks. |
+| `MERIDIAN_DEMO` | Demo serve mode | Set to `true` by `--seed-demo` and `--demo` so the host pins `Seeded` provenance and the seeded tenant. Not intended to be set by hand. | Setting it outside the demo makes a host present itself as the demo. |
 | `MDC_ANONYMOUS_ROLE` | Runtime auth middleware | Role an unauthenticated caller carries when `MDC_AUTH_MODE=optional`; unset means no authorization, so governed routes refuse anonymous callers. `ReadOnly`, `Analysis`, and `Executive` are additionally limited to `GET`, `HEAD`, and `OPTIONS`, plus routes declaring `ExportData` and the few `POST` routes carrying an explicit non-mutating declaration, matching the API-key rule. It does not create a login session: session-owned mutations remain unavailable, while an explicitly scoped local/demo operator can use read-only workstation bootstrap routes. | Setting it grants every anonymous caller that role on permission-gated routes — appropriate for a single-operator local deployment, not for a shared host. |
 | `MDC_ANONYMOUS_TENANT` | Runtime auth middleware | Tenant and company authority an anonymous caller carries in optional mode. Without it the `/api/workstation/*` group still refuses a non-demo caller; the seeded demo host supplies its own tenant. | Names which stored records the anonymous caller reads and writes; point it at the deployment's own tenant, not a shared one. |
 | `MDC_USERS` | Runtime auth bootstrap | JSON array of operator accounts using `passwordHash` values. | Missing hashes leave required auth unconfigured; plaintext `password` values are ignored. |
@@ -44,7 +45,7 @@ These variables control auth, mutation safety, runtime mode, and diagnostics beh
 | `MDC_PROVIDER_ALLOW_ENV_FALLBACK` | Provider credential migration | Explicitly allows provider secrets to be read from environment variables. | Should be temporary; can bypass the encrypted provider credential vault. |
 | `MDC_DISABLE_RATE_LIMIT` | Development/test rate-limiter override | `true` bypasses mutation/global API throttles only with an explicit Development/Test host and no production, packaged, or customer posture. Missing host/policy evidence keeps throttling enabled. | Never use as a production capacity control; production and customer deployments ignore the bypass request. |
 | `MDC_FIXTURE_MODE` | Host/runtime mode | Enables fixture/test behavior in workstation flows. | Running fixture mode in production-like environments can bypass normal gates. |
-| `MDC_SYNTHETIC_MODE` | `DataSource` convenience toggle | Forces synthetic/offline provider posture. | Can hide live-provider failures if accidentally left enabled. |
+| `MDC_SYNTHETIC_MODE` | `Synthetic:Enabled` | Enables synthetic data; when enabled it also forces `DataSource=Synthetic` and the synthetic backfill provider. | Can hide live-provider failures if accidentally left enabled. |
 | `MDC_DEBUG` | `Serilog:MinimumLevel` override path | Raises logging verbosity for troubleshooting. | Can increase sensitive log exposure and operational noise. |
 | `MDC_LOG_LEVEL` | `Serilog:MinimumLevel:Default` | Explicit minimum log level override. | Overly verbose output can leak operational details and overwhelm alerting. |
 | `MDC_LOG_JSON` | `Serilog:JsonFile` | `true` also writes newline-delimited JSON log events (all properties, `TraceId`, `SpanId`) to `<DataRoot>/_logs/meridian-.json`, with the same rolling bounds as the text log. | Doubles log disk usage; the JSON file carries the same operational detail as the text log. |
@@ -176,7 +177,12 @@ historical data, and order routing.
 | `ALPHA_VANTAGE_API_KEY` | `Backfill:Providers:AlphaVantage:ApiKey` | Alpha Vantage API key | When using Alpha Vantage | — |
 | `ALPHAVANTAGE__APIKEY` | — | .NET config binding alias | — | — |
 | `NYSE__APIKEY` | `NYSE:ApiKey` | NYSE market data API key | When using NYSE | — |
-| `NASDAQ__APIKEY` | — | Nasdaq Data Link API key | When using Nasdaq | — |
+| `NASDAQ_DATA_LINK_API_KEY` | `Backfill:Providers:Nasdaq:ApiKey` | Nasdaq Data Link API key (optional; raises rate limits) | When using Nasdaq Data Link | — |
+| `NASDAQ__APIKEY` | — | .NET config binding alias for the Nasdaq Data Link key | — | — |
+
+`NASDAQ_API_KEY` is accepted only by the Nasdaq Data Link symbol-search and corporate-action
+adapters. The historical backfill adapter reads `NASDAQ_DATA_LINK_API_KEY` or `NASDAQ__APIKEY`, so
+set one of those for backfill.
 
 ## Database Persistence
 

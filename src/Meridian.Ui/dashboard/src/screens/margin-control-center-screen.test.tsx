@@ -273,4 +273,34 @@ describe("MarginComparisonViews", () => {
     ]} />);
     expect((await axe(container)).violations).toHaveLength(0);
   });
+  it("shows provider-reported borrow cost, due recalls and unborrowed shorts without inventing a total", async () => {
+    vi.mocked(api.getMarginControlCenter).mockResolvedValue({
+      ...center,
+      accounts: [{
+        ...center.accounts[0],
+        borrowFinancing: {
+          currency: "USD",
+          borrowPositionCount: 2,
+          reportedDailyBorrowCost: null,
+          reportedBorrowCollateral: 31500,
+          unpricedBorrowCount: 1,
+          shortSymbolsWithoutBorrow: ["RIVN"],
+          recallsAndUnavailable: [
+            { symbol: "TSLA", quantity: 100, status: "Recalled", recallDate: "2026-07-16", urgency: "Due" },
+            { symbol: "NVDA", quantity: 40, status: "EasyToBorrow", recallDate: "2026-07-21", urgency: "Upcoming" }
+          ],
+          providerReportsBorrows: true
+        }
+      }]
+    });
+
+    renderWithRouter(<MarginControlCenterScreen />);
+
+    const panel = await screen.findByRole("region", { name: "Securities borrow" });
+    expect(within(panel).getByText("Not fully reported")).toBeInTheDocument();
+    expect(within(panel).getByText("RIVN")).toBeInTheDocument();
+    expect(within(panel).getByText("Recall due")).toBeInTheDocument();
+    expect(within(panel).getByText("Recall scheduled")).toBeInTheDocument();
+    expect(within(panel).getByText(/100 TSLA · Recalled · 2026-07-16/)).toBeInTheDocument();
+  });
 });

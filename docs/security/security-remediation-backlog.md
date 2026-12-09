@@ -8,7 +8,7 @@ This backlog converts the threat-model residual concerns into tracked remediatio
 ## Authz coverage gaps
 
 ### SEC-001 — Endpoint authorization parity for configuration and direct-lending routes
-- **Affected module/path:** `src/Meridian.Ui.Shared/Endpoints/ConfigEndpoints.cs`; `src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs`; `src/Meridian.Ui.Shared/Security/EndpointAuthorization.cs`.
+- **Affected module/path:** `src/Meridian.Ui.Shared/Endpoints/ConfigEndpoints.cs`; `src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs`; `src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs`.
 - **Risk rating:** **High** (authenticated overreach to privileged mutations).
 - **Required code/tests:**
   - Add explicit `UserPermission` checks to all mutation and sensitive read routes in config/direct-lending endpoint groups.
@@ -24,7 +24,7 @@ This backlog converts the threat-model residual concerns into tracked remediatio
 ## Cookie/TLS hardening
 
 ### SEC-002 — Secure-cookie enforcement and TLS deployment guardrails
-- **Affected module/path:** `src/Meridian.Ui.Shared/Auth/LoginSessionService.cs`; `src/Meridian/UiServer.cs`; deployment docs under `docs/operations/`.
+- **Affected module/path:** `src/Meridian.Identity/Application/LoginSessionService.cs`; `src/Meridian/UiServer.cs`; deployment docs under `docs/operations/`.
 - **Risk rating:** **High** (session-cookie exposure on non-TLS/non-secure-cookie deployments).
 - **Required code/tests:**
   - Set auth cookie `Secure=true` in non-development modes and document local-dev override behavior.
@@ -57,7 +57,7 @@ This backlog converts the threat-model residual concerns into tracked remediatio
 ## Rate-limiter enforcement validation
 
 ### SEC-004 — Enforce and prove runtime rate-limiter middleware activation
-- **Affected module/path:** `src/Meridian/UiServer.cs`; shared registration in `src/Meridian.Ui.Shared/ServiceCollectionExtensions.cs`; mutation endpoints in `src/Meridian.Ui.Shared/Endpoints/*`.
+- **Affected module/path:** `src/Meridian/UiServer.cs`; shared registration (`AddRateLimiter` inside `AddUiSharedServices`) in `src/Meridian.Ui.Shared/Endpoints/UiEndpoints.cs`; mutation endpoints in `src/Meridian.Ui.Shared/Endpoints/*`.
 - **Risk rating:** **High** (request-abuse and DoS risk if policies are registered but not enforced in runtime pipeline).
 - **Required code/tests:**
   - Ensure `UseRateLimiter()` is wired in `UiServer` request pipeline before endpoint mappings.
@@ -115,7 +115,7 @@ This backlog converts the threat-model residual concerns into tracked remediatio
 ## Compliance audit extract scope
 
 ### SEC-006 — The compliance audit extract is a global, untenanted export
-- **Affected module/path:** `src/Meridian.Ui.Shared/Endpoints/Compliance/ComplianceEndpoints.cs` (`GET /api/compliance/audit/extract`); `src/Meridian.Audit/Compliance/ImmutableAuditLogService.cs` (`GetAll`); `AuditEvent` in `src/Meridian.Audit/Compliance/ComplianceModels.cs`.
+- **Affected module/path:** `src/Meridian.Ui.Shared/Endpoints/Compliance/ComplianceEndpoints.cs` (`GET /api/compliance/audit/extract`); `src/Meridian.Audit/Compliance/ComplianceServices.cs` (`ImmutableAuditLogService.GetAll`); `AuditEvent` in `src/Meridian.Audit/Compliance/ComplianceModels.cs`.
 - **Risk rating:** **Low–Medium** (deployment-conditional cross-company information disclosure; **not reachable** under the single-company-per-deployment boundary SEC-005 documents).
 - **What it is:** the extract returns the entire append-only audit chain — every sensitive action's actor, object type and id, correlation id, and `BeforeStateJson`/`AfterStateJson` — with no scope parameter. `ImmutableAuditLogService` is a singleton over one data-root audit file, and `AuditEvent` carries no tenant or company field, so there is nothing to filter on even if the route wanted to.
 - **Why the gate was widened deliberately:** the route previously required `ManageUsers`; the 2026-08-25 review's least-privilege split moved the compliance surface to `ManageCompliance`, and reading the audit trail is a compliance function rather than a user-administration one. Reverting it would recreate exactly the "a compliance officer must also hold user administration" coupling the split set out to remove, so the grant is correct and the scope is the gap.
@@ -143,7 +143,7 @@ This backlog converts the threat-model residual concerns into tracked remediatio
 - **Done evidence:** PR adding the server-resolved tenant filter and the ownership checks, with tests; threat-model update reclassifying the residual.
 
 ### SEC-008 — Compliance approval requests are keyed globally, so any request id can be decided by any compliance operator
-- **Affected module/path:** `src/Meridian.Ui.Shared/Endpoints/Compliance/ComplianceEndpoints.cs` (`POST /api/compliance/approvals/{approvalRequestId}/decision`); `FileComplianceApprovalStore.RecordDecision` in `src/Meridian.Audit/Compliance/ComplianceApprovalStore.cs`; `ComplianceApprovalRequestRecord` in `src/Meridian.Audit/Compliance/ComplianceModels.cs`.
+- **Affected module/path:** `src/Meridian.Ui.Shared/Endpoints/Compliance/ComplianceEndpoints.cs` (`POST /api/compliance/approval-requests/{approvalRequestId}/decisions`); `FileComplianceApprovalStore.RecordDecision` in `src/Meridian.Audit/Compliance/ComplianceApprovalStore.cs`; `ComplianceApprovalRequestRecord` in `src/Meridian.Audit/Compliance/ComplianceModels.cs`.
 - **Risk rating:** **Low–Medium** (deployment-conditional cross-company evidence forgery; **not reachable** under the single-company-per-deployment boundary SEC-005 documents).
 - **What it is:** the store holds one process-wide dictionary keyed by `ApprovalRequestId` alone, and `RecordDecision` resolves an id straight out of it with no ownership check. `ComplianceApprovalRequestRecord` carries no tenant or company field, so — exactly as with `AuditEvent` in SEC-006 — there is nothing to filter on even if the route wanted to. A compliance operator who obtains another company's approval request id could therefore record an authoritative approve/reject decision against it. Unlike SEC-006 and SEC-007, which disclose data, this one *writes*: the decision becomes part of the approval evidence for someone else's governed action.
 - **Why the gate was widened deliberately:** the same least-privilege split as SEC-006. Deciding a compliance approval is a compliance function, and the split moved it to `ManageCompliance` so a compliance officer no longer needs user administration to do their own job. The grant is correct; the missing scope is the gap.

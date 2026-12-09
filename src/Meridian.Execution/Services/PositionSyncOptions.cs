@@ -3,7 +3,7 @@ namespace Meridian.Execution.Services;
 /// <summary>
 /// Configuration for the brokerage position sync service.
 /// Set <see cref="ProviderPriority"/> to control which brokerage connection is queried
-/// first when multiple <c>IBrokeragePositionSync</c> implementations are registered.
+/// first when multiple <c>IBrokeragePortfolioSync</c> implementations are registered.
 /// </summary>
 public sealed class PositionSyncOptions
 {

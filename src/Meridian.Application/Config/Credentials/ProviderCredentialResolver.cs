@@ -1,7 +1,9 @@
+using Meridian.Application.ProviderRouting;
 using Meridian.Core.Logging;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Alpaca;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.AlphaVantage;
 using Meridian.Infrastructure.Adapters.Finnhub;
 using Meridian.Infrastructure.Adapters.Fred;
@@ -32,7 +34,7 @@ namespace Meridian.Application.Config.Credentials;
 /// <item><description>FINNHUB_API_KEY - Finnhub</description></item>
 /// <item><description>ALPHA_VANTAGE_API_KEY - Alpha Vantage</description></item>
 /// <item><description>FRED_API_KEY - FRED Economic Data</description></item>
-/// <item><description>NASDAQ_API_KEY - Nasdaq Data Link</description></item>
+/// <item><description>NASDAQ_DATA_LINK_API_KEY (optional) - Nasdaq Data Link</description></item>
 /// <item><description>OPENFIGI_API_KEY - OpenFIGI</description></item>
 /// <item><description>NYSE_API_KEY, NYSE_API_SECRET, NYSE_CLIENT_ID - NYSE</description></item>
 /// <item><description>RABBITMQ_USERNAME, RABBITMQ_PASSWORD - RabbitMQ</description></item>
@@ -194,22 +196,49 @@ public sealed class ProviderCredentialResolver
 
     /// <summary>
     /// Gets a summary of configured credentials (without revealing values).
+    /// Market-data providers are judged by the variables their adapter classes declare through
+    /// <see cref="RequiresCredentialAttribute"/>, which are the variables the adapters read at
+    /// runtime; a provider counts as configured only when every required credential is set
+    /// (or, when all are optional, when any is set).
     /// </summary>
     public IReadOnlyDictionary<string, bool> GetCredentialStatus()
+        => GetCredentialStatus(Environment.GetEnvironmentVariable);
+
+    internal static IReadOnlyDictionary<string, bool> GetCredentialStatus(Func<string, string?> readEnvironment)
     {
+        ArgumentNullException.ThrowIfNull(readEnvironment);
+
         return new Dictionary<string, bool>
         {
-            ["Alpaca"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ALPACA_KEY_ID")),
-            ["Polygon"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POLYGON_API_KEY")),
-            ["Tiingo"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TIINGO_API_TOKEN")),
-            ["Finnhub"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FINNHUB_API_KEY")),
-            ["AlphaVantage"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ALPHA_VANTAGE_API_KEY")),
-            ["FRED"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FRED_API_KEY")),
-            ["Nasdaq"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NASDAQ_API_KEY")),
-            ["OpenFigi"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("OPENFIGI_API_KEY")),
-            ["NYSE"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NYSE_API_KEY")),
-            ["RabbitMQ"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RABBITMQ_PASSWORD")),
-            ["AzureServiceBus"] = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AZURE_SERVICEBUS_CONNECTION_STRING"))
+            ["Alpaca"] = HasDeclaredCredentials("alpaca", readEnvironment, "ALPACA_KEY_ID"),
+            ["Polygon"] = HasDeclaredCredentials("polygon", readEnvironment, "POLYGON_API_KEY"),
+            ["Tiingo"] = HasDeclaredCredentials("tiingo", readEnvironment, "TIINGO_API_TOKEN"),
+            ["Finnhub"] = HasDeclaredCredentials("finnhub", readEnvironment, "FINNHUB_API_KEY"),
+            ["AlphaVantage"] = HasDeclaredCredentials("alphavantage", readEnvironment, "ALPHA_VANTAGE_API_KEY"),
+            ["FRED"] = HasDeclaredCredentials("fred", readEnvironment, "FRED_API_KEY"),
+            ["Nasdaq"] = HasDeclaredCredentials("nasdaq", readEnvironment, "NASDAQ_DATA_LINK_API_KEY"),
+            ["OpenFigi"] = HasDeclaredCredentials("openfigi", readEnvironment, "OPENFIGI_API_KEY"),
+            ["NYSE"] = HasDeclaredCredentials("nyse", readEnvironment, "NYSE_API_KEY"),
+            ["RabbitMQ"] = !string.IsNullOrEmpty(readEnvironment("RABBITMQ_PASSWORD")),
+            ["AzureServiceBus"] = !string.IsNullOrEmpty(readEnvironment("AZURE_SERVICEBUS_CONNECTION_STRING"))
         };
+    }
+
+    private static bool HasDeclaredCredentials(string providerId, Func<string, string?> readEnvironment, string fallbackVariable)
+    {
+        var descriptor = ProviderCapabilityDescriptorCatalog.Descriptors
+            .FirstOrDefault(item => string.Equals(item.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
+        var declarations = descriptor is null
+            ? []
+            : ProviderCapabilityReportBuilder.GetCredentialDeclarations(descriptor);
+
+        // Families whose adapters declare no credential keep the historical single-variable check.
+        if (declarations.Count == 0)
+            return !string.IsNullOrEmpty(readEnvironment(fallbackVariable));
+
+        var required = declarations.Where(static declaration => !declaration.Optional).ToArray();
+        return required.Length > 0
+            ? required.All(declaration => ProviderCapabilityReportBuilder.IsPresent(declaration, readEnvironment))
+            : declarations.Any(declaration => ProviderCapabilityReportBuilder.IsPresent(declaration, readEnvironment));
     }
 }

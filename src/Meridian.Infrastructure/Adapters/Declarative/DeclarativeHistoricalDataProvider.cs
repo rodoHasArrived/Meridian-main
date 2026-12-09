@@ -1,0 +1,536 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Execution.Logging;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Contracts;
+using Meridian.Infrastructure.Utilities;
+using Meridian.ProviderSdk.Declarative;
+using Serilog;
+
+namespace Meridian.Infrastructure.Adapters.Declarative;
+
+/// <summary>Identity and configuration revision that every acquisition from an instance carries.</summary>
+/// <param name="InstanceId">Provider-instance identity; also the <c>Source</c> of admitted bars.</param>
+/// <param name="ConnectorId">Provider-type identity from the definition.</param>
+/// <param name="ConnectorVersion">Author version of the definition.</param>
+/// <param name="DefinitionRevision">Content revision (<c>sha256:</c>) of the definition in force.</param>
+/// <param name="InstanceRevision">Content revision of the definition plus this instance's settings.</param>
+/// <param name="Environment">Instance environment label (production, sandbox, paper, ...).</param>
+/// <param name="BaseHost">Host every request was confined to.</param>
+/// <param name="PriceBasis">Declared price basis of admitted bars.</param>
+/// <param name="Currency">Declared currency of admitted bars.</param>
+public sealed record DeclarativeConnectorProvenance(
+    string InstanceId,
+    string ConnectorId,
+    string ConnectorVersion,
+    string DefinitionRevision,
+    string InstanceRevision,
+    string Environment,
+    string BaseHost,
+    HistoricalPriceBasis PriceBasis,
+    string Currency);
+
+/// <summary>One row the connector refused to admit, and why.</summary>
+/// <param name="RowIndex">Zero-based row position across all pages.</param>
+/// <param name="SessionDate">Session date when it could be read.</param>
+/// <param name="Code">Stable reason code, for example <c>missing-field</c> or <c>instrument-mismatch</c>.</param>
+/// <param name="Detail">Explanation safe to show an operator.</param>
+public sealed record DeclarativeRowRejection(int RowIndex, DateOnly? SessionDate, string Code, string Detail);
+
+/// <summary>Complete evidence of one historical-bar acquisition.</summary>
+public sealed record DeclarativeBarAcquisition(
+    DeclarativeConnectorProvenance Provenance,
+    string RequestedSymbol,
+    string ProviderSymbol,
+    DateOnly? From,
+    DateOnly? To,
+    int PagesRequested,
+    int RowsReceived,
+    int DuplicateRowsCollapsed,
+    DateTimeOffset ReceivedAtUtc,
+    IReadOnlyList<HistoricalBar> Bars,
+    IReadOnlyList<DeclarativeRowRejection> Rejections)
+{
+    /// <summary>
+    /// <c>complete</c>: every in-range row admitted; <c>partial</c>: some rows rejected;
+    /// <c>empty</c>: the provider returned no rows.
+    /// </summary>
+    public string Outcome => RowsReceived == 0 ? "empty" : Rejections.Count == 0 ? "complete" : "partial";
+}
+
+/// <summary>Raised when a response cannot be admitted at all. Composite routing treats it as a provider failure.</summary>
+public sealed class DeclarativeResponseRejectedException(string message, DeclarativeBarAcquisition? acquisition = null)
+    : Exception(message)
+{
+    /// <summary>Evidence gathered before the response was rejected, when any.</summary>
+    public DeclarativeBarAcquisition? Acquisition { get; } = acquisition;
+}
+
+/// <summary>
+/// Historical-bar provider instance driven entirely by a validated
+/// <see cref="DeclarativeConnectorSpec"/>. It is an ordinary <see cref="IHistoricalDataProvider"/>,
+/// so backfill, composite failover and every downstream consumer use it without changes.
+/// </summary>
+/// <remarks>
+/// Admission rules: a row with a missing or non-numeric price or volume, inconsistent OHLC, an
+/// unreadable date, another instrument, or another currency is rejected and recorded, never
+/// coerced to zero. Identical duplicate rows collapse; conflicting rows for the same session are
+/// all rejected. If a non-empty response yields no admissible row the request fails with
+/// <see cref="DeclarativeResponseRejectedException"/> so a compatible provider can be tried.
+/// Every request stays on the definition's host, follows no redirects and is bounded by the
+/// definition's timeout, response size, page count, request budget and shared concurrency gate.
+/// </remarks>
+public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvider
+{
+    private readonly DeclarativeConnectorSpec _spec;
+    private readonly DeclarativeConnectorProvenance _provenance;
+    private readonly RateLimiter? _sharedLimiter;
+    private readonly SemaphoreSlim _concurrencyGate;
+    private readonly string? _secretReference;
+    private readonly string? _secret;
+    private readonly TimeProvider _clock;
+    private DeclarativeBarAcquisition? _lastAcquisition;
+
+    internal DeclarativeHistoricalDataProvider(
+        DeclarativeConnectorSpec spec,
+        DeclarativeConnectorProvenance provenance,
+        int priority,
+        HttpClient http,
+        SemaphoreSlim concurrencyGate,
+        RateLimiter? sharedLimiter,
+        string? secretReference,
+        string? secret,
+        ILogger? log = null,
+        TimeProvider? timeProvider = null,
+        bool enableResilience = true)
+        : base(http, log, enableResilience, timeProvider,
+            new BackfillProviderRuntimeOptions(priority, spec.RateLimitRequests, spec.RateLimitWindow))
+    {
+        _spec = spec;
+        _provenance = provenance;
+        _concurrencyGate = concurrencyGate;
+        _sharedLimiter = sharedLimiter;
+        _secretReference = secretReference;
+        _secret = secret;
+        _clock = timeProvider ?? TimeProvider.System;
+        Capabilities = new HistoricalDataCapabilities
+        {
+            AdjustedPrices = spec.PriceBasis != HistoricalPriceBasis.Raw,
+            SupportedMarkets = spec.Markets.ToList()
+        };
+
+        Http.Timeout = spec.Timeout + TimeSpan.FromSeconds(5);
+        Http.MaxResponseContentBufferSize = spec.MaxResponseBytes;
+        if (!string.IsNullOrEmpty(secret))
+        {
+            if (spec.AuthenticationType == DeclarativeAuthenticationType.Bearer)
+                Http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", secret);
+            else if (spec.AuthenticationType == DeclarativeAuthenticationType.Header)
+                Http.DefaultRequestHeaders.TryAddWithoutValidation(spec.AuthenticationName!, secret);
+        }
+    }
+
+    /// <inheritdoc />
+    public override string Name => _provenance?.InstanceId ?? "declarative";
+
+    /// <inheritdoc />
+    public override string DisplayName => $"{_spec.DisplayName} ({_provenance.InstanceId})";
+
+    /// <inheritdoc />
+    public override string Description =>
+        $"Declarative connector '{_spec.ConnectorId}' v{_spec.ConnectorVersion}: daily {_spec.PriceBasis} bars in {_spec.Currency} from {_spec.BaseUri.Host}.";
+
+    /// <inheritdoc />
+    protected override string HttpClientName => "declarative-connector";
+
+    /// <summary>Distinguishes datasets by declared basis so backfill resume never mixes bases.</summary>
+    public override string CoverageFeed => $"declarative:{_spec.PriceBasis.ToString().ToLowerInvariant()}";
+
+    /// <inheritdoc />
+    public override int Priority => RuntimeOptions?.Priority ?? 60;
+
+    /// <inheritdoc />
+    public override int MaxRequestsPerWindow => RuntimeOptions?.Requests ?? 60;
+
+    /// <inheritdoc />
+    public override TimeSpan RateLimitWindow => RuntimeOptions?.Window ?? TimeSpan.FromMinutes(1);
+
+    /// <inheritdoc />
+    public override HistoricalDataCapabilities Capabilities { get; } = HistoricalDataCapabilities.None;
+
+    /// <summary>Identity and revision attached to every acquisition from this instance.</summary>
+    public DeclarativeConnectorProvenance Provenance => _provenance;
+
+    /// <summary>The most recent acquisition evidence, including rejected rows.</summary>
+    public DeclarativeBarAcquisition? LastAcquisition => Volatile.Read(ref _lastAcquisition);
+
+    /// <summary>Raised after every acquisition, admitted or rejected.</summary>
+    public event Action<DeclarativeBarAcquisition>? AcquisitionCompleted;
+
+    /// <inheritdoc />
+    protected override RateLimiter RequestRateLimiter => _sharedLimiter ?? RateLimiter;
+
+    /// <inheritdoc />
+    protected override bool IsSensitiveQueryParameter(string key)
+        => _spec.AuthenticationType == DeclarativeAuthenticationType.Query &&
+           string.Equals(key, _spec.AuthenticationName, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public override Task<bool> IsAvailableAsync(CancellationToken ct = default)
+        // Availability is a configuration fact here: probing would spend the vendor's quota.
+        => Task.FromResult(_spec.AuthenticationType == DeclarativeAuthenticationType.None || !string.IsNullOrEmpty(_secret));
+
+    /// <inheritdoc />
+    public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        => (await AcquireAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    /// <summary>Acquires daily bars and returns the full admission evidence.</summary>
+    public async Task<DeclarativeBarAcquisition> AcquireAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        ThrowIfDisposed();
+        ValidateSymbol(symbol);
+        if (from is { } start && to is { } end && start > end)
+            throw new ArgumentException("from must not be after to.", nameof(from));
+
+        var providerSymbol = PresentSymbol(symbol);
+        var rows = new List<(int Index, JsonElement Row)>();
+        var documents = new List<JsonDocument>();
+        var pages = 0;
+        try
+        {
+            string? cursor = null;
+            do
+            {
+                ct.ThrowIfCancellationRequested();
+                var url = BuildUrl(providerSymbol, from, to, cursor);
+                var body = await FetchPageAsync(url, symbol, ct).ConfigureAwait(false);
+                pages++;
+
+                JsonDocument document;
+                try
+                {
+                    document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 64 });
+                }
+                catch (JsonException ex)
+                {
+                    throw Reject($"Response page {pages} from {Name} is not valid JSON ({ex.Message}).", symbol, providerSymbol, from, to, pages, rows.Count);
+                }
+
+                documents.Add(document);
+                if (!_spec.RowsPath.TryRead(document.RootElement, out var rowArray) || rowArray.ValueKind != JsonValueKind.Array)
+                    throw Reject($"Response page {pages} from {Name} has no array at '{_spec.RowsPath}'. The provider's response shape no longer matches the definition.",
+                        symbol, providerSymbol, from, to, pages, rows.Count);
+
+                foreach (var row in rowArray.EnumerateArray())
+                    rows.Add((rows.Count, row));
+
+                cursor = null;
+                if (_spec.CursorPath is not null && _spec.CursorPath.TryRead(document.RootElement, out var next) &&
+                    next.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                {
+                    cursor = next.ValueKind == JsonValueKind.String ? next.GetString() : next.GetRawText();
+                    if (string.IsNullOrEmpty(cursor))
+                        cursor = null;
+                }
+
+                if (cursor is not null && pages >= _spec.MaxPages)
+                {
+                    Log.Warning("Declarative provider {Provider} stopped after {MaxPages} pages for {Symbol}; later rows were not requested",
+                        Name, _spec.MaxPages, LogSanitizer.Sanitize(symbol));
+                    cursor = null;
+                }
+            } while (cursor is not null);
+
+            var acquisition = Admit(symbol, providerSymbol, from, to, pages, rows);
+            Publish(acquisition);
+            if (acquisition.Bars.Count == 0 && acquisition.Rejections.Count > 0)
+                throw new DeclarativeResponseRejectedException(
+                    $"{Name} returned {acquisition.RowsReceived} rows for {symbol} and none could be admitted: " +
+                    string.Join(", ", acquisition.Rejections.GroupBy(static r => r.Code).Select(static g => $"{g.Key} x{g.Count()}")),
+                    acquisition);
+
+            if (acquisition.Rejections.Count > 0)
+                Log.Warning("Declarative provider {Provider} admitted {Admitted} and rejected {Rejected} rows for {Symbol}",
+                    Name, acquisition.Bars.Count, acquisition.Rejections.Count, LogSanitizer.Sanitize(symbol));
+            return acquisition;
+        }
+        finally
+        {
+            foreach (var document in documents)
+                document.Dispose();
+        }
+    }
+
+    private async Task<string> FetchPageAsync(string url, string symbol, CancellationToken ct)
+    {
+        await _concurrencyGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            using var response = await ExecuteGetAsync(url, symbol, "declarative-bars", ct).ConfigureAwait(false);
+            var finalUri = response.RequestMessage?.RequestUri;
+            if (finalUri is not null && !string.Equals(finalUri.Host, _spec.BaseUri.Host, StringComparison.OrdinalIgnoreCase))
+                throw new DeclarativeResponseRejectedException($"{Name} response came from '{finalUri.Host}', outside the definition's host.");
+
+            if ((int)response.StatusCode is >= 300 and < 400)
+                throw new DeclarativeResponseRejectedException($"{Name} answered with a redirect ({(int)response.StatusCode}); declarative connectors do not follow redirects.");
+
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                throw CreateRateLimitException($"{Name} rate limit exceeded (429) for {symbol}", symbol,
+                    HttpResponseHandler.ExtractRetryAfter(response), response);
+
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                throw new UnauthorizedAccessException(
+                    $"{Name} rejected its credential ({(int)response.StatusCode}). Check secret reference '{_secretReference ?? "(none)"}' for this instance.");
+
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException($"{Name} returned {(int)response.StatusCode} for {symbol}.", null, response.StatusCode);
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            if (bytes.Length > _spec.MaxResponseBytes)
+                throw new DeclarativeResponseRejectedException($"{Name} response exceeded {_spec.MaxResponseBytes} bytes.");
+            return Encoding.UTF8.GetString(bytes);
+        }
+        finally
+        {
+            _concurrencyGate.Release();
+        }
+    }
+
+    private DeclarativeBarAcquisition Admit(
+        string symbol, string providerSymbol, DateOnly? from, DateOnly? to, int pages, List<(int Index, JsonElement Row)> rows)
+    {
+        var rejections = new List<DeclarativeRowRejection>();
+        var candidates = new List<(int Index, HistoricalBar Bar)>();
+        foreach (var (index, row) in rows)
+        {
+            if (!TryReadDate(row, out var date, out var dateError))
+            {
+                rejections.Add(new(index, null, "invalid-date", dateError));
+                continue;
+            }
+
+            if ((from.HasValue && date < from.Value) || (to.HasValue && date > to.Value))
+                continue; // Outside the request: not an observation of what was asked for.
+
+            if (_spec.SymbolField is not null)
+            {
+                var rowSymbol = ReadString(row, _spec.SymbolField);
+                if (rowSymbol is null)
+                {
+                    rejections.Add(new(index, date, "missing-field", "The mapped instrument field is absent; the row cannot be attributed."));
+                    continue;
+                }
+
+                if (!string.Equals(rowSymbol, providerSymbol, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(rowSymbol, symbol, StringComparison.OrdinalIgnoreCase))
+                {
+                    rejections.Add(new(index, date, "instrument-mismatch", $"Row is for '{rowSymbol}', not the requested '{symbol}'."));
+                    continue;
+                }
+            }
+
+            if (_spec.CurrencyField is not null)
+            {
+                var currency = ReadString(row, _spec.CurrencyField);
+                if (!string.Equals(currency, _spec.Currency, StringComparison.OrdinalIgnoreCase))
+                {
+                    rejections.Add(new(index, date, "currency-mismatch",
+                        $"Row currency '{currency ?? "(absent)"}' differs from the declared {_spec.Currency}."));
+                    continue;
+                }
+            }
+
+            string? fieldError = null;
+            var open = ReadDecimal(row, _spec.OpenField, "open", ref fieldError);
+            var high = ReadDecimal(row, _spec.HighField, "high", ref fieldError);
+            var low = ReadDecimal(row, _spec.LowField, "low", ref fieldError);
+            var close = ReadDecimal(row, _spec.CloseField, "close", ref fieldError);
+            var volume = ReadDecimal(row, _spec.VolumeField, "volume", ref fieldError);
+            if (fieldError is not null)
+            {
+                rejections.Add(new(index, date, fieldError.StartsWith("missing", StringComparison.Ordinal) ? "missing-field" : "non-numeric", fieldError));
+                continue;
+            }
+
+            if (open <= 0 || high <= 0 || low <= 0 || close <= 0)
+            {
+                rejections.Add(new(index, date, "non-positive-price", "Prices must be greater than zero."));
+                continue;
+            }
+
+            if (low > high || open > high || close > high || open < low || close < low)
+            {
+                rejections.Add(new(index, date, "ohlc-inconsistent", "Open and close must lie between low and high."));
+                continue;
+            }
+
+            if (volume < 0 || volume != decimal.Truncate(volume!.Value) || volume > long.MaxValue)
+            {
+                rejections.Add(new(index, date, "invalid-volume", "Volume must be a non-negative whole number."));
+                continue;
+            }
+
+            candidates.Add((index, new HistoricalBar(symbol, date, open!.Value, high!.Value, low!.Value, close!.Value,
+                (long)volume.Value, Source: Name, PriceBasis: _spec.PriceBasis)));
+        }
+
+        var bars = new List<HistoricalBar>();
+        var duplicates = 0;
+        foreach (var group in candidates.GroupBy(static c => c.Bar.SessionDate).OrderBy(static g => g.Key))
+        {
+            var first = group.First().Bar;
+            if (group.All(c => SameObservation(c.Bar, first)))
+            {
+                duplicates += group.Count() - 1;
+                bars.Add(first);
+                continue;
+            }
+
+            foreach (var conflicting in group)
+                rejections.Add(new(conflicting.Index, group.Key, "conflicting-duplicate",
+                    "The provider returned different values for the same session; none is admitted."));
+        }
+
+        return new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, pages, rows.Count, duplicates,
+            _clock.GetUtcNow(), bars, rejections.OrderBy(static r => r.RowIndex).ToArray());
+    }
+
+    private static bool SameObservation(HistoricalBar a, HistoricalBar b)
+        => a.Open == b.Open && a.High == b.High && a.Low == b.Low && a.Close == b.Close && a.Volume == b.Volume;
+
+    private bool TryReadDate(JsonElement row, out DateOnly date, out string error)
+    {
+        date = default;
+        error = string.Empty;
+        if (!_spec.DateField.TryRead(row, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            error = "The mapped date field is absent.";
+            return false;
+        }
+
+        if (_spec.TimestampMeaning == DeclarativeTimestampMeaning.SessionDate)
+        {
+            var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
+            if (text is not null && DateOnly.TryParseExact(text, _spec.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+                return true;
+            error = $"Date '{text}' does not match the declared format {_spec.DateFormat}.";
+            return false;
+        }
+
+        long seconds;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out seconds) ||
+            value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds))
+        {
+            if (seconds is > -62_135_596_800 and < 253_402_300_800)
+            {
+                var local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(seconds), _spec.ExchangeTimeZone!);
+                date = DateOnly.FromDateTime(local.DateTime);
+                return true;
+            }
+        }
+
+        error = "The date field is not a Unix-seconds instant.";
+        return false;
+    }
+
+    private static string? ReadString(JsonElement row, DeclarativeJsonPath path)
+        => path.TryRead(row, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()?.Trim() : null;
+
+    private static decimal? ReadDecimal(JsonElement row, DeclarativeJsonPath path, string field, ref string? error)
+    {
+        if (error is not null)
+            return null;
+        if (!path.TryRead(row, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            error = $"missing {field}: the mapped field is absent or null. Missing values are never treated as zero.";
+            return null;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var number))
+            return number;
+        if (value.ValueKind == JsonValueKind.String &&
+            decimal.TryParse(value.GetString(), NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out number))
+            return number;
+
+        error = $"{field} is not a number.";
+        return null;
+    }
+
+    private string PresentSymbol(string symbol)
+    {
+        var trimmed = symbol.Trim();
+        if (trimmed.Length > 64 || trimmed.All(static c => c == '.') || trimmed.Any(static c => char.IsControl(c) || c is '/' or '\\' or '?' or '#'))
+            throw new ArgumentException($"Symbol '{symbol}' cannot be presented to a declarative connector.", nameof(symbol));
+        return _spec.SymbolCase switch
+        {
+            "upper" => trimmed.ToUpperInvariant(),
+            "lower" => trimmed.ToLowerInvariant(),
+            _ => trimmed
+        };
+    }
+
+    internal string BuildUrl(string providerSymbol, DateOnly? from, DateOnly? to, string? cursor)
+    {
+        var start = (from ?? new DateOnly(1970, 1, 1)).ToString(_spec.RequestDateFormat, CultureInfo.InvariantCulture);
+        var end = (to ?? DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime)).ToString(_spec.RequestDateFormat, CultureInfo.InvariantCulture);
+        string FillRaw(string template) => template
+            .Replace("{{symbol}}", providerSymbol, StringComparison.Ordinal)
+            .Replace("{{startDate}}", start, StringComparison.Ordinal)
+            .Replace("{{endDate}}", end, StringComparison.Ordinal);
+        string Fill(string template) => template
+            .Replace("{{symbol}}", Uri.EscapeDataString(providerSymbol), StringComparison.Ordinal)
+            .Replace("{{startDate}}", Uri.EscapeDataString(start), StringComparison.Ordinal)
+            .Replace("{{endDate}}", Uri.EscapeDataString(end), StringComparison.Ordinal);
+
+        var builder = new StringBuilder(_spec.BaseUri.GetLeftPart(UriPartial.Path).TrimEnd('/'));
+        builder.Append(Fill(_spec.PathTemplate));
+        var separator = '?';
+        void AppendQuery(string key, string value)
+        {
+            builder.Append(separator).Append(Uri.EscapeDataString(key)).Append('=').Append(value);
+            separator = '&';
+        }
+
+        foreach (var (key, value) in _spec.QueryTemplate)
+            // The whole value is encoded, so neither substituted nor literal text can add parameters.
+            AppendQuery(key, Uri.EscapeDataString(FillRaw(value)));
+        if (cursor is not null)
+            AppendQuery(_spec.CursorParameter!, Uri.EscapeDataString(cursor));
+        if (_spec.AuthenticationType == DeclarativeAuthenticationType.Query && !string.IsNullOrEmpty(_secret))
+            AppendQuery(_spec.AuthenticationName!, Uri.EscapeDataString(_secret));
+
+        var url = builder.ToString();
+        var uri = new Uri(url, UriKind.Absolute);
+        if (!string.Equals(uri.Host, _spec.BaseUri.Host, StringComparison.OrdinalIgnoreCase) || uri.Port != _spec.BaseUri.Port ||
+            !uri.AbsolutePath.StartsWith(_spec.BaseUri.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal))
+            throw new InvalidOperationException($"{Name} built a request outside its definition's base address.");
+        return url;
+    }
+
+    private DeclarativeResponseRejectedException Reject(
+        string message, string symbol, string providerSymbol, DateOnly? from, DateOnly? to, int pages, int rows)
+    {
+        var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, pages, rows, 0,
+            _clock.GetUtcNow(), Array.Empty<HistoricalBar>(), [new DeclarativeRowRejection(-1, null, "malformed-response", message)]);
+        Publish(acquisition);
+        return new DeclarativeResponseRejectedException(message, acquisition);
+    }
+
+    private void Publish(DeclarativeBarAcquisition acquisition)
+    {
+        Volatile.Write(ref _lastAcquisition, acquisition);
+        try
+        {
+            AcquisitionCompleted?.Invoke(acquisition);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Declarative provider {Provider} acquisition observer failed", Name);
+        }
+    }
+}

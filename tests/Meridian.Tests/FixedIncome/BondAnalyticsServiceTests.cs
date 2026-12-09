@@ -8,7 +8,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.FixedIncome;
 
-public sealed class BondAnalyticsServiceTests
+public sealed partial class BondAnalyticsServiceTests
 {
     private static readonly Guid SecurityId = Guid.Parse("41345b58-1f08-4fb4-89b5-8d191343af82");
     private static readonly DateTimeOffset AsOf = new(2026, 1, 15, 0, 0, 0, TimeSpan.Zero);
