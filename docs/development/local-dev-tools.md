@@ -142,5 +142,6 @@ the hosted `Meridian CI / quality-gate`.
 
 ## Related
 
-Git hook installation and the read-only `push-readiness` check are documented in
-[git-hooks.md](git-hooks.md).
+Git hook installation, the read-only `push-readiness` check, and `pr-overlap` (open pull requests
+touching the same `src/<Project>/` directories, and new uses of types or packages a branch removes)
+are documented in [git-hooks.md](git-hooks.md).

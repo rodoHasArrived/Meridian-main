@@ -376,6 +376,33 @@ Validation failures return `ProviderDataQualityIssue` records with severity, pro
 
 Alpaca streaming now applies this validator to trade and quote messages after provider-specific JSON parsing and before forwarding to `TradeDataCollector` or `QuoteCollector`.
 
+### Alpaca historical response admission
+
+`AlpacaHistoricalDataProvider` admits historical daily bars, trades and quotes through one shared
+layer (`AlpacaHistoricalDataProvider.Admission.cs`), also used by the raw accounting-close path.
+A response that Alpaca's Market Data API declares impossible fails the whole retrieval with an
+`AlpacaHistoricalAdmissionException` whose `Rejection` names the reason; pages that loaded before
+the defect are not returned.
+
+- **Envelope:** a complete `200` answer with the required fields (`symbol`, `bars` and
+  `next_page_token` for daily bars; `trades` or `quotes` and `next_page_token` for ticks). A `206`
+  or `Content-Range` answer is refused. A `404` on the first page means no data; on a continuation
+  page it means the retrieval cannot be completed.
+- **Instrument scope:** the bars `symbol` must be the requested instrument, and every key of a
+  trades or quotes response must be a requested instrument.
+- **Required fields:** a missing timestamp, price, size or volume is refused, never read as zero.
+  Zero is kept where it is a real observation: a session with no volume, an empty quote side.
+- **Daily sessions:** a bar outside the requested window, or two different bars for one session,
+  is refused; identical repeats are kept once. Daily-bar pagination stops after 50 pages.
+- **Pagination:** an empty trades or quotes page that still carries a continuation token does not
+  end the retrieval.
+- **Trade identity:** a trade without Alpaca's identifier keeps a `retrieval-local:<n>` placeholder
+  marked `HistoricalTradeIdSource.RetrievalLocal`, so it is never taken for a transaction identity.
+- **Coverage:** `HistoricalTradesResult.Coverage` and `HistoricalQuotesResult.Coverage` report each
+  requested instrument as `Complete` or `Truncated`. Alpaca's page limit spans the whole request,
+  so a bounded retrieval may never reach some instruments; only `ProvesNoActivity` (complete and
+  empty) shows an instrument had no activity.
+
 ---
 
 ## Historical Provider Routing

@@ -1560,6 +1560,87 @@ W9-REHEARSAL-012: in_progress; health green; evidence in_progress. Phase 1 imple
 - `SRC-DESIGN-FINANCIAL-OPERATIONS`
 - `SRC-STORAGE`
 
+## W10-ALM-001 - Bounded asset-liability analysis over posted positions and declared terms
+| Field | Value |
+| --- | --- |
+| Wave | W10 |
+| Status | in_progress |
+| Health | yellow |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-08 |
+
+### Current Summary
+
+W10-ALM-001: in_progress; health yellow; evidence in_progress. Registered 2026-12-08 (DEC-FOUNDATION-BOUND-001) after PR 4020 merged unanchored. Projected analytics only; no deferred risk or forecasting lane reopens. No acceptance implied.
+
+### Status References
+
+- Decisions: DEC-FOUNDATION-BOUND-001
+- PR references (not inferred acceptance): [#4020](https://github.com/rodoHasArrived/Meridian-main/pull/4020)
+- Evidence: [src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs](../../../src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs)
+- Evidence: [src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs](../../../src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs)
+- Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/WorkstationEndpointsTests.AssetLiability.cs](../../../tests/Meridian.Tests/Ui/WorkstationEndpointsTests.AssetLiability.cs)
+
+
+### Exit Criteria
+
+- Inputs are limited to posted positions, Security Master terms and declared liability profiles; no behavioural, macroeconomic or stochastic forecast inputs are accepted.
+- Every result is labeled Projected, is never posted, and retains its inputs, method version and as-of snapshot so a retained run reproduces exactly.
+- Rate sensitivity is limited to declared deterministic parallel or keyed shifts; there is no limit breach workflow, risk cockpit or cross-portfolio escalation (enterprise risk stays deferred).
+- Missing marks, terms or FX render as unavailable rather than zero and block dependent totals.
+- Browser and WPF read the same shared contract, or the WPF gap is sequenced under W8-WPF-PARITY-001.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-DESIGN-INSTRUMENTS`
+- `SRC-STORAGE`
+- `SRC-UI-SHARED`
+- `SRC-UI-DASHBOARD`
+
+## W10-ARRANGE-001 - Template-bounded financial arrangement builder with capability assessment and amendment preview
+| Field | Value |
+| --- | --- |
+| Wave | W10 |
+| Status | in_progress |
+| Health | yellow |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-08 |
+
+### Current Summary
+
+W10-ARRANGE-001: in_progress; health yellow; evidence in_progress. Registered 2026-12-08 (DEC-FOUNDATION-BOUND-001) after PR 4028 merged unanchored. Declared templates only; no capital-structure modeling. No acceptance implied.
+
+### Status References
+
+- Decisions: DEC-FOUNDATION-BOUND-001
+- PR references (not inferred acceptance): [#4028](https://github.com/rodoHasArrived/Meridian-main/pull/4028)
+- Evidence: [src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs](../../../src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs)
+- Evidence: [src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs](../../../src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs)
+- Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs)
+- Evidence: [docs/domain/financial-arrangement-builder.md](../../domain/financial-arrangement-builder.md)
+
+
+### Exit Criteria
+
+- Arrangements are built only from declared templates; terms outside a template's supported set are refused with a capability assessment that names them.
+- Amendment preview shows changed cash flows and terms against the current version and never alters the stored arrangement or posted entries until the governed amendment path approves it.
+- Built arrangements resolve to Security Master identities and existing cash-flow engines rather than a parallel calculation path.
+- Complex capital-structure modeling, waterfalls beyond existing W9-NAV-006 economics, and user-scripted terms stay out of scope.
+- Browser and WPF read the same shared contract, or the WPF gap is sequenced under W8-WPF-PARITY-001.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-APP`
+- `SRC-UI-SHARED`
+- `SRC-UI-DASHBOARD`
+
 ## W10-BOND-001 - Bond analytics, declared-schedule migration and contractual cash-flow projection
 | Field | Value |
 | --- | --- |
@@ -1599,6 +1680,48 @@ W10-BOND-001: in_progress; health green; evidence in_progress. Bond analytics, s
 - `SRC-STORAGE`
 - `SRC-UI-SHARED`
 - `SRC-UI-SERVICES`
+- `SRC-UI-DASHBOARD`
+- `SRC-WPF`
+
+## W10-CFSCEN-001 - Bounded contractual cash-flow scenarios with retained, comparable runs
+| Field | Value |
+| --- | --- |
+| Wave | W10 |
+| Status | in_progress |
+| Health | yellow |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-08 |
+
+### Current Summary
+
+W10-CFSCEN-001: in_progress; health yellow; evidence in_progress. Registered 2026-12-08 (DEC-FOUNDATION-BOUND-001) after PR 4017 merged unanchored. Contractual projection only; the forecasting lane stays deferred. No acceptance implied.
+
+### Status References
+
+- Decisions: DEC-FOUNDATION-BOUND-001
+- PR references (not inferred acceptance): [#4017](https://github.com/rodoHasArrived/Meridian-main/pull/4017)
+- Evidence: [src/Meridian.Application/SecurityMaster/CashFlow/FileContractualCashFlowRunStore.cs](../../../src/Meridian.Application/SecurityMaster/CashFlow/FileContractualCashFlowRunStore.cs)
+- Evidence: [src/Meridian.Ui.Shared/Endpoints/ContractualCashFlowRunEndpoints.cs](../../../src/Meridian.Ui.Shared/Endpoints/ContractualCashFlowRunEndpoints.cs)
+- Evidence: [tests/Meridian.Tests/Ui/ContractualCashFlowEndpointTests.cs](../../../tests/Meridian.Tests/Ui/ContractualCashFlowEndpointTests.cs)
+- Evidence: [tests/Meridian.Wpf.Tests/ViewModels/ContractualCashFlowScenarioViewModelTests.cs](../../../tests/Meridian.Wpf.Tests/ViewModels/ContractualCashFlowScenarioViewModelTests.cs)
+- Evidence: [docs/domain/contractual-cash-flow-projection.md](../../domain/contractual-cash-flow-projection.md)
+
+
+### Exit Criteria
+
+- Scenarios vary only declared contractual inputs (rate fixings, schedules, prepayment or call terms stated in the instrument) and name each varied input; no budget, revenue or behavioural forecasting.
+- Each run is retained with inputs, method version and as-of snapshot, and reopening it reproduces the original result exactly.
+- Scenario output is Projected, never posted, and cannot be promoted into a journal without the existing governed posting path.
+- Unsupported instrument features are refused with a named reason rather than approximated.
+- Browser and WPF read the same shared contract.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-APP`
+- `SRC-UI-SHARED`
 - `SRC-UI-DASHBOARD`
 - `SRC-WPF`
 

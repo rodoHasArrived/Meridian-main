@@ -43,7 +43,7 @@ public sealed record ReconciliationReport(
 
 /// <summary>
 /// Periodically reconciles live paper/brokerage portfolio positions against
-/// the positions reported by a connected <see cref="IBrokeragePositionSync"/> provider.
+/// one coherent <see cref="IBrokeragePortfolioSync"/> snapshot from a connected broker.
 /// <para>
 /// Which provider is queried first is controlled by <see cref="PositionSyncOptions.ProviderPriority"/>,
 /// allowing users to set <c>InteractiveBrokers</c> or <c>Alpaca</c> as the primary source.
@@ -51,8 +51,9 @@ public sealed record ReconciliationReport(
 /// </summary>
 public sealed class PositionReconciliationService
 {
-    private readonly IReadOnlyList<(string Name, IBrokeragePositionSync Sync)> _providers;
+    private readonly IReadOnlyList<(string Name, IBrokeragePortfolioSync Sync)> _providers;
     private readonly PortfolioRegistry _registry;
+    private readonly IReadOnlyList<IBrokerageActivitySync> _activitySources;
     private readonly PositionSyncOptions _options;
     private readonly ILogger<PositionReconciliationService> _logger;
 
@@ -63,10 +64,11 @@ public sealed class PositionReconciliationService
     public ReconciliationReport? GetLastReconciliationReport() => _lastReport;
 
     public PositionReconciliationService(
-        IEnumerable<(string Name, IBrokeragePositionSync Sync)> providers,
+        IEnumerable<(string Name, IBrokeragePortfolioSync Sync)> providers,
         PortfolioRegistry registry,
         IOptions<PositionSyncOptions> options,
-        ILogger<PositionReconciliationService> logger)
+        ILogger<PositionReconciliationService> logger,
+        IEnumerable<IBrokerageActivitySync>? activitySources = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(options);
@@ -75,6 +77,8 @@ public sealed class PositionReconciliationService
         if (_options.DivergenceTolerance < 0m || _options.CashTolerance < 0m || _options.CostBasisTolerance < 0m)
             throw new ArgumentOutOfRangeException(nameof(options), "Reconciliation tolerances must be non-negative.");
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
+        _activitySources = activitySources?.ToArray() ?? [];
 
         // Apply user-configured priority order.
         _providers = ApplyPriority(providers?.ToList() ?? [], _options.ProviderPriority);
@@ -88,7 +92,7 @@ public sealed class PositionReconciliationService
     {
         if (_providers.Count == 0)
         {
-            _logger.LogDebug("No brokerage position-sync providers registered; skipping reconciliation");
+            _logger.LogDebug("No brokerage portfolio-sync providers registered; skipping reconciliation");
             return [];
         }
 
@@ -131,14 +135,10 @@ public sealed class PositionReconciliationService
         {
             try
             {
-                var snapshot = sync is IBrokeragePortfolioSync fullSync
-                    ? await fullSync.GetPortfolioSnapshotAsync(accountId, ct).ConfigureAwait(false)
-                    : null;
-                if (snapshot is not null && !string.Equals(snapshot.Account.AccountId, accountId, StringComparison.OrdinalIgnoreCase))
+                var snapshot = await sync.GetPortfolioSnapshotAsync(accountId, ct).ConfigureAwait(false);
+                if (!string.Equals(snapshot.Account.AccountId, accountId, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Broker reconciliation returned a different account.");
-                var brokeragePositions = snapshot is null
-                    ? await sync.GetCurrentPositionsAsync(accountId, ct).ConfigureAwait(false)
-                    : snapshot.Positions.Select(p => new BrokeragePositionDto(p.Symbol, p.Quantity, p.AverageEntryPrice, p.UnrealizedPnl)).ToArray();
+                var brokeragePositions = snapshot.Positions;
                 var localAccount = portfolio.GetAccount(accountId)?.TakeSnapshot();
 
                 var localPositions = localAccount?.Positions.ToDictionary(p => p.Symbol, p => (IPosition)p, StringComparer.OrdinalIgnoreCase)
@@ -182,9 +182,8 @@ public sealed class PositionReconciliationService
                 var accountingBreaks = new List<BrokerAccountingBreak>();
                 var coverageIssues = new List<string>();
                 DateTimeOffset? brokerAsOf = null;
-                // Position-only adapters retain their existing capability. Full snapshot
-                // adapters additionally prove account ownership, cash and carrying prices.
-                if (snapshot is not null && localAccount is not null)
+                // One coherent snapshot proves account ownership, cash and carrying prices.
+                if (localAccount is not null)
                 {
                     brokerAsOf = snapshot.RetrievedAt;
                     coverageIssues.Add("Realized P&L was not compared: the broker snapshot does not supply cumulative realized P&L for the local book's inception period. Reconcile retained fill/lot statements for that period.");
@@ -194,14 +193,23 @@ public sealed class PositionReconciliationService
                     if (Math.Abs(localAccount.Cash - snapshot.Balance.Cash) > _options.CashTolerance)
                         accountingBreaks.Add(new(BrokerAccountingBreakCategory.AmountMismatch,
                             "Cash", localAccount.Cash, snapshot.Balance.Cash));
-                    if (Math.Abs(localAccount.MarginBalance - snapshot.Balance.MarginBalance) > _options.CashTolerance)
-                        accountingBreaks.Add(new(BrokerAccountingBreakCategory.AmountMismatch,
-                            "MarginLoan", localAccount.MarginBalance, snapshot.Balance.MarginBalance));
+                    // The rich account snapshot's loan is the broker's own figure; the balance debit is the
+                    // fallback. When neither shows a loan it is unknown, never a reported zero.
+                    if ((snapshot.AccountSnapshot?.MarginLoan ?? snapshot.Balance.MarginBalance) is { } brokerMarginLoan)
+                    {
+                        if (Math.Abs(localAccount.MarginBalance - brokerMarginLoan) > _options.CashTolerance)
+                            accountingBreaks.Add(new(BrokerAccountingBreakCategory.AmountMismatch,
+                                "MarginLoan", localAccount.MarginBalance, brokerMarginLoan));
+                    }
+                    else
+                    {
+                        coverageIssues.Add("Margin loan was not compared: the broker snapshot does not report a margin debit.");
+                    }
                     foreach (var match in comparison.Matches)
                     {
-                        if (Math.Abs(match.Local.AverageCostBasis - match.External.CostBasis) > _options.CostBasisTolerance)
+                        if (Math.Abs(match.Local.AverageCostBasis - match.External.AverageEntryPrice) > _options.CostBasisTolerance)
                             accountingBreaks.Add(new(BrokerAccountingBreakCategory.AmountMismatch,
-                                $"CostBasis:{match.Key}", match.Local.AverageCostBasis, match.External.CostBasis));
+                                $"CostBasis:{match.Key}", match.Local.AverageCostBasis, match.External.AverageEntryPrice));
                     }
                     foreach (var symbol in divergent)
                         accountingBreaks.Add(new(BrokerAccountingBreakCategory.AmountMismatch,
@@ -209,7 +217,9 @@ public sealed class PositionReconciliationService
                             comparison.Matches.Single(m => string.Equals(m.Key, symbol, StringComparison.OrdinalIgnoreCase)).External.Quantity));
                     foreach (var symbol in missingLocal.Concat(missingBrokerage))
                         accountingBreaks.Add(new(BrokerAccountingBreakCategory.MissingEntry, $"Position:{symbol}", null, null));
-                    if (sync is IBrokerageActivitySync activitySync)
+                    var activitySync = sync as IBrokerageActivitySync ?? _activitySources.FirstOrDefault(source =>
+                        string.Equals(source.ProviderId, sync.ProviderId, StringComparison.OrdinalIgnoreCase));
+                    if (activitySync is not null)
                     {
                         var start = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
                         var activity = await activitySync.GetActivitySnapshotAsync(accountId, start, ct).ConfigureAwait(false);
@@ -238,9 +248,7 @@ public sealed class PositionReconciliationService
                     ReconciledAt: DateTimeOffset.UtcNow)
                 {
                     AccountingBreaks = accountingBreaks,
-                    CoverageIssues = snapshot is null
-                        ? ["Position-only provider: cash, carrying basis, realized P&L and activity coverage were not compared."]
-                        : coverageIssues,
+                    CoverageIssues = coverageIssues,
                     BrokerAsOf = brokerAsOf
                 };
             }
@@ -252,22 +260,22 @@ public sealed class PositionReconciliationService
             {
                 _consecutiveFailures++;
                 _logger.LogWarning(ex,
-                    "Position sync failed for provider={Provider} account={AccountId} (consecutive failures: {Count})",
-                    providerName, accountId, _consecutiveFailures);
+                    "Position sync failed for provider={Provider} (consecutive failures: {Count})",
+                    providerName, _consecutiveFailures);
             }
         }
 
         return null;
     }
 
-    private static IReadOnlyList<(string Name, IBrokeragePositionSync Sync)> ApplyPriority(
-        List<(string Name, IBrokeragePositionSync Sync)> providers,
+    private static IReadOnlyList<(string Name, IBrokeragePortfolioSync Sync)> ApplyPriority(
+        List<(string Name, IBrokeragePortfolioSync Sync)> providers,
         IReadOnlyList<string> priority)
     {
         if (priority.Count == 0)
             return providers;
 
-        var ordered = new List<(string Name, IBrokeragePositionSync Sync)>();
+        var ordered = new List<(string Name, IBrokeragePortfolioSync Sync)>();
 
         // Add prioritised providers first.
         foreach (var name in priority)

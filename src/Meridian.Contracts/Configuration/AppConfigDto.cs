@@ -255,7 +255,8 @@ public sealed record ProviderPricingPlanDto(
 public sealed record BackfillOperationalBudgetDto(
     [property: JsonPropertyName("reserveHeadroomPercent")] int ReserveHeadroomPercent = 0,
     [property: JsonPropertyName("maxConcurrentRequests")] int? MaxConcurrentRequests = null,
-    [property: JsonPropertyName("approvedEquivalentProviders")] string[]? ApprovedEquivalentProviders = null);
+    [property: JsonPropertyName("approvedEquivalentProviders")] string[]? ApprovedEquivalentProviders = null,
+    [property: JsonPropertyName("enforceDailyAllowance")] bool EnforceDailyAllowance = false);
 
 /// <summary>Operator-facing automatic gap-remediation configuration.</summary>
 public sealed class AutoGapRemediationConfigDto

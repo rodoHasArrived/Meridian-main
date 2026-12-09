@@ -197,7 +197,8 @@ security-aware human read before merge.
 2. **`SLO-PC-001` instrumentation note.** A comment in `deploy/monitoring/alert-rules.yml` says no
    production code constructs `AutoResubscribePolicy`, but collector mode does
    (`CollectorModeRunner.cs`). Which run modes feed the gauge was not traced; either the comment or
-   the SLO page's "awaiting instrumentation" list is out of date.
+   the SLO page's "awaiting instrumentation" list is out of date. *(Resolved in the fourth pass: the
+   comment was wrong; the SLO page never listed `SLO-PC-001` as awaiting instrumentation.)*
 3. **Readiness dashboards read redirect stubs.** The pilot, governance and evidence-continuity
    generators still list `docs/status/provider-validation-matrix.md`,
    `kernel-readiness-dashboard.md` and `contract-compatibility-matrix.md` as evidence inputs, which
@@ -212,3 +213,70 @@ security-aware human read before merge.
    same data is in Git history, and the evidence manifest pins the file's hash, so it was left
    unchanged; redacting it would need a manifest re-seal.
 7. Items 1, 2, 8 and 9 from the first pass and the API route coverage gap remain open.
+
+## Fourth pass (same day, at `e7447fe4`)
+
+A fourth pass at `origin/main` `e7447fe4` (PR #4086) covered the merges since the third pass
+(#4072 to #4086), the module READMEs reported as hash-drifted, the AI guidance route tables, and
+three open follow-ups from the third pass (route-citation checking, `SLO-PC-001`, and the Docker
+health check). Same method: three read-only AI audits, each finding re-checked against the named
+source before editing. This is not independent human review.
+
+### Verified correct (no change)
+
+- The retirements in #4072 and #4074 left no live documentation pointing at removed packages or
+  types; both PRs updated their own docs.
+- No document claims the Docker `HEALTHCHECK` works under authentication. `deploy/README.md`
+  already marks container health as open under `PRD-013`.
+- `docs/operators/setup-assistant.md` fully covers the Setup Assistant routes from #4018, and
+  `storage-design.md` accurately describes the guarded retention apply from #4049.
+
+### Corrections made
+
+| Area | Correction | Source checked |
+| --- | --- | --- |
+| AI API guidance | `CLAUDE.api.md` listed 14 routes that no mapping serves: a whole `/api/backtesting/*` family, `/api/strategies/list` and `register`, six `/api/portfolio/*` routes, `/api/metrics`, `/api/config/data-source`, `/api/config/data-sources/{id}/toggle` and `/api/backfill/schedules/{id}/trigger`. It also said the API runs only in `--mode desktop`. Tables rebuilt from mapped routes with checked methods; backtests now route to the strategy-builder/designer run routes and the `/api/workstation/runs/*` read model; workstation mode, probe-route authentication, configuration permissions and the retention routes added; five service locations moved to `Meridian.Platform` | `UiApiRoutes.cs`, `StrategyLifecycleEndpoints.cs`, `WorkstationEndpoints.*.cs`, `StartupOrchestrator.cs`, `src/Meridian.Platform/` |
+| Security backlog | SEC-008 named `POST /api/compliance/approvals/{id}/decision`; the route is `/api/compliance/approval-requests/{id}/decisions` | `ComplianceEndpoints.cs` |
+| Evidence fabric | The vault manifest was placed at `/api/workstation/evidence/vault/{vaultId}/manifest`; it is `GET /workstation/evidence/vault/{vaultId}`, outside `/api`, with its permissions and `409` stale-proof refusal | `EvidenceEndpoints.cs` |
+| API reference | The API map named four types that do not exist (`StatusHttpServer`, `TieredStorageManager`, `SchemaVersionManager`, `StockSharpMarketDataClient`), called the 994-line Polygon streaming client a stub, and gave the UI client `BackfillService` as backfill orchestration; now `PrometheusMetrics`/`StatusEndpoints`, `TierMigrationService`, `BackfillCoordinator`/`HistoricalBackfillService`, and Polygon trades-and-quotes without depth. The `/api/storage/lifecycle/*` routes from #4049 were added. `/api/storage/symbol/path` lacked its `{symbol}` segment; `/api/options/screen` was missing; `POST /api/options/refresh` now documents its `OptionsChainResponse` shape and `400`/`404`/`503` outcomes (#4079) | `UiApiRoutes.cs`, `OptionsEndpoints.cs`, `OptionVisualizationEndpoints.cs`, `PolygonMarketDataClient.cs`, `BackfillCoordinator.cs` |
+| Conflict contract | Example `instance` path corrected to `/api/ledger/journal-automation/monthly-schedules` | `UiApiRoutes.cs` |
+| CLI | `--provider-capabilities` (#4043) and `--security-master-ingest --provider nasdaq-trader` (#4044) added to the CLI reference; the unimplemented `--recommend-providers` removed from the HELP example block, where it would fall through to normal startup | `ProviderCapabilitiesCommand.cs`, `SecurityMasterCommands.cs`, `CliArguments.cs` |
+| Credentials | The sample configuration told readers to set `NASDAQ_API_KEY` for Nasdaq Data Link backfill; the backfill adapter reads only `NASDAQ_DATA_LINK_API_KEY` or `NASDAQ__APIKEY` (`NASDAQ_API_KEY` reaches only search and corporate actions). Sample comments and the environment-variable reference corrected | `NasdaqDataLinkHistoricalDataProvider.cs`, `ProviderFactory.cs`, `NasdaqDataLinkSymbolSearchProvider.cs`, `NasdaqDataLinkCorporateActionProvider.cs` |
+| `SLO-PC-001` | The alert-rules comment said nothing constructs `AutoResubscribePolicy`. Collector and desktop modes do (not workstation, backfill or `--simulate-feed`), and only depth-integrity failures drive its breaker. Comment, SLO page and runbook now state that coverage limit: a quiet alert is not evidence every provider is connected | `CollectorModeRunner.cs:329`, `DesktopModeRunner.cs`, `AutoResubscribePolicy.cs`, `PrometheusMetrics.cs` |
+| Runbook | `GET /health` and `/health/detailed` need a signed-in principal (`ViewDiagnostics` for detailed); only the probe routes and `/metrics` are anonymous. Crash recovery now resolves on `/readyz`. Disk-space response gains the guarded retention workflow: preview, dry-run, apply, holds and receipts | `StatusEndpoints.cs`, `MonitoringEndpointExemptions.cs`, `StorageLifecycleEndpoints` |
+| Options | The options domain page described only screening; the chain explorer from #4079 is now documented | `options-screen.chain.tsx`, `options-screen.tsx` |
+| Module READMEs | MCP: 14 guidance and audit tools and six `mdc://` resources were undocumented, and the purpose omitted strategy-run reads. Storage: a nonexistent `GovernedLedgerPostingTarget` class (the type is `DurableLedgerPostingTarget`) and a sentence naming two of eleven linked business folders. Key-folder lists completed for Execution, Risk (including `AccountEntitlementRule` and `KillSwitchSweepTripHandler`), Strategies, Backtesting and Ui.Shared. Root README MCP row updated | `src/Meridian.Mcp/Tools/*.cs`, `Resources/*.cs`, `GovernedLedgerPostingTarget.cs`, `Meridian.Storage.Accounting.csproj` |
+| Replay | `CLAUDE.storage.md` gains the `JsonlReplayer` UTC date window that backtests use since #4039 | `JsonlReplayer.cs`, `BacktestEngine.cs:481` |
+
+Reviewed source hashes were refreshed for `SRC-MCP`, `SRC-RISK`, `SRC-STRATEGIES` and
+`SRC-BACKTESTING`, whose READMEs were reviewed in full. Storage, Execution, Ledger and Ui.Shared
+READMEs were corrected but only partly read, so their hashes were left drifted.
+
+### Tooling changes
+
+- `check-doc-route-citations.py` (new, with tests) closes third-pass follow-up 5. It fails when a
+  canonical document, including `docs/ai/claude`, cites an `/api/...` route that no mapping in `src/`
+  resolves. It combines the `MapGroup`-aware declaration resolver from
+  `render-endpoint-reference.py` with `UiApiRoutes` and local route constants, matches parameter
+  segments against concrete values, and allows literal route-family prefixes. On `e7447fe4` it
+  checked 1,377 citations and found the stale routes above; two intentional misses (a dated
+  changelog entry and a helper-mounted route the resolver cannot see) are in
+  `doc-route-citation-baseline.json`. It runs in the `quick`, `core` and `full` profiles, and
+  `tests/scripts/test_check_doc_route_citations.py` runs its suite plus a whole-tree assertion.
+
+### Not changed — follow-up candidates
+
+1. **Docker health check (source, `PRD-013`)** and the k8s `startupProbe` remain as in the third
+   pass. Compose overrides the image check with `/readyz` and `/healthz`, so only a bare
+   `docker run` is affected.
+2. **API route coverage.** The reference documents 260 of about 900 mapped `/api` routes; the
+   ratchet stops loss but does not close the gap.
+3. **Module READMEs.** Ledger's key-files list covers about 6 of 195 files (fund dealing, shadow
+   NAV, equalization and waterfall code are not described). Storage's key-folder list omits
+   `Query/`, `Lifecycle/`, `FixedIncome/`, `MoneyMarket/`, `Tenancy/`, `Migrations/` and `Columnar/`.
+   The Storage, Execution and Ui.Shared READMEs (1,100 to 4,700 lines) need a full prose review
+   before their hashes are refreshed. `src/Meridian.ProviderSdk/README.md` still waits on #4050/#4057.
+4. Items 1, 2 and 9 of the first pass (tax-lot rounding, `--recommend-providers`, lifecycle
+   metadata), the mutation-route authorization ratchet and the evidence-file identity headers
+   remain open.
+

@@ -14,7 +14,7 @@ public sealed class AccountingSystemIntegrationStateStore
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    private static readonly string[] Collections = ["latest-imports", "mapping-profiles", "export-packages"];
+    private static readonly string[] Collections = ["latest-imports", "mapping-profiles", "export-packages", "trial-balance-file-receipts"];
     private readonly string _directory;
     private readonly SemaphoreSlim _gate;
     private string RegistrationPath => Path.Combine(_directory, "registered-collections.json");

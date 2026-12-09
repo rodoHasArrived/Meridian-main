@@ -53,10 +53,16 @@ public sealed record BackfillConfig(
 );
 
 /// <summary>Shared historical backfill policy managed in the host configuration.</summary>
+/// <param name="EnforceDailyAllowance">
+/// When true, a workstation submission is refused if its estimate exceeds the provider's daily
+/// backfill allowance left after outstanding jobs for the same day. When false (the default),
+/// over-allowance jobs are queued and paced by the shared rate limiter.
+/// </param>
 public sealed record BackfillOperationalBudgetConfig(
     int ReserveHeadroomPercent = 0,
     int? MaxConcurrentRequests = null,
-    string[]? ApprovedEquivalentProviders = null);
+    string[]? ApprovedEquivalentProviders = null,
+    bool EnforceDailyAllowance = false);
 
 /// <summary>
 /// One operator-declared revision of a provider account's commercial terms. Every monetary field is in

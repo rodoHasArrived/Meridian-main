@@ -258,6 +258,12 @@ only probing, so `MeridianProviderDisconnected` fires on any value at or above t
 threshold rather than on equality with `Open`. Per-symbol breaker counts are exported as
 `mdc_symbols_circuit_open`, and symbols held back by rate limiting as `mdc_symbols_in_cooldown`.
 
+**Coverage limit.** The breaker behind this gauge is built only in collector and desktop modes (not
+workstation or backfill modes, and not with `--simulate-feed`), and only failed depth-integrity
+resubscriptions drive it. A transport disconnect or provider outage that never produces a depth
+integrity event leaves the gauge at 0, so a quiet `MeridianProviderDisconnected` is not evidence
+that every provider is connected; use the connection-health and provider-status surfaces as well.
+
 ## Objectives Awaiting Instrumentation
 
 Recorded here rather than hidden because a metric that exists but is never updated looks identical,

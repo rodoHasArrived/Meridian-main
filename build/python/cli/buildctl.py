@@ -2148,11 +2148,13 @@ def build_parser() -> argparse.ArgumentParser:
     from dev_db import add_parser as add_dev_db_parser
     from fixture_index import add_parser as add_fixtures_parser
     from push_readiness import add_parser as add_push_readiness_parser
+    from pr_overlap import add_parser as add_pr_overlap_parser
     from integration_env import add_parser as add_integration_env_parser
     from gated_tests import add_parser as add_gated_tests_parser
     add_environment_parser(sub)
     add_integration_env_parser(sub)
     add_push_readiness_parser(sub)
+    add_pr_overlap_parser(sub)
     add_validation_metrics_parser(sub)
     add_dev_db_parser(sub)
     add_fixtures_parser(sub)
@@ -2201,6 +2203,9 @@ def main() -> int:
     if args.command == "push-readiness":
         from push_readiness import cmd_push_readiness
         return cmd_push_readiness(args, REPO_ROOT)
+    if args.command == "pr-overlap":
+        from pr_overlap import cmd_pr_overlap
+        return cmd_pr_overlap(args, REPO_ROOT)
     if args.command == "integration-env":
         from integration_env import cmd_integration_env
         return cmd_integration_env(args, REPO_ROOT)

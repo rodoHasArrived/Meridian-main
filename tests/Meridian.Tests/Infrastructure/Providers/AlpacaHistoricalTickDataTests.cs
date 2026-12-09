@@ -141,7 +141,9 @@ public sealed class AlpacaHistoricalTickDataTests
     [Fact]
     public async Task GetHistoricalTradesAsync_WindowWithAnOffset_IsSentAsTheSameInstantInUtc()
     {
-        var handler = new RecordingHandler(_ => """{"next_page_token":null,"trades":{}}""");
+        var handler = new RecordingHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/quotes", StringComparison.Ordinal)
+            ? """{"next_page_token":null,"quotes":{}}"""
+            : """{"next_page_token":null,"trades":{}}""");
         using var sut = CreateSut(handler);
         var tenAmNewYork = new DateTimeOffset(2026, 11, 6, 10, 0, 0, TimeSpan.FromHours(-5));
 

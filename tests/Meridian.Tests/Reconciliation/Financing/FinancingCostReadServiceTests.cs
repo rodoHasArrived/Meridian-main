@@ -517,6 +517,80 @@ public sealed class FinancingCostReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task BorrowFeeCheck_ComparesStatedDailyCostWithTheLatestChargedFeeDay()
+    {
+        // Snapshot July 31. GME states 4.21/day and was charged 4.20 on Jul 30 (within 5% / 0.01): Matched.
+        // AMC states 1.00/day but was charged 1.60 on Jul 31: Differs by 0.60.
+        // TSLA states 0.50/day and no fee was charged in the dates: NoFeeCharged.
+        // BBBY was charged on Jul 29 but the statement has no borrow for it: FeeWithoutBorrow.
+        // NVDA states no daily cost: CostNotReported. Earlier GME days must not be summed into the latest day.
+        var artifact = Artifact("ib-flex", "U1", July31, marginLoan: 0m, events:
+        [
+            Charged("BF-G1", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 28), "USD", -9.00m, "U1", "GME"),
+            Charged("BF-G2", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 30), "USD", -2.50m, "U1", "GME"),
+            Charged("BF-G3", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 30), "USD", -1.70m, "U1", "gme"),
+            Charged("BF-A1", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 31), "USD", -1.60m, "U1", "AMC"),
+            Charged("BF-B1", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 29), "USD", -0.75m, "U1", "BBBY")
+        ]) with
+        {
+            BorrowPositions =
+            [
+                new BrokerageBorrowPositionSnapshotDto("GME", -500m, BrokerageBorrowStatus.HardToBorrow, "USD", DailyCost: 4.21m, AccountId: "U1"),
+                new BrokerageBorrowPositionSnapshotDto("AMC", -100m, BrokerageBorrowStatus.HardToBorrow, "USD", DailyCost: 1.00m, AccountId: "U1"),
+                new BrokerageBorrowPositionSnapshotDto("TSLA", -10m, BrokerageBorrowStatus.EasyToBorrow, "USD", DailyCost: 0.50m, AccountId: "U1"),
+                new BrokerageBorrowPositionSnapshotDto("NVDA", -5m, BrokerageBorrowStatus.EasyToBorrow, "USD", AccountId: "U1")
+            ]
+        };
+        await WriteAsync("ib", artifact);
+
+        var checks = (await CreateService().GetAsync()).Accounts.Single().BorrowFeeChecks!;
+
+        checks.Select(check => (check.Symbol, check.Status)).Should().Equal(
+            ("AMC", "Differs"), ("TSLA", "NoFeeCharged"), ("BBBY", "FeeWithoutBorrow"), ("NVDA", "CostNotReported"), ("GME", "Matched"));
+        var gme = checks.Single(check => check.Symbol == "GME");
+        gme.LatestDailyFee.Should().Be(4.20m, "2.50 + 1.70 on Jul 30; the Jul 28 charge is another day");
+        gme.LatestFeeDate.Should().Be(new DateOnly(2026, 7, 30));
+        gme.ChargedFeeDays.Should().Be(2);
+        gme.Variance.Should().Be(-0.01m);
+        gme.Tolerance.Should().Be(0.2105m, "5% of 4.21");
+        var amc = checks.Single(check => check.Symbol == "AMC");
+        amc.Variance.Should().Be(0.60m);
+        amc.Tolerance.Should().Be(0.05m);
+        checks.Single(check => check.Symbol == "TSLA").LatestDailyFee.Should().BeNull();
+        checks.Single(check => check.Symbol == "BBBY").LatestDailyFee.Should().Be(0.75m);
+        checks.Single(check => check.Symbol == "NVDA").Variance.Should().BeNull("an unstated cost is not compared as zero");
+    }
+
+    [Fact]
+    public async Task BorrowFeeCheck_StaleFeeAccrualsAndOtherCurrencies_AreNotComparedWithTheSnapshot()
+    {
+        // The only GME fee is 10 days before the snapshot: a different position, not a mismatch.
+        // An accrued borrow line is not a charge. A EUR fee for the same symbol does not match a USD borrow.
+        var artifact = Artifact("ib-flex", "U1", July31, marginLoan: 0m, events:
+        [
+            Charged("BF-OLD", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 21), "USD", -9.99m, "U1", "GME"),
+            Event("BF-ACC", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 31), "USD", -3.00m, "SAP",
+                new Dictionary<string, string> { ["accountId"] = "U1", ["sourceSection"] = "BorrowFeeAccrual" }),
+            Charged("BF-EUR", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 31), "EUR", -0.40m, "U1", "SAP")
+        ]) with
+        {
+            BorrowPositions =
+            [
+                new BrokerageBorrowPositionSnapshotDto("GME", -500m, BrokerageBorrowStatus.HardToBorrow, "USD", DailyCost: 4.21m, AccountId: "U1"),
+                new BrokerageBorrowPositionSnapshotDto("SAP", -20m, BrokerageBorrowStatus.EasyToBorrow, "USD", DailyCost: 0.40m, AccountId: "U1")
+            ]
+        };
+        await WriteAsync("ib", artifact);
+
+        var checks = (await CreateService().GetAsync()).Accounts.Single().BorrowFeeChecks!;
+
+        checks.Single(check => check.Symbol == "GME").Status.Should().Be("DatesTooFarApart");
+        var sapUsd = checks.Single(check => check.Symbol == "SAP" && check.Currency == "USD");
+        sapUsd.Status.Should().Be("NoFeeCharged", "the USD fee was only accrued, and the charged fee was in EUR");
+        checks.Single(check => check.Symbol == "SAP" && check.Currency == "EUR").Status.Should().Be("FeeWithoutBorrow");
+    }
+
+    [Fact]
     public async Task NoRetainedEvidence_ReturnsAnEmptyReadWithAnImportInstruction()
     {
         var center = await CreateService().GetAsync();

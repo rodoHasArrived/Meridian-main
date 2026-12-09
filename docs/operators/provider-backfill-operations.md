@@ -79,7 +79,8 @@ jobs within it. Keys are runtime historical provider IDs.
       "provider-id": {
         "ReserveHeadroomPercent": 20,
         "MaxConcurrentRequests": 2,
-        "ApprovedEquivalentProviders": ["alternative-provider-id"]
+        "ApprovedEquivalentProviders": ["alternative-provider-id"],
+        "EnforceDailyAllowance": false
       }
     }
   }
@@ -93,6 +94,37 @@ window and the daily limit when reported by the adapter.
 Approve equivalent providers only after checking instrument coverage, entitlements, intervals,
 and price adjustment conventions. The host checks approval and runtime compatibility again when
 the job is dispatched. In-progress runs keep the policy loaded when they started.
+
+#### Daily allowance committed to queued jobs
+
+The preview and every workstation submission count the daily allowance already committed to
+outstanding jobs (pending or running) for the same provider and workspace in the same UTC day.
+The committed amount is the request or credit estimate each job kept at submission. It is a
+planning figure, not usage confirmed by the provider. The quota panel shows **Committed to queued
+jobs**, **Outstanding jobs** and **Daily remaining after queued jobs**. The remaining allowance is:
+
+```text
+daily backfill allowance − today's host-observed usage (only when the plan runs today)
+                         − estimates of outstanding jobs in the same UTC day
+```
+
+- Running jobs count at their full estimate because their progress is not metered here. This can
+  understate the remaining allowance. It cannot overstate it.
+- A job with no comparable estimate (none kept, or kept in another unit) makes the commitment a
+  lower bound. The panel shows "At least".
+- Completed, failed and cancelled jobs release their commitment.
+- Jobs from other workspaces, scheduled runs, other installations and other clients of the same
+  provider account are not counted. The provider can still refuse requests that a local plan
+  admits.
+
+By default the figure is advisory: a plan over the allowance is queued and the shared rate
+limiter paces it. Set `EnforceDailyAllowance` to `true` for a provider to refuse such submissions
+with HTTP 409. Admission is serialized, so if two concurrent submissions together exceed the
+allowance, only one is admitted. When enforcement is on, a submission is also refused if any
+outstanding job for that provider has no comparable estimate. Enforcement applies only when the
+adapter reports a daily limit. Synthetic example: the daily allowance is 1,000 requests and a
+queued job has committed 700. A 500-request plan is refused because only 300 remain. A
+300-request plan is admitted.
 
 ### Modeled acquisition cost
 

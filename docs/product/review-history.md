@@ -43,6 +43,15 @@ finding into implementation work.
   corrects that verdict (rule semantics, #3921), notes that the follow-up plan narrows the
   reporting item, and adds one finding: the cash ladder's holdings source is unconnected.
   Changes no status
+- [Design charter Version 1.8 modernization (2026-12-08)](meridian-design-document.md#08-adversarial-findings-version-18-review) —
+  evidence-based review of charter Version 1.7 against registry and source at `cd586881`. Adds
+  Section 0 (identity tiers, lifecycle, maturity map, strategic alternatives, decision principles,
+  invariants) and restructures the charter into seven parts with dated history moved to
+  [the charter version history](history/design-charter-version-history.md); finds seventeen registry rows missing from and eight statuses stale in Section 5.3,
+  and flags unregistered asset-liability, cash-flow-scenario, and contract-economics foundations
+  near deferred lanes, which the owner then bounded as `W10-ALM-001`, `W10-CFSCEN-001`, and
+  `W10-ARRANGE-001` (`DEC-FOUNDATION-BOUND-001`) alongside `DEC-DECIDE-ACT-PROVE-001`. Changes no
+  other status
 - [Adversarial Value-Proposition Review (2026-11-01)](reviews/value-proposition-review-2026-11-01.md) —
   adversarial review of a proposed expansion of the end-user value proposition, checked against
   charter Version 1.6, the roadmap registry, ADR-019, and source at `86a1689f`. It finds that most
