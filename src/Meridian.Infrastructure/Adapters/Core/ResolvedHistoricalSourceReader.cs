@@ -1,5 +1,6 @@
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Config;
+using Meridian.Execution.Logging;
 using Meridian.Infrastructure.Adapters.Declarative;
 using Meridian.ProviderSdk;
 using Serilog;
@@ -158,7 +159,7 @@ public sealed class ResolvedHistoricalSourceReader
             }
             catch (Exception ex)
             {
-                _log.Warning("Historical source {Source} could not serve {Symbol}: {Reason}", sourceId, requirement.Symbol, ex.GetType().Name);
+                _log.Warning("Historical source {Source} could not serve {Symbol}: {Reason}", sourceId, LogSanitizer.Sanitize(requirement.Symbol), ex.GetType().Name);
                 attempts.Add(new(sourceId, "failed", $"{ex.GetType().Name}: {ex.Message}", 0));
                 continue;
             }
@@ -167,7 +168,7 @@ public sealed class ResolvedHistoricalSourceReader
             if (refusal is not null)
             {
                 _log.Warning("Historical source {Source} returned observations that contradict the requirement for {Symbol}: {Reason}",
-                    sourceId, requirement.Symbol, refusal);
+                    sourceId, LogSanitizer.Sanitize(requirement.Symbol), LogSanitizer.Sanitize(refusal));
                 attempts.Add(new(sourceId, "refused-observations", refusal, bars.Count));
                 continue;
             }
@@ -287,14 +288,14 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalDataProvider
         }
         catch (Exception ex)
         {
-            _log.Warning(ex, "Source policy observer failed for {Symbol}", symbol);
+            _log.Warning(ex, "Source policy observer failed for {Symbol}", LogSanitizer.Sanitize(symbol));
         }
 
         switch (result.Status)
         {
             case "served":
                 _log.Information("Source policy {Policy} served {Symbol} from {Source} ({Bars} bars)",
-                    _policy.Describe(), symbol, result.ServedBy, result.Bars.Count);
+                    _policy.Describe(), LogSanitizer.Sanitize(symbol), result.ServedBy, result.Bars.Count);
                 return result.Bars;
             case "empty":
                 return [];

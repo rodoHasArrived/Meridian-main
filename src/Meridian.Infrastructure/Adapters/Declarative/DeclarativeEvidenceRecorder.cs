@@ -1,3 +1,4 @@
+using Meridian.Execution.Logging;
 using Meridian.ProviderSdk.Declarative;
 using Serilog;
 
@@ -54,7 +55,7 @@ public sealed class DeclarativeEvidenceRecorder
         {
             Interlocked.Increment(ref _failures);
             log.Warning(ex, "Declarative provider {InstanceId} could not retain acquisition evidence for {Symbol}",
-                acquisition.Provenance.InstanceId, acquisition.RequestedSymbol);
+                acquisition.Provenance.InstanceId, LogSanitizer.Sanitize(acquisition.RequestedSymbol));
             return false;
         }
     }
