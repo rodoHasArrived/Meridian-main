@@ -2,10 +2,11 @@
 
 ## Run metadata
 
-- Most recent attempt: 2026-12-08 (test-gap-004). Baseline main 4ec393f6d56d3566e55765be1baacf5eb4ae9c83.
-- Review window: 2026-12-07 .. 2026-12-08 (77 first-parent merges after 54e84ed1 through 4ec393f6, #3968..#4068). Review completed.
+- Most recent attempt: 2026-12-09 (test-gap-005). Baseline main 1c39e1b0501207977f89752625feefe23d18cca7.
+- Review window: 2026-12-08 .. 2026-12-09 (28 first-parent merges after 4ec393f6 through 1c39e1b0, #4039..#4092). Review completed.
 - Blockers: none. GitHub MCP server failed to connect; `gh api` used instead. Pre-push regen needs root `npm ci` (for `@viz-js/viz`) before `buildctl.py regen --fix`; the optional UML render step fails without Docker (harmless). Clone is shallow: `git fetch --shallow-since=<date> origin main` before diffing against the last boundary.
-- Successful review boundary: 4ec393f6.
+- Successful review boundary: 1c39e1b0.
+- Env note (2026-12-09): full Meridian.Tests run without a category filter has 6 Docker-backed Postgres tests that fail here (no Docker); they are environmental.
 
 Scheduled task: pick one recently merged change with weak test coverage, add scenario tests, open one draft `[test-gap]` PR.
 
@@ -17,6 +18,7 @@ Scheduled task: pick one recently merged change with weak test coverage, add sce
 | test-gap-002 | #3884 (070fdd9c) reconciliation break adjusting journal: endpoint hold on resolve/sign-off until the linked journal posts (`ReconciliationBreakAdjustmentService.GetResolutionBlockerAsync`, `FindAdjustmentResolutionBlockerAsync`) | reconciliation-002 (break-to-journal link; partly addressed by #3884) | 2026-12-06 | Designed: resolve held while journal Draft/Submitted then allowed once Posted; sign-off held; bulk Resolve held with no partial effects; non-correction casework still allowed; prepare endpoint body/route mismatch and other-tenant break. Only a reproduction was run (not committed) | Production defect test-gap-D001 confirmed; no PR | n/a |
 | test-gap-003 | #3970 (7dad0993) paper stock splits (`PaperTradingPortfolio.ApplyStockSplit`, `PaperPosition.RescaleLots`, `RecordSplitAsync` durable path, `PaperStockSplitService` sweep) | none | 2026-12-07 | 4 scenarios: 3-for-1 on two lots then FIFO sale realizes $6,000 against the oldest split-adjusted lot (also after restart); split of a short triples shares owed, cover realizes the true gain; 1-for-4 reverse split consolidates without moving cash or value; sweep applies a Security Master ReverseStockSplit once | Draft PR https://github.com/rodoHasArrived/Meridian-main/pull/3977 (branch ccr-c4b202f0-4vjz8m, head 8dd0c30e). 4/4 focused (3 repeats); Meridian.Execution.Tests 1700 passed; hosted CI green | merged 2026-12-07 |
 | test-gap-004 | #3884 + #3971 (e2f1580b) adjusting-journal hold on casework SignOff and bulk execute (`ClaimsCorrection`, `FindAdjustmentResolutionBlockerAsync` in WorkstationEndpoints.ReconciliationCasework.cs) and the adjusting-journal POST route | test-gap-F001 (now covered), test-gap-D001 (fixed in #3971) | 2026-12-08 | 3 endpoint scenarios: bulk Resolve of 2 breaks refused 409 while one journal is Submitted, neither moves (version, resolver, no BulkAction audit, PeriodClose still blocked), both resolve as ops-user after posting; SignOff held (409) on a break resolved while its journal was Approved, then signed off by an independent signer after posting; adjusting-journal route prepares one balanced 25.00 USD draft as the session operator, retry returns same draft (1 save, 1 link), body/route mismatch 400, other-tenant break 404 with no journal | Draft PR https://github.com/rodoHasArrived/Meridian-main/pull/4071 (branch ccr-c4b202f0-gspoew, head 147aee1b). 3/3 focused (4 runs); Meridian.Tests 33312 passed, 6 skipped | merged 2026-12-08 (hosted CI green) |
+| test-gap-005 | #4077 (cd838551) three-way recon broker capture: only a broker-reported zero margin debit confirms cash-only (`ThreeWayReconciliationSourceReader.CaptureAsync`, `MarginBalance is not 0m`) | none | 2026-12-09 | 3 scenarios, all three sources agreeing (999 USD cash, 10 TEST at 1,000 cost): broker margin debit null, then 250: run Blocked, broker coverage Blocked, all 6 broker comparisons withheld, FillCoverageComplete false, ledger-vs-OMS Matched, Critical case queued; explicit 0 debit Matched (control) | Draft PR https://github.com/rodoHasArrived/Meridian-main/pull/4096 (branch ccr-c4b202f0-rscxev, head 2820e0e2). Focused 6/6 x3; Meridian.Tests 34542 passed, 1063 skipped, 6 Docker-only failures | open (draft) |
 
 ## Defects found
 
@@ -36,6 +38,8 @@ Follow-up observation (not a defect): `PaymentApproverSeparation.IsInitiator` re
 | test-gap-Q003 | Domain question | Bulk **dry run** of Resolve/SignOff/Waive is also refused 409 while a journal is pending (the hold ignores DryRun). Is refusing a preview intended, or should the preview report the held case per row? Not encoded in tests | low | open |
 | test-gap-F003 | Paper stock splits (#3970) | Still untested: multi-account split isolation (split recorded for one account leaves another account's same-symbol position alone); fill stamped exactly at ex-date midnight (replay applies fills first on a tie); split on an option/futures position is refused | low | open |
 | test-gap-Q002 | Domain question | A reverse split leaving a fractional share (105 sh 1-for-4 = 26.25) keeps the decimal fraction; `IPosition.Quantity` is long. Cash-in-lieu for paper sessions is undecided, so not encoded | low | open |
+| test-gap-Q004 | Domain question (#4077) | `AccountingPositionSnapshotCaptureService` records an unreported margin debit as 0 "pending a decision"; the stored snapshot has no not-reported state. Not encoded in tests | medium | open |
+| test-gap-F005 | Security Master cash flows (#4085) | Swap legs: `StructuredCashFlowTermsResolver.ReadLeg` reads no capRate/floorRate and the swap leg schema declares none, so the new SM_SWAP_LEG_FLOOR_ABOVE_CAP warning checks fields the cash-flow walk ignores, and the legacy-walk `InvertedCapFloor` blocker (SecurityMasterCashFlowService.cs ~809) appears reachable only for an undeclared floating Bond with resolvable cap/floor units (Bond has no record rateUnit). No test references `InvertedCapFloor`. Confirm whether swap-leg collars are meant to be supported | low | open (static analysis) |
 | test-gap-Q001 | Domain question | Waiver hold: decided in #3971 (Waive is held; Superseded is not) and tested there | low | closed |
 
 ## Candidates deferred
@@ -62,6 +66,10 @@ Follow-up observation (not a defect): `PaymentApproverSeparation.IsInitiator` re
 | #3985 unit dealing on complete valuation, largest-remainder allocation, sleeve reservations | 613 lines of tests came with it |
 | #4022 percent-of-par marks, bounded yields, exact loan amounts | Tests across 7 files came with it |
 | #3986 loan obligation fulfillment | 352+ lines of tests came with it |
+| #4085 inverted collars / stale edit approval | Declared bond path and approval staleness tested in the PR (BondCanonicalProjectionTests, ApprovalStaleness); legacy-walk remainder recorded as test-gap-F005 |
+| #4042 trial balance file exchange | 17 parser + 13 service/endpoint tests came with it (balance, currencies, revisions, round-trip, restart) |
+| #4077 BorrowFeeChecker, margin loan in PositionReconciliationService | Tests came with it (FinancingCostReadServiceTests, BrokerAccountingReconciliationTests); three-way remainder covered by test-gap-005 |
+| #4056 backfill quota commitments; #4092 Alpaca admission; #4062 LEAN fee schedules / cross-engine; #4060 QLNet checks; #4049 retention | Each came with substantial tests (183, 408, 189+152, 600+, 312 lines); re-check on a later run |
 | #4001 governed statement tolerance profiles; #4005/#4016 multi-book compare; #4026 accounting rule versions | Large Level 2 merges with their own tests; re-check for impact-preview and book-isolation gaps on a later run |
 
 ## Run log
@@ -70,3 +78,4 @@ Follow-up observation (not a defect): `PaymentApproverSeparation.IsInitiator` re
 - 2026-12-06 | main aa2e5c7a | Reviewed merges 2026-12-02..2026-12-06. Selected #3884 break-adjustment hold. A reproduction confirmed defect test-gap-D001 (the live resolve route skips the hold), so no PR. PR #3911 (test-gap-001) merged.
 - 2026-12-07 | main 54e84ed1 | Reviewed merges 2026-12-06..2026-12-07. Selected #3970 paper stock splits (lot-level economics). Opened test-gap-003 / draft PR #3977. D001 still open (fix in PR #3971).
 - 2026-12-08 | main 4ec393f6 | Reviewed merges 2026-12-07..2026-12-08. D001 fixed by #3971, unblocking F001. Selected F001 remainder (sign-off, bulk resolve, adjusting-journal route). Opened test-gap-004 / draft PR #4071. PR #3977 merged.
+- 2026-12-09 | main 1c39e1b0 | Reviewed merges 2026-12-08..2026-12-09. #4085 legacy collar path judged practically unreachable (F005). Selected #4077 three-way margin-debit coverage. Opened test-gap-005 / draft PR #4096. PR #4071 merged earlier.
