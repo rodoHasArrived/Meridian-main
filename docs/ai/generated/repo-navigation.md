@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-07T09:41:43Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-09T04:44:53Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -251,19 +251,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
-| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.tsx` | Desktop and UI Workflows | `32c0752c` (2026-12-07T08:32:05+00:00) | 3 |
-| `src/Meridian.Ui.Shared/Services/MarginControlCenterReadService.cs` | Desktop and UI Workflows | `deb43943` (2026-12-07T06:35:41+00:00) | 5 |
-| `src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
-| `src/Meridian.Risk/Scenarios/MarginStressRunStore.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
-| `src/Meridian.Risk/Scenarios/MarginStressScenarioService.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
-| `src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 9 |
-| `src/Meridian.Ui/dashboard/src/lib/api.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
-| `src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.TableViews.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 6 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 6 |
-| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.test.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
-| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
-| `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
+| `src/Meridian.Core/Config/BackfillConfig.cs` | Host and Composition | `51feb149` (2026-12-08T20:31:04-07:00) | 4 |
+| `src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 4 |
+| `src/Meridian.Infrastructure/Adapters/Core/BaseHistoricalDataProvider.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 2 |
+| `src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 2 |
+| `src/Meridian.ProviderSdk/README.md` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 2 |
+| `src/Meridian.Core/Config/DeclarativeConnectorInstanceConfig.cs` | Host and Composition | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeHistoricalDataProvider.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDefinition.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDocument.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.ProviderSdk/Declarative/DeclarativeJsonPath.cs` | Providers and Storage | `51feb149` (2026-12-08T20:31:04-07:00) | 1 |
+| `src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs` | Host and Composition | `38e7d89a` (2026-12-08T17:19:39-07:00) | 5 |
+| `src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs` | Host and Composition | `38e7d89a` (2026-12-08T17:19:39-07:00) | 2 |
+| `src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs` | Instrument economics, reference data, and cash-flow projections | `38e7d89a` (2026-12-08T17:19:39-07:00) | 2 |
+| `src/Meridian.Instruments/Meridian.Instruments.csproj` | Instrument economics, reference data, and cash-flow projections | `38e7d89a` (2026-12-08T17:19:39-07:00) | 2 |
 
