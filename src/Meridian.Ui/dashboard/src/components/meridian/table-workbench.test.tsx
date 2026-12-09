@@ -1,6 +1,6 @@
 import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { TABLE_SEARCH_MIN_ROWS, TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
 import { getJson, postJson } from "@/lib/api";
@@ -66,11 +66,16 @@ describe("TableWorkbench export as shown", () => {
 });
 
 describe("TableWorkbench", () => {
+  // The density preference lives on <body>; clear it even when a test fails so it cannot leak into later tests.
+  afterEach(() => { document.body.removeAttribute("data-theme-density"); });
+
   it("keeps compact queries visible while table options retain columns, export and saving, with density from the global setting", async () => {
     const user = userEvent.setup();
     // Density is the operator's global preference; the table has no density control of its own.
     document.body.setAttribute("data-theme-density", "spacious");
-    vi.mocked(postJson).mockResolvedValue({ viewId: "personal", label: "Review", searchText: "a", columnIds: ["id"], density: "comfortable" });
+    // Hold the save open so the in-flight (disabled) save button always renders, as it does against a real host.
+    let finishSave!: (view: unknown) => void;
+    vi.mocked(postJson).mockImplementation(() => new Promise(resolve => { finishSave = resolve; }));
     const { container } = render(<TableWorkbench workbenchId="compact-review" compactToolbar columns={columns}
       rows={longRows} getRowId={row => row.id} getSearchText={row => row.id}
       filters={<label>Status<select aria-label="Status filter" defaultValue="open"><option value="open">Open</option></select></label>}
@@ -97,11 +102,17 @@ describe("TableWorkbench", () => {
     await waitFor(() => expect(postJson).toHaveBeenCalledWith("/api/workstation/tables/compact-review/views", expect.objectContaining({
       searchText: "a", columnIds: ["id"], density: "comfortable", filters: { status: "open" }
     }), expect.any(Object)));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    // Like a browser, the DOM's focus fixup moves focus off the disabled button to <body> while the save is in flight.
+    await waitFor(() => expect(document.body).toHaveFocus());
+    await act(async () => { finishSave({ viewId: "personal", label: "Review", searchText: "a", columnIds: ["id"], density: "comfortable" }); });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved Review to your account."));
+    // The settled save hands focus back to its button, so Escape still reaches the menu.
+    expect(screen.getByRole("button", { name: "Replace “Review”" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(summary.parentElement).not.toHaveAttribute("open");
     expect(summary).toHaveFocus();
     expect(screen.getByRole("searchbox")).toHaveValue("a");
-    document.body.removeAttribute("data-theme-density");
   });
 
   it("sizes the toolbar to the table: no search for a short table, export and saved views in one menu", async () => {
