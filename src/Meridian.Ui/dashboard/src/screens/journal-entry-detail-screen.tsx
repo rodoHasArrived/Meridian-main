@@ -44,7 +44,7 @@ export function JournalEntryDetailScreen() {
   const ledgerBookId = searchParams.get("ledgerBookId");
   const comparisonReturn = readPostedExplanationReturn(searchParams.get(POSTED_EXPLANATION_RETURN_PARAM), ledgerBookId);
   const comparisonReturnNotice = comparisonReturn ? <StatusBanner tone="info" title="Posted change investigation"
-    detail={<>This comparison is pinned to {comparisonReturn.asOf}. Journal proof evaluates currently retained evidence separately; it does not certify historical evidence at that cutoff. <Button asChild variant="outline" size="sm"><Link to={comparisonReturn.href}>Return to posted change</Link></Button></>} /> : null;
+    detail={<>This comparison is pinned to {formatDateTimeLabel(comparisonReturn.asOf)}. Journal proof evaluates currently retained evidence separately; it does not certify historical evidence at that cutoff. <Button asChild variant="outline" size="sm"><Link to={comparisonReturn.href}>Return to posted change</Link></Button></>} /> : null;
 
   const [draft, setDraft] = useState<ManualJournalEntryDraft | null>(null);
   const [journalLine, setJournalLine] = useState<LedgerJournalLine | null>(null);

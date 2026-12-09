@@ -134,7 +134,7 @@ describe("JournalEntryDetailScreen", () => {
     await renderScreen(`/accounting/journal-entries/detail?${query}`);
     expect(await screen.findByRole("alert")).toHaveTextContent("Source unavailable");
     expect(screen.getByRole("link", { name: "Return to posted change" })).toHaveAttribute("href", returnPath);
-    expect(screen.getByText(/Journal proof evaluates currently retained evidence separately/)).toHaveTextContent(explanationScope.asOf);
+    expect(screen.getByText(/Journal proof evaluates currently retained evidence separately/)).toHaveTextContent("Dec 9, 2026, 17:00 UTC");
   });
 
   it.each(["https://foreign.example/accounting/ledger", "/accounting/journal-entries", "/accounting/ledger?ledgerBookId=another-book"])(

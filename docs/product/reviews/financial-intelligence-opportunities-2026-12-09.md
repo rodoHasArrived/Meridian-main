@@ -839,11 +839,45 @@ revision above. The draft PR binds its final publication and hosted results to a
 | Assessment audit | All 25 scores independently recalculated; all nine ranking counts and all three flagship criteria verified. The inherited journal-grid numeric precision boundary is disclosed below. |
 | Source README, roadmap and migration inventory | README and roadmap validators passed with zero errors/warnings. Schema inventory checked 13 modules and 221 migration files with zero errors; this slice adds no physical migration. |
 | Maintained documentation generation | The subsequent `buildctl.py regen --fix --docs-only` completed and converged in two passes with no protection violations. Every required step, including the core automation profile, passed. Only the optional Docker UML renderer was unavailable. Browser production compilation remains separately blocked locally. Final committed-tree freshness and publication hooks are recorded in the PR. |
+| Full local documentation lane | `bash scripts/ci.sh --lane verify-docs` completed successfully against tree `e126dcc179dff1feadb2935595e0435bfa75a979`. Its optional environment-dependent skips and advisory Docker UML failure remain distinct from required-check success. |
+| Timestamp presentation correction | The hosted design-system ratchet rejected a raw ISO cutoff in the new journal notice. The notice now uses the existing `formatDateTimeLabel`; the exact machine-readable return scope remains unchanged. Journal-detail and design-system-ratchet tests: 42 passed in two files, zero failed; narrow ESLint and diff checks passed. The ratchet baseline was not changed. |
 | Current PR overlap | All nine other open PR file lists were inspected. Shared application projects or authored registry/history surfaces overlap #4058, #4080, #4082, #4083, #4087, #4093 and #4101. No inspected PR replaces the selected workflow. #4104 and #4094 have generated-document overlap only. |
 
 Only the five source/README modules reviewed for this slice receive refreshed source fingerprints.
 At the follow-up main revision, 19 unrelated stale modules remain; the earlier count of 22 belongs
 to the initial baseline. Neither count is a claim of a passing global source-hash check.
+
+### Follow-up hosted correction receipt
+
+Published head `86304b04d7358f35ebf1c3d61a229478998945f1`, tested merge
+`d936d5af3e0934d9dc123409344674938aaa98b8`, contains the reviewed financial follow-up and
+integrated main `232c2e6338f30124b9357388ac4027bdfe4565e0`. Its
+[Meridian CI run](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48406961141)
+found two actionable presentation/test-fixture issues before the correction recorded above:
+
+- Strict TypeScript passed. The browser suite stopped at the raw-ISO presentation ratchet after
+  2,388 tests passed and one failed; that partial run is not a full browser pass. Production build
+  was not reached.
+- The docs/source/AI step and workflow syntax checks passed. The subsequent broad Python script
+  collection ran 2,909 tests with one failure and 17 skips: three `TemporaryDirectory` calls in
+  `test_simple_skill_eval_runner.py` and `test_skill_package_audit.py`, introduced by main PR #4104,
+  omitted the established `ignore_cleanup_errors=True` fixture convention. The correction adds
+  that option at the three call sites without changing the enforcing rule, behavioral expectations,
+  or workflow policy. The two affected modules and the enforcing cleanup module then passed all
+  47 focused local tests, with zero failures.
+- Release compilation and all 27 .NET test-project roster entries passed. The service-backed
+  integration gate passed 1,892 tests with zero failures or skips, and its evidence was validated
+  against test merge `d936d5af3e0934d9dc123409344674938aaa98b8`, run `48406961141`, attempt 1.
+- [Schema control](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48406961109),
+  [Golden Path](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48406965557),
+  [Demo Smoke](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48406961218), and
+  [98 route captures](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48406961184)
+  passed at that revision. WPF acceptance was skipped, not passed.
+
+The correction changes timestamp display and Python test-fixture cleanup only; the financial C#
+is unchanged from that tested revision. The draft PR records detailed retained test receipts and
+the corrected publication's exact head. No earlier pass or partial run certifies a later source
+revision. Required checks remain in force.
 
 ## 15. Known limitations
 

@@ -19,7 +19,7 @@ SPEC.loader.exec_module(audit)
 
 class SkillPackageAuditTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temp.cleanup)
         self.skill = Path(self.temp.name) / "example-skill"
         (self.skill / "evals").mkdir(parents=True)
