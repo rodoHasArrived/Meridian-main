@@ -262,7 +262,7 @@ public sealed record FundAccountBrokerageBalanceSnapshotDto(
     decimal Equity,
     decimal BuyingPower,
     string Currency,
-    decimal MarginBalance);
+    decimal? MarginBalance);
 
 public sealed record FundAccountBrokeragePositionDto(
     string Symbol,

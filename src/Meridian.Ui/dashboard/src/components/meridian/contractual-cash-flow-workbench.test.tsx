@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import * as cashFlowApi from "@/lib/api/contractual-cash-flow.api";
 import * as curveApi from "@/lib/api/security-curves.api";
 import { ApiError } from "@/lib/api-errors";
 import { ContractualCashFlowWorkbench } from "./contractual-cash-flow-workbench";
-import type { ContractualCashFlowResult, ContractualCashFlowRun } from "@/types/contractual-cash-flow.types";
+import type { ContractualCashFlowResult, ContractualCashFlowRun, ContractualCashFlowRunSummary } from "@/types/contractual-cash-flow.types";
 
 vi.mock("@/components/meridian/preparer-draft-check-panel", () => ({
   PreparerDraftCheckPanel: ({ securityId, runId }: { securityId: string; runId: string }) => <div data-testid="retained-draft-check-target">{securityId}/{runId}</div>
@@ -18,6 +18,7 @@ vi.mock("@/lib/api/contractual-cash-flow.api", async () => {
     previewContractualCashFlows: vi.fn(),
     retainContractualCashFlowRun: vi.fn(),
     getContractualCashFlowRun: vi.fn(),
+    listContractualCashFlowRuns: vi.fn(),
     compareContractualCashFlowRuns: vi.fn()
   };
 });
@@ -25,6 +26,7 @@ vi.mock("@/lib/api/contractual-cash-flow.api", async () => {
 vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listSecurityCurveVersions: vi.fn() }));
 
 const api = vi.mocked(cashFlowApi);
+beforeEach(() => api.listContractualCashFlowRuns.mockResolvedValue([]));
 afterEach(() => vi.resetAllMocks());
 
 const evidence = (outputHash: string) => ({
@@ -379,5 +381,106 @@ describe("ContractualCashFlowWorkbench", () => {
     fireEvent.change(screen.getByLabelText("Prepayment 1 stream"), { target: { value: "coupon" } });
     fireEvent.change(screen.getByLabelText("Prepayment 1 method"), { target: { value: "Psa" } });
     expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe("ContractualCashFlowWorkbench retained-run retrieval", () => {
+  const summary = (runId: string, overrides: Partial<ContractualCashFlowRunSummary> = {}): ContractualCashFlowRunSummary => ({
+    runId, verified: true, verificationFailure: null, recordedAt: "2026-10-31T10:00:00Z", actor: "operator-a",
+    valuationDate: "2026-10-31", knowledgeCutoff: "2026-10-31T09:30:00Z", horizon: null, rateScenario: "Up200",
+    calculationProfile: null, hypotheticalContract: false, exerciseCount: 0, prepaymentCount: 1, curvePinCount: 0,
+    currency: "USD", eventCount: 4, totalNetCash: "-1250.5", outputHash: `${runId}-output-hash-abcdef`, sourceTermsHash: "terms-1", sourceVersion: "7",
+    ...overrides
+  });
+  const retainedPacket = (runId: string): ContractualCashFlowRun => ({
+    runId, subjectKind: "Security", subjectId: "sec-1", recordedAt: "2026-10-31T10:00:00Z", actor: "operator-a",
+    request: { valuationDate: "2026-10-31", knowledgeCutoff: "2026-10-31T09:30:00Z", rateScenario: "Up200" }, result: calculated
+  });
+
+  it("lists retained runs from their packets and opens and compares them without typing an identity", async () => {
+    api.listContractualCashFlowRuns.mockResolvedValue([
+      summary("run-new"),
+      summary("run-old", { rateScenario: "Base", prepaymentCount: 0, totalNetCash: "100" }),
+      { runId: "run-bad", verified: false, verificationFailure: "The retained packet failed identity or output verification and cannot be replayed." }
+    ]);
+    api.getContractualCashFlowRun.mockImplementation(async (_kind, _id, runId) => retainedPacket(runId));
+    api.compareContractualCashFlowRuns.mockResolvedValue({
+      subjectKind: "Security", subjectId: "sec-1", leftRunId: "run-new", rightRunId: "run-old", leftReplayVerified: true, rightReplayVerified: true,
+      sameRequest: false, leftOutputHash: "a", rightOutputHash: "b", totalDelta: "-1350.5", cashDeltas: [], blockerDeltas: []
+    });
+    render(<ContractualCashFlowWorkbench subjectKind="Security" subjectId="sec-1" subjectLabel="ACME 5 2030" />);
+
+    const table = await screen.findByRole("table", { name: "ACME 5 2030 retained cash-flow runs" });
+    expect(api.listContractualCashFlowRuns).toHaveBeenCalledWith("Security", "sec-1", expect.anything());
+    expect(table).toHaveTextContent("2026-10-31T10:00:00Z by operator-a");
+    expect(table).toHaveTextContent("Up200 · retained terms · 1 prepayment");
+    expect(table).toHaveTextContent("-1,250.5 USD");
+    expect(table).toHaveTextContent(/failed identity or output verification/);
+    expect(screen.queryByRole("button", { name: "Open retained run run-bad" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Compare open run with/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open retained run run-new" }));
+    await screen.findByLabelText("Loaded retained run");
+    expect(api.getContractualCashFlowRun).toHaveBeenCalledWith("Security", "sec-1", "run-new", expect.anything());
+    expect(screen.getByLabelText("Retained run identity")).toHaveValue("run-new");
+    expect(screen.getByRole("button", { name: "Open retained run run-new" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare open run with run-old" }));
+    await screen.findByLabelText("Retained run comparison");
+    expect(api.compareContractualCashFlowRuns).toHaveBeenCalledWith("Security", "sec-1", "run-new", "run-old", expect.anything());
+    expect(screen.getByLabelText("Comparison run identity")).toHaveValue("run-old");
+  });
+
+  it("refreshes the list after a run is retained so it can be reopened later", async () => {
+    api.listContractualCashFlowRuns.mockResolvedValueOnce([]);
+    api.previewContractualCashFlows.mockResolvedValue(calculated);
+    api.retainContractualCashFlowRun.mockImplementation(async (kind, subjectId, request) => ({
+      runId: request.runId, subjectKind: kind, subjectId, recordedAt: "2026-10-31T10:00:00Z", request: request.projection, result: calculated, actor: "operator-a"
+    } satisfies ContractualCashFlowRun));
+    render(<ContractualCashFlowWorkbench subjectKind="Loan" subjectId="loan-1" subjectLabel="Facility A" />);
+
+    expect(await screen.findByText(/No runs retained for this record yet/)).toBeInTheDocument();
+    api.listContractualCashFlowRuns.mockResolvedValueOnce([summary("run-kept")]);
+    fireEvent.click(screen.getByRole("button", { name: "Preview scenario" }));
+    await screen.findByText("25,000.123456789012");
+    fireEvent.click(screen.getByRole("button", { name: "Retain run" }));
+    await screen.findByRole("button", { name: "Open retained run run-kept" });
+    expect(api.listContractualCashFlowRuns).toHaveBeenCalledTimes(2);
+    expect(api.listContractualCashFlowRuns).toHaveBeenLastCalledWith("Loan", "loan-1", expect.anything());
+  });
+
+  it("explains a denied or failed listing and keeps identity entry and previews available", async () => {
+    api.listContractualCashFlowRuns.mockRejectedValueOnce(new ApiError({ path: "/runs", status: 403 }));
+    const { unmount } = render(<ContractualCashFlowWorkbench subjectKind="Security" subjectId="sec-1" subjectLabel="ACME 5 2030" />);
+    expect(await screen.findByText("Retained runs unavailable")).toBeInTheDocument();
+    expect(screen.getByText(/View or Modify Security Master permission is required to list retained runs/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview scenario" })).toBeEnabled();
+    expect(screen.getByLabelText("Retained run identity")).toBeEnabled();
+    unmount();
+
+    api.listContractualCashFlowRuns.mockRejectedValueOnce(new ApiError({ path: "/runs", status: 503 })).mockResolvedValueOnce([summary("run-1")]);
+    render(<ContractualCashFlowWorkbench subjectKind="Security" subjectId="sec-1" subjectLabel="ACME 5 2030" />);
+    expect(await screen.findByText("Retained runs could not be listed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh list" }));
+    expect(await screen.findByRole("button", { name: "Open retained run run-1" })).toBeInTheDocument();
+  });
+
+  it("offers the vanilla IRS profile only for swaps and sends it only when chosen", async () => {
+    api.previewContractualCashFlows.mockResolvedValue(calculated);
+    const { rerender } = render(<ContractualCashFlowWorkbench subjectKind="Security" subjectId="bond-1" subjectLabel="ACME 5 2030" assetClass="Bond" />);
+    await screen.findByText(/No runs retained for this record yet/);
+    expect(screen.queryByLabelText("Scenario calculation method")).not.toBeInTheDocument();
+
+    rerender(<ContractualCashFlowWorkbench subjectKind="Security" subjectId="swap-1" subjectLabel="5Y SOFR swap" assetClass="Swap" />);
+    await screen.findByText(/No runs retained for this record yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Preview scenario" }));
+    await screen.findByText("25,000.123456789012");
+    expect(api.previewContractualCashFlows.mock.calls.at(-1)?.[2]).not.toHaveProperty("calculationProfile");
+
+    fireEvent.change(screen.getByLabelText("Scenario calculation method"), { target: { value: "vanilla-irs-v1" } });
+    expect(screen.getByRole("note")).toHaveTextContent(/exactly two same-currency legs/);
+    fireEvent.click(screen.getByRole("button", { name: "Preview scenario" }));
+    await waitFor(() => expect(api.previewContractualCashFlows).toHaveBeenLastCalledWith("Security", "swap-1",
+      expect.objectContaining({ calculationProfile: "vanilla-irs-v1" }), expect.anything()));
   });
 });

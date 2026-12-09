@@ -61,6 +61,7 @@ public sealed partial class DirectLendingViewModel : BindableBase
                 LoanScenarios = value is null
                     ? null
                     : new CashFlows.ContractualCashFlowScenarioViewModel(_cashFlowClient, ContractualCashFlowSubjectKinds.Loan, value.LoanId, value.FacilityName);
+                _ = LoanScenarios?.RefreshRunsCommand.ExecuteAsync(null);
                 RaiseSelectedLoanStateChanged();
                 _ = LoadLoanDetailAsync(value);
             }

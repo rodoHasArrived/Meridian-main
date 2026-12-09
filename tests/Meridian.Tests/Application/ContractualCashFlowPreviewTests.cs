@@ -460,4 +460,50 @@ public sealed class ContractualCashFlowPreviewTests
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
+
+    [Fact]
+    public async Task Retained_runs_list_newest_first_after_restart_and_report_tampered_packets_without_staging_files()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-cashflow-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new StorageOptions { RootPath = root };
+            var store = new FileContractualCashFlowRunStore(options);
+            var subjectId = Guid.NewGuid();
+            var contract = ContractualCashFlowPreviewService.FromSecurity(Security(subjectId));
+            var result = ContractualCashFlowEngine.Calculate(contract, Request);
+            var older = new ContractualCashFlowRun(Guid.NewGuid(), "Security", subjectId, Cutoff, contract, Request, result, "operator-a");
+            var shocked = Request with { RateScenario = StructuredCashFlowScenario.Up200 };
+            var newer = new ContractualCashFlowRun(Guid.NewGuid(), "Security", subjectId, Cutoff.AddHours(2), contract, shocked,
+                ContractualCashFlowEngine.Calculate(contract, shocked), "operator-b");
+            var otherSubject = new ContractualCashFlowRun(Guid.NewGuid(), "Security", Guid.NewGuid(), Cutoff, contract, Request, result, "operator-a");
+            await store.SaveAsync(older);
+            await store.SaveAsync(newer);
+            await store.SaveAsync(otherSubject);
+            (await store.ListAsync("Loan", subjectId)).Should().BeEmpty("a loan and a security never share retained runs");
+
+            var tamperedId = Guid.NewGuid();
+            var directory = Path.GetDirectoryName(Directory.GetFiles(root, older.RunId.ToString("N") + ".json", SearchOption.AllDirectories).Single())!;
+            var tampered = older with { RunId = tamperedId, Result = result with { Events = result.Events.Select(e => e with { CashInterest = 999m }).ToArray() } };
+            await File.WriteAllTextAsync(Path.Combine(directory, tamperedId.ToString("N") + ".json"), JsonSerializer.Serialize(tampered, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            await File.WriteAllTextAsync(Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json." + Guid.NewGuid().ToString("N") + ".tmp"), "{");
+
+            var listed = await new FileContractualCashFlowRunStore(options).ListAsync("Security", subjectId);
+
+            listed.Select(static l => l.RunId).Should().Equal(newer.RunId, older.RunId, tamperedId);
+            listed[0].Run!.Request.RateScenario.Should().Be(StructuredCashFlowScenario.Up200);
+            listed[2].Run.Should().BeNull();
+            listed[2].Failure.Should().Contain("verification");
+            var summary = ContractualCashFlowRunSummary.From(listed[0]);
+            summary.Verified.Should().BeTrue();
+            summary.Actor.Should().Be("operator-b");
+            summary.RateScenario.Should().Be(StructuredCashFlowScenario.Up200);
+            summary.EventCount.Should().Be(newer.Result.Events.Count);
+            summary.TotalNetCash.Should().Be(newer.Result.Events.Sum(static e => e.NetCash));
+            summary.OutputHash.Should().Be(newer.Result.Evidence.OutputHash);
+            summary.Currency.Should().Be(contract.Currency);
+            ContractualCashFlowRunSummary.From(listed[2]).Should().Match<ContractualCashFlowRunSummary>(s => !s.Verified && s.OutputHash == null && s.VerificationFailure != null);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }

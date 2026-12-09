@@ -323,6 +323,7 @@ public static class UiEndpoints
         // Strategy lifecycle control endpoints (pause/stop/status)
         app.MapStrategyLifecycleEndpoints(jsonOptions);
         app.MapCostAndFillPresetEndpoints(jsonOptions);
+        app.MapStatementToleranceProfileEndpoints(jsonOptions);
         app.MapAnalyticalClassificationEndpoints(jsonOptions);
         app.MapPortfolioWatchConditionEndpoints(jsonOptions);
 

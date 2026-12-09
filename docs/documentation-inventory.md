@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-09-28
+**Reviewed:** 2026-12-08
 
 This inventory describes the current `docs/` tree. It is deliberately compact: use it to decide
 which folder owns a document, whether the folder is canonical or supporting, and which remaining
@@ -16,7 +16,8 @@ lanes are transitional. Detailed rebuild history is preserved in the
 - `transitional`: a compatibility or migration lane retained because active tools, tests, or links
   still depend on it.
 - `generated`: content owned by registry data or automation; edit the input or generator.
-- `archived`: historical or superseded material under `archive/docs/`.
+- `archived`: no in-tree archive exists since 2026-11-25. Removed material is retained by git
+  history and commit-pinned links; historical ADRs still cited by source live in `docs/adr/historical/`.
 
 ## Current Folder Map
 
@@ -71,7 +72,8 @@ same release commit.
 - File every plan or blueprint in its home folder and add a row to the
   [Plans and Blueprints Register](engineering/blueprints/README.md).
 - Do not hand-edit generated roadmap, source, status, screenshot, or repository-structure outputs.
-- Archive superseded material under the matching `archive/docs/<bucket>/` index and update links.
+- Retire superseded material by keeping it in place with a status note and replacement link, or by
+  deleting it with explicit approval and linking a commit-pinned permalink. Do not recreate `archive/`.
 - Use repository-relative paths in committed documentation; machine-specific checkout paths belong
   in local instructions, not portable docs.
 

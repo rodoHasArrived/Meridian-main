@@ -7,6 +7,7 @@ using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -42,6 +43,11 @@ internal sealed class MaintenanceFeatureRegistration : IServiceFeatureRegistrati
         // none registered, coverage is incomplete and retention preserves every candidate.
         services.AddSingleton<IMarketDataPreservationHoldStore>(sp =>
             new FileMarketDataPreservationHoldStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        // Sealed research working sets: hash-identified local data for offline research. Active
+        // working sets are dependents of the data they sealed, so retention preserves it.
+        services.AddSingleton<IResearchWorkingSetStore>(sp =>
+            new FileResearchWorkingSetStore(sp.GetRequiredService<StorageOptions>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IMarketDataDependencySource, ResearchWorkingSetMarketDataDependencySource>());
         services.AddSingleton(sp => new MarketDataDispositionAssessor(
             sp.GetRequiredService<StorageOptions>(),
             sp.GetRequiredService<IMarketDataPreservationHoldStore>(),

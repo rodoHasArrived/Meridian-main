@@ -7,6 +7,7 @@ using FluentAssertions;
 using Meridian.Application.Backfill;
 using Meridian.Application.Scheduling;
 using Meridian.Application.UI;
+using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
@@ -40,7 +41,10 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
             .AddSharedResiliencePolicy();
         using var httpServices = services.BuildServiceProvider();
         using var client = httpServices.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientNames.StooqHistorical);
-        var store = await CreateConfigAsync(new(ReserveHeadroomPercent: 50, MaxConcurrentRequests: 1));
+        // Synthetic plan: $10 fixed, nothing included, $0.50 per request beyond the allowance.
+        var store = await CreateConfigAsync(new(ReserveHeadroomPercent: 50, MaxConcurrentRequests: 1),
+            pricing: [new ProviderPricingPlanConfig("Synthetic metered", FixedFeePerPeriod: 10m,
+                IncludedUnitsPerPeriod: 0, OverageUnitPrice: 0.50m, Verification: "estimated")]);
         var clock = new QuotaClock();
         var window = TimeSpan.FromMinutes(1);
         using var budget = new RateLimiter(2, window, timeProvider: clock);
@@ -59,6 +63,11 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
         preview.Quota.BackfillRemainingRequests.Should().Be(1);
         preview.Quota.MaxConcurrentRequests.Should().Be(1);
         preview.Quota.ExceedsBudget.Should().BeTrue();
+        // 2 planned requests × $0.50 = $1.00; the $10 fee is not part of the incremental charge.
+        preview.Quota.ModeledCost.Should().NotBeNull();
+        preview.Quota.ModeledCost!.ProposedRequests.Should().Be(2);
+        preview.Quota.ModeledCost.IncrementalCharge.Should().Be(1.00m);
+        preview.Quota.ModeledCost.Verification.Should().Be("estimated");
 
         var submissionId = Guid.NewGuid();
         var submitted = await queue.SubmitAsync(submissionId, Tenant, plan, null, null);
@@ -119,6 +128,10 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
         receipt.ProvidersThatReturnedBars.Should().Equal("quota-test");
         receipt.ActualRequests.Should().Be(3);
         receipt.RequestVariance.Should().Be(1);
+        // The retried request is counted: 3 observed requests × $0.50 = $1.50 under the retained terms.
+        receipt.Estimate.ModeledCost!.IncrementalCharge.Should().Be(1.00m);
+        receipt.ObservedModeledCost!.ProposedRequests.Should().Be(3);
+        receipt.ObservedModeledCost.IncrementalCharge.Should().Be(1.50m);
         receipt.DurationVarianceSeconds.Should().Be(receipt.ActualDurationSeconds - submitted.Quota.EstimatedDurationSeconds);
         receipt.ThrottlingEvents.Should().ContainSingle(e => e.Reason == "provider-rate-limit")
             .Which.WaitSeconds.Should().Be(1);
@@ -204,15 +217,73 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
         budget.GetBudgetStatus().DailyUnitsUsed.Should().Be(3);
     }
 
+    [Fact]
+    public async Task EnforcedDailyAllowanceAdmitsOnlyOneOfTwoConcurrentJobsThatTogetherExceedIt()
+    {
+        // Synthetic: 10 requests per day, no headroom, nothing used yet today. Job A needs 7
+        // requests (one per symbol), job B needs 5. 7 + 5 = 12 > 10, so they cannot both be admitted.
+        using var budget = new RateLimiter(new RequestBudgetConfiguration(100, TimeSpan.FromMinutes(1), TimeSpan.Zero,
+            DailyMaximum: 10, Unit: "requests"));
+        using var registry = new ProviderRegistry();
+        registry.Register(new MeteredProvider(quota: budget));
+        using var coordinator = new BackfillCoordinator(await CreateConfigAsync(new(EnforceDailyAllowance: true)), registry);
+        var history = new BackfillExecutionHistory(HistoryPath);
+        using var queue = new WorkstationBackfillQueue(coordinator, history, NullLogger<WorkstationBackfillQueue>.Instance);
+        var jobA = new BackfillRequest("quota-test", ["SPY", "QQQ", "IWM", "DIA", "AAPL", "MSFT", "NVDA"], Day, Day);
+        var jobB = new BackfillRequest("quota-test", ["AMZN", "META", "GOOG", "TSLA", "JPM"], Day, Day);
+
+        var outcomes = await Task.WhenAll(
+            Admit(queue.SubmitAsync(Guid.NewGuid(), Tenant, jobA, null, null)),
+            Admit(queue.SubmitAsync(Guid.NewGuid(), Tenant, jobB, null, null)));
+
+        outcomes.Count(outcome => outcome.Receipt is not null).Should().Be(1);
+        var refusal = outcomes.Single(outcome => outcome.Refusal is not null).Refusal!;
+        refusal.Message.Should().Contain("daily allowance for 'quota-test' is enforced");
+        var admitted = outcomes.Single(outcome => outcome.Receipt is not null).Receipt!;
+        admitted.Quota.QueuedCommitment!.OutstandingJobCount.Should().Be(0);
+        admitted.Quota.QueuedCommitment.DailyRemainingAfterCommitments.Should().Be(10);
+        history.GetWorkstationQueue().Should().ContainSingle();
+
+        // The remaining 10 - 7 = 3 (or 10 - 5 = 5) requests admit a 3-symbol job, and the
+        // workspace preview shows the commitment of the admitted job.
+        var small = new BackfillRequest("quota-test", ["XOM", "CVX", "KO"], Day, Day);
+        var preview = await queue.PreviewAsync(small, Tenant);
+        preview.Quota.QueuedCommitment!.CommittedUnits.Should().Be(admitted.Quota.ExpectedRequests);
+        preview.Quota.QueuedCommitment.WouldBeRefused.Should().BeFalse();
+        preview.Quota.QueuedCommitment.Enforced.Should().BeTrue();
+        (await queue.SubmitAsync(Guid.NewGuid(), Tenant, small, null, null)).Status.Should().Be("Queued");
+
+        // A further job does not fit, and another workspace's jobs are not charged to this one.
+        var refused = () => queue.SubmitAsync(Guid.NewGuid(), Tenant, small with { Symbols = ["PEP", "WMT", "HD", "V", "MA"] }, null, null);
+        await refused.Should().ThrowAsync<BackfillSubmissionConflictException>();
+        var otherWorkspace = await queue.PreviewAsync(small, "other-tenant");
+        otherWorkspace.Quota.QueuedCommitment!.OutstandingJobCount.Should().Be(0);
+        otherWorkspace.Quota.QueuedCommitment.DailyRemainingAfterCommitments.Should().Be(10);
+
+        static async Task<(BackfillSubmissionReceipt? Receipt, BackfillSubmissionConflictException? Refusal)> Admit(
+            Task<BackfillSubmissionReceipt> submission)
+        {
+            try
+            {
+                return (await submission, null);
+            }
+            catch (BackfillSubmissionConflictException ex)
+            {
+                return (null, ex);
+            }
+        }
+    }
+
     private string HistoryPath => Path.Combine(_root, "backfill-history.json");
 
     private async Task<ConfigStore> CreateConfigAsync(BackfillOperationalBudgetConfig meteredBudget,
-        BackfillOperationalBudgetConfig? stooqBudget = null)
+        BackfillOperationalBudgetConfig? stooqBudget = null, ProviderPricingPlanConfig[]? pricing = null)
     {
         var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
         await store.SaveAsync(new AppConfig(DataRoot: Path.Combine(_root, "data"),
             Backfill: new BackfillConfig(EnableSymbolResolution: false,
-                OperationalBudgets: new() { ["quota-test"] = meteredBudget, ["stooq"] = stooqBudget ?? new() })));
+                OperationalBudgets: new() { ["quota-test"] = meteredBudget, ["stooq"] = stooqBudget ?? new() },
+                PricingPlans: pricing is null ? null : new() { ["quota-test"] = pricing })));
         return store;
     }
 

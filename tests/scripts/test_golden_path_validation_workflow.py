@@ -63,7 +63,7 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
                 header = self.job(job_id).split("    steps:\n", 1)[0]
                 self.assertNotRegex(header, r"(?m)^    needs:")
                 if job_id == "wpf-w4-acceptance":
-                    # Windows Desktop Build owns WPF W4 on PRs and main pushes.
+                    # Windows Desktop Build owns WPF W4 on PRs and its nightly main run.
                     self.assertIn("    if: github.event_name == 'workflow_dispatch'\n", header)
                 else:
                     self.assertNotRegex(header, r"(?m)^    if:")
@@ -129,7 +129,7 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
         manual = {**success, "EVENT_NAME": "workflow_dispatch"}
         automatic = {**success, "WPF_RESULT": "skipped", "EVENT_NAME": "pull_request"}
         cases = [("manual all succeeded", manual, 0), ("automatic WPF skipped", automatic, 0),
-                 ("push WPF skipped", {**automatic, "EVENT_NAME": "push"}, 0)]
+                 ("nightly WPF skipped", {**automatic, "EVENT_NAME": "schedule"}, 0)]
         for base_label, base in (("manual", manual), ("automatic", automatic)):
             for variable in success:
                 for result in ["failure", "cancelled", "skipped", "unknown", ""]:

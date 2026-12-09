@@ -36,9 +36,11 @@ class DemoSmokeWorkflowTests(unittest.TestCase):
         self.assertIn("--results-directory artifacts/test-results/demo-smoke", test)
         self.assertNotIn("tests/Meridian.Tests/Meridian.Tests.csproj", "\n".join(commands))
 
-    def test_both_events_cover_the_project_and_its_linked_helpers(self):
+    def test_pull_requests_cover_the_project_and_its_linked_helpers(self):
         paths = self.workflow["on"]["pull_request"]["paths"]
-        self.assertEqual(paths, self.workflow["on"]["push"]["paths"])
+        # Main is smoked nightly instead of on every push (merge bursts cancelled each run).
+        self.assertNotIn("push", self.workflow["on"])
+        self.assertIn("schedule", self.workflow["on"])
         for dependency in (
             "tests/Meridian.Demo.Tests/**",
             "tests/Meridian.Tests/Testing/TestArtifactDirectory.cs",

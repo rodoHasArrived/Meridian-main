@@ -21,6 +21,59 @@ import type {
 } from "@/types/bond-analytics.types";
 
 type CashFlow = BondAnalyticsResult["cashFlows"][number];
+type IndependentCheck = NonNullable<BondAnalyticsResult["independentCheck"]>;
+type IndependentComparison = IndependentCheck["comparisons"][number];
+
+const independentColumns: DenseDataTableColumn<IndependentComparison>[] = [
+  { id: "measure", label: "Measure", render: (row) => row.measure },
+  { id: "meridian", label: "Meridian", render: (row) => bondDecimalText(row.meridian) },
+  { id: "independent", label: "Independent", render: (row) => bondDecimalText(row.independent) },
+  { id: "difference", label: "|Difference|", render: (row) => bondDecimalText(row.absoluteDifference) },
+  { id: "tolerance", label: "Tolerance", render: (row) => bondDecimalText(row.tolerance) },
+  { id: "within", label: "Result", render: (row) => (row.withinTolerance ? "Within tolerance" : "Outside tolerance") }
+];
+
+const independentTone: Record<IndependentCheck["status"], "success" | "warning" | "danger" | "info"> = {
+  Agreed: "success",
+  Diverged: "danger",
+  NotComparable: "warning",
+  Unavailable: "warning"
+};
+
+const independentTitle: Record<IndependentCheck["status"], string> = {
+  Agreed: "Independent check agreed",
+  Diverged: "Independent check diverged",
+  NotComparable: "Independent check not comparable",
+  Unavailable: "Independent check unavailable"
+};
+
+function IndependentCheckSection({ check }: { check: IndependentCheck }) {
+  const engine = check.engineVersion ? `${check.engine} ${check.engineVersion}` : check.engine;
+  return (
+    <section aria-label="Independent pricing check" className="flex flex-col gap-2">
+      <StatusBanner
+        tone={independentTone[check.status]}
+        title={independentTitle[check.status]}
+        detail={check.reason ?? `${engine} reproduced every compared measure within tolerance.`}
+        role={check.status === "Diverged" ? "alert" : "status"}
+      />
+      <p className="text-xs text-muted-foreground">
+        Engine {engine} · Meridian kernel {check.meridianModelVersion}{check.method ? ` · ${check.method}` : ""}
+      </p>
+      {check.comparisons.length ? (
+        <DenseDataTable
+          columns={independentColumns}
+          rows={check.comparisons}
+          getRowId={(row) => row.measure}
+          ariaLabel="Independent pricing comparisons"
+          caption="Meridian measures beside the independent engine"
+          emptyText="No measures were compared."
+        />
+      ) : null}
+      <p className="text-xs text-muted-foreground">{check.scope}</p>
+    </section>
+  );
+}
 const cashFlowColumns: DenseDataTableColumn<CashFlow>[] = [
   { id: "payment", label: "Payment date", render: (row) => row.paymentDate },
   {
@@ -100,6 +153,7 @@ export function BondAnalyticsPanel({ securityId, priceAccountId, calculate = get
   const [value, setValue] = useState("");
   const [convention, setConvention] = useState<BondYieldConvention>("NominalPeriodic");
   const [calculationVersion, setCalculationVersion] = useState<BondCalculationVersion>("bond-analytics-v2");
+  const [independentCheck, setIndependentCheck] = useState(false);
   const [result, setResult] = useState<BondAnalyticsResult | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -227,6 +281,7 @@ export function BondAnalyticsPanel({ securityId, priceAccountId, calculate = get
       calculationVersion,
       ...(calculationVersion === "bond-analytics-v3" && observedFixingReceiptIds.length ? { observedFixingReceiptIds: observedFixingReceiptIds.join(",") } : {}),
       yieldConvention: convention,
+      ...(independentCheck ? { independentCheck: "true" as const } : {}),
       ...(knownAt ? { knownAt: utcInstantFromLocalInput(knownAt) } : {}),
       ...(securityVersion ? { securityVersion } : {}),
       ...(inputKind === "retained" ? { selectionReceiptId: selectedReceipt, ...(priceAccountId ? { priceAccountId } : {}) } : { [inputKind]: value.trim() })
@@ -420,6 +475,14 @@ export function BondAnalyticsPanel({ securityId, priceAccountId, calculate = get
                 <p className="text-xs text-muted-foreground">The calculation consumes this immutable receipt. Stale, unspecified or mismatched settlement evidence returns a blocker; no quote convention is inferred.</p>
               </div>
             ) : null}
+            <label className="flex items-start gap-2 text-sm">
+              <input className="mt-1 accent-primary" type="checkbox" checked={independentCheck}
+                onChange={(event) => edit(() => setIndependentCheck(event.target.checked))} />
+              <span>
+                Independent check: re-derive price, yield, duration, convexity and DV01 with a second pricing engine.
+                <span className="block text-xs text-muted-foreground">Advisory only. Uses Meridian&apos;s cash flows and year fractions; the Meridian figures are unchanged.</span>
+              </span>
+            </label>
             <Button type="submit" className="w-fit" disabled={pending} aria-busy={pending}>
               {pending ? "Calculating…" : "Calculate bond analytics"}
             </Button>
@@ -482,6 +545,7 @@ export function BondAnalyticsPanel({ securityId, priceAccountId, calculate = get
                 </p>
               </>
             )}
+            {!result.isBlocked && result.independentCheck ? <IndependentCheckSection check={result.independentCheck} /> : null}
             {!isFloating ? <BondEconomicsHorizon key={`${result.securityId}:${result.context.asOf}:${result.context.settlementDate}:${result.cleanPrice}`} result={result} /> : null}
             {result.diagnostics.length ? (
               <StatusBanner

@@ -40,6 +40,9 @@ public static class DirectLendingEndpoints
         mutationGroup.RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
         group.MapContractualCashFlowRuns("/{subjectId:guid}/projections/contractual-runs", ContractualCashFlowSubjectKinds.Loan,
             UserPermission.ViewDirectLending, UserPermission.ManageDirectLending, jsonOptions);
+        group.MapGet("/{subjectId:guid}/projections/contractual-runs", (Guid subjectId, HttpContext context)
+                => ContractualCashFlowRunEndpoints.ListRunsAsync(context, ContractualCashFlowSubjectKinds.Loan, subjectId, jsonOptions))
+            .WithContractualCashFlowRunListMetadata(ContractualCashFlowSubjectKinds.Loan, UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
 
         group.MapPost("/{loanId:guid}/projections/preview", async (Guid loanId, ContractualCashFlowRequest? request, HttpContext context) =>
         {

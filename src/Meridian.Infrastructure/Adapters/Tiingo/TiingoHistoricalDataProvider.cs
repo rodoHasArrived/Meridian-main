@@ -163,6 +163,10 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                 throw new InvalidOperationException($"Tiingo returned {(int)response.StatusCode} for symbol {symbol}");
             }
 
+            // A partial body cannot prove which sessions the requested range contains.
+            if (CorporateActionFetchResult.IsPartialResponse(response))
+                throw InvalidResponse(symbol, "incomplete HTTP response");
+
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             var prices = DeserializeResponse<List<TiingoPriceData>>(json, symbol);
 
@@ -172,40 +176,52 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                 return Array.Empty<AdjustedHistoricalBar>();
             }
 
-            var bars = new List<AdjustedHistoricalBar>();
-
+            // Admit the whole response before filtering so a conflicting duplicate outside the
+            // requested range still rejects it: the vendor contradicted itself in this payload.
+            var admitted = new Dictionary<DateOnly, TiingoPriceData>();
             foreach (var price in prices)
             {
-                if (price.Date is null)
+                ct.ThrowIfCancellationRequested();
+                if (price is null)
+                    throw InvalidResponse(symbol, "null price record");
+                if (!TiingoSessionDate.TryParse(price.Date, out var parsedDate))
+                    throw InvalidResponse(symbol, "missing or malformed session date");
+                if (price.Volume is null)
+                    throw InvalidResponse(symbol, $"missing volume for session {parsedDate:yyyy-MM-dd}");
+
+                if (admitted.TryGetValue(parsedDate, out var existing))
+                {
+                    if (!existing.HasSameObservation(price))
+                        throw InvalidResponse(symbol, $"conflicting observations for session {parsedDate:yyyy-MM-dd}");
                     continue;
+                }
 
-                var sessionDate = DateOnly.ParseExact(price.Date[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                admitted[parsedDate] = price;
+            }
 
+            var bars = new List<AdjustedHistoricalBar>();
+
+            foreach (var (sessionDate, price) in admitted)
+            {
                 // Skip if outside requested range
                 if (from.HasValue && sessionDate < from.Value)
                     continue;
                 if (to.HasValue && sessionDate > to.Value)
                     continue;
 
+                // Only Tiingo's declared splitFactor is split evidence. The adjClose/close ratio
+                // also moves on dividends, so it is never used to infer a split.
+                var split = ProviderCorporateActionObservation.ClassifySplitFactor(price.SplitFactor);
+                if (split.State == CorporateActionObservationState.Invalid)
+                    throw InvalidResponse(symbol, $"invalid split factor for session {sessionDate:yyyy-MM-dd}");
+
+                var dividend = ProviderCorporateActionObservation.ClassifyCashDividend(price.DivCash);
+                if (dividend.State == CorporateActionObservationState.Invalid)
+                    throw InvalidResponse(symbol, $"invalid dividend cash for session {sessionDate:yyyy-MM-dd}");
+
                 // Validate OHLC using base class helper
                 if (!ValidateOhlc(price.Open, price.High, price.Low, price.Close, symbol, sessionDate))
                     continue;
-
-                // Calculate split factor from adjusted/raw close ratio
-                decimal? splitFactor = null;
-                if (price.AdjClose.HasValue && price.Close > 0)
-                {
-                    var factor = price.AdjClose.Value / price.Close;
-                    if (Math.Abs(factor - 1m) > 0.0001m)
-                    {
-                        splitFactor = factor;
-                    }
-                }
-
-                // Tiingo provides divCash directly
-                decimal? dividendAmount = price.DivCash.HasValue && price.DivCash.Value > 0
-                    ? price.DivCash.Value
-                    : null;
 
                 bars.Add(new AdjustedHistoricalBar(
                     Symbol: symbol.ToUpperInvariant(),
@@ -214,7 +230,7 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                     High: price.High,
                     Low: price.Low,
                     Close: price.Close,
-                    Volume: (long)(price.Volume ?? 0),
+                    Volume: (long)price.Volume!.Value,
                     Source: Name,
                     SequenceNumber: sessionDate.DayNumber,
                     AdjustedOpen: price.AdjOpen,
@@ -222,10 +238,8 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                     AdjustedLow: price.AdjLow,
                     AdjustedClose: price.AdjClose,
                     AdjustedVolume: price.AdjVolume.HasValue ? (long)price.AdjVolume.Value : null,
-                    SplitFactor: price.SplitFactor.HasValue && price.SplitFactor.Value != 1.0m
-                        ? price.SplitFactor.Value
-                        : splitFactor,
-                    DividendAmount: dividendAmount,
+                    SplitFactor: split.Value,
+                    DividendAmount: dividend.Value,
                     PriceBasis: HistoricalPriceBasis.Raw,
                     AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted
                 ));
@@ -242,8 +256,17 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
     }
 
 
+    private DataProviderException InvalidResponse(string symbol, string reason)
+        => new($"Tiingo historical response rejected: {reason}.", provider: Name, symbol: symbol);
+
     private sealed class TiingoPriceData
     {
+        public bool HasSameObservation(TiingoPriceData other)
+            => Open == other.Open && High == other.High && Low == other.Low && Close == other.Close
+               && Volume == other.Volume && AdjOpen == other.AdjOpen && AdjHigh == other.AdjHigh
+               && AdjLow == other.AdjLow && AdjClose == other.AdjClose && AdjVolume == other.AdjVolume
+               && DivCash == other.DivCash && SplitFactor == other.SplitFactor;
+
         [JsonPropertyName("date")]
         public string? Date { get; set; }
 

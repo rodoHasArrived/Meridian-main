@@ -41,6 +41,7 @@ The six capability columns mean implementations of the shared streaming, histori
 | [InteractiveBrokers](#interactivebrokers) | `ibkr` | partial | Yes | Yes | No | No | No | Yes |
 | [NYSE](#nyse) | `nyse` | partial | Yes | No | No | No | No | No |
 | [NasdaqDataLink](#nasdaqdatalink) | `nasdaq` | partial | No | Yes | Yes | No | Yes | No |
+| [NasdaqTrader](#nasdaqtrader) | n/a | partial | No | No | No | No | No | No |
 | [NewYorkFed](#newyorkfed) | n/a | partial | No | No | No | No | No | No |
 | [OpenFigi](#openfigi) | `openfigi` | partial | No | No | No | No | No | No |
 | [Plaid](#plaid) | `plaid` | partial | No | No | No | No | No | No |
@@ -504,6 +505,39 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [NasdaqDataLinkHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs`)
 - Test: [NasdaqDataLinkSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs`)
 - Test: [NasdaqDataLinkCorporateActionProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs`)
+
+## NasdaqTrader
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Review classifier accuracy against each directory refresh and add a scheduled ingest once preferred coverage is confirmed.
+
+**Aliases:** None.
+
+**Credentials:** No credentials; the public symbol-directory files are downloaded over HTTPS.
+
+**Optional SDK:** None; implemented using the repository HTTP client and shared .NET contracts.
+
+**Risks and external dependencies:**
+
+- Instrument kind is classified from the directory security name; results are proposals for Security Master review, not prospectus terms.
+- The directories are reference data only; preferred-share quotes and trades still require an equity market-data provider.
+
+**Degradation / fail-closed behavior:** A non-success response or a file without its File Creation Time trailer fails the run before any write, so a truncated listing universe is never ingested. Already-mastered securities are skipped and per-row failures are reported without stopping the run.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [SecurityMasterCommands](../../../src/Meridian.Application/Commands/SecurityMasterCommands.cs) (`src/Meridian.Application/Commands/SecurityMasterCommands.cs`)
+
+**Targeted evidence:**
+
+- Test: [NasdaqTraderSecurityMasterIngestProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs`)
+- Test: [NasdaqTraderIngestCreateValidationTests](../../../tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs) (`tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs`)
+- Source: [NasdaqTraderSecurityMasterIngestProvider](../../../src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs) (`src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs`)
 
 ## NewYorkFed
 

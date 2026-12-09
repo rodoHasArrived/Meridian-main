@@ -13,40 +13,13 @@ public static class PortfolioAccountingReconciliationRegistration
     {
         services.AddOptions<PositionSyncOptions>();
         services.TryAddSingleton(sp => new PositionReconciliationService(
-            sp.GetServices<IBrokeragePortfolioSync>().Select(provider => (
-                provider.ProviderId,
-                (IBrokeragePositionSync)new PortfolioPositionSyncAdapter(provider,
-                    sp.GetServices<IBrokerageActivitySync>().FirstOrDefault(activity =>
-                        string.Equals(activity.ProviderId, provider.ProviderId, StringComparison.OrdinalIgnoreCase))))),
+            sp.GetServices<IBrokeragePortfolioSync>().Select(static provider => (provider.ProviderId, provider)),
             sp.GetRequiredService<PortfolioRegistry>(),
             sp.GetRequiredService<IOptions<PositionSyncOptions>>(),
-            sp.GetRequiredService<ILogger<PositionReconciliationService>>()));
+            sp.GetRequiredService<ILogger<PositionReconciliationService>>(),
+            sp.GetServices<IBrokerageActivitySync>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, PortfolioAccountingReconciliationHostedService>());
         return services;
-    }
-
-    /// <summary>Adapts current brokerage read contracts to the retained reconciliation surface.</summary>
-    private sealed class PortfolioPositionSyncAdapter(
-        IBrokeragePortfolioSync portfolio,
-        IBrokerageActivitySync? activity) : IBrokeragePositionSync, IBrokeragePortfolioSync, IBrokerageActivitySync
-    {
-        public string ProviderId => portfolio.ProviderId;
-        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
-            => portfolio.GetPortfolioSnapshotAsync(externalAccountId, ct);
-        public async Task<IReadOnlyList<BrokeragePositionDto>> GetCurrentPositionsAsync(string accountId, CancellationToken ct = default)
-            => (await portfolio.GetPortfolioSnapshotAsync(accountId, ct).ConfigureAwait(false)).Positions
-                .Select(p => new BrokeragePositionDto(p.Symbol, p.Quantity, p.AverageEntryPrice, p.UnrealizedPnl)).ToArray();
-        public async Task<BrokerageAccountSummaryDto> GetAccountSummaryAsync(string accountId, CancellationToken ct = default)
-        {
-            var snapshot = await portfolio.GetPortfolioSnapshotAsync(accountId, ct).ConfigureAwait(false);
-            return new(snapshot.Account.AccountId, snapshot.Account.DisplayName, snapshot.Balance.Cash, snapshot.Balance.MarginBalance);
-        }
-        public Task<IReadOnlyList<string>> GetAllAccountsAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(string externalAccountId, DateTimeOffset? since = null, CancellationToken ct = default)
-            => activity?.GetActivitySnapshotAsync(externalAccountId, since, ct)
-               ?? Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId,
-                   DateTimeOffset.UtcNow, [], [], [], Cursor: new(null, null, 0, 0, false)));
     }
 }
 

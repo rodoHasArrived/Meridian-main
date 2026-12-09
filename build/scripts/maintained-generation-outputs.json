@@ -134,6 +134,12 @@
         "<!-- BEGIN GENERATED HTTP DECLARATION REFERENCE -->",
         "<!-- END GENERATED HTTP DECLARATION REFERENCE -->"
       ]
+    ],
+    "README.md": [
+      [
+        "<!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->",
+        "<!-- END AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->"
+      ]
     ]
   },
   "conflict_recovery": {
@@ -380,6 +386,14 @@
         "strategy": "regenerate",
         "generator": "package.json#scripts.generate-diagrams",
         "required": true
+      },
+      "README.md": {
+        "strategy": "manual",
+        "reason": "Resolve handwritten README prose, then rerun render-roadmap-docs.py to refresh the roadmap snapshot block."
+      },
+      "docs/product/meridian-design-document.md": {
+        "strategy": "manual",
+        "reason": "Resolve handwritten charter prose, then rerun render-roadmap-docs.py to refresh the Section 5.3 open-row block."
       }
     },
     "trees": {
