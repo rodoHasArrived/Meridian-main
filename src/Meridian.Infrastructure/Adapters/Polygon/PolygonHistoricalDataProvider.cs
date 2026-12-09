@@ -100,6 +100,9 @@ public sealed class PolygonHistoricalDataProvider : BaseHistoricalDataProvider
         }
     }
 
+    /// <summary>Daily aggregates are requested adjusted for splits only.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.SplitAdjusted;
+
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
         var adjustedBars = await GetAdjustedDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);

@@ -1494,3 +1494,4 @@ f445846874c7e8b5f670b1aeefbad517238fbed5:src/Meridian.Infrastructure/Adapters/Fi
 f65ab80d30d0bb7cff6279ad0a2f61fe17ec0871:docs/reference/source-api/meridian.dataintegration/page-002.md:plaid-client-id:141
 3e3370de5530894afb451828807766b295dc7bbe:tests/Meridian.Tests/Ui/SetupAssistantTests.cs:generic-api-key:525
 186c7fc54f07b18828a2b5fb96b050c0813ef3e5:tests/scripts/test_buildctl_gated_tests.py:generic-api-key:373
+b6ee934bff05ebb1fd2bc130265e3bb2160ffcf8:tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeInstanceHealthTests.cs:generic-api-key:20
