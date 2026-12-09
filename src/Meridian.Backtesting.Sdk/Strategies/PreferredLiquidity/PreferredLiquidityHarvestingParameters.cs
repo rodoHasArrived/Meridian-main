@@ -7,7 +7,20 @@ public enum LadderReferencePrice
     PriorClose,
 
     /// <summary>The median close over <see cref="PreferredLiquidityHarvestingParameters.ReferenceWindowSessions"/>.</summary>
-    RollingMedian
+    RollingMedian,
+
+    /// <summary>
+    /// The price at which the traded security yields
+    /// <see cref="PreferredLiquidityHarvestingParameters.RequiredYield"/> on
+    /// <see cref="PreferredLiquidityHarvestingParameters.AnnualDividendPerShare"/>.
+    /// </summary>
+    RequiredYield,
+
+    /// <summary>
+    /// <c>D_A / (y_B + Δŷ)</c>: the reference security's current yield plus the historical mean
+    /// yield spread of the traded security over it. Unavailable while the reference is stale.
+    /// </summary>
+    RelativeValue
 }
 
 /// <summary>
@@ -22,8 +35,8 @@ public sealed record PreferredLiquidityHarvestingParameters
     public string TradedSymbol { get; init; } = "PCG-PA";
 
     /// <summary>
-    /// A related preferred recorded with the run as a valuation reference. This version does not
-    /// trade it or use it in any decision.
+    /// A related preferred used only as a valuation reference by
+    /// <see cref="LadderReferencePrice.RelativeValue"/>. It is never traded.
     /// </summary>
     public string? ReferenceSymbol { get; init; } = "PCG-PB";
 
@@ -68,6 +81,39 @@ public sealed record PreferredLiquidityHarvestingParameters
 
     /// <summary>Sessions in the rolling-median reference; the ladder waits until it is full.</summary>
     public int ReferenceWindowSessions { get; init; } = 20;
+
+    /// <summary>
+    /// Governed forward annual dividend per share of the traded security used by the yield
+    /// methods. It is an assumption, not trailing payments, so catch-up arrears never enter it.
+    /// </summary>
+    public decimal AnnualDividendPerShare { get; init; } = 1.50m;
+
+    /// <summary>Governed forward annual dividend per share of the reference security.</summary>
+    public decimal ReferenceAnnualDividendPerShare { get; init; } = 1.375m;
+
+    /// <summary>Target current yield for <see cref="LadderReferencePrice.RequiredYield"/>.</summary>
+    public decimal RequiredYield { get; init; } = 0.075m;
+
+    /// <summary>Synchronized sessions in the yield-spread window of the relative-value method.</summary>
+    public int RelativeValueWindowSessions { get; init; } = 30;
+
+    /// <summary>Spread observations required before the relative-value method produces a price.</summary>
+    public int RelativeValueMinimumObservations { get; init; } = 10;
+
+    /// <summary>Weekdays without a reference close after which the reference is stale.</summary>
+    public int MaxReferenceStaleDays { get; init; } = 3;
+
+    /// <summary>
+    /// When true the ladder anchor is the lower of the valuation price and the last close, so a
+    /// valuation above the market never bids above it.
+    /// </summary>
+    public bool AnchorAtOrBelowMarket { get; init; } = true;
+
+    /// <summary>
+    /// Fraction by which each new rung's notional shrinks per trading lot already held;
+    /// 0 keeps every rung at <see cref="RungNotional"/>.
+    /// </summary>
+    public decimal InventorySizeStepDown { get; init; }
 
     /// <summary>Exit target as a return on the lot's acquisition cost, net of costs on both sides.</summary>
     public decimal ExitTargetNetReturn { get; init; } = 0.02m;
@@ -132,6 +178,25 @@ public sealed record PreferredLiquidityHarvestingParameters
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(DrawdownPauseFraction);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(FiveSessionDeclinePause);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(TwentySessionDeclinePause);
+        ArgumentOutOfRangeException.ThrowIfNegative(InventorySizeStepDown);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(InventorySizeStepDown, 1m);
+        ArgumentOutOfRangeException.ThrowIfNegative(MaxReferenceStaleDays);
+        if (ReferencePrice is LadderReferencePrice.RequiredYield or LadderReferencePrice.RelativeValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(AnnualDividendPerShare);
+            if (ReferencePrice == LadderReferencePrice.RequiredYield)
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(RequiredYield);
+        }
+
+        if (ReferencePrice == LadderReferencePrice.RelativeValue)
+        {
+            if (string.IsNullOrWhiteSpace(ReferenceSymbol))
+                throw new ArgumentException("The relative-value method needs a reference security.", nameof(ReferenceSymbol));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ReferenceAnnualDividendPerShare);
+            ArgumentOutOfRangeException.ThrowIfLessThan(RelativeValueMinimumObservations, 2);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(RelativeValueMinimumObservations, RelativeValueWindowSessions);
+        }
+
         if (FirstRungOffsetBps + (RungCount - 1) * RungSpacingBps >= 10_000m)
             throw new ArgumentOutOfRangeException(nameof(RungSpacingBps), "The lowest rung must stay above a zero price.");
     }

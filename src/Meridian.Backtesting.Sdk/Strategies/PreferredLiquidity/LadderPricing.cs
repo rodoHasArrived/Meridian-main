@@ -23,6 +23,16 @@ public static class LadderPricing
     public static long RungQuantity(decimal limit, PreferredLiquidityHarvestingParameters p) =>
         limit <= 0m ? 0L : (long)Math.Floor(p.RungNotional / (limit * (1m + p.CostRate)));
 
+    /// <summary>
+    /// Whole shares a rung buys when <paramref name="heldLots"/> trading lots are already held:
+    /// the notional shrinks by <see cref="PreferredLiquidityHarvestingParameters.InventorySizeStepDown"/> per lot.
+    /// </summary>
+    public static long RungQuantity(decimal limit, int heldLots, PreferredLiquidityHarvestingParameters p)
+    {
+        var scale = Math.Max(0m, 1m - heldLots * p.InventorySizeStepDown);
+        return limit <= 0m ? 0L : (long)Math.Floor(p.RungNotional * scale / (limit * (1m + p.CostRate)));
+    }
+
     /// <summary>Cash a buy can consume if it fills completely at its limit, including the cost rate.</summary>
     public static decimal Commitment(long quantity, decimal limit, decimal costRate) =>
         quantity * limit * (1m + costRate);

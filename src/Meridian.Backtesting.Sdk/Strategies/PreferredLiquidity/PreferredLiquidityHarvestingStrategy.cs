@@ -1,3 +1,4 @@
+using Meridian.Backtesting.Sdk.Strategies.PreferredRotation;
 using Meridian.Contracts.FundStructure;
 
 namespace Meridian.Backtesting.Sdk.Strategies.PreferredLiquidity;
@@ -27,7 +28,12 @@ namespace Meridian.Backtesting.Sdk.Strategies.PreferredLiquidity;
 /// <para>
 /// Limits of this version: fills come from daily bars with no queue model; run with
 /// <see cref="BacktestRequest.MaxParticipationRate"/> so resting rungs share each bar's volume.
-/// <see cref="PreferredLiquidityHarvestingParameters.ReferenceSymbol"/> is recorded only. Cash
+/// The ladder anchor comes from <see cref="PreferredLiquidityHarvestingParameters.ReferencePrice"/>:
+/// a price reference, a required yield, or a relative value against
+/// <see cref="PreferredLiquidityHarvestingParameters.ReferenceSymbol"/>; each session's valuation
+/// and its inputs are kept in <see cref="Valuations"/>. A stale reference pauses buying under the
+/// relative-value method rather than reading as a zero spread. The yield methods assume a constant
+/// forward dividend and do not value the security during a suspension. Cash
 /// dividends come from the run's corporate actions or
 /// <see cref="Strategies.PreferredRotation.PreferredDividendSchedule"/>, not from this strategy.
 /// </para>
@@ -35,7 +41,7 @@ namespace Meridian.Backtesting.Sdk.Strategies.PreferredLiquidity;
 public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase, IBacktestOrderTerminationObserver
 {
     /// <summary>Rule-set version recorded with runs.</summary>
-    public const string Version = "preferred-liquidity-harvesting-v1";
+    public const string Version = "preferred-liquidity-harvesting-v2";
 
     private readonly PreferredLiquidityHarvestingParameters _p;
     private readonly string _symbol;
@@ -45,6 +51,13 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
     private readonly HashSet<Guid> _coreLots = [];
     private readonly List<decimal> _closes = [];
     private readonly List<LadderDecision> _journal = [];
+    private readonly List<PreferredValuation> _valuations = [];
+    private readonly string? _referenceSymbol;
+    private readonly RollingWindowStatistics _spread;
+    private DateOnly? _referenceBarDate;
+    private decimal _referenceBarClose;
+    private decimal? _referenceClose;
+    private int _referenceStaleDays;
     private readonly Queue<(Guid LotId, string Reason)> _reclassifications = new();
     private string _accountId = BacktestDefaults.DefaultBrokerageAccountId;
     private DateOnly? _barDate;
@@ -75,6 +88,10 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
         _p = parameters;
         _symbol = parameters.TradedSymbol.Trim().ToUpperInvariant();
         _rungs = Enumerable.Range(0, parameters.RungCount).Select(static index => new Rung(index)).ToArray();
+        _referenceSymbol = string.IsNullOrWhiteSpace(parameters.ReferenceSymbol) ? null : parameters.ReferenceSymbol.Trim().ToUpperInvariant();
+        _spread = new RollingWindowStatistics(
+            Math.Max(2, parameters.RelativeValueWindowSessions),
+            Math.Clamp(parameters.RelativeValueMinimumObservations, 2, Math.Max(2, parameters.RelativeValueWindowSessions)));
     }
 
     /// <inheritdoc/>
@@ -91,6 +108,12 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
 
     /// <summary>Lots held as the core position, including lots reclassified from trading.</summary>
     public IReadOnlyCollection<Guid> CoreLots => _coreLots;
+
+    /// <summary>Each session's valuation and the inputs behind it.</summary>
+    public IReadOnlyList<PreferredValuation> Valuations => _valuations;
+
+    /// <summary>Latest close of the traded security, or <c>null</c> before the first bar.</summary>
+    public decimal? LastClose => _closes.Count > 0 ? _closes[^1] : null;
 
     /// <summary>Why buying is paused, or <c>null</c> while it is not.</summary>
     public string? PauseReason => _pauseReason;
@@ -145,6 +168,13 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
     /// <inheritdoc/>
     public override void OnBar(HistoricalBar bar, IBacktestContext ctx)
     {
+        if (_referenceSymbol is not null && bar.Symbol.Equals(_referenceSymbol, StringComparison.OrdinalIgnoreCase))
+        {
+            _referenceBarDate = ctx.CurrentDate;
+            _referenceBarClose = bar.Close;
+            return;
+        }
+
         if (!bar.Symbol.Equals(_symbol, StringComparison.OrdinalIgnoreCase))
             return;
 
@@ -256,6 +286,7 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
             _staleDays++;
         }
 
+        UpdateReference(date, printed);
         AgeLots(date, printed);
         ApplyReclassifications(date, ctx);
 
@@ -275,6 +306,39 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
         CancelStaleRungs(date, ctx);
         ProposeBuys(date, ctx, account);
     }
+
+    private void UpdateReference(DateOnly date, bool tradedPrinted)
+    {
+        if (_referenceSymbol is null)
+            return;
+
+        var referencePrinted = _referenceBarDate == date;
+        if (referencePrinted)
+        {
+            _referenceClose = _referenceBarClose;
+            _referenceStaleDays = 0;
+        }
+        else if (_referenceClose is not null)
+        {
+            _referenceStaleDays++;
+        }
+
+        if (ReferenceStale)
+        {
+            // A data gap invalidates the spread history: the next estimate needs fresh synchronized data.
+            _spread.Clear();
+            return;
+        }
+
+        if (tradedPrinted && referencePrinted
+            && PreferredValuationFormulas.Yield(_p.AnnualDividendPerShare, _barClose) is { } tradedYield
+            && PreferredValuationFormulas.Yield(_p.ReferenceAnnualDividendPerShare, _referenceBarClose) is { } referenceYield)
+        {
+            _spread.Add((double)(tradedYield - referenceYield));
+        }
+    }
+
+    private bool ReferenceStale => _referenceClose is not null && _referenceStaleDays > _p.MaxReferenceStaleDays;
 
     private void AgeLots(DateOnly date, bool printed)
     {
@@ -343,6 +407,8 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
     {
         if (_staleDays > _p.MaxStalePriceDays)
             return "stale_price";
+        if (_p.ReferencePrice == LadderReferencePrice.RelativeValue && ReferenceStale)
+            return "reference_stale";
         if (_highWaterMark > 0m && 1m - account.Equity / _highWaterMark >= _p.DrawdownPauseFraction)
             return "drawdown";
         if (Decline(5) >= _p.FiveSessionDeclinePause)
@@ -401,7 +467,7 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
 
     private void ProposeBuys(DateOnly date, IBacktestContext ctx, FinancialAccountSnapshot account)
     {
-        var reference = Reference();
+        var reference = Anchor(date);
         var proposals = new List<(LadderBuyProposal Proposal, int? Rung, decimal Limit, long Quantity)>();
 
         if (_coreOrderId is null && _coreShares == 0 && _p.CoreBudget > 0m)
@@ -415,7 +481,9 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
 
         if (reference is null)
         {
-            Record(date, LadderAction.Unavailable, reason: "reference_warming_up");
+            Record(date, LadderAction.Unavailable, reason: _valuations.Count > 0 && _valuations[^1].Date == date
+                ? _valuations[^1].UnavailableReason ?? "reference_warming_up"
+                : "reference_warming_up");
         }
         else
         {
@@ -428,7 +496,7 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
                     continue;
 
                 var limit = LadderPricing.RungLimit(reference.Value, rung.Index, _lots.Count, _p);
-                var quantity = LadderPricing.RungQuantity(limit, _p);
+                var quantity = LadderPricing.RungQuantity(limit, _lots.Count, _p);
                 if (quantity <= 0)
                     continue;
                 if (_p.MaxTradingShares > 0 && plannedShares + quantity > _p.MaxTradingShares)
@@ -492,6 +560,45 @@ public sealed class PreferredLiquidityHarvestingStrategy : BacktestStrategyBase,
                     pair.Value.Kind == OrderKind.CoreBuy ? LadderCapitalGate.CoreSleeve : LadderCapitalGate.TradingSleeve,
                     LadderPricing.Commitment(pair.Value.Remaining, pair.Value.Limit, _p.CostRate)))
                 .ToArray());
+
+    private decimal? Anchor(DateOnly date)
+    {
+        if (_p.ReferencePrice is LadderReferencePrice.PriorClose or LadderReferencePrice.RollingMedian)
+            return Reference();
+
+        var valuation = Value(date);
+        _valuations.Add(valuation);
+        if (valuation.Price is not { } price)
+            return null;
+        return _p.AnchorAtOrBelowMarket ? Math.Min(price, _barClose) : price;
+    }
+
+    private PreferredValuation Value(DateOnly date)
+    {
+        var method = _p.ReferencePrice;
+        var tradedYield = PreferredValuationFormulas.Yield(_p.AnnualDividendPerShare, _barClose);
+        if (tradedYield is null)
+            return new(date, method, null, "nonpositive_price", null, null, null, _spread.Count);
+
+        if (method == LadderReferencePrice.RequiredYield)
+        {
+            var price = PreferredValuationFormulas.RequiredYieldPrice(_p.AnnualDividendPerShare, _p.RequiredYield);
+            return new(date, method, price, price is null ? "nonpositive_yield_denominator" : null, tradedYield, null, null, 0);
+        }
+
+        if (ReferenceStale || _referenceClose is null)
+            return new(date, method, null, _referenceClose is null ? "reference_unavailable" : "reference_stale", tradedYield, null, null, _spread.Count);
+
+        var referenceYield = PreferredValuationFormulas.Yield(_p.ReferenceAnnualDividendPerShare, _referenceClose.Value);
+        if (referenceYield is null)
+            return new(date, method, null, "nonpositive_price", tradedYield, null, null, _spread.Count);
+        if (_spread.Count < _spread.MinimumObservations || _spread.Mean is not { } mean)
+            return new(date, method, null, "relative_value_warming_up", tradedYield, referenceYield, null, _spread.Count);
+
+        var spread = (decimal)mean;
+        var value = PreferredValuationFormulas.RelativeValuePrice(_p.AnnualDividendPerShare, referenceYield.Value, spread);
+        return new(date, method, value, value is null ? "nonpositive_yield_denominator" : null, tradedYield, referenceYield, spread, _spread.Count);
+    }
 
     private decimal? Reference()
     {
