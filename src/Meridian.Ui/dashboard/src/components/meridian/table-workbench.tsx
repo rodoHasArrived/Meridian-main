@@ -148,6 +148,15 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
   const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
   const session = useRef(0);
   const writeController = useRef<AbortController | null>(null);
+  // Saving disables its button, and a browser moves focus off a disabled element to <body>.
+  // Hand focus back to the button when the save settles, so the operator stays in the menu (Escape still closes it).
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const refocusSaveButton = useRef(false);
+  useEffect(() => {
+    if (saving || !refocusSaveButton.current) return;
+    refocusSaveButton.current = false;
+    if (!document.activeElement || document.activeElement === document.body) saveButton.current?.focus();
+  }, [saving]);
   useEffect(() => {
     const schema = JSON.parse(columnSchema) as [string, boolean][];
     const columnIds = schema.map(([columnId]) => columnId);
@@ -282,6 +291,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
   async function saveView() {
     if (!viewName.trim()) { setError("Enter a view name."); return; }
     const current = session.current;
+    refocusSaveButton.current = saveButton.current !== null && document.activeElement === saveButton.current;
     setSaving(true); setError(null);
     try {
       const saved = await saveTableView(workbenchId, { label: viewName.trim(), searchText: search,
@@ -371,7 +381,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
   const viewControls = <>
     <label>Saved views<Select value={selectedView} disabled={Boolean(viewsRefused)} title={viewsRefused ?? undefined} onChange={event => restoreView(event.target.value)}><option value="">Current view</option>{views.map(view => <option key={view.viewId} value={view.viewId}>{view.label}{view.isReadOnly ? " · Legacy tenant view" : ""}</option>)}</Select></label>
     <label>View name<input value={viewName} maxLength={100} disabled={Boolean(viewsRefused)} onChange={event => setViewName(event.target.value)} /></label>
-    <Button size="sm" onClick={() => void saveView()} disabled={saving || Boolean(viewsRefused)} disabledReason={viewsRefused ?? undefined}
+    <Button ref={saveButton} size="sm" onClick={() => void saveView()} disabled={saving || Boolean(viewsRefused)} disabledReason={viewsRefused ?? undefined}
       title={replaceTarget ? `A view named ${replaceTarget.label} exists. Saving replaces it with the current table.` : undefined}>
       {saving ? "Saving…" : replaceTarget ? `Replace “${replaceTarget.label}”` : "Save to my account"}</Button>
     {viewsRefused ? <p className="text-muted-foreground text-xs">{viewsRefused}</p> : null}
