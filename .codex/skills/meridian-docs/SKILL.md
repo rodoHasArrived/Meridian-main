@@ -61,6 +61,7 @@ Non-trigger examples:
 - Hand off to `meridian-implementation-assurance` when docs edits are part of a code change that needs build/test evidence.
 - Hand off to `meridian-roadmap-strategist` when the work is delivery sequencing, target-state reconciliation, or roadmap prioritization.
 - Hand off to `meridian-repo-navigation` when the user needs to know which subsystem or documentation area owns a topic before editing.
+- For Codex skill package changes involving scripts, evals, or discovery, use `meridian-codex-skill-builder`; keep wording-only documentation work in this skill.
 
 ## Routing
 

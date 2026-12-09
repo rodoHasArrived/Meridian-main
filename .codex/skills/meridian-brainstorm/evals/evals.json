@@ -1,6 +1,6 @@
 {
   "skill_name": "meridian-brainstorm",
-  "last_updated": "2026-06-17",
+  "last_updated": "2026-12-09",
   "evals": [
     {
       "id": 1,
@@ -30,6 +30,82 @@
           "summary.ideas_heading_count": 1
         }
       }
+    },
+    {
+      "id": 2,
+      "description": "Reject a response that buries triage below a detailed narrative (structural fixture only)",
+      "deterministic_command": [
+        "{python}",
+        "{skill_dir}/scripts/brainstorm_output_check.py",
+        "--sample",
+        "narrative-before-triage",
+        "--json"
+      ],
+      "prompt": "Use $meridian-brainstorm to inspect whether a response meets its receipt-first, populated-triage output contract: narrative-before-triage.",
+      "assertions": [
+        "Reject a response that buries triage below a detailed narrative"
+      ],
+      "expect": {
+        "exit_code": 1,
+        "json_equals": {
+          "status": "fail",
+          "evidence_scope": "output-shape-only"
+        },
+        "json_min": {
+          "summary.receipt_count": 1
+        }
+      }
+    },
+    {
+      "id": 3,
+      "description": "Reject a triage header without a table body (structural fixture only)",
+      "deterministic_command": [
+        "{python}",
+        "{skill_dir}/scripts/brainstorm_output_check.py",
+        "--sample",
+        "header-with-no-data",
+        "--json"
+      ],
+      "prompt": "Use $meridian-brainstorm to inspect whether a response meets its receipt-first, populated-triage output contract: header-with-no-data.",
+      "assertions": [
+        "Reject a triage header without a table body"
+      ],
+      "expect": {
+        "exit_code": 1,
+        "json_equals": {
+          "status": "fail",
+          "evidence_scope": "output-shape-only"
+        },
+        "json_min": {
+          "summary.receipt_count": 1
+        }
+      }
+    },
+    {
+      "id": 4,
+      "description": "Reject a triage table with no populated ideas (structural fixture only)",
+      "deterministic_command": [
+        "{python}",
+        "{skill_dir}/scripts/brainstorm_output_check.py",
+        "--sample",
+        "empty-triage",
+        "--json"
+      ],
+      "prompt": "Use $meridian-brainstorm to inspect whether a response meets its receipt-first, populated-triage output contract: empty-triage.",
+      "assertions": [
+        "Reject a triage table with no populated ideas"
+      ],
+      "expect": {
+        "exit_code": 1,
+        "json_equals": {
+          "status": "fail",
+          "evidence_scope": "output-shape-only"
+        },
+        "json_min": {
+          "summary.receipt_count": 1
+        }
+      }
     }
-  ]
+  ],
+  "evidence_scope": "output-shape-only; no idea-quality or model-behavior claim"
 }
