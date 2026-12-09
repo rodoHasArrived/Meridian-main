@@ -121,6 +121,14 @@
     <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.4" />
   </ItemGroup>
 
+  <ItemGroup Label="Quantitative Finance">
+    <!-- QLNet (BSD-3-Clause, https://github.com/amaggiulli/QLNet, commit 571d01e9) is an independent
+         verification engine only: test-side differential suites, plus the opt-in runtime pricing
+         cross-check in src/Meridian.Instruments (IBondPricingIndependentCheck). It never produces an
+         authoritative figure. See docs/reference/third-party-components.md before changing this pin. -->
+    <PackageVersion Include="QLNet" Version="1.13.2" />
+  </ItemGroup>
+
   <ItemGroup Label="QuantScript">
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.12.0" />
     <PackageVersion Include="AvalonEdit" Version="6.3.1.120" />

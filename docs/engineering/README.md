@@ -20,7 +20,6 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **CI-produced files and reviewed snapshots:** [Generated output delivery](generated-output-delivery.md)
 - **Detailed implementation and tooling guides:** [Development](../development/README.md)
 - **Writing or moving docs:** [Documentation Contribution Guide](../development/documentation-contribution-guide.md)
-- **Documentation review:** [2026-12-08 accuracy corrections, CLI reference, documented-flag check and remaining gaps](documentation-review-2026-12-08.md) *(dated review)*
 - **Repository maintainability reviews:** [2026-12-07 cancellation reported as a result, SHA-256 and helper consolidation, and documentation corrections](repository-quality-review-2026-12-07.md), [2026-12-06 cancellation fixes, dead tooling removal and open decisions](repository-quality-review-2026-12-06.md), and [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated reviews; roadmap registries remain authoritative)*
 - **Dead-code cleanup inventory:** [Dead-Code Inventory](dead-code-inventory.md)
 - **Production readiness and test debt:** [Production Readiness Audit 2026-07-27](production-readiness-audit-2026-07-27.md)
@@ -32,7 +31,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
 - **Seeded synthetic financial test scenarios:** [Generator, independent oracle and reproduction](synthetic-financial-scenarios.md)
-- **Open-source financial technology acquisition:** [2026-12-07 assessment, candidate register and QLNet verification batch](open-source-financial-technology-assessment-2026-12-07.md) *(dated; third-party provenance in [Third-Party Component Records](../reference/third-party-components.md))*
+- **Open-source financial technology acquisition:** [2026-12-07 assessment, candidate register and QLNet verification batch](open-source-financial-technology-assessment-2026-12-07.md), [2026-12-08 addendum: licence evidence and the opt-in runtime pricing check](open-source-financial-technology-assessment-2026-12-08.md) *(dated; third-party provenance in [Third-Party Component Records](../reference/third-party-components.md))*
 - **Docs regeneration automation constraints:** [Docs Regeneration Automation — Design Constraints](docs-regeneration-automation-design.md)
 - **Browser/docs regeneration and generated merge conflicts:** [Prepare an isolated repair and reviewed-hash merge](generated-merge-recovery.md)
 - **Free development tools:** [Free Development Tools](free-development-tools.md)
@@ -94,12 +93,6 @@ shortcut is `npm run checks:recommend -- --base origin/main`. See the
 [focused validation guide](../ai/tooling/throughput-pilot.md#recommend-focused-validation) and
 [browser diagnostics](web-development.md) for details. The hosted `quality-gate` remains the authoritative merge result.
 
-A focused local run can exit 0 while every database-gated test it selected was skipped for lack of
-PostgreSQL or Docker. Run `python build/python/cli/buildctl.py gated-tests --base origin/main` to
-list the database-gated tests your change needs, which hosted lane runs them, and whether they can
-run locally; see [database-gated tests](../development/local-dev-tools.md#database-gated-tests-gated-tests)
-and [what each check establishes](../testing/validation-evidence-map.md#what-each-check-establishes).
-
 Shared assistant context already has a canonical generator. Edit the marked section in
 `.claude/skills/_shared/project-context.md`, run `npm run guidance:sync`, then
 `npm run guidance:check`. Only the marked sections in the Codex and Agents mirrors are updated;
@@ -136,7 +129,7 @@ and checks in order; focused test commands below are useful for a shorter edit/t
 | .NET source or tests | `bash scripts/ci.sh --lane verify-dotnet` | SDK from `global.json`; the lane restores and builds before testing. |
 | Browser dashboard or generated UI contracts | `bash scripts/ci.sh --lane verify-browser` | Node.js 24 and npm; the lane installs dashboard dependencies from the lockfile. |
 | Documentation, source registry, roadmap, or AI guidance | `bash scripts/ci.sh --lane verify-docs` | Install `build/scripts/docs/requirements.txt` in the [Python environment](#python-automation-environment); generation can update tracked files, so review the resulting diff. |
-| Actions, CI tooling, or repository script tests | `bash scripts/ci.sh --lane verify-workflows` | Install `build/scripts/ci/requirements.txt` in the [Python environment](#python-automation-environment); the lane's prerequisite check stops before any suite runs unless Git, Bash, PowerShell 7 and actionlint 1.7.12 are available. |
+| Actions, CI tooling, or repository script tests | `bash scripts/ci.sh --lane verify-workflows` | Install `build/scripts/ci/requirements.txt` in the [Python environment](#python-automation-environment); actionlint 1.7.12 and PowerShell 7 are also required for the recovery suites. |
 
 All lanes require Bash, Git, and Python 3.11 or newer. See the [workflow prerequisites](ci-cd-optimization.md)
 for the hosted tool installation. Before retrying a failure, open
@@ -221,10 +214,8 @@ temporary files and retains its logs, TRX results, and duration under
 The project roster, catch-all shard, and failure aggregation remain the same. The serial
 `WorkstationEndpointsTests` class runs as three disjoint process shards selected by method-name
 prefix; the base shard keeps every method the other two do not name.
-Golden Path runs browser W4 parity and pilot harness validation concurrently on pull requests and
-nightly, and adds WPF W4 acceptance only on manual dispatch; otherwise Windows Desktop Build covers
-the WPF `Category=W4Acceptance` tests. The stable `Pilot Acceptance Evidence` gate requires browser
-and pilot success, and accepts a skipped WPF job only on non-manual events. See the
+Golden Path runs browser, WPF, and pilot harness validation concurrently, then requires
+all three successes in the stable `Pilot Acceptance Evidence` gate. See the
 [workflow guide](../../.github/workflows/README.md) for the execution and evidence details.
 
 ### Prerequisite Checks
