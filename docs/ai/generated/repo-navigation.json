@@ -1,9 +1,5 @@
 {
-<<<<<<< HEAD
-  "generatedAt": "2026-12-09T05:26:56Z",
-=======
-  "generatedAt": "2026-12-09T05:42:31Z",
->>>>>>> origin/main
+  "generatedAt": "2026-12-09T09:13:43Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -4451,324 +4447,324 @@
   ],
   "recentChanges": [
     {
+      "path": "src/Meridian.QuantScript/Api/PortfolioBuilder.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.QuantScript/Compilation/RoslynScriptCompiler.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.QuantScript/Meridian.QuantScript.csproj",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.QuantScript/README.md",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 2
+    },
+    {
+      "path": "src/README.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/Meridian.Optimization.csproj",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/OptimizationEngine.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/OptimizationProblem.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/OptimizationResult.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/README.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/SolutionVerifier.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.QuantScript/Api/MinimumVariancePortfolioBuilder.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:47-07:00",
+      "lastCommit": "abf34af7",
+      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "touches": 1
+    },
+    {
       "path": "src/Meridian.Backtesting/README.md",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 8
+    },
+    {
+      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
       "touches": 4
     },
     {
-      "path": "src/Meridian.Backtesting/Meridian.Backtesting.csproj",
+      "path": "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian/Program.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/CrossEngineCheck.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/CrossEngineReconciler.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/EngineRunManifest.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/EngineRunResult.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/EngineScenario.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/NativeScenarioRunner.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/Nautilus/NautilusWorkerClient.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/ReferenceScenarioCalculator.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Interop/WorkerProcessRunner.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/BrokerFees/BrokerFeeSchedule.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/BrokerFees/LeanBrokerFeeSchedules.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian/ExternalEngineCli.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T22:21:32-07:00",
-      "lastCommit": "1c39e1b0",
-      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Core/Config/BackfillConfig.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/BaseHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.ProviderSdk/README.md",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Core/Config/DeclarativeConnectorInstanceConfig.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDefinition.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.ProviderSdk/Declarative/DeclarativeConnectorDocument.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.ProviderSdk/Declarative/DeclarativeJsonPath.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T20:31:04-07:00",
-      "lastCommit": "51feb149",
-      "lastSummary": "[Level 2] Declarative connectors: add a daily-bar provider through configuration, with multiple independent instances (#4050)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
-      "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Instruments/Meridian.Instruments.csproj",
-      "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/BondAnalyticsEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/bond-analytics.types.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/FixedIncome/BondPricingIndependentCheck.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondPricingCheck.cs",
-      "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Instruments/THIRD-PARTY-NOTICES.QLNet.txt",
-      "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-08T17:19:39-07:00",
-      "lastCommit": "38e7d89a",
-      "lastSummary": "[Level 2] Opt-in QLNet independent check on bond analytics: API flag + browser panel (stacked on #4060) (#4078)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/BlackScholesCalculator.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-08T16:21:19-07:00",
-      "lastCommit": "54763b6a",
-      "lastSummary": "[Level 2] QLNet independent verification of bond, day-count, XIRR and Black-Scholes kernels; fix implied-volatility solve (#4060)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/Backfill/BackfillQuota.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
       "touches": 3
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterMapping.EquityCapital.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/Validation/Modules/EquityAssetValidationModule.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk/FinancialAccount.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk/FinancialAccountSnapshot.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk/Order.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk/README.md",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/Engine/BacktestContext.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/FillModels/BarMidpointFillModel.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/FillModels/MarketImpactFillModel.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.Views.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderReferenceService.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/SecurityMaster/AssetModules/EquityAssetModule.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/SecurityMaster/SecurityAssetSpecificTermsUpcasterChain.EquityCapital.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/SecurityMaster/SecurityCommands.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.FSharp/Domain/SecurityMasterLegacyUpgrade.fs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.FSharp/Domain/SecurityTermModules.fs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.FSharp/Interop.SecurityFlatWriterParts.fs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-09T00:48:24-07:00",
+      "lastCommit": "beca180f",
+      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "touches": 2
     }
   ],
   "recentChangesWindowDays": 14,

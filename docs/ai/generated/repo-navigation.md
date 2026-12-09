@@ -1,10 +1,6 @@
 # Meridian AI Repo Navigation
 
-<<<<<<< HEAD
-> Auto-generated on 2026-12-09T05:26:56Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
-=======
-> Auto-generated on 2026-12-09T05:42:31Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
->>>>>>> origin/main
+> Auto-generated on 2026-12-09T09:13:43Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -256,19 +252,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 4 |
-| `src/Meridian.Backtesting/Meridian.Backtesting.csproj` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 2 |
-| `src/Meridian/Program.cs` | Host and Composition | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 2 |
-| `src/Meridian.Backtesting/Interop/CrossEngineCheck.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/CrossEngineReconciler.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/EngineRunManifest.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/EngineRunResult.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/EngineScenario.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/NativeScenarioRunner.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/Nautilus/NautilusWorkerClient.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/ReferenceScenarioCalculator.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Interop/WorkerProcessRunner.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Portfolio/BrokerFees/BrokerFeeSchedule.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
-| `src/Meridian.Backtesting/Portfolio/BrokerFees/LeanBrokerFeeSchedules.cs` | Backtesting and Strategy Analytics | `1c39e1b0` (2026-12-08T22:21:32-07:00) | 1 |
+| `src/Meridian.QuantScript/Api/PortfolioBuilder.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/Compilation/RoslynScriptCompiler.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/Meridian.QuantScript.csproj` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/README.md` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/Meridian.Optimization.csproj` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/OptimizationEngine.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/OptimizationProblem.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/OptimizationResult.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/SolutionVerifier.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
 
