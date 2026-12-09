@@ -20,7 +20,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 | Metric | Value |
 | -------- | ------- |
 | Total documentation files | 1110 |
-| Orphaned files | 384 |
+| Orphaned files | 387 |
 | Files without headings | 231 |
 | Stale files (>90 days) | 0 |
 | TODO/FIXME markers | 294 |
@@ -77,17 +77,17 @@ These files are not linked from any other Markdown file in the repository:
 - `.agents/skills/meridian-ci-cd/SKILL.md`
 - `.agents/skills/meridian-ci-cd/references/workflow-inventory.md`
 - `.agents/skills/meridian-cleanup/SKILL.md`
+- `.agents/skills/meridian-code-review/SKILL.md`
 - `.agents/skills/meridian-docs/SKILL.md`
 - `.agents/skills/meridian-implementation-assurance/SKILL.md`
 - `.agents/skills/meridian-provider-builder/SKILL.md`
+- `.agents/skills/meridian-provider-builder/references/provider-patterns.md`
 - `.agents/skills/meridian-repo-navigation/SKILL.md`
 - `.agents/skills/meridian-roadmap-strategist/SKILL.md`
 - `.agents/skills/meridian-simulated-user-panel/SKILL.md`
 - `.agents/skills/meridian-simulated-user-panel/agents/grader.md`
 - `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-01-welcome-onboarding-design-partner.md`
-- `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-02-provider-onboarding-release-gate.md`
-- `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-03-fund-ledger-controls-review.md`
-- ... and 364 more
+- ... and 367 more
 
 ## Trend
 
@@ -95,7 +95,7 @@ These files are not linked from any other Markdown file in the repository:
 
 | Date | Score | Files | Orphans | Stale |
 | ------ | ------- | ------- | --------- | ------- |
-| 1970-01-01 | 82 | 1110 | 384 | 0 |
+| 1970-01-01 | 82 | 1110 | 387 | 0 |
 
 ---
 

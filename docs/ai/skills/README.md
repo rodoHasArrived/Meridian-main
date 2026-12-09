@@ -49,11 +49,11 @@ These repo-local skills are the primary Meridian skill set for current AI work:
 | `meridian-codex-skill-builder` | Package Codex skills with scripts, evals, profiles, catalogs, and route coverage |
 | `meridian-docs` | Maintain Meridian documentation with repo-grounded evidence |
 | `meridian-implementation-assurance` | Implement, certify, and improve work with acceptance evidence, risk-based checks, explicit verification gaps, and docs sync |
-| `meridian-provider-builder` | Build and extend providers with the right contracts |
+| `meridian-provider-builder` | Repair and extend provider capabilities with explicit completeness, identity, provenance, and cancellation outcomes |
 | `meridian-repo-navigation` | Route large-repo tasks before deeper work |
 | `meridian-roadmap-strategist` | Refresh roadmap and target-state documents |
 | `meridian-simulated-user-panel` | Run evidence-led canonical Persona Matrix reviews with fail-closed release gates |
-| `meridian-test-writer` | Produce scenario-first Meridian tests |
+| `meridian-test-writer` | Write focused scenario tests with independent financial expectations and truthful verification scope |
 | `modular-desktop-mvvm` | Implement modular WPF MVVM workstation changes |
 | `workstation-screen-composition` | Compose desktop screens from shared workstation primitives |
 | `shared-component-extraction` | Extract repeated desktop patterns into reusable components |
@@ -154,6 +154,18 @@ python3 build/scripts/docs/check-ai-inventory.py --summary
 Use `skill_package_audit.py --skill <skill>` for repo-local Codex package completeness.
 Use `validate-skill-packages.py` for portable Agent Skills and Claude mirror packages unless that
 script is explicitly changed to cover `.codex/skills/`.
+
+Package audits now inspect fixture/baseline content and Python syntax as well as file presence.
+Standard Codex evaluation runners share one implementation that rejects missing JSON evidence,
+malformed cases, wrong-type assertions, and timed-out commands. A deterministic pass proves only
+its declared assertions; live trace collection remains `unreviewed` until the task output and
+artifacts are independently assessed. Read the
+[evaluation contract](../../../.codex/skills/meridian-codex-skill-builder/references/skill-package-checklist.md)
+for exit codes and the specialized runners' boundaries.
+
+For shared evaluator changes, run its regression tests and all affected packages' deterministic
+fixtures. For substantive instruction changes, also exercise representative tasks with fresh
+agents and raw inputs. Do not report fixture or output-shape scores as measured agent performance.
 
 ---
 

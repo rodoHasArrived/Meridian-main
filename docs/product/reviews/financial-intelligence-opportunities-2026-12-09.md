@@ -4,7 +4,7 @@
 **Owner:** core-team  
 **Reviewed:** 2026-12-09  
 **Baseline:** `8a26ac6e2d0b78b9c052833d554355c8f0969646`  
-**Follow-up main inspected:** `0025883a324df3a007333160bb031cc5e0793b73` (Polygon options integrity; integrated into this draft)
+**Follow-up main integrated:** `232c2e6338f30124b9357388ac4027bdfe4565e0` (skills/evaluation guidance), following `0025883a324df3a007333160bb031cc5e0793b73` (Polygon options integrity)
 **Change classification:** Level 2, financially consequential read-model and explanation behavior
 
 This dated assessment records product judgments, source inspection, the selected implementation
@@ -815,9 +815,11 @@ vertical slice:
    accounting basis in the parent ledger screen; intentional book, period or basis changes start
    a new investigation instead of silently retaining the previous explanation's scope.
 
-The main change since the original baseline is merged Polygon options work, PR #4103. It does not
-replace this explanation workflow. Source README and generated-contract conflicts are reconciled
-through their maintained generators. Neither earlier passes nor a clean merge certify the follow-up;
+Main advanced after the original baseline with Polygon options work, PR #4103, and then the
+skills/evaluation guidance update, PR #4104. Neither replaces this explanation workflow. Both are
+integrated into this draft. Source README, generated-contract and documentation-health conflicts
+are reconciled through the maintained workflow. The second main integration changes no financial
+implementation or browser behavior. Neither earlier passes nor a clean merge certify the follow-up;
 its own validation is reported separately in the draft PR.
 
 ### Follow-up development receipt
