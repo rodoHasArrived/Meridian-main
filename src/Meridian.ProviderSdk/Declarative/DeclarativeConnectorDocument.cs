@@ -490,6 +490,13 @@ public static partial class DeclarativeConnectorDocument
 
     private static bool IsSecretReference(string? value) => value is not null && SecretReferencePattern().IsMatch(value);
 
+    /// <summary>
+    /// Parses a declared price basis name (<c>raw</c>, <c>splitAdjusted</c>, <c>dividendAdjusted</c>,
+    /// <c>fullyAdjusted</c>); null for unknown, numeric or <c>unknown</c> values.
+    /// </summary>
+    public static HistoricalPriceBasis? ParsePriceBasis(string? value)
+        => TryParseEnum<HistoricalPriceBasis>(value?.Trim(), out var basis) && basis != HistoricalPriceBasis.Unknown ? basis : null;
+
     private static bool TryParseEnum<T>(string? value, out T result) where T : struct, Enum
     {
         result = default;

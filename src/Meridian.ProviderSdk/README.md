@@ -34,7 +34,17 @@ after a conclusive absence check and with the same document identity.
 `Declarative/` defines configuration-only provider definitions (schema version 1: daily historical
 bars over REST/JSON). `DeclarativeConnectorDocument` parses with unknown properties rejected,
 validates identity, network policy, templates, constrained JSON paths and required financial
-semantics, and exports credential-free definitions with a `sha256:` revision. The runtime that
+semantics, and exports credential-free definitions with a `sha256:` revision.
+`DeclarativeConnectorEvidence` defines the durable evidence contract (revision records, sealed
+acquisition receipts, `IDeclarativeConnectorEvidenceStore`) and replay verification.
+`DeclarativeInstanceHealth` derives instance status and attributed drift signals (`shape-drift`
+versus `configuration-regression`) from retained receipts only, and
+`DeclarativeAcquisitionFailureCodes` names the stable codes of `failed` receipts (credential refused,
+throttled, timeout, transport failure).
+`DeclarativeInstrumentMap` holds an instance's effective-dated canonical-to-provider identifier
+windows. `HistoricalSourceResolution.cs` defines `HistoricalSourceRequirement` and
+`HistoricalSourceResolver`, which evaluates price basis, currency, entitlement by use, market,
+instrument identity and pinning before ranking sources by priority. The runtime that
 executes definitions lives in `Meridian.Infrastructure/Adapters/Declarative/`; see
 `docs/development/declarative-connectors.md`.
 

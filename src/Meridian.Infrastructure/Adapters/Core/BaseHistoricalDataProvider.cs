@@ -72,6 +72,9 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
     /// <inheritdoc />
     public virtual string CoverageFeed => "default";
 
+    /// <inheritdoc cref="IHistoricalDataProvider.DeclaredDailyPriceBasis" />
+    public virtual HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.Unknown;
+
     /// <summary>
     /// Human-readable display name.
     /// </summary>

@@ -196,6 +196,7 @@ public static class UiEndpoints
         app.MapProviderExtendedEndpoints(jsonOptions);
         app.MapProviderDataProjectionEndpoints(jsonOptions);
         app.MapProviderModuleEndpoints(jsonOptions);
+        app.MapDeclarativeConnectorEndpoints(jsonOptions);
         app.MapIndexEndpoints(jsonOptions);
 
         if (mapCanonicalizationEndpoints)

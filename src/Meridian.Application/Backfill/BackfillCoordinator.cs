@@ -679,7 +679,8 @@ public sealed partial class BackfillCoordinator : IDisposable
             DirectRoutingAdmission = routing is null ? null : _routingRuntime?.Admission,
             ResolveRoutingPriority = routing is null ? null : routing.GetPriority,
             CaptureRoutingAttempt = captureAttempt,
-            PublishCheckpointStatus = publishCheckpointStatus
+            PublishCheckpointStatus = publishCheckpointStatus,
+            SourceDeclarations = backfillCfg?.SourceDeclarations
         };
     }
 
