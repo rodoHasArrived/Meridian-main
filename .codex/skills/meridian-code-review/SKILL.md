@@ -36,11 +36,11 @@ Non-trigger examples:
 
 ## Workflow
 
-1. Understand what changed and why.
-2. Map cross-file relationships before evaluating individual lines.
-3. Prioritize correctness, regressions, and contract violations.
-4. Check for missing or weak tests after code-level risks.
-5. Keep summaries brief; findings come first.
+1. Confirm review scope and record the inspected commit, base/head for a PR, and relevant local changes. Read the current diff; recheck the head before finalizing if the PR may have moved. Treat earlier review notes as leads to verify.
+2. Trace changed entrypoints through callers, contracts, persistence/serialization, and affected operator or financial outputs before evaluating individual lines.
+3. Prioritize reachable correctness failures, regressions, and contract violations. Separate a newly introduced defect from a pre-existing issue or an unverified hypothesis.
+4. Check whether tests assert independently stated behavior and exercise the consequential boundary; an existing green test does not disprove a missing scenario.
+5. Keep findings first and summaries brief. Review-only work stays read-only; implement fixes only when the task or existing session authorizes them.
 
 ## Handoffs
 
@@ -53,6 +53,21 @@ Non-trigger examples:
 - Prefer reading the actual diff, nearby tests, contracts, and docs over speculation.
 - Run narrow tests only when the user asks for verification or when a small command materially improves confidence.
 - Report validation gaps explicitly if the review is static-only.
+- Record exact commands and outcomes, including skipped, blocked, or not-run checks. Review the pinned source even when a current hosted check is green; passing checks establish only their covered scope.
+
+## Finding Evidence
+
+For each material finding, provide the source path and symbol (plus file and line references when
+available), the triggering input/state, expected versus observed behavior, the downstream consequence,
+and a focused regression scenario. State whether the result was reproduced, established by static
+tracing, or remains an assumption. Include a fix direction when useful; do not fabricate a runnable
+patch or require source annotation comments for a review-only request.
+
+Treat the lenses below as search prompts, not automatic severity rules. Determine severity from
+reachability and consequence: wrong financial values, duplicate or unauthorized effects, lost records,
+or a blocked core workflow outrank maintainability concerns. Verify applicable ADRs and supported
+contracts before treating a pattern as a violation. A direct file write, startup-static options value,
+or UI event handler is not by itself proof of a defect.
 
 ## Review Lenses
 
@@ -104,4 +119,5 @@ For ledger/accounting, storage migrations, provider adapters, shared domain cont
 - List findings in severity order.
 - Include file and line references when available.
 - Say explicitly when no findings were found.
+- Qualify a no-findings result by the inspected revision and scope; do not imply certification or human approval.
 - Mention residual risks or validation gaps if tests were not run or if review scope is partial.
