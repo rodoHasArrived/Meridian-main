@@ -97,7 +97,9 @@ public sealed class SyntheticOptionsChainProviderTests
         {
             var price = calls[i].MidPrice ?? calls[i].AskPrice;
             var prevPrice = calls[i - 1].MidPrice ?? calls[i - 1].AskPrice;
-            price.Should().BeLessThanOrEqualTo(prevPrice,
+            price.Should().NotBeNull("the synthetic chain supplies quoted prices");
+            prevPrice.Should().NotBeNull("the preceding synthetic contract supplies a quoted price");
+            price!.Value.Should().BeLessThanOrEqualTo(prevPrice!.Value,
                 "ITM calls have higher mid prices than OTM calls");
         }
     }
@@ -116,7 +118,9 @@ public sealed class SyntheticOptionsChainProviderTests
         {
             var price = puts[i].MidPrice ?? puts[i].AskPrice;
             var prevPrice = puts[i - 1].MidPrice ?? puts[i - 1].AskPrice;
-            price.Should().BeLessThanOrEqualTo(prevPrice,
+            price.Should().NotBeNull("the synthetic chain supplies quoted prices");
+            prevPrice.Should().NotBeNull("the preceding synthetic contract supplies a quoted price");
+            price!.Value.Should().BeLessThanOrEqualTo(prevPrice!.Value,
                 "ITM puts (high strike) have higher mid prices than OTM puts (low strike)");
         }
     }

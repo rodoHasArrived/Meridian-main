@@ -24,24 +24,24 @@ public sealed record OptionQuote : MarketEventPayload
     public OptionContractSpec Contract { get; }
 
     /// <summary>
-    /// Gets the best bid price.
+    /// Gets the best bid price, or null when the source did not report a bid.
     /// </summary>
-    public decimal BidPrice { get; }
+    public decimal? BidPrice { get; }
 
     /// <summary>
-    /// Gets the bid size in contracts.
+    /// Gets the bid size in contracts, or null when unavailable.
     /// </summary>
-    public long BidSize { get; }
+    public long? BidSize { get; }
 
     /// <summary>
-    /// Gets the best ask price.
+    /// Gets the best ask price, or null when the source did not report an ask.
     /// </summary>
-    public decimal AskPrice { get; }
+    public decimal? AskPrice { get; }
 
     /// <summary>
-    /// Gets the ask size in contracts.
+    /// Gets the ask size in contracts, or null when unavailable.
     /// </summary>
-    public long AskSize { get; }
+    public long? AskSize { get; }
 
     /// <summary>
     /// Gets the last trade price, if available.
@@ -99,16 +99,22 @@ public sealed record OptionQuote : MarketEventPayload
     public string Source { get; }
 
     /// <summary>
+    /// Gets the independently reported component times and feed classifications, when available.
+    /// Acquisition time does not establish the freshness of any market observation.
+    /// </summary>
+    public OptionObservationProvenance? Observation { get; init; }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="OptionQuote"/> record.
     /// </summary>
     public OptionQuote(
         DateTimeOffset Timestamp,
         string Symbol,
         OptionContractSpec Contract,
-        decimal BidPrice,
-        long BidSize,
-        decimal AskPrice,
-        long AskSize,
+        decimal? BidPrice,
+        long? BidSize,
+        decimal? AskPrice,
+        long? AskSize,
         decimal UnderlyingPrice,
         decimal? LastPrice = null,
         decimal? ImpliedVolatility = null,
@@ -156,13 +162,13 @@ public sealed record OptionQuote : MarketEventPayload
     }
 
     /// <summary>
-    /// Gets the bid-ask spread.
+    /// Gets the bid-ask spread, or null when either price is unavailable.
     /// </summary>
-    public decimal Spread => AskPrice - BidPrice;
+    public decimal? Spread => AskPrice - BidPrice;
 
     /// <summary>
     /// Gets the mid-price (average of bid and ask).
-    /// Returns null if either bid or ask is zero.
+    /// Returns null if either side is missing or zero, or the market is crossed.
     /// </summary>
     public decimal? MidPrice => BidPrice > 0 && AskPrice > 0 && BidPrice <= AskPrice
         ? (BidPrice + AskPrice) / 2m
@@ -190,7 +196,7 @@ public sealed record OptionQuote : MarketEventPayload
     /// Values &gt; 1 indicate in-the-money for calls; &lt; 1 for puts.
     /// </summary>
     public decimal Moneyness => Contract.Strike > 0 ? UnderlyingPrice / Contract.Strike : 0m;
-    private static decimal NormalizePrice(decimal price)
+    private static decimal? NormalizePrice(decimal? price)
     {
         const decimal epsilon = 0.00000000000001m;
         return price < 0m && price > -epsilon ? 0m : price;

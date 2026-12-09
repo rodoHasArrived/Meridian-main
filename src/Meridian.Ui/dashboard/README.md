@@ -11,6 +11,11 @@ last_reviewed: 2026-12-04
 
 # src/Meridian.Ui/dashboard
 
+The options API type mirror preserves nullable bid/ask prices, sizes and spread. Its optional
+observation metadata keeps quote/trade/underlying feed labels and times distinct from acquisition;
+raw nanosecond epochs are strings. Existing missing-value rendering remains applicable. This
+contract update does not add an observation-detail UI or change chain cache coverage behavior.
+
 In Data → Storage assurance, a low-completeness row opens a read-only drawer with the selected score snapshot and separately loaded detector intervals. The drawer retains symbol and UTC date through retries. A valid empty result reports the limits of currently retained evidence.
 
 ## Financial investigation visualizations

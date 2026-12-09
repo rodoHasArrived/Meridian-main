@@ -139,6 +139,7 @@ public static class HttpClientConfiguration
             .AddSharedResiliencePolicy();
 
         // Polygon clients
+        services.AddPolygonOptionsHttpClient();
         services.AddHttpClient(HttpClientNames.Polygon)
             .ConfigureHttpClient(client =>
             {
@@ -503,6 +504,7 @@ public static class HttpClientConfiguration
             .AddSharedResiliencePolicyTracked(HttpClientNames.AlpacaSymbolSearch, onStateChanged);
 
         // Polygon clients
+        services.AddPolygonOptionsHttpClient();
         services.AddHttpClient(HttpClientNames.Polygon)
             .ConfigureHttpClient(client =>
             {

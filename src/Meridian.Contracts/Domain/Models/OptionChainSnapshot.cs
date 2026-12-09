@@ -60,6 +60,12 @@ public sealed record OptionChainSnapshot : MarketEventPayload
     public string Source { get; }
 
     /// <summary>
+    /// Gets acquisition and underlying observation evidence, when available.
+    /// Each contained quote retains its own component observations.
+    /// </summary>
+    public OptionObservationProvenance? Observation { get; init; }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="OptionChainSnapshot"/> record.
     /// </summary>
     public OptionChainSnapshot(
@@ -96,9 +102,11 @@ public sealed record OptionChainSnapshot : MarketEventPayload
     }
 
     /// <summary>
-    /// Gets the number of calendar days until expiration from the snapshot timestamp.
+    /// Gets the number of calendar days until expiration at acquisition when it is known,
+    /// otherwise at the legacy snapshot timestamp. An old quote does not extend maturity.
     /// </summary>
-    public int DaysToExpiration => Expiration.DayNumber - DateOnly.FromDateTime(Timestamp.UtcDateTime).DayNumber;
+    public int DaysToExpiration => Expiration.DayNumber
+        - DateOnly.FromDateTime((Observation?.RetrievedAt ?? Timestamp).UtcDateTime).DayNumber;
 
     /// <summary>
     /// Gets the total number of contracts in this chain (calls + puts).
@@ -120,6 +128,8 @@ public sealed record OptionChainSnapshot : MarketEventPayload
     {
         get
         {
+            if (Calls.Any(c => c.Volume is null) || Puts.Any(p => p.Volume is null))
+                return null;
             var callVolume = Calls.Sum(c => c.Volume ?? 0);
             var putVolume = Puts.Sum(p => p.Volume ?? 0);
             return callVolume > 0 ? (decimal)putVolume / callVolume : null;
@@ -134,6 +144,8 @@ public sealed record OptionChainSnapshot : MarketEventPayload
     {
         get
         {
+            if (Calls.Any(c => c.OpenInterest is null) || Puts.Any(p => p.OpenInterest is null))
+                return null;
             var callOI = Calls.Sum(c => c.OpenInterest ?? 0);
             var putOI = Puts.Sum(p => p.OpenInterest ?? 0);
             return callOI > 0 ? (decimal)putOI / callOI : null;

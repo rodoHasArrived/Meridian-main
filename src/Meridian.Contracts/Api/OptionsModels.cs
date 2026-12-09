@@ -1,4 +1,5 @@
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.Contracts.Api;
 
@@ -38,7 +39,8 @@ public sealed record OptionsChainResponse(
     IReadOnlyList<OptionQuoteDto> Calls,
     IReadOnlyList<OptionQuoteDto> Puts,
     int TotalContracts,
-    DateTimeOffset Timestamp
+    DateTimeOffset Timestamp,
+    OptionObservationProvenance? Observation = null
 );
 
 /// <summary>
@@ -51,13 +53,13 @@ public sealed record OptionQuoteDto(
     string Right,
     DateOnly Expiration,
     string Style,
-    decimal BidPrice,
-    long BidSize,
-    decimal AskPrice,
-    long AskSize,
+    decimal? BidPrice,
+    long? BidSize,
+    decimal? AskPrice,
+    long? AskSize,
     decimal? LastPrice,
     decimal? MidPrice,
-    decimal Spread,
+    decimal? Spread,
     decimal UnderlyingPrice,
     decimal? ImpliedVolatility,
     decimal? Delta,
@@ -71,7 +73,8 @@ public sealed record OptionQuoteDto(
     decimal? NotionalValue,
     long SequenceNumber,
     string Source,
-    DateTimeOffset Timestamp
+    DateTimeOffset Timestamp,
+    OptionObservationProvenance? Observation = null
 );
 
 /// <summary>
