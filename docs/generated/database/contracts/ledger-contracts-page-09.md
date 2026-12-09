@@ -2,11 +2,48 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-648 of 648. References crossing pages remain available in the dependency manifest.
+Objects 641-652 of 652. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_RulePromotionApprovalDto["RulePromotionApprovalDto"] {
+        +string ApprovalId
+        +ManualJournalEntryStatusDto ApprovalState
+        +DateTimeOffset? ApprovedAtUtc
+        +string? ApprovedBy
+        +IReadOnlyList~string~ EvidenceLinks
+        +string? Notes
+        +DateTimeOffset RequestedAtUtc
+        +string RequestedBy
+    }
+    class Meridian_Contracts_Ledger_RulePromotionApproverSeparationDto["RulePromotionApproverSeparationDto"] {
+        +string Approver
+        +bool CanApprove
+        +string? Reason
+    }
+    class Meridian_Contracts_Ledger_SaveManualJournalEntryDraftRequest["SaveManualJournalEntryDraftRequest"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +ManualJournalEntryDraftDto Draft
+        +IReadOnlyList~string~? EvidenceLinks
+        +Guid? LedgerBookId
+        +bool PeriodIsLocked
+        +IReadOnlyList~string~? ReportGroupPrincipalIds
+        +string? TenantId
+    }
+    class Meridian_Contracts_Ledger_SignOffCloseTaskRequestDto["SignOffCloseTaskRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string? CorrelationId
+        +ManualJournalEntryStatusDto Decision
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Notes
+        +string Role
+        +string TaskId
+        +Guid WorkflowId
+    }
     class Meridian_Contracts_Ledger_SubmitManualJournalEntryApprovalRequest["SubmitManualJournalEntryApprovalRequest"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor

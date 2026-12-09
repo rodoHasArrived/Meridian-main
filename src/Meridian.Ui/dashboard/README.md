@@ -6,10 +6,24 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-09
 ---
 
 # src/Meridian.Ui/dashboard
+
+Accounting's existing posted-period comparison includes **Explain change** for a selected account.
+The panel presents server-calculated drivers, exact source entries, unclassified amounts,
+arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;
+scope changes discard pending reads. Journal links lead to existing amount proof, and JSON export
+retains the selected scope, source fingerprint and calculation. No financial calculation or action
+authority moves into the browser. See [posted balance explanations](../../../docs/operators/posted-balance-explanations.md).
+
+The synthetic rendered acceptance command is `node scripts/e2e-posted-balance-explanation.mjs`
+from this directory. It launches the real Vite app, mocks only the HTTP edge and exercises the
+comparison, source inspection, complete export, journal navigation, stale recovery and keyboard
+focus at 1440×900 and 1366×768. Set `MERIDIAN_CHROMIUM_PATH` when using a separately installed
+Chromium. Server financial/authority expectations are covered independently by
+`PostedBalanceExplanationEndpointTests`; browser fixtures do not establish a connected deployment.
 
 In Data → Storage assurance, a low-completeness row opens a read-only drawer with the selected score snapshot and separately loaded detector intervals. The drawer retains symbol and UTC date through retries. A valid empty result reports the limits of currently retained evidence.
 

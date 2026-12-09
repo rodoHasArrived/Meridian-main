@@ -1,11 +1,11 @@
 {
-  "total_files": 1107,
+  "total_files": 1110,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 294,
   "health_score": 82,
-  "signal_digest": "sha256:04e1ce55e599008548ff583e8ce112aaef73b4c4e81f7df117cd2ebf5654ce17",
+  "signal_digest": "sha256:2a2faba5d29b60bae42680fb7ceddbb8f9a991bd1c2235a9e685d80fed259ac7",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2469,6 +2469,13 @@
       "stale": false
     },
     {
+      "path": "docs/domain/posted-balance-explanation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/domain/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -3743,6 +3750,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/posted-balance-explanations.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/preflight-checklist.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4171,6 +4185,13 @@
     },
     {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

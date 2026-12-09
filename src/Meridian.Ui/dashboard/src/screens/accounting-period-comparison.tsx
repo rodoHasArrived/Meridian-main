@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -12,6 +12,7 @@ import { varianceColumns } from "@/components/meridian/variance-columns";
 import { roundDecimal } from "@/lib/variance";
 import { defaultMaterialityPolicyForClass } from "@/lib/reporting-materiality";
 import { formatCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
+import { AccountingPeriodExplanation } from "@/screens/accounting-period-explanation";
 
 const COMPARISON_MATERIALITY = defaultMaterialityPolicyForClass("Accounting");
 import type { ApiRequestOptions } from "@/lib/api";
@@ -68,6 +69,9 @@ export function AccountingPeriodComparison({ bookId, periodId, expectedBasis, en
   const key = JSON.stringify({ bookId, periodId, baselinePeriodId, asOf, dimensions, expectedBasis, enabled, show, measure });
   const [state, setState] = useState<{ key: string; result?: PostedPeriodComparison; error?: string }>({ key: "" });
   const [reload, setReload] = useState(0);
+  const [selectedAccount, setSelectedAccount] = useState<{ key: string; accountKey: string } | null>(null);
+  const explanationTrigger = useRef<HTMLButtonElement | null>(null);
+  const comparisonToggle = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!show || !enabled || !bookId || !periodId || unsupportedScope) { setState({ key }); return; }
     const controller = new AbortController();
@@ -79,6 +83,7 @@ export function AccountingPeriodComparison({ bookId, periodId, expectedBasis, en
   }, [key, reload, service, show, enabled, bookId, periodId, baselinePeriodId, asOf, expectedBasis, dimensions, unsupportedScope, measure]);
   const current = state.key === key ? state : null;
   const result = current?.result;
+  const selectedAccountKey = selectedAccount?.key === key ? selectedAccount.accountKey : null;
   const candidates = periodOptions.filter((option) => option.id !== periodId);
   const unknownBaseline = baselinePeriodId && !candidates.some((option) => option.id === baselinePeriodId);
   function toggle() {
@@ -87,8 +92,8 @@ export function AccountingPeriodComparison({ bookId, periodId, expectedBasis, en
     setSearch(next);
   }
   return (
-    <section aria-label={measure === "Movements" ? "Posted period comparison" : "Posted closing balance comparison"} className="space-y-3">
-      <Button variant="outline" size="sm" aria-pressed={show} onClick={toggle}>{copy.toggle}</Button>
+    <section aria-label={measure === "Movements" ? "Posted period comparison" : "Posted closing balance comparison"} className="min-w-0 max-w-full space-y-3 [contain:inline-size]">
+      <Button ref={comparisonToggle} variant="outline" size="sm" aria-pressed={show} onClick={toggle}>{copy.toggle}</Button>
       {show ? <>
         <FormRow label="Comparison baseline" labelFor={id}>
           <Select id={id} value={baselinePeriodId} onChange={(event) => {
@@ -112,7 +117,7 @@ export function AccountingPeriodComparison({ bookId, periodId, expectedBasis, en
             <p className="text-sm font-medium">{result.bookName} · {result.accountingBasis} · {result.currency}</p>
             <p className="text-sm">Current: {result.current.label} · {result.current.rangeStart}–{result.current.rangeEnd}{result.current.isPartial ? " · period to date" : " · completed period"}. Prior: {result.baseline.label} · {result.baseline.rangeStart}–{result.baseline.rangeEnd}{result.baseline.isPartial ? " · equivalent elapsed interval" : " · completed period"}.{measure === "ClosingBalances" ? ` Balances at ${result.current.rangeEnd} and ${result.baseline.rangeEnd}.` : ""}</p>
             <p className="text-xs text-muted-foreground">{copy.explanation} The source cut identifies contributing journals; individual amount support remains in journal proof.</p>
-            <TableWorkbench workbenchId={measure === "Movements" ? "accounting-period-comparison" : "accounting-period-closing-balance-comparison"} sourceKey={key}
+            <TableWorkbench<PostedComparisonLine> workbenchId={measure === "Movements" ? "accounting-period-comparison" : "accounting-period-closing-balance-comparison"} sourceKey={key}
               sourceDescription={`${result.bookName} · ${result.accountingBasis} · ${result.currency} · current ${result.current.rangeStart}–${result.current.rangeEnd} · prior ${result.baseline.rangeStart}–${result.baseline.rangeEnd} · population ${result.populationHash}`}
               exportContext={{ Measure: measure, "Ledger book": result.ledgerBookId, Fund: result.fundProfileId, Basis: result.accountingBasis, Currency: result.currency, "As of": result.asOf, "Current period": result.current.periodId, "Prior period": result.baseline.periodId, "Dimension scope": JSON.stringify(result.dimensions ?? {}) }}
               completePopulation getSearchText={(line) => `${line.accountName} ${line.accountType} ${line.symbol ?? ""}`}
@@ -126,11 +131,20 @@ export function AccountingPeriodComparison({ bookId, periodId, expectedBasis, en
                   prior: (line) => line.priorBalance, change: (line) => line.change, percent: (line) => line.percentChange,
                   formatAmount: accountingDecimal, formatPercent: (value) => `${formatTaxDecimal(roundDecimal(value, 2) ?? value, 2)}%`,
                   unit: result.currency, priorLabel: `Prior ${copy.column}`, policy: COMPARISON_MATERIALITY
-                })
+                }),
+                { id: "explain", label: "Investigate", render: (line) => <Button variant="ghost" size="sm"
+                  aria-label={`Explain change for ${line.accountName}`} aria-expanded={selectedAccountKey === line.accountKey}
+                  aria-controls={selectedAccountKey === line.accountKey ? `${id}-explanation` : undefined}
+                  onClick={(event) => { explanationTrigger.current = event.currentTarget; setSelectedAccount({ key, accountKey: line.accountKey }); }}>Explain change</Button> }
               ]} />
             {COMPARISON_MATERIALITY.absoluteVariance != null
               ? <p className="text-xs text-muted-foreground">Variances over {formatCurrencyAmount(COMPARISON_MATERIALITY.absoluteVariance, result.currency, { context: "summary" })} are marked Material (Accounting materiality policy).</p>
               : null}
+            {selectedAccountKey && result.lines.some(line => line.accountKey === selectedAccountKey) ? <AccountingPeriodExplanation
+              key={`${key}:${result.populationHash}:${selectedAccountKey}`} id={`${id}-explanation`} comparison={result}
+              accountKey={selectedAccountKey} dimensions={dimensions} service={service}
+              onClose={() => { setSelectedAccount(null); explanationTrigger.current?.focus(); }}
+              onRefresh={() => { setSelectedAccount(null); comparisonToggle.current?.focus(); setReload(value => value + 1); }} /> : null}
             <TechnicalDetails label="Comparison source cut">
               <dl className="space-y-2 text-xs">
                 <div><dt>Population fingerprint</dt><dd className="break-all font-mono">{result.populationHash}</dd></div>

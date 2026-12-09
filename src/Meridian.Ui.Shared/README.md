@@ -6,10 +6,18 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-09
 ---
 
 # src/Meridian.Ui.Shared
+
+The existing posted-period comparison endpoint accepts `explainAccountKey` and
+`expectedPopulationHash` together to explain a selected account over the same stable journal
+population. It preserves authenticated ownership, basis, currency, dimensions and knowledge
+cutoff and refuses stale source fingerprints. Financial Operations owns the explanation
+calculation; this host adapter cannot grant posting or verification authority. Journal lines
+retain canonical security identity through the shared projection. See
+[the operator workflow](../../docs/operators/posted-balance-explanations.md).
 
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 

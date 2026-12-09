@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 
@@ -16,8 +17,14 @@ public sealed class PostedPeriodComparisonService(
         LedgerDimensionSetDto? dimensions,
         Func<IReadOnlyList<LedgerJournalEntryRecord>, IReadOnlyList<LedgerJournalEntryDto>> project,
         CancellationToken ct = default, AccountingBasisKindDto? accountingBasis = null,
-        PostedComparisonMeasureDto measure = PostedComparisonMeasureDto.Movements)
+        PostedComparisonMeasureDto measure = PostedComparisonMeasureDto.Movements,
+        string? explainAccountKey = null, string? expectedPopulationHash = null)
     {
+        ct.ThrowIfCancellationRequested();
+        if ((explainAccountKey is null) != (expectedPopulationHash is null)
+            || explainAccountKey is not null && (!Sha256Digest.IsCanonical(explainAccountKey)
+                || !Sha256Digest.IsCanonical(expectedPopulationHash!)))
+            throw new ArgumentException("An explanation requires both an exact account key and its expected population fingerprint.");
         if (!Enum.IsDefined(measure))
             throw new ArgumentException("The comparison measure is unsupported.");
         var closingBalances = measure == PostedComparisonMeasureDto.ClosingBalances;
@@ -113,7 +120,7 @@ public sealed class PostedPeriodComparisonService(
         var priorIds = baselineProjected.Select(entry => entry.JournalEntryId).Order().ToArray();
         var hash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
         {
-            Version = closingBalances ? "posted-period-closing-balance-comparison-v1" : "posted-period-comparison-v1",
+            Version = closingBalances ? "posted-period-closing-balance-comparison-v2" : "posted-period-comparison-v2",
             Book = book,
             AsOf = asOf,
             Current = currentWindow,
@@ -122,16 +129,38 @@ public sealed class PostedPeriodComparisonService(
             Dimensions = dimensions,
             Lines = lines,
             CurrentJournalIds = currentIds,
-            BaselineJournalIds = priorIds
+            BaselineJournalIds = priorIds,
+            // Labels, evidence and source operands can change without changing totals or journal
+            // IDs. Pin the retained content too, before admitting any explanation of a viewed row.
+            SourceFingerprint = Fingerprint(currentBasisRecords, baselineBasisRecords)
         }));
-        return new("Ready", null, DateTimeOffset.UtcNow, asOf, bookId, book.FundProfileId, book.DisplayName,
+        var result = new PostedPeriodComparisonDto("Ready", null, DateTimeOffset.UtcNow, asOf, bookId, book.FundProfileId, book.DisplayName,
             selectedBasis, book.BaseCurrency, book.AccountingPolicyId, book.AccountingPolicyVersion,
             currentWindow, baselineWindow, lines, currentIds, priorIds, hash, dimensions, measure);
+        if (explainAccountKey is not null)
+        {
+            ct.ThrowIfCancellationRequested();
+            result = result with
+            {
+                Explanation = !Sha256Digest.FixedEquals(expectedPopulationHash!, hash)
+                    ? PostedBalanceExplanationEngine.Unavailable(result, explainAccountKey, "StalePopulation",
+                        "The retained comparison population or its provenance changed. Refresh the comparison before requesting an explanation.")
+                    : PostedBalanceExplanationEngine.Build(result, explainAccountKey,
+                        currentBasisRecords, baselineBasisRecords, currentProjected, baselineProjected)
+            };
+        }
+        return result;
 
         PostedPeriodComparisonDto Result(string status, string reason, PostedPeriodComparisonRangeDto? range)
-            => new(status, reason, DateTimeOffset.UtcNow, asOf, bookId, book.FundProfileId, book.DisplayName,
+        {
+            var unavailable = new PostedPeriodComparisonDto(status, reason, DateTimeOffset.UtcNow, asOf, bookId, book.FundProfileId, book.DisplayName,
                 selectedBasis, book.BaseCurrency, book.AccountingPolicyId, book.AccountingPolicyVersion,
                 CurrentRange(current, asOf), range, [], [], [], null, dimensions, measure);
+            return explainAccountKey is null ? unavailable : unavailable with
+            {
+                Explanation = PostedBalanceExplanationEngine.Unavailable(unavailable, explainAccountKey, "Unavailable", reason)
+            };
+        }
 
         async Task<(IReadOnlyList<LedgerJournalEntryRecord> Current, IReadOnlyList<LedgerJournalEntryRecord> Baseline)> ReadPairAsync()
             => (await ReadWindowAsync(currentWindow).ConfigureAwait(false), await ReadWindowAsync(baselineWindow).ConfigureAwait(false));
@@ -222,18 +251,7 @@ public sealed class PostedPeriodComparisonService(
             throw new InvalidDataException("Comparison aggregation requires one explicit accounting basis.");
         var rows = current.SelectMany(entry => entry.Lines).Select(line => (Line: line, Current: true))
             .Concat(baseline.SelectMany(entry => entry.Lines).Select(line => (Line: line, Current: false)));
-        return rows.GroupBy(row => JsonSerializer.Serialize(new
-        {
-            row.Line.AccountName,
-            row.Line.AccountType,
-            row.Line.Symbol,
-            FinancialAccountId = row.Line.FinancialAccountId?.ToUpperInvariant(),
-            Dimensions = row.Line.Dimensions is null ? null : row.Line.Dimensions with
-            {
-                ExternalGlDimensions = row.Line.Dimensions.ExternalGlDimensions
-                        .OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(pair => pair.Key, pair => pair.Value)
-            }
-        }), StringComparer.Ordinal).Select(group =>
+        return rows.GroupBy(row => PostedComparisonAccountIdentity.CreateKey(row.Line), StringComparer.Ordinal).Select(group =>
         {
             var identity = group.First().Line;
             if (!Enum.TryParse<LedgerAccountType>(identity.AccountType, out var accountType))
@@ -245,10 +263,11 @@ public sealed class PostedPeriodComparisonService(
             var currentBalance = Meridian.Ledger.Ledger.CalculateNetBalance(accountType, currentDebit, currentCredit);
             var priorBalance = Meridian.Ledger.Ledger.CalculateNetBalance(accountType, priorDebit, priorCredit);
             var change = currentBalance - priorBalance;
-            return new PostedPeriodComparisonLineDto(Sha256Digest.ComputeUtf8(group.Key), identity.AccountName,
+            return new PostedPeriodComparisonLineDto(group.Key, identity.AccountName,
                 identity.AccountType, identity.Symbol, identity.FinancialAccountId, currentDebit, currentCredit,
                 currentBalance, priorDebit, priorCredit, priorBalance, change,
-                Meridian.Contracts.Workstation.PeriodChange.Percent(currentBalance, priorBalance), identity.Dimensions);
+                Meridian.Contracts.Workstation.PeriodChange.Percent(currentBalance, priorBalance), identity.Dimensions)
+            { SecurityId = identity.SecurityId };
         }).OrderBy(line => line.AccountType, StringComparer.Ordinal)
             .ThenBy(line => line.AccountName, StringComparer.Ordinal).ThenBy(line => line.AccountKey, StringComparer.Ordinal).ToArray();
     }
