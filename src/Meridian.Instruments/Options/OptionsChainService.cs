@@ -382,7 +382,13 @@ public sealed class OptionsChainService
                     new KeyValuePair<string, object?>("provider", telemetryProviderId),
                     new KeyValuePair<string, object?>("operation", operation.ToString()));
                 var hasData = hasResult(result);
-                provenance?.Record(index, requested: true, hasData);
+                var observation = result switch
+                {
+                    OptionChainSnapshot chain => chain.Observation?.Provenance,
+                    OptionQuote quote => quote.Observation?.Provenance,
+                    _ => null
+                };
+                provenance?.Record(index, requested: true, hasData, observation);
                 if (hasData)
                 {
                     if (failureCount > 0)

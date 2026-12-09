@@ -1,4 +1,6 @@
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using System.Text.Json.Serialization;
 
 namespace Meridian.Contracts.Api;
 
@@ -39,7 +41,12 @@ public sealed record OptionsChainResponse(
     IReadOnlyList<OptionQuoteDto> Puts,
     int TotalContracts,
     DateTimeOffset Timestamp
-);
+)
+{
+    /// <summary>Source acquisition evidence, when retained by the option provider.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OptionChainObservationMetadata? Observation { get; init; }
+}
 
 /// <summary>
 /// Response DTO for an option quote.
@@ -72,7 +79,12 @@ public sealed record OptionQuoteDto(
     long SequenceNumber,
     string Source,
     DateTimeOffset Timestamp
-);
+)
+{
+    /// <summary>Independent source times and feed freshness; missing evidence stays unknown.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OptionObservationMetadata? Observation { get; init; }
+}
 
 /// <summary>
 /// Response DTO for an option trade.

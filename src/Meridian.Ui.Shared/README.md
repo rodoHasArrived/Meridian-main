@@ -13,6 +13,12 @@ last_reviewed: 2026-12-05
 
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
+Options chain and quote responses forward optional provider observation evidence through refresh
+and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
+from receipt time, so a delayed underlying cannot appear current because the option quote is current.
+Older records without this evidence keep their existing JSON shape. `OptionsRefreshContractTests`
+covers this read projection with deterministic observations.
+
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before
 interpreting a caller-supplied proof subject. Malformed subjects never load the journal population.
 Binding and retrieval use the verified book snapshot for the population digest and currency;
