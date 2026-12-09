@@ -13,6 +13,7 @@ namespace Meridian.Backtesting.Tests;
 public sealed class PreferredLiquidityHarvestingStrategyTests
 {
     private const string Symbol = "PCG-PA";
+    private const string ReferenceSymbol = "PCG-PB";
     private const decimal Cost = 0.0025m;
 
     // ── Pure pricing and capital rules ──────────────────────────────────────
@@ -207,6 +208,110 @@ public sealed class PreferredLiquidityHarvestingStrategyTests
         h.Strategy.Journal.Should().Contain(d => d.Action == LadderAction.LotReclassifiedToCore && d.Reason == "long_term_hold");
     }
 
+    // ── Valuation anchors ───────────────────────────────────────────────────
+
+    [Fact]
+    public void ValuationFormulas_AreTransparent_AndRefuseNonpositiveInputs()
+    {
+        PreferredValuationFormulas.Yield(1.50m, 20m).Should().Be(0.075m);
+        PreferredValuationFormulas.RequiredYieldPrice(1.50m, 0.075m).Should().Be(20m);
+        PreferredValuationFormulas.RelativeValuePrice(1.50m, 0.06875m, 0.00625m).Should().Be(20m);
+
+        PreferredValuationFormulas.Yield(1.50m, 0m).Should().BeNull();
+        PreferredValuationFormulas.RequiredYieldPrice(1.50m, 0m).Should().BeNull();
+        PreferredValuationFormulas.RelativeValuePrice(1.50m, 0.01m, -0.02m).Should().BeNull("y_B + Δŷ must be positive");
+    }
+
+    [Fact]
+    public void RungQuantity_ShrinksWithInventory_WhenAStepDownIsSet()
+    {
+        var p = new PreferredLiquidityHarvestingParameters { InventorySizeStepDown = 0.25m };
+
+        LadderPricing.RungQuantity(19.80m, heldLots: 0, p).Should().Be(37);
+        LadderPricing.RungQuantity(19.80m, heldLots: 2, p).Should().Be(18, "375 / (19.80 × 1.0025) = 18.9");
+        LadderPricing.RungQuantity(19.80m, heldLots: 4, p).Should().Be(0);
+    }
+
+    [Fact]
+    public void RequiredYield_AnchorsRungs_AndIsCappedAtTheMarket()
+    {
+        var p = new PreferredLiquidityHarvestingParameters { ReferencePrice = LadderReferencePrice.RequiredYield, CoreBudget = 0m };
+
+        var rich = new Harness(p);
+        rich.Session(new DateOnly(2024, 1, 2), close: 21.00m);
+        rich.Working.Select(o => o.LimitPrice).Should().Equal(new decimal?[] { 19.80m, 19.60m, 19.40m, 19.20m },
+            "1.50 / 7.5% = 20.00 is below the 21.00 close, so the ladder hangs from 20.00");
+        rich.Strategy.Valuations.Should().ContainSingle().Which.Price.Should().Be(20m);
+
+        var cheap = new Harness(p);
+        cheap.Session(new DateOnly(2024, 1, 2), close: 19.50m);
+        cheap.Working.First().LimitPrice.Should().Be(19.30m, "the anchor is capped at the 19.50 close, never above the market");
+    }
+
+    [Fact]
+    public void RelativeValue_WaitsForItsMinimumObservations()
+    {
+        var h = new Harness(RelativeValueParameters());
+
+        h.Session(new DateOnly(2024, 1, 2), close: 20.00m, referenceClose: 20.00m);
+        h.Session(new DateOnly(2024, 1, 3), close: 20.00m, referenceClose: 20.00m);
+
+        h.Working.Should().BeEmpty();
+        h.Strategy.Journal.Should().Contain(d => d.Action == LadderAction.Unavailable && d.Reason == "relative_value_warming_up");
+
+        h.Session(new DateOnly(2024, 1, 4), close: 20.00m, referenceClose: 20.00m);
+
+        var valuation = h.Strategy.Valuations[^1];
+        valuation.SpreadEstimate.Should().Be(0.00625m, "7.5% − 6.875%");
+        valuation.Price.Should().Be(20m);
+        h.Working.Select(o => o.LimitPrice).Should().Equal(19.80m, 19.60m, 19.40m, 19.20m);
+    }
+
+    [Fact]
+    public void StaleReference_PausesRelativeValueBuying_CancelsRungs_AndResumesWhenItPrints()
+    {
+        var h = new Harness(RelativeValueParameters());
+        var day = new DateOnly(2024, 1, 2);
+        for (var i = 0; i < 3; i++)
+        {
+            h.Session(day, close: 20.00m, referenceClose: 20.00m);
+            day = NextWeekday(day);
+        }
+
+        h.Working.Should().HaveCount(4);
+        for (var i = 0; i < 4; i++)
+        {
+            h.Session(day, close: 20.00m);   // PCG-B does not print
+            day = NextWeekday(day);
+        }
+
+        h.Strategy.PauseReason.Should().Be("reference_stale");
+        h.Working.Should().BeEmpty("working buys are cancelled; a stale reference is never read as a zero spread");
+        h.Strategy.Journal.Should().Contain(d => d.Action == LadderAction.Paused && d.Reason == "reference_stale");
+
+        h.Session(day, close: 20.00m, referenceClose: 20.00m);
+
+        h.Strategy.PauseReason.Should().BeNull();
+        h.Strategy.Journal.Should().Contain(d => d.Action == LadderAction.Resumed && d.Reason == "cleared_reference_stale");
+    }
+
+    [Fact]
+    public void Parameters_RequireAReferenceForTheRelativeValueMethod()
+    {
+        var p = RelativeValueParameters() with { ReferenceSymbol = null };
+        p.Invoking(x => x.Validate()).Should().Throw<ArgumentException>();
+    }
+
+    private static PreferredLiquidityHarvestingParameters RelativeValueParameters() =>
+        new()
+        {
+            ReferencePrice = LadderReferencePrice.RelativeValue,
+            ReferenceSymbol = ReferenceSymbol,
+            RelativeValueWindowSessions = 5,
+            RelativeValueMinimumObservations = 3,
+            CoreBudget = 0m
+        };
+
     private static DateOnly NextWeekday(DateOnly date)
     {
         do
@@ -244,7 +349,7 @@ public sealed class PreferredLiquidityHarvestingStrategyTests
         public List<Order> Working { get; } = [];
         public FinancialAccountSnapshot Account => Portfolio.GetAccountSnapshots()[AccountId];
 
-        public void Session(DateOnly date, decimal close, decimal? executeAt = null, long? maxQuantity = null)
+        public void Session(DateOnly date, decimal close, decimal? executeAt = null, long? maxQuantity = null, decimal? referenceClose = null)
         {
             Ctx.CurrentDate = date;
             Ctx.CurrentTime = new DateTimeOffset(date.ToDateTime(new TimeOnly(21, 0)), TimeSpan.Zero);
@@ -255,6 +360,8 @@ public sealed class PreferredLiquidityHarvestingStrategyTests
             Portfolio.UpdateLastPrice(Symbol, close);
             var bar = new HistoricalBar(Symbol, date, close, close, close, close, 10_000L, "test");
             Strategy.OnBar(bar, Ctx);
+            if (referenceClose is { } reference)
+                Strategy.OnBar(new HistoricalBar(ReferenceSymbol, date, reference, reference, reference, reference, 10_000L, "test"), Ctx);
             Strategy.OnDayEnd(date, Ctx);
             Working.AddRange(Ctx.DrainPendingOrders());
             foreach (var cancelled in Ctx.ApplyCancellations(Working))
