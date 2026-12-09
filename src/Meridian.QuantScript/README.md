@@ -114,6 +114,15 @@ of the active contract (byte values are decimal JSON numbers):
 }
 ```
 
+### Optimization (HiGHS)
+
+`MinimumVariance(constraints, series...)`, `MatchCashFlows(request)` and `OptimizerAvailability()`
+call the governed engine in [`Meridian.Optimization`](../Meridian.Optimization/README.md). Results
+carry an explicit `OptimizationStatus`; weights or holdings exist only when HiGHS proved optimality
+and Meridian's independent verifier accepted them. The older `PortfolioBuilder.EfficientFrontier`
+approximation is unchanged and still falls back to equal weights on infeasible inputs. The worker
+sidecar carries the native solver, so scripts run it inside the isolated process.
+
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.

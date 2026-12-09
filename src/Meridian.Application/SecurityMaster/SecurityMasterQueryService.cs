@@ -343,15 +343,21 @@ public sealed class SecurityMasterQueryService :
         var assetSpecific = projection.AssetSpecificTerms;
         var participation = ReadObject(pt, "participationTerms");
         var liquidationPreference = ReadObject(pt, "liquidationPreference");
-        var dividendType = ReadString(pt, "dividendType");
+        // Old rows carry only the retired dividendType; it fills the one dimension it names.
+        PreferredDividendDimensions.TryResolve(
+            ReadString(pt, "dividendType"),
+            ReadString(pt, "dividendCalculation"),
+            ReadString(pt, "dividendAccumulation"),
+            out var dividend,
+            out _);
 
         return new PreferredEquityTermsDto(
             SecurityId: securityId,
             Classification: SecurityTermReader.ReadEquityClassification(assetSpecific)
                 ?? ReadString(pt, "classification"),
             DividendRate: ReadDecimal(pt, "dividendRate"),
-            DividendType: dividendType,
-            IsCumulative: ReadBool(pt, "isCumulative") ?? (string.Equals(dividendType, "Cumulative", StringComparison.OrdinalIgnoreCase) ? true : null),
+            DividendType: dividend.LegacyLabel,
+            IsCumulative: ReadBool(pt, "isCumulative") ?? dividend.IsCumulative,
             RedemptionPrice: ReadDecimal(pt, "redemptionPrice"),
             RedemptionDate: ReadDateOnly(pt, "redemptionDate"),
             CallableDate: ReadDateOnly(pt, "callableDate"),
@@ -359,7 +365,11 @@ public sealed class SecurityMasterQueryService :
             AdditionalDividendThreshold: ReadDecimal(pt, "additionalDividendThreshold") ?? (participation.HasValue ? ReadDecimal(participation.Value, "additionalDividendThreshold") : null),
             LiquidationPreferenceKind: ReadString(pt, "liquidationPreferenceKind") ?? (liquidationPreference.HasValue ? ReadString(liquidationPreference.Value, "kind") : null),
             LiquidationPreferenceMultiple: ReadDecimal(pt, "liquidationPreferenceMultiple") ?? (liquidationPreference.HasValue ? ReadDecimal(liquidationPreference.Value, "multiple") : null),
-            Version: projection.Version);
+            Version: projection.Version)
+        {
+            DividendCalculation = dividend.Calculation,
+            DividendAccumulation = dividend.Accumulation
+        };
     }
 
     public async Task<ConvertibleEquityTermsDto?> GetConvertibleEquityTermsAsync(Guid securityId, CancellationToken ct = default)

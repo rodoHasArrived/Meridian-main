@@ -1,5 +1,9 @@
 {
+<<<<<<< HEAD
   "generatedAt": "2026-12-09T05:26:56Z",
+=======
+  "generatedAt": "2026-12-09T05:42:31Z",
+>>>>>>> origin/main
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -1109,6 +1113,7 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Domain",
+        "Meridian.Optimization",
         "Meridian.ProcessIsolation",
         "Meridian.ProviderSdk",
         "Meridian.Storage"
@@ -2074,6 +2079,14 @@
       ]
     },
     {
+      "name": "Meridian.Optimization",
+      "path": "src/Meridian.Optimization",
+      "area": "source",
+      "catalogued": false,
+      "subsystem": null,
+      "projectReferences": []
+    },
+    {
       "name": "Meridian.Platform",
       "path": "src/Meridian.Platform",
       "area": "source",
@@ -2125,6 +2138,7 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Domain",
+        "Meridian.Optimization",
         "Meridian.ProcessIsolation",
         "Meridian.ProviderSdk",
         "Meridian.Storage"
@@ -4011,6 +4025,11 @@
     },
     {
       "from": "Meridian.QuantScript",
+      "to": "Meridian.Optimization",
+      "reason": "Meridian.QuantScript references Meridian.Optimization directly via project reference."
+    },
+    {
+      "from": "Meridian.QuantScript",
       "to": "Meridian.ProcessIsolation",
       "reason": "Meridian.QuantScript references Meridian.ProcessIsolation directly via project reference."
     },
@@ -4432,6 +4451,134 @@
   ],
   "recentChanges": [
     {
+      "path": "src/Meridian.Backtesting/README.md",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Backtesting/Meridian.Backtesting.csproj",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian/Program.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/CrossEngineCheck.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/CrossEngineReconciler.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/EngineRunManifest.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/EngineRunResult.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/EngineScenario.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/NativeScenarioRunner.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/Nautilus/NautilusWorkerClient.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/ReferenceScenarioCalculator.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Interop/WorkerProcessRunner.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Portfolio/BrokerFees/BrokerFeeSchedule.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Portfolio/BrokerFees/LeanBrokerFeeSchedules.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian/ExternalEngineCli.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-08T22:21:32-07:00",
+      "lastCommit": "1c39e1b0",
+      "lastSummary": "[Level 2] External engine interop: LEAN broker fee schedules, isolated NautilusTrader worker, cross-engine reconciliation (#4062)",
+      "touches": 1
+    },
+    {
       "path": "src/Meridian.Core/Config/BackfillConfig.cs",
       "subsystem": "Host and Composition",
       "lastModified": "2026-12-08T20:31:04-07:00",
@@ -4622,134 +4769,6 @@
       "lastCommit": "36fa88e6",
       "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
       "touches": 3
-    },
-    {
-      "path": "src/Meridian.Contracts/Configuration/AppConfigDto.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.backfill-quota.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Application/Backfill/BackfillCoordinator.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Application/Backfill/WorkstationBackfillQueue.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/BackfillEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Application/Backfill/BackfillQuotaCommitments.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.backfill-quota-commitment.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-08T15:36:56-07:00",
-      "lastCommit": "36fa88e6",
-      "lastSummary": "[data-economics] Count queued backfill jobs against the provider daily allowance, with opt-in enforcement (#4056)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Contracts/Domain/Models/HistoricalTrade.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T14:32:54-07:00",
-      "lastCommit": "092fd6b5",
-      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalDataProvider.Accounting.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T14:32:54-07:00",
-      "lastCommit": "092fd6b5",
-      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T14:32:54-07:00",
-      "lastCommit": "092fd6b5",
-      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/IHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T14:32:54-07:00",
-      "lastCommit": "092fd6b5",
-      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalAdmissionException.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T14:32:54-07:00",
-      "lastCommit": "092fd6b5",
-      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaHistoricalDataProvider.Admission.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-08T14:32:54-07:00",
-      "lastCommit": "092fd6b5",
-      "lastSummary": "[Level 2] Alpaca historical admission: fail closed on defective bars, trades and quotes (Batch K) (#4092)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.DeclaredBondLeg.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-08T13:48:31-07:00",
-      "lastCommit": "5912aa02",
-      "lastSummary": "[Level 2] Security Master: refuse inverted floor/cap collars; refuse approving edits drafted against a superseded value (#4085)",
-      "touches": 2
     }
   ],
   "recentChangesWindowDays": 14,
