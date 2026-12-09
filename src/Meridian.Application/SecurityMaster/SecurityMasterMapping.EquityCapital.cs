@@ -20,14 +20,38 @@ internal static partial class SecurityMasterMapping
             null => FSharpOption<VotingRightsCat>.None
         };
 
-    private static DividendType ToDividendType(string raw)
+    private static FSharpOption<DividendCalculation> ToDividendCalculationOption(string? raw)
         => raw switch
         {
-            "Fixed" => DividendType.Fixed,
-            "Floating" => DividendType.Floating,
-            "Cumulative" => DividendType.Cumulative,
-            _ => throw new InvalidOperationException($"Unsupported dividend type '{raw}'.")
+            "Fixed" => FSharpOption<DividendCalculation>.Some(DividendCalculation.Fixed),
+            "Floating" => FSharpOption<DividendCalculation>.Some(DividendCalculation.Floating),
+            null => FSharpOption<DividendCalculation>.None,
+            _ => throw new InvalidOperationException($"Unsupported dividend calculation '{raw}'.")
         };
+
+    private static FSharpOption<DividendAccumulation> ToDividendAccumulationOption(string? raw)
+        => raw switch
+        {
+            "Cumulative" => FSharpOption<DividendAccumulation>.Some(DividendAccumulation.Cumulative),
+            "NonCumulative" => FSharpOption<DividendAccumulation>.Some(DividendAccumulation.NonCumulative),
+            null => FSharpOption<DividendAccumulation>.None,
+            _ => throw new InvalidOperationException($"Unsupported dividend accumulation '{raw}'.")
+        };
+
+    // The explicit dimensions win; a legacy dividendType fills only the dimension it names and a
+    // contradiction is refused. A preferred block must state at least one dimension.
+    private static PreferredDividendDimensions ToDividendDimensions(SchemaBoundTerms terms)
+    {
+        var dimensions = PreferredDividendDimensions.Resolve(
+            terms.OptionalString("dividendType"),
+            terms.OptionalString("dividendCalculation"),
+            terms.OptionalString("dividendAccumulation"));
+        return dimensions.IsEmpty
+            ? throw new InvalidOperationException(
+                "Preferred terms must state dividendCalculation (Fixed or Floating), dividendAccumulation " +
+                "(Cumulative or NonCumulative), or both.")
+            : dimensions;
+    }
 
     private static FSharpOption<ParticipationTerms> ToParticipationTermsOption(SchemaBoundTerms? terms)
         => terms is { } participation
@@ -47,14 +71,18 @@ internal static partial class SecurityMasterMapping
 
     // Bound to the inner shape the schema registers as Equity.preferredTerms (and its two nested blocks).
     private static PreferredTerms ToPreferredTerms(SchemaBoundTerms terms)
-        => new(
+    {
+        var dividend = ToDividendDimensions(terms);
+        return new(
             ToOption(terms.OptionalDecimal("dividendRate")),
-            ToDividendType(terms.RequiredString("dividendType")),
+            ToDividendCalculationOption(dividend.Calculation),
+            ToDividendAccumulationOption(dividend.Accumulation),
             ToOption(terms.OptionalDecimal("redemptionPrice")),
             ToOption(terms.OptionalDateOnly("redemptionDate")),
             ToOption(terms.OptionalDateOnly("callableDate")),
             ToParticipationTermsOption(terms.OptionalObject("participationTerms")),
             ToLiquidationPreference(terms.RequiredObject("liquidationPreference")));
+    }
 
     // Bound to the inner shape the schema registers as Equity.convertibleTerms.
     private static ConvertibleTerms ToConvertibleTerms(SchemaBoundTerms terms)
@@ -125,8 +153,20 @@ internal static partial class SecurityMasterMapping
 
         if (request.DividendRate is not null)
             preferredTermsNode["dividendRate"] = JsonValue.Create(request.DividendRate);
-        if (request.DividendType is not null)
-            preferredTermsNode["dividendType"] = request.DividendType;
+        if (request.DividendType is not null || request.DividendCalculation is not null || request.DividendAccumulation is not null)
+        {
+            // Start from what the record already states, then let the request's explicit dimensions
+            // and its legacy label fill in. The stored block keeps only the two dimension keys.
+            var stored = PreferredDividendDimensions.Resolve(
+                (preferredTermsNode["dividendType"] as JsonValue)?.GetValue<string>(),
+                (preferredTermsNode["dividendCalculation"] as JsonValue)?.GetValue<string>(),
+                (preferredTermsNode["dividendAccumulation"] as JsonValue)?.GetValue<string>());
+            var requested = PreferredDividendDimensions.Resolve(
+                request.DividendType, request.DividendCalculation, request.DividendAccumulation);
+            preferredTermsNode.Remove("dividendType");
+            preferredTermsNode["dividendCalculation"] = requested.Calculation ?? stored.Calculation;
+            preferredTermsNode["dividendAccumulation"] = requested.Accumulation ?? stored.Accumulation;
+        }
         if (request.RedemptionPrice is not null)
             preferredTermsNode["redemptionPrice"] = JsonValue.Create(request.RedemptionPrice);
         if (request.RedemptionDate is not null)

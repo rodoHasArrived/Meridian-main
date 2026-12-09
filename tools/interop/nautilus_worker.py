@@ -1,0 +1,309 @@
+"""Meridian NautilusTrader worker: run one deterministic bar backtest in an isolated process.
+
+Protocol: read one ``meridian.engine-run-request/v1`` JSON document from stdin and write one
+``meridian.engine-run-result/v1`` JSON document to stdout. Nothing else is written to stdout.
+
+This worker imports the *unmodified*, separately installed ``nautilus_trader`` package
+(LGPL-3.0-or-later, https://github.com/nautechsystems/nautilus_trader). Meridian does not vendor,
+modify, or redistribute NautilusTrader; the operator installs it into their own Python
+environment (``pip install nautilus_trader``). See docs/integrations/external-engine-interop.md.
+
+The worker is deliberately narrow. It supports:
+- one cash-account equity instrument in one currency, whole-share quantities,
+- daily or minute LAST bars that Meridian supplies (synthetic or reconciled),
+- market orders scheduled by bar index (submitted when that bar closes),
+- a per-unit commission or no commission, and zero-slippage fills.
+
+Everything else is rejected with an explicit ``unsupported`` entry; nothing is substituted.
+Monetary amounts and prices cross the boundary as decimal strings.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import warnings
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+REQUEST_SCHEMA = "meridian.engine-run-request/v1"
+RESULT_SCHEMA = "meridian.engine-run-result/v1"
+ADAPTER_VERSION = "1.0.0"
+SUPPORTED_BAR_SPECS = {"1-DAY": "1-DAY", "1-MINUTE": "1-MINUTE"}
+
+
+def _emit(document: dict) -> None:
+    sys.stdout.write(json.dumps(document, sort_keys=True))
+    sys.stdout.write("\n")
+    sys.stdout.flush()
+
+
+def _result(status: str, engine_version: str | None, **extra) -> dict:
+    document = {
+        "schema": RESULT_SCHEMA,
+        "status": status,
+        "engine": {"name": "nautilus_trader", "version": engine_version, "adapterVersion": ADAPTER_VERSION},
+        "errors": [],
+        "warnings": [],
+        "unsupported": [],
+        "fills": [],
+        "endingCash": {},
+        "positions": [],
+    }
+    document.update(extra)
+    return document
+
+
+def _decimal(value, field: str) -> Decimal:
+    try:
+        parsed = Decimal(str(value))
+    except (InvalidOperation, TypeError) as error:
+        raise ValueError(f"{field} is not a decimal: {value!r}") from error
+    if not parsed.is_finite():
+        raise ValueError(f"{field} is not finite: {value!r}")
+    return parsed
+
+
+def _validate(request: dict) -> list[str]:
+    """Return the request features this worker cannot honor faithfully."""
+    unsupported: list[str] = []
+    instrument = request.get("instrument") or {}
+    if instrument.get("kind", "equity") != "equity":
+        unsupported.append(f"instrument kind '{instrument.get('kind')}' (only 'equity')")
+    if _decimal(instrument.get("multiplier", "1"), "instrument.multiplier") != 1:
+        unsupported.append("contract multiplier other than 1")
+    if request.get("barSpec") not in SUPPORTED_BAR_SPECS:
+        unsupported.append(f"bar spec '{request.get('barSpec')}' (only 1-DAY or 1-MINUTE)")
+    cash = request.get("startingCash") or []
+    if len(cash) != 1:
+        unsupported.append("starting cash in more than one currency")
+    elif cash[0].get("currency") != instrument.get("currency"):
+        unsupported.append("starting cash currency differs from the instrument quote currency")
+    for index, order in enumerate(request.get("orders") or []):
+        if order.get("type", "market") != "market":
+            unsupported.append(f"order {index}: type '{order.get('type')}' (only 'market')")
+        quantity = _decimal(order.get("quantity"), f"orders[{index}].quantity")
+        if quantity <= 0 or quantity != quantity.to_integral_value():
+            unsupported.append(f"order {index}: quantity {quantity} is not a positive whole number")
+        if order.get("side") not in ("buy", "sell"):
+            unsupported.append(f"order {index}: side '{order.get('side')}'")
+    fees = request.get("fees") or {"kind": "none"}
+    if fees.get("kind") not in ("none", "per_unit"):
+        unsupported.append(f"fee model '{fees.get('kind')}' (only 'none' or 'per_unit')")
+    fill = request.get("fill") or {}
+    if _decimal(fill.get("slippageProbability", "0"), "fill.slippageProbability") != 0:
+        unsupported.append("probabilistic slippage (only zero-slippage fills)")
+    return unsupported
+
+
+def _run(request: dict, engine_version: str) -> dict:
+    from nautilus_trader.backtest.config import BacktestEngineConfig
+    from nautilus_trader.backtest.engine import BacktestEngine
+    from nautilus_trader.backtest.models import FillModel, PerContractFeeModel
+    from nautilus_trader.config import LoggingConfig, StrategyConfig
+    from nautilus_trader.model.currencies import Currency
+    from nautilus_trader.model.data import Bar, BarType
+    from nautilus_trader.model.enums import AccountType, OmsType, OrderSide
+    from nautilus_trader.model.identifiers import InstrumentId, Symbol, TraderId, Venue
+    from nautilus_trader.model.instruments import Equity
+    from nautilus_trader.model.objects import Money, Price, Quantity
+    from nautilus_trader.trading.strategy import Strategy
+
+    instrument_request = request["instrument"]
+    currency = Currency.from_str(instrument_request["currency"])
+    venue = Venue(instrument_request.get("venue", "SIM"))
+    price_precision = int(instrument_request.get("pricePrecision", 2))
+    instrument_id = InstrumentId(Symbol(instrument_request["symbol"]), venue)
+    instrument = Equity(
+        instrument_id=instrument_id,
+        raw_symbol=Symbol(instrument_request["symbol"]),
+        currency=currency,
+        price_precision=price_precision,
+        price_increment=Price(Decimal(1).scaleb(-price_precision), price_precision),
+        lot_size=Quantity.from_int(1),
+        ts_event=0,
+        ts_init=0,
+    )
+
+    bar_type = BarType.from_str(f"{instrument_id}-{SUPPORTED_BAR_SPECS[request['barSpec']]}-LAST-EXTERNAL")
+    bars = []
+    for index, raw in enumerate(request["bars"]):
+        ts = int(datetime.fromisoformat(raw["closeTimeUtc"].replace("Z", "+00:00")).timestamp() * 1_000_000_000)
+        bars.append(
+            Bar(
+                bar_type=bar_type,
+                open=Price(_decimal(raw["open"], f"bars[{index}].open"), price_precision),
+                high=Price(_decimal(raw["high"], f"bars[{index}].high"), price_precision),
+                low=Price(_decimal(raw["low"], f"bars[{index}].low"), price_precision),
+                close=Price(_decimal(raw["close"], f"bars[{index}].close"), price_precision),
+                volume=Quantity(_decimal(raw.get("volume", "0"), f"bars[{index}].volume"), 0),
+                ts_event=ts,
+                ts_init=ts,
+            )
+        )
+
+    schedule: dict[int, list[dict]] = {}
+    for order in request.get("orders") or []:
+        schedule.setdefault(int(order["barIndex"]), []).append(order)
+
+    class ScheduledOrdersConfig(StrategyConfig, frozen=True):
+        instrument_id: InstrumentId
+        bar_type: BarType
+
+    submitted: dict[str, int] = {}
+
+    class ScheduledOrders(Strategy):
+        def __init__(self, config: ScheduledOrdersConfig) -> None:
+            super().__init__(config)
+            self._bar_index = -1
+
+        def on_start(self) -> None:
+            self.subscribe_bars(self.config.bar_type)
+
+        def on_bar(self, bar: Bar) -> None:
+            self._bar_index += 1
+            for planned in schedule.get(self._bar_index, []):
+                order = self.order_factory.market(
+                    instrument_id=self.config.instrument_id,
+                    order_side=OrderSide.BUY if planned["side"] == "buy" else OrderSide.SELL,
+                    quantity=Quantity.from_str(str(planned["quantity"])),
+                )
+                submitted[order.client_order_id.value] = self._bar_index
+                self.submit_order(order)
+
+    fees = request.get("fees") or {"kind": "none"}
+    requested_per_unit = _decimal(fees["perUnit"], "fees.perUnit") if fees.get("kind") == "per_unit" else Decimal(0)
+    fee_money = Money(requested_per_unit, currency)
+    fee_model = PerContractFeeModel(fee_money)
+    effective_per_unit = fee_money.as_decimal()
+    fee_warnings = []
+    if effective_per_unit != requested_per_unit:
+        # Money carries the currency's precision, so a sub-cent per-share rate is rounded before
+        # any fill is charged. Report the rate the engine actually used; never hide the change.
+        fee_warnings.append(
+            f"per-unit commission {requested_per_unit} {currency.code} was rounded by the engine to "
+            f"{effective_per_unit} (currency precision {currency.precision})"
+        )
+    seed = int((request.get("fill") or {}).get("seed", 0))
+
+    engine = BacktestEngine(
+        BacktestEngineConfig(
+            trader_id=TraderId("MERIDIAN-001"),
+            logging=LoggingConfig(log_level="ERROR", bypass_logging=True),
+        )
+    )
+    try:
+        cash = request["startingCash"][0]
+        engine.add_venue(
+            venue=venue,
+            oms_type=OmsType.NETTING,
+            account_type=AccountType.CASH,
+            base_currency=currency,
+            starting_balances=[Money(_decimal(cash["amount"], "startingCash.amount"), currency)],
+            fill_model=FillModel(prob_fill_on_limit=1.0, prob_slippage=0.0, random_seed=seed),
+            fee_model=fee_model,
+            bar_execution=True,
+        )
+        engine.add_instrument(instrument)
+        engine.add_data(bars)
+        engine.add_strategy(ScheduledOrders(ScheduledOrdersConfig(instrument_id=instrument_id, bar_type=bar_type)))
+        engine.run()
+
+        fills = []
+        for order in engine.cache.orders():
+            for event in order.events:
+                if type(event).__name__ != "OrderFilled":
+                    continue
+                fills.append(
+                    {
+                        "clientOrderId": event.client_order_id.value,
+                        "tradeId": event.trade_id.value,
+                        "barIndex": submitted.get(event.client_order_id.value),
+                        "eventTimeUtcNanos": str(event.ts_event),
+                        "side": "buy" if event.order_side == OrderSide.BUY else "sell",
+                        "quantity": str(event.last_qty.as_decimal()),
+                        "price": str(event.last_px.as_decimal()),
+                        "fee": str(event.commission.as_decimal()),
+                        "feeCurrency": event.commission.currency.code,
+                    }
+                )
+        rejected = [
+            {"clientOrderId": order.client_order_id.value, "status": order.status_string()}
+            for order in engine.cache.orders()
+            if not order.is_closed or order.status_string() != "FILLED"
+        ]
+        account = engine.cache.account_for_venue(venue)
+        ending_cash = {code.code: str(balance.total.as_decimal()) for code, balance in account.balances().items()}
+        positions = []
+        for position in engine.cache.positions():
+            if position.is_open:
+                positions.append({"symbol": instrument_request["symbol"], "quantity": str(position.signed_decimal_qty())})
+        fills.sort(key=lambda item: (int(item["eventTimeUtcNanos"]), item["clientOrderId"], item["tradeId"]))
+        warnings = list(fee_warnings)
+        if rejected:
+            warnings.append(f"{len(rejected)} order(s) did not fill completely: {rejected}")
+        return _result(
+            "completed",
+            engine_version,
+            fills=fills,
+            endingCash=ending_cash,
+            positions=positions,
+            warnings=warnings,
+            effectiveAssumptions={
+                "accountType": "CASH",
+                "omsType": "NETTING",
+                "barExecution": True,
+                "fillTiming": "submitted-on-bar-close-fills-at-close",
+                "slippageProbability": "0",
+                "randomSeed": seed,
+                "feeModel": fees.get("kind"),
+                "requestedFeePerUnit": str(requested_per_unit),
+                "effectiveFeePerUnit": str(effective_per_unit),
+            },
+        )
+    finally:
+        engine.dispose()
+
+
+def main() -> int:
+    # Library deprecation chatter goes to stderr and is not part of the protocol; silence it so
+    # stderr carries only genuine failures for the host to log.
+    warnings.simplefilter("ignore")
+    try:
+        import nautilus_trader
+
+        engine_version = nautilus_trader.__version__
+    except ImportError as error:
+        _emit(_result("unavailable", None, errors=[f"nautilus_trader is not installed: {error}"]))
+        return 3
+
+    if len(sys.argv) > 1 and sys.argv[1] == "--probe":
+        _emit(_result("available", engine_version))
+        return 0
+
+    try:
+        request = json.loads(sys.stdin.read())
+    except json.JSONDecodeError as error:
+        _emit(_result("rejected", engine_version, errors=[f"request is not JSON: {error}"]))
+        return 2
+    if request.get("schema") != REQUEST_SCHEMA:
+        _emit(_result("rejected", engine_version, errors=[f"expected schema {REQUEST_SCHEMA}"]))
+        return 2
+    try:
+        unsupported = _validate(request)
+    except ValueError as error:
+        _emit(_result("rejected", engine_version, errors=[str(error)]))
+        return 2
+    if unsupported:
+        _emit(_result("rejected", engine_version, unsupported=unsupported))
+        return 2
+    try:
+        _emit(_run(request, engine_version))
+    except Exception as error:  # noqa: BLE001 - every failure must surface as a result document
+        _emit(_result("failed", engine_version, errors=[f"{type(error).__name__}: {error}"]))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

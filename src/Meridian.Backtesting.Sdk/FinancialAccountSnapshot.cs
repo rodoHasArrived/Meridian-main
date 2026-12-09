@@ -27,4 +27,15 @@ public sealed record FinancialAccountSnapshot(
     /// <summary>Earned dividends included in equity but not yet available as cash.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal DividendReceivable { get; init; }
+
+    /// <summary>
+    /// Sale proceeds already in <see cref="Cash"/> that have not reached their settlement date
+    /// under <see cref="FinancialAccountRules.SettlementDays"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal UnsettledProceeds { get; init; }
+
+    /// <summary>Cash excluding unsettled sale proceeds.</summary>
+    [JsonIgnore]
+    public decimal SettledCash => Cash - UnsettledProceeds;
 }

@@ -1,0 +1,95 @@
+namespace Meridian.Backtesting.Interop;
+
+/// <summary>How an external component reaches Meridian.</summary>
+public enum ExternalIntegrationMechanism
+{
+    /// <summary>Upstream source was copied into Meridian and adapted; Meridian maintains the copy.</summary>
+    SelectiveSourcePort,
+
+    /// <summary>An upstream package is referenced through central package management.</summary>
+    PackageReference,
+
+    /// <summary>
+    /// The unmodified upstream package runs in a separate process the operator installs; Meridian
+    /// exchanges documents with it and never loads it into the Meridian process.
+    /// </summary>
+    IsolatedProcess,
+
+    /// <summary>Meridian's own implementation, listed so every run names its engine the same way.</summary>
+    MeridianNative
+}
+
+/// <summary>
+/// Identity, version and licensing record for a piece of external financial technology Meridian
+/// uses. Every ported schedule and every external engine run carries one, so a result always
+/// says which upstream code and version produced it.
+/// </summary>
+/// <param name="Id">Stable component identifier.</param>
+/// <param name="DisplayName">Operator-facing name.</param>
+/// <param name="UpstreamRepository">Canonical upstream repository URL.</param>
+/// <param name="UpstreamPath">File or module within the upstream repository, when narrower than the whole repository.</param>
+/// <param name="PinnedVersion">Release or package version Meridian is pinned to, when there is one.</param>
+/// <param name="UpstreamCommit">Upstream commit inspected or ported, when known.</param>
+/// <param name="License">SPDX license identifier of the upstream component.</param>
+/// <param name="Mechanism">How the component is integrated.</param>
+/// <param name="ModifiedByMeridian">True when Meridian changed the upstream code it carries.</param>
+/// <param name="RequiresOperatorInstall">True when the component is not shipped with Meridian and must be installed separately.</param>
+public sealed record ExternalComponentDescriptor(
+    string Id,
+    string DisplayName,
+    string UpstreamRepository,
+    string? UpstreamPath,
+    string? PinnedVersion,
+    string? UpstreamCommit,
+    string License,
+    ExternalIntegrationMechanism Mechanism,
+    bool ModifiedByMeridian,
+    bool RequiresOperatorInstall);
+
+/// <summary>The external components this integration layer knows about.</summary>
+public static class ExternalComponentCatalog
+{
+    /// <summary>Broker fee schedules ported from LEAN's <c>Common/Orders/Fees</c>.</summary>
+    public static ExternalComponentDescriptor LeanFeeModels { get; } = new(
+        Id: "quantconnect.lean.fee-models",
+        DisplayName: "QuantConnect LEAN broker fee models",
+        UpstreamRepository: "https://github.com/QuantConnect/Lean",
+        UpstreamPath: "Common/Orders/Fees",
+        PinnedVersion: null,
+        UpstreamCommit: "0ab297a8e6fe1f5468a13e4d4a4d4c7a47cd01f9",
+        License: "Apache-2.0",
+        Mechanism: ExternalIntegrationMechanism.SelectiveSourcePort,
+        ModifiedByMeridian: true,
+        RequiresOperatorInstall: false);
+
+    /// <summary>
+    /// NautilusTrader's backtest engine, run unmodified in an isolated Python worker the operator
+    /// installs. Meridian ships only the worker script (<c>tools/interop/nautilus_worker.py</c>).
+    /// </summary>
+    public static ExternalComponentDescriptor NautilusTrader { get; } = new(
+        Id: "nautechsystems.nautilus-trader",
+        DisplayName: "NautilusTrader backtest engine",
+        UpstreamRepository: "https://github.com/nautechsystems/nautilus_trader",
+        UpstreamPath: null,
+        PinnedVersion: NautilusWorkerOptions.SupportedEngineVersion,
+        UpstreamCommit: null,
+        License: "LGPL-3.0-or-later",
+        Mechanism: ExternalIntegrationMechanism.IsolatedProcess,
+        ModifiedByMeridian: false,
+        RequiresOperatorInstall: true);
+
+    /// <summary>Meridian's own managed backtest engine, listed so every run names its engine the same way.</summary>
+    public static ExternalComponentDescriptor MeridianNative { get; } = new(
+        Id: "meridian.native-backtest",
+        DisplayName: "Meridian native backtest engine",
+        UpstreamRepository: "https://github.com/rodoHasArrived/Meridian-main",
+        UpstreamPath: "src/Meridian.Backtesting",
+        PinnedVersion: null,
+        UpstreamCommit: null,
+        License: "MIT",
+        Mechanism: ExternalIntegrationMechanism.MeridianNative,
+        ModifiedByMeridian: false,
+        RequiresOperatorInstall: false);
+
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, NautilusTrader];
+}

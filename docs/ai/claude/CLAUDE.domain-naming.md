@@ -203,7 +203,8 @@ share term sheet and `ConvPrefDef` when the instrument is also convertible. Both
 ```fsharp
 type PrefShrDef = {
     DivRate    : decimal option      // DivRate — see section 6 field rules
-    DivType    : DividendType        // Fixed | Floating | Cumulative
+    DivCalc    : DividendCalculation option   // Fixed | Floating; None = unknown
+    DivAccum   : DividendAccumulation option  // Cumulative | NonCumulative; None = unknown
     CallTr     : CallTr option       // callable-share terms
     RedTr      : RedTr option        // redemption terms
     LiqPref    : LiquidationPreference
