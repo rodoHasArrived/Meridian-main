@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Execution.Logging;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.Utilities;
@@ -240,7 +241,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
                 if (cursor is not null && pages >= _spec.MaxPages)
                 {
                     Log.Warning("Declarative provider {Provider} stopped after {MaxPages} pages for {Symbol}; later rows were not requested",
-                        Name, _spec.MaxPages, symbol);
+                        Name, _spec.MaxPages, LogSanitizer.Sanitize(symbol));
                     cursor = null;
                 }
             } while (cursor is not null);
@@ -255,7 +256,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
 
             if (acquisition.Rejections.Count > 0)
                 Log.Warning("Declarative provider {Provider} admitted {Admitted} and rejected {Rejected} rows for {Symbol}",
-                    Name, acquisition.Bars.Count, acquisition.Rejections.Count, symbol);
+                    Name, acquisition.Bars.Count, acquisition.Rejections.Count, LogSanitizer.Sanitize(symbol));
             return acquisition;
         }
         finally
