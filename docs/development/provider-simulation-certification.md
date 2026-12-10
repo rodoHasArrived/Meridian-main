@@ -1,81 +1,94 @@
 # Offline financial provider simulation and certification (OSS-01)
 
-**Status:** candidate; compilation, restore, test execution and independent review pending.
-**Owner:** core-team. **Reviewed baseline:** f5ced7d68c2996014969b8a9883275ee6a0b4914 (2026-12-10).
+**Status:** candidate; final-head compilation, test execution, generated outputs and independent review pending.
+**Owner:** core-team.
+**Reviewed baseline:** f5ced7d68c2996014969b8a9883275ee6a0b4914 (2026-12-10).
 
-Use the existing provider conformance suite for network-free semantic and cancellation checks.
-Use the new `ProviderSimulation` under `tests/Meridian.Tests/Infrastructure/Providers/Simulation/`
-when the HTTP stack, request order, pagination, headers, status codes, delay, or state transitions
-matter. It is test-only. A fresh server per scenario uses a local port, no proxy or redirect,
-a guarded exact HTTPS origin rewritten to loopback, synthetic credentials, and ordered
-WireMock mappings. A response marker and the request journal establish completion; the port,
-wall clock and request headers are not in the scenario digest.
+Use existing provider conformance and SyntheticProviderTestHarness for network-free semantic and cancellation checks.
+Use `ProviderSimulation` in `tests/Meridian.Tests/Infrastructure/Providers/Simulation/` for HTTP-level
+request order, pagination, query/header/JSON-body matching, status codes, delays and state transitions.
+It is test-only. Each scenario gets a new loopback server; guarded HTTPS vendor origins are rewritten
+to loopback, with no proxies or redirects, and only synthetic credentials. The response step marker,
+ordered attempts and matched response count establish completion. No production wiring is changed.
 
-## Dependency and transport boundaries
+## Dependency and transport boundary
 
-WireMock.Net 2.36.0 (Apache-2.0), published 2026-12-06, is centrally pinned and privately referenced
-only by Meridian.Tests. Upstream: https://github.com/wiremock/WireMock.Net and
-https://www.nuget.org/packages/WireMock.Net/2.36.0. See https://wiremock.org/dotnet/stubbing/
-and https://wiremock.org/dotnet/scenarios-and-states/. Restore, transitive license/advisory
-review and locked-profile regeneration are required before acceptance. .NET 10 compatibility
-is advertised via compatible target frameworks; actual Meridian restore is not yet verified.
-HTTP/JSON is the only transport in scope for these candidate tests. HTTPS/TLS, native WebSocket,
-FIX, gRPC, binary streams, SDK sockets and actual provider entitlements are not proven by
-this loopback HTTP transport; use capability-specific harnesses and report unsupported.
-Do not enable WireMock proxy/recording or the administration API in deterministic tests.
+WireMock.Net 2.36.0 (Apache-2.0) is centrally pinned and privately referenced by Meridian.Tests.
+Upstream: https://github.com/wiremock/WireMock.Net and https://www.nuget.org/packages/WireMock.Net/2.36.0.
+Its IdentityModel dependency floor is 8.23.0; the test-host-specific central property keeps the
+related family aligned without upgrading the production 6.36.0 pins. Initial CI reported NU1109;
+the subsequent Linux portable lock candidate completed successfully. Other profiles and final-head
+restore/build/test checks must be verified. No license is conferred on vendor data by the library.
 
-## Adding a scenario
+Native WebSocket, FIX, TLS, gRPC and other non-HTTP capabilities are not certified by this HTTP
+harness. Do not enable recording proxies or administration endpoints. All examples are synthetic.
 
-Define a stable ID, version, expected vendor hostname and ordered SimulationStep list (method,
-path, response status/body, optional query/header match, delay and Retry-After).
-Use synthetic credentials, identifiers and the existing SyntheticScenarioGenerator for
-market values. Each step advances the server state once; a wrong path, wrong cursor,
-repeated or extra request cannot yield a complete transcript. Increment the scenario version
-for intentional contract changes; retain the digest in certification evidence. A fresh
-server and ephemeral data root isolate tests. No production provider wiring changes.
+## Scenario and probe authoring
 
-Use existing conformance fixtures and actual adapter entrypoints rather than writing a
-second parser. The candidate contracts cover Alpaca paginated raw bars, Polygon split-adjusted
-bars, FRED rate observations and missing/vintage semantics, EDGAR three-endpoint ticker
-discovery, declarative connector sealed receipt/revision integrity with fixed fake clock,
-plus a transport-level synthetic order/partial-fill/cancel/account activity sequence. The
-broker scenario is not an actual brokerage-gateway certification. No live orders or accounts.
+Define a stable scenario ID, revision, exact host and ordered SimulationStep list. Each step may
+specify method/path, status/body, exact query/header, JSON subset, delay and Retry-After.
+Use existing financial generators and independent contractual oracles for expected values.
+A wrong or missing page, incorrect request, extra request, or fabricated observation must fail.
+Increment the revision on intentional contract changes. The digest identifies the fixture inputs.
 
-OfflineProviderCertification aggregates explicitly required probes: passed, failed,
-incomplete or unsupported. Missing probes, cancellation and unexpected infrastructure
-errors are incomplete, assertions/transcript mismatches fail, unsupported-only capability
-remains unsupported. Partial coverage is not a pass. Receipt links use the real
-DeclarativeAcquisitionReceipt IDs and do not create any production authority.
-A deliberate drop-page, wrong-token or fabricated-close consumer is expected to fail.
+The candidate suite covers real Alpaca historical, brokerage and corporate-action adapters;
+Polygon historical and option contract snapshots; FRED vintage-bound rate admission;
+EDGAR discovery, issuer identity and malformed schema; and declarative connector receipts.
+Brokerage requests are synthetic paper-shaped HTTP only and do not submit real orders.
+The fixed-income check reuses the independent treasury oracle (face 1,000,000; coupons 57,000).
+Provider contract failures in EDGAR are reported explicitly; Batch O owns its production fixes.
+
+## Durable certification
+
+AggregateProviderCertificationTests executes the required roster. Passed, Failed, Incomplete and
+Unsupported are distinct. Missing probes, interruption and execution errors cannot pass.
+Assertions, scenario digests and actual sealed acquisition receipt identifiers are retained where
+available. Reports are content-addressed JSON, with exact checkout SHA, sorted probe identities,
+and no raw requests, responses or exception messages. Their digest is not a signature.
+The existing Meridian CI .NET lane retains certification and benchmark output as evidence;
+a green test run does not establish that every provider capability certified. Inspect the packet.
 
 ## Reviewed replay
 
-Do not capture credentials or commit raw provider responses. ReviewedResponseReplay accepts
-only an explicit rights/review attestation and projects a narrowly allowlisted numeric OHLCV
-shape; replaces symbol; discards all other fields. Unknown rights or unrecognized shapes
-use a labeled synthetic substitute. This is not a general license decision engine or
-general-purpose secret scanner. A human reviewer must verify provider agreement,
-redistribution rights and the projection. No real recording is included.
+Only narrowly allowlisted numeric OHLCV, option quote, economic rate and corporate dividend
+projections may be imported with an explicit reviewer-approved format, expiry, redistribution and
+derived-data rights. Unknown rights, invalid shape, duplicate fields, expiry, unsupported formats
+or private account/order recordings use a labeled synthetic substitute. Original identity is
+replaced; unapproved fields are discarded; approval references are hashed.
+No real vendor recordings are included. Humans must verify license evidence and scope.
 
-## Validation and measurement
+## Validation and benchmark
+
+Prerequisite: normal reviewed dependency restore and workstation asset preparation.
 
 ```sh
-dotnet restore tests/Meridian.Tests/Meridian.Tests.csproj
-dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter 'FullyQualifiedName~Providers.Simulation|FullyQualifiedName~DeclarativeDailyBarConformanceTests|FullyQualifiedName~StooqDailyBarConformanceTests|FullyQualifiedName~DeclarativeConnectorEvidenceTests'
+python scripts/dev/run-provider-certification.py --output artifacts/oss01-repeat
 ```
 
-Run twice on the same revision (Linux and Windows where available). Compare scenario digests
-and evidence outcomes, not ephemeral ports or wall-clock durations. Record TRX counts,
-elapsed time, expected/detected defective implementations, and all required probes by
-outcome. Compare median authoring minutes and nonfixture infrastructure lines across at
-least three paired scenarios using existing scripted handlers and new simulation; report
-sample sizes and the raw observations. Existing tests remain unchanged. No authoring-time
-or reproducibility improvement has been empirically measured in the connector-only environment.
+The runner builds with no restore, executes the focused test filter at least twice, records actual
+TRX counts, elapsed time, paired samples and content digests, and compares reproducible outcomes.
+Use `--no-build` only for an already built exact checkout. Use `--require-certified` to reject
+anything other than complete certification; EDGAR and unsupported transports currently prevent
+an all-capability pass.
 
-Outstanding: actual .NET execution and package graph validation; expand real gateway
-and corporate-action adapter coverage, schema-drift and conflicting-observation negative
-cases on all four provider families, point-in-time FRED/EDGAR and option contract fixtures
-after overlapping PRs #4101/#4105/#4106/#4107 converge; receipt linkage across failure,
-pagination and cancellation; independent reviewer-approved replay import for other shapes;
-native transports and CI evidence. No production certification claim until supported by
-executed tests and reviewed evidence.
+Three matched Alpaca scenarios (identical page, conflicting duplicate, schema drift) exercise the
+same adapter via both ScriptedProviderTransport and WireMock. Two repetitions alternate order.
+The marked, nonblank, noncomment helper lines in the committed benchmark source are 20 versus 8
+(60% fewer in this narrow authoring proxy); shared fixture and assertion code are excluded.
+This is not measured human authoring time or a throughput claim. Actual paired timings, failure
+detection results and repeated report hashes must come from execution.
+
+Regenerate documentation via the repository-owned command, not manual edits of generated outputs:
+
+```sh
+python build/python/cli/buildctl.py regen --fix
+```
+
+Generate/verify the native lock profiles via the existing Dependency Lock Candidates workflow
+(linux-portable, windows-portable, win-x64, win-arm64). Adopt only reviewed, verified candidates
+using the existing dependency-locks.py adoption process. Registry source evidence has been updated
+without changing provider readiness. Final generated registry files and native lock adoption
+remain outstanding until actual generation and review.
+
+Do not merge without independent review and separate authorization. No production financial
+authority, live provider connections, real orders or credentials are authorized by these tests.
