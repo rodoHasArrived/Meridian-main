@@ -743,7 +743,10 @@ public sealed class EdgarReferenceDataProviderTests
             var options = new StorageOptions { RootPath = root };
             var store = new FileEdgarReferenceDataStore(options);
             var filer = EdgarReferenceDataProvider.ParseSubmission(ResearchSubmissions, "789019")!
-                with { HistoricalFilesComplete = true };
+                with
+                {
+                    HistoricalFilesComplete = true
+                };
             var laterFacts = EdgarReferenceDataProvider.ParseCompanyFacts(ResearchFacts, "789019", strict: true,
                 sourceLocation: "https://data.sec.gov/api/xbrl/companyfacts/CIK0000789019.json");
             var originalFiler = filer with

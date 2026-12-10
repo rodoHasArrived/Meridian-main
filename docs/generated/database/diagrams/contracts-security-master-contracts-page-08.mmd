@@ -1,5 +1,54 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityRateFieldUnits["SecurityRateFieldUnits"] {
+        +IReadOnlyList~SecurityRateFieldDeclaration~ All
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRateIngestionPointDto["SecurityRateIngestionPointDto"] {
+        +SecurityRateObservationDto Observation
+        +DateOnly PointDate
+        +decimal? ReviewedDiscountFactor
+        +string? Tenor
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRateIngestionRules["SecurityRateIngestionRules"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRateObservationDto["SecurityRateObservationDto"] {
+        +string? Currency
+        +SecurityRateObservationKind Kind
+        +DateOnly ObservationDate
+        +string OriginalValue
+        +string Provider
+        +DateTimeOffset? PublishedAt
+        +DateTimeOffset RetrievedAt
+        +string SeriesId
+        +string SourceUnits
+        +string Transformation
+        +SecurityRateUnit Unit
+        +decimal Value
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRateObservationKind["SecurityRateObservationKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRatePointEvidenceDto["SecurityRatePointEvidenceDto"] {
+        +SecurityRateConstructionMethod ConstructionMethod
+        +string MethodDescription
+        +SecurityRateObservationDto Observation
+        +string ReviewedBy
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRateUnit["SecurityRateUnit"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRawPriceDto["SecurityRawPriceDto"] {
+        +decimal Price
+        +DateTimeOffset PriceAsOf
+        +SecurityPriceQuotationEvidence? Quotation
+        +string SourceId
+        +SecurityPriceUnit Unit
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRecordProvenance["SecurityRecordProvenance"] {
+        +DateTimeOffset? AsOf
+        +string? Reason
+        +string? SourceRecordId
+        +string SourceSystem
+        +string? UpdatedBy
+    }
     class Meridian_Contracts_SecurityMaster_SecurityRecordRateUnit["SecurityRecordRateUnit"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies["SecurityRecurringAccrualPolicies"] {
@@ -364,58 +413,10 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowSourceKind["StructuredCashFlowSourceKind"] {
     }
-    class Meridian_Contracts_SecurityMaster_StructuredCashFlowStaleness["StructuredCashFlowStaleness"] {
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms["StructuredCashFlowTerms"] {
-        +decimal? CapRate
-        +SecurityCouponKind CouponKind
-        +decimal? CouponRate
-        +SecurityCouponRateUnit CouponRateUnit
-        +decimal? CurrentFactor
-        +string? DayCountConvention
-        +StructuredCashFlowTerms Empty
-        +IReadOnlyList~StructuredFactorScheduleEntry~ FactorSchedule
-        +decimal? FloorRate
-        +decimal? InflationBaseIndexValue
-        +string? InflationIndex
-        +decimal? InflationIndexRatio
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsFactorObservations["StructuredCashFlowTermsFactorObservations"] {
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsPeriod["StructuredCashFlowTermsPeriod"] {
-        +long StreamVersion
-        +DateTimeOffset ValidFrom
-        +DateTimeOffset? ValidTo
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsResolver["StructuredCashFlowTermsResolver"] {
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationBlockerDto["StructuredCreditReclassificationBlockerDto"] {
-        +string Code
-        +string Message
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationCandidateDto["StructuredCreditReclassificationCandidateDto"] {
-        +IReadOnlyList~StructuredCreditReclassificationBlockerDto~ Blockers
-        +JsonElement DerivedAssetSpecificTerms
-        +string DisplayName
-        +StructuredCreditReclassificationDisposition Disposition
-        +string PrimaryIdentifierKind
-        +string PrimaryIdentifierValue
-        +string? ProposedKind
-        +Guid SecurityId
-        +string SourceAssetClass
-        +string SourceLabel
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationDisposition["StructuredCreditReclassificationDisposition"] {
-    }
-    class Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationReportDto["StructuredCreditReclassificationReportDto"] {
-        +int BlockedCount
-        +int CandidateCount
-        +IReadOnlyList~StructuredCreditReclassificationCandidateDto~ Candidates
-        +DateTimeOffset GeneratedAt
-        +int ReadyCount
-        +int SecuritiesScanned
-        +int UnreadableCount
-    }
+    Meridian_Contracts_SecurityMaster_SecurityRateIngestionPointDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationDto
+    Meridian_Contracts_SecurityMaster_SecurityRateObservationDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationKind
+    Meridian_Contracts_SecurityMaster_SecurityRateObservationDto --> Meridian_Contracts_SecurityMaster_SecurityRateUnit
+    Meridian_Contracts_SecurityMaster_SecurityRatePointEvidenceDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationDto
     Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy
     Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile
     Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
@@ -450,13 +451,6 @@ classDiagram
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowSourceKind
-    Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowStaleness
-    Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms
-    Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsPeriod
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry --> Meridian_Contracts_SecurityMaster_StructuredCashFlowInterestSegment
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence --> Meridian_Contracts_SecurityMaster_StructuredCashFlowCalendarEvidence
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence --> Meridian_Contracts_SecurityMaster_StructuredCashFlowCoverageGap
-    Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredCashFlowLeg
-    Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationCandidateDto --> Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationBlockerDto
-    Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationCandidateDto --> Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationDisposition
-    Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationReportDto --> Meridian_Contracts_SecurityMaster_StructuredCreditReclassificationCandidateDto

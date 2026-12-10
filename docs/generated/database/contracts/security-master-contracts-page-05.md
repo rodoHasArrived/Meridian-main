@@ -2,11 +2,58 @@
 
 # `security-master-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 656. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_PublishSecurityCurveVersionRequest["PublishSecurityCurveVersionRequest"] {
+        +DateOnly AsOf
+        +Guid CurveId
+        +IReadOnlyList~SecurityCurvePointDto~ Points
+        +string? PublishedBy
+        +string Source
+        +DateTimeOffset? SourcedAt
+    }
+    class Meridian_Contracts_SecurityMaster_RateUnit["RateUnit"] {
+    }
+    class Meridian_Contracts_SecurityMaster_RateUnitNormalizer["RateUnitNormalizer"] {
+    }
+    class Meridian_Contracts_SecurityMaster_RateUnitResolution["RateUnitResolution"] {
+        +decimal RawValue
+    }
+    class Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange["OutOfRange"] {
+        +decimal Fraction
+        +decimal Raw
+        +string Reason
+        +RateUnitSource Source
+        +RateUnit Unit
+    }
+    class Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved["Resolved"] {
+        +decimal Fraction
+        +decimal Raw
+        +RateUnitSource Source
+        +RateUnit Unit
+    }
+    class Meridian_Contracts_SecurityMaster_RateUnitResolution_Undeclared["Undeclared"] {
+        +decimal Raw
+    }
+    class Meridian_Contracts_SecurityMaster_RateUnitSource["RateUnitSource"] {
+    }
+    class Meridian_Contracts_SecurityMaster_RecordCorporateActionConflictRequestDto["RecordCorporateActionConflictRequestDto"] {
+        +string Actor
+        +IReadOnlyList~CorporateActionConflictCandidateDto~ Candidates
+        +Guid CaseId
+        +string CompanyId
+        +Guid? ConflictId
+        +string? CorrelationId
+        +string Description
+        +long ExpectedVersion
+        +string Field
+        +string IdempotencyKey
+        +CorporateActionCaseScopeDto? ScopeAssertion
+        +string TenantId
+    }
     class Meridian_Contracts_SecurityMaster_RecordCorporateActionDeadlineRequestDto["RecordCorporateActionDeadlineRequestDto"] {
         +Guid CaseId
         +string CompanyId
@@ -445,52 +492,13 @@ classDiagram
         +IReadOnlyDictionary~string__JsonElement~ ProfileFields
         +int ProfileVersion
     }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms["SecurityAssetSpecificTerms"] {
-        +JsonElement Payload
-        +int SchemaVersion
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterChain["SecurityAssetSpecificTermsUpcasterChain"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline["SecurityAssetSpecificTermsUpcasterPipeline"] {
-        +SecurityAssetSpecificTermsUpcasterPipeline Instance
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster["SecurityAssetSpecificTermsV0ToCurrentUpcaster"] {
-        +SecurityAssetSpecificTermsV0ToCurrentUpcaster Instance
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind["SecurityAssetTermEditorKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetTermField["SecurityAssetTermField"] {
-        +string? AbsentReadDefault
-        +IReadOnlyList~string~ Aliases
-        +IReadOnlyList~string~ AllowedValues
-        +bool AuthoringEnabled
-        +bool CarriesUndeclaredValueVerbatim
-        +SecurityTermConventionKind Convention
-        +SecurityAssetTermVocabularyEscape? Escape
-        +string Key
-        +bool Required
-        +SecurityAssetTermRole Role
-        +int SinceTermsVersion
-        +SecurityAssetTermFieldType Type
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto["SecurityAssetTermFieldDefinitionDto"] {
-        +IReadOnlyList~string~ Aliases
-        +IReadOnlyList~string~ Choices
-        +SecurityAssetTermEditorKind Editor
-        +string FieldPath
-        +string Group
-        +string Key
-        +string Label
-        +int Order
-        +bool Required
-        +SecurityAssetTermRole Role
-        +bool ScalarEditable
-        +string Type
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType["SecurityAssetTermFieldType"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFormModel["SecurityAssetTermFormModel"] {
-    }
+    Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnit
+    Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnitResolution
+    Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnitSource
+    Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved --> Meridian_Contracts_SecurityMaster_RateUnit
+    Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved --> Meridian_Contracts_SecurityMaster_RateUnitResolution
+    Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved --> Meridian_Contracts_SecurityMaster_RateUnitSource
+    Meridian_Contracts_SecurityMaster_RateUnitResolution_Undeclared --> Meridian_Contracts_SecurityMaster_RateUnitResolution
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarUsage --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarPurpose
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnostic --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnosticCode
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleFailure --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleFailureCode
@@ -509,15 +517,11 @@ classDiagram
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleTenor --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleTenorUnit
     Meridian_Contracts_SecurityMaster_SecurityAliasDto --> Meridian_Contracts_SecurityMaster_SecurityAliasScope
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
-    Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
-    Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor --> Meridian_Contracts_SecurityMaster_SecurityAssetClassTermsUpgrade
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetElementShape
-    Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModules --> Meridian_Contracts_SecurityMaster_SecurityAssetClassModule
     Meridian_Contracts_SecurityMaster_SecurityAssetClassRegistry --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition
-    Meridian_Contracts_SecurityMaster_SecurityAssetElementShape --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileAccountingImpactHintDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileDateOrderRuleDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileFieldDefinitionDto
@@ -538,8 +542,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileApprovalMetadataDto
-    Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
-    Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
-    Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType
-    Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind
 ```

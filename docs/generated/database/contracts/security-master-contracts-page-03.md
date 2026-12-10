@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 656. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -123,6 +123,7 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_EdgarFactsRecord["EdgarFactsRecord"] {
         +string Cik
         +IReadOnlyList~EdgarXbrlFact~ Facts
+        +string? ResearchDatasetId
         +DateTimeOffset RetrievedAtUtc
         +IssuerFactSnapshot? Snapshot
     }
@@ -137,10 +138,11 @@ classDiagram
         +string? FiscalYearEnd
         +IReadOnlyList~string~ Flags
         +IReadOnlyList~EdgarFormerName~ FormerNames
+        +bool HistoricalFilesComplete
         +bool? InsiderTransactionForIssuerExists
-        +bool? InsiderTransactionForOwnerExists
     }
     class Meridian_Contracts_SecurityMaster_EdgarFilingSummary["EdgarFilingSummary"] {
+        +DateTimeOffset? AcceptedAtUtc
         +string AccessionNumber
         +string Cik
         +string? FileNumber
@@ -152,7 +154,6 @@ classDiagram
         +string? Items
         +string? PrimaryDocDescription
         +string? PrimaryDocument
-        +DateOnly? ReportDate
     }
     class Meridian_Contracts_SecurityMaster_EdgarFormerName["EdgarFormerName"] {
         +DateOnly? From
@@ -172,6 +173,40 @@ classDiagram
         +string Form
         +string? HoldingName
         +string? Isin
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarFundamentalComparison["EdgarFundamentalComparison"] {
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarFundamentalObservation["EdgarFundamentalObservation"] {
+        +string Cik
+        +string DatasetId
+        +string? Detail
+        +EdgarXbrlFact? Fact
+        +EdgarFilingSummary? Filing
+        +EdgarFundamentalRequest Request
+        +EdgarFundamentalStatus Status
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarFundamentalPredicate["EdgarFundamentalPredicate"] {
+        +EdgarFundamentalComparison Comparison
+        +EdgarFundamentalRequest Request
+        +decimal Threshold
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarFundamentalPredicateResult["EdgarFundamentalPredicateResult"] {
+        +bool? Matches
+        +EdgarFundamentalObservation Observation
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarFundamentalRequest["EdgarFundamentalRequest"] {
+        +DateOnly AsOf
+        +string Concept
+        +DateOnly EndDate
+        +DateOnly? StartDate
+        +string Taxonomy
+        +string Unit
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarFundamentalSelection["EdgarFundamentalSelection"] {
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarFundamentalStatus["EdgarFundamentalStatus"] {
+    }
+    class Meridian_Contracts_SecurityMaster_EdgarIdentity["EdgarIdentity"] {
     }
     class Meridian_Contracts_SecurityMaster_EdgarIngestRequest["EdgarIngestRequest"] {
         +string? Cik
@@ -201,6 +236,12 @@ classDiagram
         +int TickerAssociationCount
         +DateTimeOffset UpdatedAtUtc
     }
+    class Meridian_Contracts_SecurityMaster_EdgarResearchDataset["EdgarResearchDataset"] {
+        +string DatasetId
+        +IReadOnlyList~EdgarXbrlFact~ Facts
+        +EdgarFilerRecord Filer
+        +DateTimeOffset FirstRetainedUtc
+    }
     class Meridian_Contracts_SecurityMaster_EdgarSecurityDataRecord["EdgarSecurityDataRecord"] {
         +string Cik
         +IReadOnlyList~EdgarDebtOfferingTerms~ DebtOfferings
@@ -229,7 +270,7 @@ classDiagram
         +string? Frame
         +decimal? NumericValue
         +string? RawValue
-        +DateOnly? StartDate
+        +string? SourceLocation
     }
     class Meridian_Contracts_SecurityMaster_ExchangeCorporateActionTerms["ExchangeCorporateActionTerms"] {
         +decimal? CashPerUnit
@@ -342,56 +383,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityValuationService["ISecurityValuationService"] {
     }
-    class Meridian_Contracts_SecurityMaster_IStructuredCashFlowProvider["IStructuredCashFlowProvider"] {
-    }
-    class Meridian_Contracts_SecurityMaster_IUnitizedLot["IUnitizedLot"] {
-    }
-    class Meridian_Contracts_SecurityMaster_IngestSecurityRatesRequest["IngestSecurityRatesRequest"] {
-        +DateOnly AsOf
-        +SecurityRateConstructionMethod ConstructionMethod
-        +Guid CurveId
-        +string MethodDescription
-        +IReadOnlyList~SecurityRateIngestionPointDto~ Points
-    }
-    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptor["InstrumentTypeDescriptor"] {
-        +IReadOnlyList~string~ CompatibleSecurityMasterAssetClasses
-        +string DefaultProviderSecurityType
-        +string DisplayName
-        +InstrumentType InstrumentType
-        +bool IsDerivative
-        +bool IsReferenceOnly
-        +bool IsTradeable
-        +IReadOnlyList~string~ LedgerBehaviorHints
-        +IReadOnlyList~string~ LifecycleEvents
-        +IReadOnlyList~string~ PreferredIdentifierKinds
-        +bool ProducesCashFlows
-        +IReadOnlyList~string~ ProviderCapabilities
-    }
-    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog["InstrumentTypeDescriptorCatalog"] {
-        +IReadOnlyList~InstrumentTypeDescriptorLabelException~ ApproximateDomainLabelMappings
-        +IReadOnlyList~InstrumentTypeDescriptorLabelException~ DomainLabelExceptions
-    }
-    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException["InstrumentTypeDescriptorLabelException"] {
-        +InstrumentTypeDescriptorLabelField Field
-        +InstrumentType InstrumentType
-        +string Label
-        +string Reason
-    }
-    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField["InstrumentTypeDescriptorLabelField"] {
-    }
-    class Meridian_Contracts_SecurityMaster_Iso4217Currencies["Iso4217Currencies"] {
-        +FrozenSet~string~ Codes
-        +FrozenSet~string~ MarketExtensions
-    }
-    class Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest["IssueOtcMarginCallRequest"] {
-        +DateOnly? DueOn
-        +DateOnly IssuedOn
-        +OtcMovementKind Kind
-        +OtcMovementParty Mover
-        +string? Notes
-        +Guid SnapshotId
-        +string? UpdatedBy
-    }
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus
     Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod
@@ -402,15 +393,20 @@ classDiagram
     Meridian_Contracts_SecurityMaster_EdgarFilerRecord --> Meridian_Contracts_SecurityMaster_EdgarAddress
     Meridian_Contracts_SecurityMaster_EdgarFilerRecord --> Meridian_Contracts_SecurityMaster_EdgarFilingSummary
     Meridian_Contracts_SecurityMaster_EdgarFilerRecord --> Meridian_Contracts_SecurityMaster_EdgarFormerName
+    Meridian_Contracts_SecurityMaster_EdgarFundamentalObservation --> Meridian_Contracts_SecurityMaster_EdgarFilingSummary
+    Meridian_Contracts_SecurityMaster_EdgarFundamentalObservation --> Meridian_Contracts_SecurityMaster_EdgarFundamentalRequest
+    Meridian_Contracts_SecurityMaster_EdgarFundamentalObservation --> Meridian_Contracts_SecurityMaster_EdgarFundamentalStatus
+    Meridian_Contracts_SecurityMaster_EdgarFundamentalObservation --> Meridian_Contracts_SecurityMaster_EdgarXbrlFact
+    Meridian_Contracts_SecurityMaster_EdgarFundamentalPredicate --> Meridian_Contracts_SecurityMaster_EdgarFundamentalComparison
+    Meridian_Contracts_SecurityMaster_EdgarFundamentalPredicate --> Meridian_Contracts_SecurityMaster_EdgarFundamentalRequest
+    Meridian_Contracts_SecurityMaster_EdgarFundamentalPredicateResult --> Meridian_Contracts_SecurityMaster_EdgarFundamentalObservation
+    Meridian_Contracts_SecurityMaster_EdgarResearchDataset --> Meridian_Contracts_SecurityMaster_EdgarFilerRecord
+    Meridian_Contracts_SecurityMaster_EdgarResearchDataset --> Meridian_Contracts_SecurityMaster_EdgarXbrlFact
     Meridian_Contracts_SecurityMaster_EdgarSecurityDataRecord --> Meridian_Contracts_SecurityMaster_EdgarDebtOfferingTerms
     Meridian_Contracts_SecurityMaster_EdgarSecurityDataRecord --> Meridian_Contracts_SecurityMaster_EdgarFundHolding
     Meridian_Contracts_SecurityMaster_FaceValueAccrualHolding --> Meridian_Contracts_SecurityMaster_FaceValueLot
-    Meridian_Contracts_SecurityMaster_FaceValueLot --> Meridian_Contracts_SecurityMaster_IUnitizedLot
     Meridian_Contracts_SecurityMaster_FaceValueLotFactorPaydown --> Meridian_Contracts_SecurityMaster_FaceValueLot
-    Meridian_Contracts_SecurityMaster_FundUnitLot --> Meridian_Contracts_SecurityMaster_IUnitizedLot
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityCorporateActionsQueryService
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityIdentityQueryService
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService
-    Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException
-    Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField
 ```

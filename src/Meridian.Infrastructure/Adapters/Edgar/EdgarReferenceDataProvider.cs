@@ -550,7 +550,8 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                             var end = GetDateOnly(factNode, "end");
                             var filed = GetDateOnly(factNode, "filed");
                             if (strict && (!EdgarIdentity.IsAccession(accession) || end is null || filed is null ||
-                                (start.HasValue && start > end) || !factNode.TryGetProperty("val", out var value) ||
+                                (start is null ? factNode.TryGetProperty("start", out _) : start > end) ||
+                                !factNode.TryGetProperty("val", out var value) ||
                                 value.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.True or JsonValueKind.False))
                                 return Invalid();
 
@@ -561,13 +562,13 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                                 Unit: unit.Name,
                                 NumericValue: GetDecimal(factNode, "val"),
                                 RawValue: GetRawScalar(factNode, "val"),
-                                StartDate: GetDateOnly(factNode, "start"),
-                                EndDate: GetDateOnly(factNode, "end"),
+                                StartDate: start,
+                                EndDate: end,
                                 FiscalYear: GetInt(factNode, "fy"),
                                 FiscalPeriod: GetString(factNode, "fp"),
                                 Form: GetString(factNode, "form"),
                                 AccessionNumber: GetString(factNode, "accn"),
-                                FiledDate: GetDateOnly(factNode, "filed"),
+                                FiledDate: filed,
                                 Frame: GetString(factNode, "frame"))
                             {
                                 SourceSha256 = sourceHash,

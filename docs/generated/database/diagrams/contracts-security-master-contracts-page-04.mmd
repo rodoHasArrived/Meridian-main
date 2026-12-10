@@ -1,5 +1,55 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_IStructuredCashFlowProvider["IStructuredCashFlowProvider"] {
+    }
+    class Meridian_Contracts_SecurityMaster_IUnitizedLot["IUnitizedLot"] {
+    }
+    class Meridian_Contracts_SecurityMaster_IngestSecurityRatesRequest["IngestSecurityRatesRequest"] {
+        +DateOnly AsOf
+        +SecurityRateConstructionMethod ConstructionMethod
+        +Guid CurveId
+        +string MethodDescription
+        +IReadOnlyList~SecurityRateIngestionPointDto~ Points
+    }
+    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptor["InstrumentTypeDescriptor"] {
+        +IReadOnlyList~string~ CompatibleSecurityMasterAssetClasses
+        +string DefaultProviderSecurityType
+        +string DisplayName
+        +InstrumentType InstrumentType
+        +bool IsDerivative
+        +bool IsReferenceOnly
+        +bool IsTradeable
+        +IReadOnlyList~string~ LedgerBehaviorHints
+        +IReadOnlyList~string~ LifecycleEvents
+        +IReadOnlyList~string~ PreferredIdentifierKinds
+        +bool ProducesCashFlows
+        +IReadOnlyList~string~ ProviderCapabilities
+    }
+    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog["InstrumentTypeDescriptorCatalog"] {
+        +IReadOnlyList~InstrumentTypeDescriptorLabelException~ ApproximateDomainLabelMappings
+        +IReadOnlyList~InstrumentTypeDescriptorLabelException~ DomainLabelExceptions
+    }
+    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException["InstrumentTypeDescriptorLabelException"] {
+        +InstrumentTypeDescriptorLabelField Field
+        +InstrumentType InstrumentType
+        +string Label
+        +string Reason
+    }
+    class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField["InstrumentTypeDescriptorLabelField"] {
+    }
+    class Meridian_Contracts_SecurityMaster_Iso4217Currencies["Iso4217Currencies"] {
+        +FrozenSet~string~ Codes
+        +FrozenSet~string~ MarketExtensions
+    }
+    class Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest["IssueOtcMarginCallRequest"] {
+        +DateOnly? DueOn
+        +DateOnly IssuedOn
+        +OtcMovementKind Kind
+        +OtcMovementParty Mover
+        +string? Notes
+        +Guid SnapshotId
+        +string? UpdatedBy
+    }
     class Meridian_Contracts_SecurityMaster_IssuerFactSnapshot["IssuerFactSnapshot"] {
         +DateTimeOffset AsOfUtc
         +EdgarXbrlFact? Assets
@@ -437,53 +487,11 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits["ProviderAssetClassCodeTraits"] {
     }
-    class Meridian_Contracts_SecurityMaster_PublishSecurityCurveVersionRequest["PublishSecurityCurveVersionRequest"] {
-        +DateOnly AsOf
-        +Guid CurveId
-        +IReadOnlyList~SecurityCurvePointDto~ Points
-        +string? PublishedBy
-        +string Source
-        +DateTimeOffset? SourcedAt
-    }
-    class Meridian_Contracts_SecurityMaster_RateUnit["RateUnit"] {
-    }
-    class Meridian_Contracts_SecurityMaster_RateUnitNormalizer["RateUnitNormalizer"] {
-    }
-    class Meridian_Contracts_SecurityMaster_RateUnitResolution["RateUnitResolution"] {
-        +decimal RawValue
-    }
-    class Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange["OutOfRange"] {
-        +decimal Fraction
-        +decimal Raw
-        +string Reason
-        +RateUnitSource Source
-        +RateUnit Unit
-    }
-    class Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved["Resolved"] {
-        +decimal Fraction
-        +decimal Raw
-        +RateUnitSource Source
-        +RateUnit Unit
-    }
-    class Meridian_Contracts_SecurityMaster_RateUnitResolution_Undeclared["Undeclared"] {
-        +decimal Raw
-    }
-    class Meridian_Contracts_SecurityMaster_RateUnitSource["RateUnitSource"] {
-    }
-    class Meridian_Contracts_SecurityMaster_RecordCorporateActionConflictRequestDto["RecordCorporateActionConflictRequestDto"] {
-        +string Actor
-        +IReadOnlyList~CorporateActionConflictCandidateDto~ Candidates
-        +Guid CaseId
-        +string CompanyId
-        +Guid? ConflictId
-        +string? CorrelationId
-        +string Description
-        +long ExpectedVersion
-        +string Field
-        +string IdempotencyKey
-        +CorporateActionCaseScopeDto? ScopeAssertion
-        +string TenantId
-    }
+    Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException
+    Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField
+    Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest --> Meridian_Contracts_SecurityMaster_OtcMovementKind
+    Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest --> Meridian_Contracts_SecurityMaster_OtcMovementParty
+    Meridian_Contracts_SecurityMaster_NotionalLot --> Meridian_Contracts_SecurityMaster_IUnitizedLot
     Meridian_Contracts_SecurityMaster_OtcAuctionSettlementData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
     Meridian_Contracts_SecurityMaster_OtcCollateralAgreementDto --> Meridian_Contracts_SecurityMaster_OtcEligibleCollateralDto
     Meridian_Contracts_SecurityMaster_OtcCollateralBalanceDto --> Meridian_Contracts_SecurityMaster_OtcCollateralDirection
@@ -528,10 +536,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_OtcRateResetData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits
-    Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnit
-    Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnitResolution
-    Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnitSource
-    Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved --> Meridian_Contracts_SecurityMaster_RateUnit
-    Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved --> Meridian_Contracts_SecurityMaster_RateUnitResolution
-    Meridian_Contracts_SecurityMaster_RateUnitResolution_Resolved --> Meridian_Contracts_SecurityMaster_RateUnitSource
-    Meridian_Contracts_SecurityMaster_RateUnitResolution_Undeclared --> Meridian_Contracts_SecurityMaster_RateUnitResolution
