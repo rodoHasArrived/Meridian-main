@@ -242,7 +242,7 @@ public sealed class SecurityMasterImportServiceTests
         result.Errors.Should().Equal(result.FileError);
         result.Failed.Should().Be(0);
         writes.Requests.Should().BeEmpty();
-        service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 0, Processed = 0, result.FileError });
+        service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 0, Processed = 0, FileError = "Import file refused. See the import result for details." });
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class SecurityMasterImportServiceTests
         result.HasFailures.Should().BeTrue();
         result.FileError.Should().Contain("not configured");
         result.Failed.Should().Be(0);
-        service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 0, Processed = 0, result.FileError });
+        service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 0, Processed = 0, FileError = "Import file refused. See the import result for details." });
     }
 
     [Fact]
