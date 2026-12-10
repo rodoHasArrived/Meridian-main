@@ -210,20 +210,26 @@ public sealed class SymbolSearchService : IDisposable
                 // The authoritative request itself checks credentials and establishes availability.
                 // A best-effort AAPL probe cannot prove an explicit lookup completed (or that an
                 // otherwise valid, empty provider population is unavailable).
-                var available = failOnProviderError && p is BaseSymbolSearchProvider
+                var available = p is BaseSymbolSearchProvider
                     || await p.IsAvailableAsync(ct).ConfigureAwait(false);
                 if (!available)
                 {
                     if (failOnProviderError)
                         throw new ProviderSearchException(ProviderSearchFailure.Unavailable, "The requested provider is unavailable.");
-                    return (Provider: p.Name, Results: Array.Empty<SymbolSearchResult>());
+                    return (Provider: p.Name, Results: (IReadOnlyList<SymbolSearchResult>)Array.Empty<SymbolSearchResult>(), Completed: false);
                 }
 
                 IReadOnlyList<SymbolSearchResult> results;
+                var completed = true;
 
                 if (failOnProviderError && p is BaseSymbolSearchProvider authoritative)
                 {
                     results = await authoritative.SearchAuthoritativeAsync(request.Query, request.Limit * 2,
+                        request.AssetType, request.Exchange, ct).ConfigureAwait(false);
+                }
+                else if (p is BaseSymbolSearchProvider builtIn)
+                {
+                    (results, completed) = await builtIn.SearchForAutocompleteAsync(request.Query, request.Limit * 2,
                         request.AssetType, request.Exchange, ct).ConfigureAwait(false);
                 }
                 else if (p is IFilterableSymbolSearchProvider filterable &&
@@ -241,7 +247,7 @@ public sealed class SymbolSearchService : IDisposable
                     results = await p.SearchAsync(request.Query, request.Limit * 2, ct).ConfigureAwait(false);
                 }
 
-                return (Provider: p.Name, Results: results);
+                return (Provider: p.Name, Results: results, Completed: completed);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -265,14 +271,14 @@ public sealed class SymbolSearchService : IDisposable
                         _ => ProviderSearchFailure.Unavailable
                     }, "The requested provider search could not be completed.", ex);
                 }
-                return (Provider: p.Name, Results: Array.Empty<SymbolSearchResult>());
+                return (Provider: p.Name, Results: (IReadOnlyList<SymbolSearchResult>)Array.Empty<SymbolSearchResult>(), Completed: false);
             }
         }).ToList();
 
         var providerResults = await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Aggregate results
-        foreach (var (provider, results) in providerResults)
+        foreach (var (provider, results, _) in providerResults)
         {
             var validResults = results
                 .Where(static r => !string.IsNullOrWhiteSpace(r.Symbol))
@@ -332,7 +338,7 @@ public sealed class SymbolSearchService : IDisposable
 
         // Cache the response
         ct.ThrowIfCancellationRequested();
-        if (!failOnProviderError)
+        if (!failOnProviderError && providerResults.Length > 0 && providerResults.All(static result => result.Completed))
             _searchCache.Set(cacheKey, response);
 
         _log.Information("Symbol search for {Query} returned {Count} results from {Sources} in {ElapsedMs}ms",

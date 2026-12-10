@@ -520,6 +520,49 @@ public class SymbolSearchServiceTests : IDisposable
         callCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SearchAsync_RetriesIncompleteProviderOnTheNextIdenticalQuery(bool healthyPeer)
+    {
+        var recovering = Substitute.For<ISymbolSearchProvider>();
+        recovering.Name.Returns("recovering");
+        recovering.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        recovering.SearchAsync("TEST", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<SymbolSearchResult>>(new HttpRequestException("Provider offline")),
+                Task.FromResult<IReadOnlyList<SymbolSearchResult>>([new("TEST", "Recovered", "XNAS", "Stock")]));
+
+        var healthy = Substitute.For<ISymbolSearchProvider>();
+        healthy.Name.Returns("healthy");
+        healthy.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        healthy.SearchAsync("TEST", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult> { new("TESTX", "Other listing", "XNYS", "Stock") });
+
+        _service = new SymbolSearchService(healthyPeer ? [recovering, healthy] : [recovering],
+            null, new MetadataEnrichmentService());
+        var request = new SymbolSearchRequest("TEST", IncludeFigi: false);
+
+        (await _service.SearchAsync(request)).TotalCount.Should().Be(healthyPeer ? 1 : 0);
+        (await _service.SearchAsync(request)).Results.Should().Contain(result => result.Symbol == "TEST");
+    }
+
+    [Fact]
+    public async Task SearchAsync_CachesConfirmedEmptyResult()
+    {
+        var provider = Substitute.For<ISymbolSearchProvider>();
+        provider.Name.Returns("empty");
+        provider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        provider.SearchAsync("UNKNOWN", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SymbolSearchResult>());
+        _service = new SymbolSearchService([provider], null, new MetadataEnrichmentService());
+        var request = new SymbolSearchRequest("UNKNOWN", IncludeFigi: false);
+
+        (await _service.SearchAsync(request)).Results.Should().BeEmpty();
+        (await _service.SearchAsync(request)).Results.Should().BeEmpty();
+
+        await provider.Received(1).SearchAsync("UNKNOWN", Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public void ClearCache_ClearsSearchCache()
     {
