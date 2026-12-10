@@ -100,7 +100,8 @@ public sealed record FredEconomicDatasetPreview(string ReceiptSha256, string Req
     FredEconomicAcquisitionMode Mode, string SeriesId, DateTimeOffset RetrievedAt,
     string? ConnectorRevision, string AdmissionPolicy, int ObservationCount,
     IReadOnlyList<string> NativeUnits, IReadOnlyList<FredEconomicWindowPreview> Windows,
-    IReadOnlyList<FredEconomicRevision> Observations);
+    IReadOnlyList<FredEconomicRevision> Observations, bool ConnectorBound = false,
+    FredEconomicConnectorBinding? Connector = null);
 
 public sealed record FredEconomicWindowPreview(DateOnly VintageStart, DateOnly VintageEnd,
     string NativeUnits, string NativeFrequency, string SeasonalAdjustment, int Count);

@@ -2,24 +2,28 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.ReferenceRates;
-using Meridian.Storage.Archival;
 
 namespace Meridian.Storage.Backfill;
 
 /// <summary>Tenant/company-scoped, content-addressed research evidence; no mutable request-to-latest alias.
 /// Reuses the storage atomic writer and canonical digest primitive. Original pages and metadata travel
-/// with each receipt, independently of the legacy OHLC store.</summary>
+/// with each receipt, independently of the legacy OHLC store.
+/// Concurrency posture: immutable content-addressed create-only publication across processes;
+/// an existing address is verified, never replaced. No mutable index or read-modify-write.</summary>
 public sealed class FileFredEconomicDatasetStore(string dataRoot)
 {
     private const int MaxBytes = 64 * 1024 * 1024;
     private readonly string _root = Path.Combine(Path.GetFullPath(dataRoot), "research", "fred-datasets");
 
     public async Task<RetainedFredEconomicDataset> RetainAsync(string tenantId, string companyId, string actor,
-        FredEconomicDataset dataset, string? connectorRevision = null, CancellationToken ct = default)
+        FredEconomicDataset dataset, FredEconomicConnectorBinding connector, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
-        var receipt = new FredEconomicDatasetReceipt(1, tenantId, companyId, actor, connectorRevision,
-            FredEconomicDataset.NormalizationPolicy, FredEconomicInformationAdmission.PolicyId, dataset);
+        ArgumentNullException.ThrowIfNull(connector);
+        var receipt = new FredEconomicDatasetReceipt(2, tenantId, companyId, actor, connector.RuntimeRevision,
+            FredEconomicDataset.NormalizationPolicy, FredEconomicInformationAdmission.PolicyId, dataset, connector);
+        if (!receipt.HasBoundConnector)
+            throw new ArgumentException("An immutable canonical connector binding is required.", nameof(connector));
         Validate(receipt, tenantId, companyId);
         var json = JsonSerializer.Serialize(receipt, FredEconomicReceiptJsonContext.Default.FredEconomicDatasetReceipt);
         if (Encoding.UTF8.GetByteCount(json) > MaxBytes)
@@ -31,7 +35,22 @@ public sealed class FileFredEconomicDatasetStore(string dataRoot)
             return await ReadAsync(tenantId, companyId, hash, ct).ConfigureAwait(false)
                 ?? throw new InvalidDataException("Existing FRED receipt disappeared.");
         ct.ThrowIfCancellationRequested();
-        await AtomicFileWriter.WriteAsync(path, json, ct).ConfigureAwait(false);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                65536, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(json), ct).ConfigureAwait(false);
+                await stream.FlushAsync(ct).ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
+            }
+            ct.ThrowIfCancellationRequested();
+            try { File.Move(temporary, path, overwrite: false); }
+            catch (IOException) when (File.Exists(path)) { /* Concurrent publication: verify winner below. */ }
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
         return await ReadAsync(tenantId, companyId, hash, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException("Published FRED receipt is unavailable.");
     }
@@ -68,7 +87,8 @@ public sealed class FileFredEconomicDatasetStore(string dataRoot)
 
     private static void Validate(FredEconomicDatasetReceipt receipt, string tenantId, string companyId)
     {
-        if (receipt.SchemaVersion != 1 || receipt.TenantId != tenantId || receipt.CompanyId != companyId
+        if (receipt.SchemaVersion is not (1 or 2) || (receipt.SchemaVersion == 2 && !receipt.HasBoundConnector)
+            || receipt.TenantId != tenantId || receipt.CompanyId != companyId
             || string.IsNullOrWhiteSpace(receipt.AcquiredBy)
             || receipt.NormalizationPolicy != FredEconomicDataset.NormalizationPolicy
             || receipt.AdmissionPolicy != FredEconomicInformationAdmission.PolicyId

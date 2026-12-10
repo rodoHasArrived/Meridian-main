@@ -541,6 +541,8 @@ public sealed class StrategyBuilderBacktestService(
             if (datasets.ContainsKey(binding.ReceiptSha256)) continue;
             var retained = await economicStore.ReadAsync(scope.TenantId, scope.CompanyId, binding.ReceiptSha256, ct).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("A required retained economic dataset is not available in this scope.");
+            if (!retained.Receipt.HasBoundConnector)
+                throw new InvalidOperationException("The economic receipt predates immutable connector binding. Reacquire it through an owned FRED connection.");
             datasets.Add(binding.ReceiptSha256, retained.Receipt.Dataset);
         }
         return datasets;
