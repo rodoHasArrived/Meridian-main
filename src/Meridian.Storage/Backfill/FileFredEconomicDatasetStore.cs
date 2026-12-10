@@ -6,7 +6,7 @@ using Meridian.Contracts.ReferenceRates;
 namespace Meridian.Storage.Backfill;
 
 /// <summary>Tenant/company-scoped, content-addressed research evidence; no mutable request-to-latest alias.
-/// Reuses the storage atomic writer and canonical digest primitive. Original pages and metadata travel
+/// Uses create-only publication and the canonical digest primitive. Original pages and metadata travel
 /// with each receipt, independently of the legacy OHLC store.
 /// Concurrency posture: immutable content-addressed create-only publication across processes;
 /// an existing address is verified, never replaced. No mutable index or read-modify-write.</summary>

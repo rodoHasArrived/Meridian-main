@@ -253,10 +253,11 @@ with individual hashes. API credentials do not appear in receipts.
 The scope-bound file receipt records actor, acquisition time, request identity, native
 units, policy IDs, and exact response content. The immutable receipt SHA-256 is the
 lookup and strategy-binding identity; there is no mutable series/latest alias or
-fallback to an ordinary bar cache. Connector revision is nullable until the configured
-credential authority exposes an immutable connection revision to this lane.
-Existing legacy FRED bars and old receipts without sufficient vintage evidence are not migrated
-or promoted into this research lane; reacquire them with explicit history.
+fallback to an ordinary bar cache. The configured provider instance must attest its owned
+tenant connection and credential generation before and after acquisition. Schema 2 receipts
+retain opaque connection and runtime revision labels, not credentials. Schema 1 receipts
+are inspection-only; reacquire with explicit history through an owned connection.
+Existing legacy FRED bars are not migrated or promoted into this research lane.
 
 Strategy Builder offers a scoped acquire/retain POST and scoped receipt GET:
 `/api/workstation/strategy/builder/economic-datasets` and
@@ -292,9 +293,20 @@ reviewed bond economic intake still requires its explicit series-to-index bindin
 source evidence; a missing vintage is not inferred from the requested date.
 
 The browser offers acquire, preview, reopen and bind controls in Strategy Builder.
-Desktop Backtest offers the same server-scoped acquisition and receipt preview, with a
-copyable series-binding JSON for composed strategies. The desktop's existing standalone
-Buy & Hold runner is not a native composed strategy editor or execution path.
+Desktop Backtest opens a native composed research editor: load and save scoped revisions,
+edit the complete JSON schema, acquire/reopen and bind a receipt directly, validate, and execute
+research backtests through the same server API. Review admitted values, warnings, journal,
+equity and fills; the standalone Buy & Hold runner is unchanged.
+
+Universe and signal scans require complete pinned economic admission evidence; incomplete
+candidates are excluded from rankings and not described as quiet signals. Retained research
+binds daily admission digests and immutable, scoped composed artifact identity into the
+existing evidence service. Reproduction compares admitted-input digests as well as outcomes.
+The research readiness review explicitly requires an approved execution adapter, and
+promotion/live authorization refuse composed research artifacts. This is not a paper or
+live deployment implementation. The additional discovery surfaces in #4058 and #4083
+are separate unmerged changes; reconcile their common registration and API surfaces
+before integrating them.
 
 **Validation state:** implementation candidate; synthetic regression fixtures authored.
 Live FRED/ALFRED response conformance, test execution, Windows/browser build and

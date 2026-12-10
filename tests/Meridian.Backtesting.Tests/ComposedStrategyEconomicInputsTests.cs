@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Backtesting.StrategyBuilder;
+using Meridian.Strategies.Artifacts;
 using Meridian.Contracts.ReferenceRates;
 
 namespace Meridian.Backtesting.Tests;
@@ -59,6 +61,35 @@ public sealed class ComposedStrategyEconomicInputsTests
         var latest = () => new ComposedStrategy(Definition(),
             economicDatasets: new Dictionary<string, FredEconomicDataset> { [Receipt] = Dataset(FredEconomicAcquisitionMode.LatestAvailable) });
         latest.Should().Throw<StrategyDefinitionException>();
+    }
+
+    [Fact]
+    public void EconomicQualification_RequiresCompleteExactReceiptAndPolicy()
+    {
+        var connector = new FredEconomicConnectorBinding("connection-" + new string('a', 24),
+            "runtime-" + new string('b', 24), "Test");
+        var complete = new StrategyBuilderEconomicInputEvidence("macro", Receipt, "Percent", 90, connector,
+            FredEconomicInformationAdmission.PolicyId, 5, 0, new DateOnly(2020, 2, 27), new string('c', 64));
+        StrategyBuilderEconomicEvidence.QualificationGap(Definition(), [complete]).Should().BeNull();
+        StrategyBuilderEconomicEvidence.QualificationGap(Definition(), null).Should().NotBeNull();
+        StrategyBuilderEconomicEvidence.QualificationGap(Definition(), [complete with { UnavailableDays = 1 }]).Should().NotBeNull();
+        StrategyBuilderEconomicEvidence.QualificationGap(Definition(), [complete with { ReceiptSha256 = new string('d', 64) }]).Should().NotBeNull();
+        StrategyBuilderEconomicEvidence.QualificationGap(Definition(), [complete with { AdmissionPolicy = "unknown" }]).Should().NotBeNull();
+        StrategyBuilderEconomicEvidence.QualificationGap(Definition(), [complete with { Connector = connector with { RuntimeRevision = "" } }]).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void ComposedResearchIdentity_IsScopedAndBindsExactEconomicDefinition()
+    {
+        var definition = Definition();
+        var a = StrategyArtifact.FromComposedResearch("tenant-a", "company", "definition", definition);
+        var b = StrategyArtifact.FromComposedResearch("tenant-a", "company", "definition", Definition());
+        a.Route.Should().Be(StrategyAuthoringRoute.ComposedResearch);
+        a.ComputeId().Should().Be(b.ComputeId());
+        a.StrategyId.Should().StartWith(StrategyArtifact.ComposedResearchPrefix);
+        a.ComputeId().Should().NotBe(StrategyArtifact.FromComposedResearch("tenant-b", "company", "definition", definition).ComputeId());
+        definition.Series[0].EconomicInput = new(new string('e', 64), "Percent", 90);
+        a.ComputeId().Should().NotBe(StrategyArtifact.FromComposedResearch("tenant-a", "company", "definition", definition).ComputeId());
     }
 
     private static void Run(ComposedStrategy strategy)

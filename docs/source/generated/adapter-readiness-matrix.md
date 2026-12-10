@@ -358,7 +358,7 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Owner:** Data Confidence and Validation
 
-**Next action:** Retain configured-series evidence including observation gaps and revision interpretation before operational use.
+**Next action:** Validate Batch N fixtures, live vintage response semantics, owned connector revision enforcement, native desktop research, discovery qualification and complete generated outputs before operational use.
 
 **Aliases:** `fred-symbols`
 
@@ -370,6 +370,9 @@ The six capability columns mean implementations of the shared streaming, histori
 
 - Local historical/search pacing is 120 requests/minute.
 - Economic series are not exchange-traded price bars; release timing, revisions and missing observations require downstream interpretation.
+- Batch N introduces native-level vintage research and immutable scoped receipts bound to an owned runtime credential generation. Legacy synthetic bars are not point-in-time evidence; vintage dates are not publication timestamps or contractual fixing authority.
+- Incomplete economic admissions disqualify existing universe and signal scans. Composed research artifacts remain ineligible for paper or live activation.
+- Historical metadata changes and unsupported transformations are refused. Live conformance and regression execution for the Batch N candidate remain outstanding.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
 **Degradation / fail-closed behavior:** Absent opt-in or credentials prevents factory activation; direct history calls reject missing keys. HTTP 429 is a structured rate limit; invalid JSON fails rather than becoming usable data. Search returns economic series IDs.
@@ -388,6 +391,9 @@ The six capability columns mean implementations of the shared streaming, histori
 
 - Test: [FredHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs`)
 - Test: [FredSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs`)
+- Test: [FredEconomicDatasetTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredEconomicDatasetTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredEconomicDatasetTests.cs`)
+- Test: [FredEconomicDatasetStoreTests](../../../tests/Meridian.Tests/Storage/FredEconomicDatasetStoreTests.cs) (`tests/Meridian.Tests/Storage/FredEconomicDatasetStoreTests.cs`)
+- Test: [ComposedStrategyEconomicInputsTests](../../../tests/Meridian.Backtesting.Tests/ComposedStrategyEconomicInputsTests.cs) (`tests/Meridian.Backtesting.Tests/ComposedStrategyEconomicInputsTests.cs`)
 
 ## InteractiveBrokers
 
