@@ -134,10 +134,9 @@ public sealed class BondProviderIntakeService(OpenFigiClient figi, FredHistorica
                 || !decimal.TryParse(valueNode.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                 || value != observation.Value)
                 return false;
-            var vintage = expectedVintage;
-            if (row.TryGetProperty("realtime_start", out var vintageNode)
-                && (vintageNode.ValueKind != JsonValueKind.String || !DateOnly.TryParseExact(vintageNode.GetString(),
-                    "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out vintage)))
+            if (!row.TryGetProperty("realtime_start", out var vintageNode)
+                || vintageNode.ValueKind != JsonValueKind.String || !DateOnly.TryParseExact(vintageNode.GetString(),
+                    "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var vintage))
                 return false;
             if (vintage != expectedVintage)
                 return false;

@@ -79,6 +79,8 @@ public static class PublishedIndexFixingReview
         ArgumentNullException.ThrowIfNull(loans);
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(request);
+        if (string.Equals(provider.Name, "fred", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("FRED is an indicative data distributor, not a verified contractual fixing publisher. Use the authoritative publisher or a separately governed fixing source.");
         if (string.IsNullOrWhiteSpace(actor))
             throw new ArgumentException("Recording a published fixing needs an identified operator.");
         var (index, series) = ResolveNames(request.IndexName, request.SeriesId);

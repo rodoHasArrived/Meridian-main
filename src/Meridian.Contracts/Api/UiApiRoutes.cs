@@ -1271,6 +1271,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderSavedScans = "/api/workstation/strategy/builder/saved-scans";
     public const string WorkstationStrategyBuilderSavedScanById = "/api/workstation/strategy/builder/saved-scans/{scanId}";
     public const string WorkstationStrategyBuilderSavedScanRun = "/api/workstation/strategy/builder/saved-scans/{scanId}/run";
+    public const string WorkstationStrategyBuilderEconomicDatasets = "/api/workstation/strategy/builder/economic-datasets";
+    public const string WorkstationStrategyBuilderEconomicDatasetByReceipt = "/api/workstation/strategy/builder/economic-datasets/{receiptSha256}";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";
     public const string WorkstationStrategyBuilderDividendsBySymbol = "/api/workstation/strategy/builder/dividends/{symbol}";
     public const string WorkstationStrategyBuilderResearch = "/api/workstation/strategy/builder/definitions/{definitionId}/research";

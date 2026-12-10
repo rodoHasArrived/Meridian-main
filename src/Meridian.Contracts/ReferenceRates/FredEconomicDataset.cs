@@ -32,7 +32,10 @@ public sealed record FredEconomicDataset(FredEconomicDatasetRequest Request, Dat
 
     /// <summary>Scope-independent request identity; content identity additionally includes exact retained evidence.</summary>
     public string RequestIdentity => Sha256Digest.ComputeUtf8(
-        System.Text.Json.JsonSerializer.Serialize(Request, FredEconomicJsonContext.Default.FredEconomicDatasetRequest));
+        ProviderId + "\n" + NormalizationPolicy + "\n"
+        + System.Text.Json.JsonSerializer.Serialize(Request, FredEconomicJsonContext.Default.FredEconomicDatasetRequest)
+        + "\n" + string.Join(";", Slices.Select(slice => FormattableString.Invariant(
+            $"{slice.VintageStart:yyyy-MM-dd}/{slice.VintageEnd:yyyy-MM-dd}/{slice.OutputType}"))));
 
     public int ObservationCount => Slices.Sum(slice => slice.Observations.Count);
 }
@@ -92,7 +95,19 @@ public static class FredEconomicInformationAdmission
     }
 }
 
-[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+/// <summary>Bounded operator preview. The full source response is retained in the scoped receipt.</summary>
+public sealed record FredEconomicDatasetPreview(string ReceiptSha256, string RequestIdentity,
+    FredEconomicAcquisitionMode Mode, string SeriesId, DateTimeOffset RetrievedAt,
+    string? ConnectorRevision, string AdmissionPolicy, int ObservationCount,
+    IReadOnlyList<string> NativeUnits, IReadOnlyList<FredEconomicWindowPreview> Windows,
+    IReadOnlyList<FredEconomicRevision> Observations);
+
+public sealed record FredEconomicWindowPreview(DateOnly VintageStart, DateOnly VintageEnd,
+    string NativeUnits, string NativeFrequency, string SeasonalAdjustment, int Count);
+
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(FredEconomicDatasetPreview))]
 [JsonSerializable(typeof(FredEconomicDatasetRequest))]
 [JsonSerializable(typeof(FredEconomicDataset))]
 [JsonSerializable(typeof(FredEconomicAdmission))]
