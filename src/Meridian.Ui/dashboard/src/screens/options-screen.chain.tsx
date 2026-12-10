@@ -203,7 +203,7 @@ function ChainResult({ chain, origin, onScreen }: { chain: OptionsChainResponse;
         "Feed": chain.observation?.provenance.feedLabel ?? "Not reported",
         "Entitlement": chain.observation?.provenance.entitlementLabel ?? "Not reported",
         "Requested strike range": chain.observation?.requestedStrikeRange === undefined
-          ? "Not retained" : chain.observation.requestedStrikeRange === null ? "All available strikes" : String(chain.observation.requestedStrikeRange),
+          ? VALUE_STATE_LABELS.unavailable : chain.observation.requestedStrikeRange === null ? "All available strikes" : String(chain.observation.requestedStrikeRange),
         "Retrieved by": origin === "provider-refresh" ? "Provider refresh" : "Chain cache, or provider when not cached",
         "Quote sources": sources.join(", ") || VALUE_STATE_LABELS.unavailable,
         "Instrument type": chain.instrumentType

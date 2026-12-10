@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Infrastructure.Adapters.Core;
 using static Meridian.Infrastructure.Adapters.Core.OptionContractValidation;
 
@@ -23,7 +24,7 @@ public sealed partial class AlpacaOptionsChainProvider
             throw Failure(0, "underlying-identity-unverified");
         var instrumentType = asset.AssetClass switch
         {
-            "us_equity" => InstrumentType.EquityOption,
+            AlpacaAssetClassCodes.UsEquity => InstrumentType.EquityOption,
             "us_index" => InstrumentType.IndexOption,
             _ => throw Failure(0, "unsupported-contract-classification")
         };
