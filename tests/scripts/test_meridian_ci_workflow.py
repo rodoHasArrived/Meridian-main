@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -133,6 +137,68 @@ class MeridianCiWorkflowTests(unittest.TestCase):
             "meridian-ci-dotnet-${{ github.run_number }}-${{ github.run_attempt }}",
         )
         self.assertNotIn("continue-on-error", str(job))
+
+    def provider_repeat_step(self):
+        import yaml
+        job = yaml.load(self.workflow, Loader=yaml.BaseLoader)["jobs"]["verify-dotnet"]
+        step = next(step for step in job["steps"]
+                    if step.get("name") == "Repeat and reproduce offline provider certification")
+        lines = step["run"].splitlines()
+        start = next(index for index, line in enumerate(lines) if line.startswith("python - <<'PY'")) + 1
+        script = "\n".join(lines[start:lines.index("PY", start)])
+        return job, step, script
+
+    def test_provider_repetition_runs_after_roster_and_retains_existing_artifact_contract(self):
+        job, step, _ = self.provider_repeat_step()
+        names = [entry.get("name") for entry in job["steps"]]
+        self.assertLess(names.index("Require the complete roster"), names.index(step["name"]))
+        self.assertLess(names.index(step["name"]), names.index("Upload .NET lane artifacts"))
+        self.assertEqual(step["if"], "success() && steps.changes.outputs.dotnet == 'true'")
+        self.assertEqual(step["timeout-minutes"], "15")
+        self.assertIn("set -euo pipefail", step["run"])
+        self.assertIn("tee artifacts/build-logs/provider-certification-repeat.log", step["run"])
+        upload = next(entry for entry in job["steps"] if entry.get("name") == "Upload .NET lane artifacts")
+        self.assertIn("artifacts/provider-certification/", upload["with"]["path"].splitlines())
+        self.assertEqual(upload["with"]["retention-days"], "14")
+        self.assertNotIn("continue-on-error", str(job))
+
+    def test_provider_repetition_selects_failure_packet_and_propagates_runner_exit(self):
+        _, _, script = self.provider_repeat_step()
+        packets = [
+            {"sampleCount": 12},
+            {"Report": {"Capability": "edgar-admission-known-defects-v1", "Purpose": "NegativeControl", "Outcome": "Failed"}},
+        ]
+        paths = [Path("artifacts/provider-certification/metrics.json"), Path("artifacts/provider-certification/replay.json")]
+        for code in (0, 7):
+            with self.subTest(code=code), patch.object(Path, "glob", return_value=iter(paths)), \
+                    patch.object(Path, "read_text", side_effect=[json.dumps(packet) for packet in packets]), \
+                    patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], code)) as run:
+                with self.assertRaises(SystemExit) as exited:
+                    exec(compile(script, str(WORKFLOW_PATH), "exec"), {})
+                self.assertEqual(exited.exception.code, code)
+                run.assert_called_once_with([
+                    sys.executable, "scripts/dev/run-provider-certification.py",
+                    "--output", "artifacts/provider-certification/repeated",
+                    "--configuration", "Release", "--repeats", "2", "--reproduce", str(paths[1]),
+                ], check=False)
+
+    def test_provider_repetition_refuses_missing_duplicate_or_reclassified_baseline(self):
+        _, _, script = self.provider_repeat_step()
+        report = {"Capability": "edgar-admission-known-defects-v1", "Purpose": "NegativeControl", "Outcome": "Failed"}
+        cases = (
+            ([], "exactly one"),
+            ([report, report], "exactly one"),
+            ([dict(report, Purpose="CapabilityCertification")], "Failed NegativeControl"),
+            ([dict(report, Outcome="Passed")], "Failed NegativeControl"),
+        )
+        for reports, message in cases:
+            paths = [Path(f"artifacts/provider-certification/packet-{index}.json") for index in range(len(reports))]
+            with self.subTest(reports=reports), patch.object(Path, "glob", return_value=iter(paths)), \
+                    patch.object(Path, "read_text", side_effect=[json.dumps({"Report": item}) for item in reports]), \
+                    patch.object(subprocess, "run") as run:
+                with self.assertRaisesRegex(SystemExit, message):
+                    exec(compile(script, str(WORKFLOW_PATH), "exec"), {})
+                run.assert_not_called()
 
     def test_first_dotnet_shard_owns_static_checks_and_unsharded_runs_keep_them(self) -> None:
         ci_script = (REPO_ROOT / "scripts" / "ci.sh").read_text(encoding="utf-8")

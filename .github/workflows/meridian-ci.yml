@@ -159,6 +159,37 @@ jobs:
             --summary-output artifacts/test-results/dotnet/ci-dotnet-test-summary.md \
             --github-step-summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Repeat and reproduce offline provider certification
+        if: success() && steps.changes.outputs.dotnet == 'true'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/build-logs
+          python - <<'PY' 2>&1 | tee artifacts/build-logs/provider-certification-repeat.log
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          matches = []
+          for path in sorted(Path("artifacts/provider-certification").glob("*.json")):
+              report = json.loads(path.read_text(encoding="utf-8")).get("Report", {})
+              if report.get("Capability") == "edgar-admission-known-defects-v1":
+                  matches.append((path, report))
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one EDGAR admission baseline packet before reproduction.")
+          packet, report = matches[0]
+          if report.get("Purpose") != "NegativeControl" or report.get("Outcome") != "Failed":
+              raise SystemExit("EDGAR replay baseline must be a Failed NegativeControl.")
+          result = subprocess.run([
+              sys.executable, "scripts/dev/run-provider-certification.py",
+              "--output", "artifacts/provider-certification/repeated",
+              "--configuration", "Release", "--repeats", "2", "--reproduce", str(packet),
+          ], check=False)
+          raise SystemExit(result.returncode)
+          PY
+
       # Release promotion requires this exact evidence name for the lane.
       - name: Upload .NET lane artifacts
         if: always() && steps.changes.outputs.dotnet == 'true'

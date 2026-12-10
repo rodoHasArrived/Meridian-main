@@ -61,7 +61,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
         return paths
 
     def test_run_summary_accepts_the_complete_retained_packet_roster(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             self.roster_packets(directory)
             summary = RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
             self.assertEqual(19, len(summary["packets"]))
@@ -72,7 +72,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
 
     def test_run_summary_rejects_missing_negative_control_packets(self):
         for omitted in ((CONTROL_PACKETS[0],), (CONTROL_PACKETS[1],), CONTROL_PACKETS):
-            with self.subTest(omitted=omitted), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(omitted=omitted), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 self.roster_packets(directory, omitted)
                 with self.assertRaisesRegex(ValueError, "roster mismatch; missing:") as rejected:
                     RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
@@ -80,14 +80,14 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
                     self.assertIn(name, str(rejected.exception))
 
     def test_run_summary_rejects_missing_fix_assessment(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             self.roster_packets(directory, ("native-transports-v1",))
             with self.assertRaisesRegex(ValueError, "missing: native-transports-v1"):
                 RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
 
     def test_run_summary_rejects_duplicate_and_unexpected_packets(self):
         for defect in ("duplicate", "unexpected"):
-            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 self.roster_packets(directory)
                 def additional(packet):
                     packet["Report"]["Capability"] = CAPABILITY_PACKETS[0] if defect == "duplicate" else "unregistered-capability"
@@ -100,7 +100,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
                     RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
 
     def test_run_summary_cannot_reclassify_required_capability_as_negative_control(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             paths = self.roster_packets(directory)
             paths[CAPABILITY_PACKETS[0]].unlink()
             self.packet(directory, "Failed", "Failed", mutate=lambda packet:
@@ -109,7 +109,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
                 RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
 
     def test_exact_result_is_read_but_another_revision_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             path = self.packet(directory)
             result = RUNNER.packet_summary(path, REVISION)
             self.assertEqual("Passed", result["outcome"])
@@ -117,13 +117,13 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
                 RUNNER.packet_summary(path, "b" * 40)
 
     def test_rehashed_forged_pass_cannot_hide_failed_required_probe(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             path = self.packet(directory, probe_outcome="Failed")
             with self.assertRaisesRegex(ValueError, "contradicts"):
                 RUNNER.packet_summary(path, REVISION)
 
     def test_rehashed_content_cannot_borrow_another_stable_result_digest(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             path = self.packet(directory)
             data = json.loads(path.read_text())
             data["ResultDigest"] = "b" * 64
@@ -162,13 +162,13 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
             "dangling-receipt": lambda p: p["Report"]["Evidence"][0].update(ReceiptId="sha256:" + "b" * 64),
             "dangling-revision": lambda p: p["Report"]["Evidence"][0].update(ConnectorRevision="sha256:" + "b" * 64),
         }
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             for name, mutate in defects.items():
                 with self.subTest(defect=name), self.assertRaises(ValueError):
                     RUNNER.packet_summary(self.packet(directory, mutate=mutate), REVISION)
 
     def test_retained_connector_artifact_must_resolve_and_keep_its_bytes(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             artifact = b'{"synthetic":true}'
             digest = hashlib.sha256(artifact).hexdigest()
             evidence_directory = Path(directory) / "evidence"
@@ -189,7 +189,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
             json.loads('{"Scope":1,"Scope":2}', object_pairs_hook=RUNNER.unique_object)
 
     def test_template_copy_preserves_provider_shape_and_refuses_overwrite(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             output = Path(directory) / "scenario.json"
             template = SCENARIO_TOOL.templates()["alpaca-daily.v1"]
             SCENARIO_TOOL.create_template(template, "synthetic-example", 23, output)
@@ -202,7 +202,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
                 SCENARIO_TOOL.create_template(template, "another-example", 0, output)
 
     def test_template_rejects_invalid_identity_without_writing_output(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             output = Path(directory) / "scenario.json"
             with self.assertRaises(ValueError):
                 SCENARIO_TOOL.create_template(SCENARIO_TOOL.templates()["alpaca-daily.v1"], "../unbounded", 0, output)

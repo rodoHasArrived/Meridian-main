@@ -3,6 +3,8 @@ name: Dependency Lock Candidates
 on:
   pull_request:
     paths:
+      - ".gitattributes"
+      - "**/.gitattributes"
       - "**/*.props"
       - "**/*.targets"
       - "**/*.csproj"

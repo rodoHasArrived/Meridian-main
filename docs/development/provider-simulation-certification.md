@@ -48,6 +48,12 @@ remains 6.36.0. See [central versions](../../Directory.Packages.props) and
 [pinned package](https://www.nuget.org/packages/WireMock.Net.Minimal/2.36.0).
 WireMock.NET's Apache-2.0 license grants no rights to provider data.
 
+Restore-input checkout attributes keep raw SHA-256 fingerprints identical under Linux and Windows
+Git line-ending settings. Existing archived evidence retains its byte-preservation policy. This
+does not normalize hashes or relax candidate adoption: an older CRLF-input candidate still fails
+the exact-byte comparison. Generate fresh candidates on each native OS/RID after publishing the
+checkout policy; do not rewrite candidate manifests to make them match another checkout.
+
 `ProviderScenario` states an ID, version, exact host, seed, UTC clock and ordered `SimulationStep`
 list. Steps carry HTTP method/path, status/body, exact query and header expectations, an optional
 JSON request subset, response headers, bounded delay, Retry-After and explicit clock advancement.
@@ -263,20 +269,32 @@ source-line count is only an authoring-code proxy: shared framework, fixtures an
 excluded. Human authoring time is unmeasured; no development-speed or throughput improvement is
 claimed without actual measurements. Preserve the emitted `paired-transport-metrics.json`.
 
-The existing Meridian CI .NET lane supplies the certification output directory and checkout SHA,
-and retains reports, referenced artifacts, benchmark output and test logs for **14 days** in
-`meridian-ci-dotnet-<run>-<attempt>`. See [the workflow](../../.github/workflows/meridian-ci.yml).
+The existing Meridian CI .NET lane supplies the certification output directory and checkout SHA.
+After the normal tests and complete-roster check pass, the same job selects exactly one failed
+`edgar-admission-known-defects-v1` negative-control packet and invokes the runner with `--repeats 2`
+and `--reproduce` for that packet. A missing, duplicate or reclassified baseline fails the step.
+The runner retains its two mandatory Release host builds; the lane has already built those roots,
+so these normally reuse incremental outputs, but their cost is not assumed to be zero. Its clean
+source checks still apply. The two focused suite repetitions verify stable result digests, the
+requested failure and 24 paired benchmark samples without changing the normal roster's evidence.
+
+Repeat reports, referenced artifacts, TRX files, metrics and `summary.json` live under
+`artifacts/provider-certification/repeated/`; the runner log is retained with the build logs.
+The existing `meridian-ci-dotnet-<run>-<attempt>` artifact includes these outputs and the original
+lane evidence for **14 days**. For PRs, the recorded checkout SHA is the tested merge commit.
+See [the workflow](../../.github/workflows/meridian-ci.yml).
 Hosted required checks remain the integration authority; test discovery or local compilation does
 not substitute for a passing required run. Governance files are subject to the repository's review.
 
 ## Validation state, overlaps and remaining work
 
-Earlier candidate validation on 2026-12-10 compiled both test hosts with their normal analyzers enabled.
-The complete focused main-host run passed **394 tests**, and the execution-host run passed **5 tests**,
+Validation of the refined C# sources at `aa2e331e75688f3b1d84415c856673f60dc347a0` on
+2026-12-10 compiled both test hosts with their normal analyzers enabled. The complete focused
+main-host run passed **396 tests**, and the execution-host run passed **5 tests**,
 with zero failures or skips in either run. The main run includes the 19-scope aggregate: 16 supported
 capabilities, two deliberately failing known-defect reports and one unsupported FIX assessment.
-These are candidate checks; exact-commit repeat/reproduction outcomes and current hosted CI status
-are recorded in PR #4108 rather than inferred from an earlier working tree.
+The final scope-metadata regressions are included. Exact-commit repeat/reproduction outcomes and
+current hosted CI status are recorded in PR #4108 rather than inferred from an earlier working tree.
 
 Python runner validation passed **15 tests**. NuGet signature verification passed for the pinned
 WireMock package, and both restored test projects reported no vulnerable dependencies in their
