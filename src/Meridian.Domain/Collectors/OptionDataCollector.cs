@@ -17,20 +17,15 @@ public sealed class OptionDataCollector
 {
     private readonly IMarketEventPublisher _publisher;
 
-    private readonly ConcurrentDictionary<string, OptionQuote> _latestQuotes =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<OptionContractKey, OptionQuote> _latestQuotes = new();
 
-    private readonly ConcurrentDictionary<string, GreeksSnapshot> _latestGreeks =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<OptionContractKey, GreeksSnapshot> _latestGreeks = new();
 
-    private readonly ConcurrentDictionary<string, OptionChainSnapshot> _latestChains =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<OptionChainKey, CachedOptionChain> _latestChains = new();
 
-    private readonly ConcurrentDictionary<string, OpenInterestUpdate> _latestOpenInterest =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<OptionContractKey, OpenInterestUpdate> _latestOpenInterest = new();
 
-    private readonly ConcurrentDictionary<string, RecentOptionTradeRing> _recentTrades =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<OptionContractKey, RecentOptionTradeRing> _recentTrades = new();
 
     private readonly ConcurrentDictionary<string, long> _quoteSeq =
         new(StringComparer.OrdinalIgnoreCase);
@@ -55,7 +50,7 @@ public sealed class OptionDataCollector
 
         using var ingressActivity = MarketEventIngressTracing.StartCollectorActivity("option-collector", "option-quote", quote.Symbol);
         var key = BuildContractKey(quote.Contract);
-        _latestQuotes[key] = quote;
+        _latestQuotes.AddOrUpdate(key, quote, (_, current) => LatestComparableQuote(current, quote));
 
         _publisher.TryPublish(MarketEvent.OptionQuote(quote.Timestamp, quote.Symbol, quote, quote.Source));
     }
@@ -95,14 +90,14 @@ public sealed class OptionDataCollector
     /// <summary>
     /// Processes an incoming option chain snapshot and emits an OptionChain market event.
     /// </summary>
-    public void OnChainSnapshot(OptionChainSnapshot chain)
+    public void OnChainSnapshot(OptionChainSnapshot chain, int? strikeRange = null)
     {
         if (chain is null)
             throw new ArgumentNullException(nameof(chain));
 
         using var ingressActivity = MarketEventIngressTracing.StartCollectorActivity("option-collector", "option-chain", chain.UnderlyingSymbol);
         var key = BuildChainKey(chain.UnderlyingSymbol, chain.Expiration);
-        _latestChains[key] = chain;
+        _latestChains[key] = new(chain, strikeRange);
 
         _publisher.TryPublish(MarketEvent.OptionChain(chain.Timestamp, chain.UnderlyingSymbol, chain, chain.Source));
     }
@@ -143,12 +138,14 @@ public sealed class OptionDataCollector
     }
 
     /// <summary>
-    /// Returns the latest option chain snapshot for an underlying and expiration.
+    /// Returns the latest option chain snapshot only when its requested strike range agrees.
+    /// A narrow retained chain cannot establish coverage for a wider or unbounded request.
     /// </summary>
-    public OptionChainSnapshot? GetLatestChain(string underlyingSymbol, DateOnly expiration)
+    public OptionChainSnapshot? GetLatestChain(string underlyingSymbol, DateOnly expiration, int? strikeRange = null)
     {
         var key = BuildChainKey(underlyingSymbol, expiration);
-        return _latestChains.TryGetValue(key, out var chain) ? chain : null;
+        return _latestChains.TryGetValue(key, out var chain) && chain.StrikeRange == strikeRange
+            ? chain.Snapshot : null;
     }
 
     /// <summary>
@@ -159,14 +156,13 @@ public sealed class OptionDataCollector
         if (string.IsNullOrWhiteSpace(underlyingSymbol))
             return Array.Empty<OptionChainSnapshot>();
 
-        var prefix = underlyingSymbol.ToUpperInvariant() + ":";
         var result = new List<OptionChainSnapshot>();
 
         foreach (var kvp in _latestChains)
         {
-            if (kvp.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(kvp.Key.Underlying, underlyingSymbol, StringComparison.OrdinalIgnoreCase))
             {
-                result.Add(kvp.Value);
+                result.Add(kvp.Value.Snapshot);
             }
         }
 
@@ -226,7 +222,7 @@ public sealed class OptionDataCollector
             underlyings.Add(kvp.Value.Contract.UnderlyingSymbol);
 
         foreach (var kvp in _latestChains)
-            underlyings.Add(kvp.Value.UnderlyingSymbol);
+            underlyings.Add(kvp.Value.Snapshot.UnderlyingSymbol);
 
         return underlyings.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -245,15 +241,43 @@ public sealed class OptionDataCollector
             Timestamp: DateTimeOffset.UtcNow);
     }
 
-    private static string BuildContractKey(OptionContractSpec contract)
+    private static OptionContractKey BuildContractKey(OptionContractSpec contract) => new(
+        contract.UnderlyingSymbol.ToUpperInvariant(), contract.Expiration, contract.Right, contract.Strike,
+        contract.Style, contract.Multiplier, contract.Exchange.ToUpperInvariant(), contract.Currency.ToUpperInvariant(),
+        contract.OccSymbol?.ToUpperInvariant(), contract.InstrumentType);
+
+    private static OptionQuote LatestComparableQuote(OptionQuote current, OptionQuote incoming)
     {
-        return $"{contract.UnderlyingSymbol}:{contract.Expiration:yyyyMMdd}:{contract.Right}:{contract.Strike:F2}";
+        // Provider selection remains the routing service's decision. Only observations with the
+        // same declared source/feed are time-comparable; arrival cannot upgrade their source time.
+        if (!string.Equals(current.Source, incoming.Source, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(current.Observation?.Quote.Feed, incoming.Observation?.Quote.Feed, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(current.Observation?.Quote.Timeframe, incoming.Observation?.Quote.Timeframe, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(current.Observation?.Provenance.FeedLabel, incoming.Observation?.Provenance.FeedLabel, StringComparison.Ordinal))
+            return incoming;
+
+        if (current.Observation?.Quote.TimestampNanoseconds is { } currentNanoseconds
+            && incoming.Observation?.Quote.TimestampNanoseconds is { } incomingNanoseconds)
+            return incomingNanoseconds > currentNanoseconds ? incoming : current;
+
+        var currentTime = current.Observation is null ? current.Timestamp : current.Observation.Quote.SourceTimestamp;
+        var incomingTime = incoming.Observation is null ? incoming.Timestamp : incoming.Observation.Quote.SourceTimestamp;
+        // Equal source times cannot order competing values. Retain the earlier accepted cache
+        // entry, while OnOptionQuote still publishes the original event for inspection.
+        return currentTime is { } retained && incomingTime is { } candidate && candidate <= retained
+            ? current : incoming;
     }
 
-    private static string BuildChainKey(string underlyingSymbol, DateOnly expiration)
-    {
-        return $"{underlyingSymbol.ToUpperInvariant()}:{expiration:yyyyMMdd}";
-    }
+    private sealed record OptionContractKey(string Underlying, DateOnly Expiration, OptionRight Right,
+        decimal Strike, OptionStyle Style, ushort Multiplier, string Exchange, string Currency,
+        string? NativeSymbol, InstrumentType InstrumentType);
+
+    private sealed record CachedOptionChain(OptionChainSnapshot Snapshot, int? StrikeRange);
+
+    private sealed record OptionChainKey(string Underlying, DateOnly Expiration);
+
+    private static OptionChainKey BuildChainKey(string underlyingSymbol, DateOnly expiration)
+        => new(underlyingSymbol.ToUpperInvariant(), expiration);
 
     /// <summary>
     /// Thread-safe fixed-capacity ring buffer for recent option trades.

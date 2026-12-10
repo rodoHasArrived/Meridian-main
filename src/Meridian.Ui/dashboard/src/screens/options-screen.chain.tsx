@@ -11,6 +11,7 @@ import {
 } from "@/lib/api/options-chain.api";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import type { OptionQuoteDto, OptionsChainResponse, OptionsDecimal, OptionsSummaryResponse } from "@/types/options-chain.types";
+import { OptionObservationDetails, optionComponentTime } from "./options-screen.chain-observation";
 
 /** Values are shown exactly as the provider snapshot reported them; missing values stay explicit. */
 export function chainValue(value: OptionsDecimal | null | undefined): string {
@@ -28,7 +29,7 @@ const chainColumns: DenseDataTableColumn<OptionQuoteDto>[] = [
   { id: "theta", label: "Theta", render: row => chainValue(row.theta), align: "right" },
   { id: "vega", label: "Vega", render: row => chainValue(row.vega), align: "right" },
   { id: "oi", label: "OI / Volume", render: row => `${chainValue(row.openInterest)} / ${chainValue(row.volume)}`, align: "right" },
-  { id: "source", label: "Source", render: row => row.source }
+  { id: "source", label: "Source / evidence", render: row => <div className="grid gap-1"><span>{row.source}</span><OptionObservationDetails quote={row} /></div> }
 ];
 
 type SummaryState = { status: "loading" } | { status: "ready"; summary: OptionsSummaryResponse; underlyings: string[] } | { status: "unavailable"; detail: string };
@@ -171,12 +172,20 @@ function ChainResult({ chain, origin, onScreen }: { chain: OptionsChainResponse;
         "Expiration / DTE": `${chain.expiration} / ${chain.daysToExpiration}`,
         "At-the-money strike": chainValue(chain.atTheMoneyStrike),
         "Put/call ratio (volume / OI)": `${chainValue(chain.putCallVolumeRatio)} / ${chainValue(chain.putCallOpenInterestRatio)}`,
-        "Snapshot observed": chain.timestamp,
+        ...(chain.observation ? { "Earliest quote observed": chain.timestamp }
+          : { "Reported timestamp (source time unverified)": chain.timestamp }),
+        "Collection received": chain.observation?.receiptTimestamp ?? VALUE_STATE_LABELS.unavailable,
+        "Underlying observed": optionComponentTime(chain.observation?.underlying),
+        "Feed": chain.observation?.provenance.feedLabel ?? "Not reported",
+        "Entitlement": chain.observation?.provenance.entitlementLabel ?? "Not reported",
+        "Requested strike range": chain.observation?.requestedStrikeRange === undefined
+          ? "Not retained" : chain.observation.requestedStrikeRange === null ? "All available strikes" : String(chain.observation.requestedStrikeRange),
         "Retrieved by": origin === "provider-refresh" ? "Provider refresh" : "Chain cache, or provider when not cached",
         "Quote sources": sources.join(", ") || VALUE_STATE_LABELS.unavailable,
         "Instrument type": chain.instrumentType
       }).map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd></div>)}
     </dl>
+    <p className="text-xs text-muted-foreground">The chain contains independently timed observations. Collection receipt time does not establish current quotes, trades, underlying prices or open interest.</p>
     <Button variant="outline" className="w-fit" onClick={onScreen}>Screen {chain.underlyingSymbol} contracts</Button>
     <DenseDataTable rows={chain.calls} columns={chainColumns} getRowId={row => row.symbol} ariaLabel={`${chain.underlyingSymbol} ${chain.expiration} calls`} caption="Calls" emptyText="The snapshot contained no calls in this strike range." />
     <DenseDataTable rows={chain.puts} columns={chainColumns} getRowId={row => row.symbol} ariaLabel={`${chain.underlyingSymbol} ${chain.expiration} puts`} caption="Puts" emptyText="The snapshot contained no puts in this strike range." />

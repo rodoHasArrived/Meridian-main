@@ -20,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Integration.EndpointTests;
@@ -61,8 +62,10 @@ public sealed class OptionsRefreshContractTests
 
         // The refreshed chain is now served from cache by the read route with the same shape.
         var cached = await client.GetFromJsonAsync<OptionsChainResponse>(
-            "/api/options/chains/XYZ?expiration=2027-01-15", Json);
+            "/api/options/chains/XYZ?expiration=2027-01-15&strikeRange=5", Json);
         cached!.Calls.Select(static c => c.Symbol).Should().Equal(refreshed.Calls.Select(static c => c.Symbol));
+        cached.Calls.Should().OnlyContain(static quote => quote.Multiplier == 100
+            && quote.Currency == "USD" && quote.InstrumentType == "EquityOption");
     }
 
     [Fact]
@@ -127,6 +130,137 @@ public sealed class OptionsRefreshContractTests
             new OptionsRefreshRequest("XYZ", "2027-01-15"));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AlpacaProjection_PreservesNativeTimesDatedOpenInterestAndNonstandardMultiplier()
+    {
+        var observed = new DateTimeOffset(2026, 12, 10, 15, 0, 0, TimeSpan.Zero);
+        var receipt = observed.AddMinutes(30);
+        var provenance = new ProviderProvenanceSource("alpaca", null, "Paper", "Indicative options; IEX underlying",
+            "Requested indicative feed accepted; scope not reported", "Indicative quotes and delayed trades");
+        var quote = new OptionQuote(observed, "XYZ270115C00100000",
+            new OptionContractSpec("XYZ", 100m, Expiry, OptionRight.Call, OptionStyle.European, 10),
+            0m, 0, 2.6m, 10, 100m, OpenInterest: 0, Source: "alpaca")
+        {
+            Observation = new(receipt, provenance,
+                new(observed.AddTicks(1_234_567), (observed.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100 + 123_456_789, "INDICATIVE")
+                { SourceTimestampText = "2026-12-10T15:00:00.123456789Z", Feed = "indicative" },
+                new(observed.AddSeconds(-2), null, "REAL-TIME") { Feed = "iex" },
+                new(observed.AddMinutes(-15), null, "DELAYED") { Feed = "indicative" })
+            {
+                OpenInterestSourceDate = new(2026, 12, 9),
+                ContractReceiptTimestamp = receipt.AddSeconds(-1)
+            }
+        };
+        var chain = new OptionChainSnapshot(observed, "XYZ", 100m, Expiry, [100m], [quote], [], Source: "alpaca")
+        { Observation = new(receipt, provenance, 1, 2) };
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.ProviderId.Returns("alpaca");
+        provider.GetChainSnapshotAsync("XYZ", Expiry, null, Arg.Any<CancellationToken>()).Returns(chain);
+        await using var app = await CreateAppAsync(provider);
+        using var client = app.GetTestClient();
+
+        var result = await client.GetFromJsonAsync<OptionsChainResponse>(
+            "/api/options/chains/XYZ?expiration=2027-01-15", Json);
+
+        var projected = result!.Calls.Single();
+        projected.Observation.Should().BeEquivalentTo(quote.Observation);
+        projected.Observation!.OpenInterestSourceDate.Should().Be(new DateOnly(2026, 12, 9));
+        projected.Observation.Quote.SourceTimestampText.Should().Be("2026-12-10T15:00:00.123456789Z");
+        projected.Observation.IsIndicative.Should().BeTrue();
+        projected.Observation.IsDelayed.Should().BeTrue();
+        projected.Multiplier.Should().Be(10);
+        projected.Style.Should().Be("European");
+        projected.BidPrice.Should().Be(0m);
+        projected.OpenInterest.Should().Be(0);
+        projected.ImpliedVolatility.Should().BeNull();
+        projected.Volume.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(OptionsDataOutcome.Unavailable, "Unavailable")]
+    [InlineData(OptionsDataOutcome.Incomplete, "Incomplete")]
+    public async Task ChainReads_FailedAcquisitionIsNotReportedAsEmpty(OptionsDataOutcome outcome, string label)
+    {
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetChainSnapshotAsync("XYZ", Expiry, null, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new OptionsDataUnavailableException(outcome, "synthetic-private-reason", 1));
+        await using var app = await CreateAppAsync(provider);
+        using var client = app.GetTestClient();
+
+        using var read = await client.GetAsync("/api/options/chains/XYZ?expiration=2027-01-15");
+        using var refresh = await client.PostAsJsonAsync("/api/options/refresh",
+            new OptionsRefreshRequest("XYZ", "2027-01-15"));
+
+        foreach (var response in new[] { read, refresh })
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+            var body = await response.Content.ReadFromJsonAsync<ErrorResponse>(Json);
+            body!.Extensions!["outcome"]!.ToString().Should().Be(label);
+            body.Detail.Should().NotContain("synthetic-private-reason");
+        }
+        app.Services.GetRequiredService<OptionDataCollector>().GetLatestChain("XYZ", Expiry).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ChainRead_DifferentStrikeRangeFetchesProviderInsteadOfReusingNarrowCache()
+    {
+        var provider = Substitute.For<IOptionsChainProvider>();
+        var chain = CreateChain("XYZ");
+        provider.GetChainSnapshotAsync("XYZ", Expiry, 10, Arg.Any<CancellationToken>()).Returns(chain);
+        await using var app = await CreateAppAsync(provider);
+        app.Services.GetRequiredService<OptionDataCollector>().OnChainSnapshot(chain, 2);
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync("/api/options/chains/XYZ?expiration=2027-01-15&strikeRange=10");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        _ = provider.Received(1).GetChainSnapshotAsync("XYZ", Expiry, 10, Arg.Any<CancellationToken>());
+        app.Services.GetRequiredService<OptionDataCollector>().GetLatestChain("XYZ", Expiry, 2).Should().BeNull();
+        app.Services.GetRequiredService<OptionDataCollector>().GetLatestChain("XYZ", Expiry, 10).Should().BeSameAs(chain);
+    }
+
+    [Theory]
+    [InlineData(OptionsDataOutcome.Unavailable, "/api/options/expirations/XYZ")]
+    [InlineData(OptionsDataOutcome.Incomplete, "/api/options/expirations/XYZ")]
+    [InlineData(OptionsDataOutcome.Unavailable, "/api/options/strikes/XYZ/2027-01-15")]
+    [InlineData(OptionsDataOutcome.Incomplete, "/api/options/strikes/XYZ/2027-01-15")]
+    public async Task ListingReads_FailedAcquisitionReturns503InsteadOfEmpty(OptionsDataOutcome outcome, string route)
+    {
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>())
+            .ThrowsAsync(new OptionsDataUnavailableException(outcome, "synthetic-reason", 1));
+        provider.GetStrikesAsync("XYZ", Expiry, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new OptionsDataUnavailableException(outcome, "synthetic-reason", 1));
+        await using var app = await CreateAppAsync(provider);
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        var body = await response.Content.ReadFromJsonAsync<ErrorResponse>(Json);
+        body!.Extensions!["outcome"]!.ToString().Should().Be(outcome.ToString());
+        body.Detail.Should().NotContain("synthetic-reason");
+    }
+
+    [Theory]
+    [InlineData("/api/options/expirations/XYZ", "expirations")]
+    [InlineData("/api/options/strikes/XYZ/2027-01-15", "strikes")]
+    public async Task ListingReads_CompletedEmptyResultRetains200EmptyPopulation(string route, string property)
+    {
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns(Array.Empty<DateOnly>());
+        provider.GetStrikesAsync("XYZ", Expiry, Arg.Any<CancellationToken>()).Returns(Array.Empty<decimal>());
+        await using var app = await CreateAppAsync(provider);
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty(property).GetArrayLength().Should().Be(0);
+        body.RootElement.GetProperty("count").GetInt32().Should().Be(0);
     }
 
     [Fact]

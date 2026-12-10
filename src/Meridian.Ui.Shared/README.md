@@ -16,8 +16,13 @@ last_reviewed: 2026-12-05
 Options chain and quote responses forward optional provider observation evidence through refresh
 and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
 from receipt time, so a delayed underlying cannot appear current because the option quote is current.
-Older records without this evidence keep their existing JSON shape. `OptionsRefreshContractTests`
-covers this read projection with deterministic observations.
+Alpaca's date-only open interest, native timestamp precision, feed/entitlement and verified multiplier,
+currency and classification reach the same shared DTOs. Missing observation evidence remains absent.
+Chain cache reads require matching requested strike coverage; unavailable or incomplete acquisition
+returns an explicit 503 outcome instead of an empty/not-found claim. Returned-empty provider reads
+retain 404 compatibility. Expiration and strike listing routes return 503 for failed acquisition and
+200 with an empty list for returned-empty populations. `OptionsRefreshContractTests` covers these projections with deterministic
+observations and failure cases.
 
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before
 interpreting a caller-supplied proof subject. Malformed subjects never load the journal population.

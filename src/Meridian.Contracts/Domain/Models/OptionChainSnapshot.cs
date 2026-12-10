@@ -100,9 +100,10 @@ public sealed record OptionChainSnapshot : MarketEventPayload
     }
 
     /// <summary>
-    /// Gets the number of calendar days until expiration from the snapshot timestamp.
+    /// Gets calendar days until expiration from acquisition time, or the legacy snapshot timestamp.
     /// </summary>
-    public int DaysToExpiration => Expiration.DayNumber - DateOnly.FromDateTime(Timestamp.UtcDateTime).DayNumber;
+    public int DaysToExpiration => Expiration.DayNumber -
+        DateOnly.FromDateTime((Observation?.ReceiptTimestamp ?? Timestamp).UtcDateTime).DayNumber;
 
     /// <summary>
     /// Gets the total number of contracts in this chain (calls + puts).
@@ -118,29 +119,36 @@ public sealed record OptionChainSnapshot : MarketEventPayload
 
     /// <summary>
     /// Gets the aggregate put/call ratio by volume (if volume data is available).
-    /// Returns null if no volume data is present.
+    /// Returns null if any component volume is unknown or call volume is zero.
     /// </summary>
     public decimal? PutCallVolumeRatio
     {
         get
         {
-            var callVolume = Calls.Sum(c => c.Volume ?? 0);
-            var putVolume = Puts.Sum(p => p.Volume ?? 0);
-            return callVolume > 0 ? (decimal)putVolume / callVolume : null;
+            if (Calls.Any(quote => quote.Volume is null) || Puts.Any(quote => quote.Volume is null))
+                return null;
+            var callVolume = Calls.Sum(quote => (decimal)quote.Volume!.Value);
+            var putVolume = Puts.Sum(quote => (decimal)quote.Volume!.Value);
+            return callVolume > 0 ? putVolume / callVolume : null;
         }
     }
 
     /// <summary>
     /// Gets the aggregate put/call ratio by open interest (if OI data is available).
-    /// Returns null if no open interest data is present.
+    /// Returns null if any component is unknown, known observation dates disagree, or call OI is zero.
     /// </summary>
     public decimal? PutCallOpenInterestRatio
     {
         get
         {
-            var callOI = Calls.Sum(c => c.OpenInterest ?? 0);
-            var putOI = Puts.Sum(p => p.OpenInterest ?? 0);
-            return callOI > 0 ? (decimal)putOI / callOI : null;
+            if (Calls.Any(quote => quote.OpenInterest is null) || Puts.Any(quote => quote.OpenInterest is null))
+                return null;
+            var dates = Calls.Concat(Puts).Select(quote => quote.Observation?.OpenInterestSourceDate).Distinct().ToArray();
+            if (dates.Length > 1)
+                return null;
+            var callOI = Calls.Sum(quote => (decimal)quote.OpenInterest!.Value);
+            var putOI = Puts.Sum(quote => (decimal)quote.OpenInterest!.Value);
+            return callOI > 0 ? putOI / callOI : null;
         }
     }
 }

@@ -126,6 +126,14 @@ public sealed class AlpacaOptionsValidator : AbstractValidator<AlpacaOptions>
             .WithMessage("Alpaca Feed must be specified (e.g., 'iex', 'sip')")
             .Must(feed => feed == "iex" || feed == "sip")
             .WithMessage("Alpaca Feed must be either 'iex' or 'sip'");
+
+        RuleFor(x => x.OptionsFeed)
+            .Must(feed => feed is null or "indicative" or "opra")
+            .WithMessage("Alpaca OptionsFeed must be 'indicative' or 'opra'; null retains the explicit indicative compatibility default");
+
+        RuleFor(x => x.OptionsUnderlyingFeed)
+            .Must(feed => feed is "iex" or "sip" or "delayed_sip")
+            .WithMessage("Alpaca OptionsUnderlyingFeed must be 'iex', 'sip' or 'delayed_sip'");
     }
 
 }

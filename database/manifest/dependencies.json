@@ -6526,6 +6526,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionDeliverableObservation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
     },
     {
@@ -45442,6 +45448,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionDeliverableObservation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
     },
     {
@@ -79562,7 +79574,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "234794d1d60ba9f2c6c2a9959def8c7587f23c47a6a952c67181e6a3b86cce7c",
+  "fingerprint": "7fc5b2672499d24402334ef1363d55c9277c854a694ab607fa4bd20cf17f9ba2",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86136,6 +86148,12 @@
       "id": "contract:Meridian.Contracts.Domain.Models.OptionContractSpec",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.OptionContractSpec"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.OptionDeliverableObservation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.OptionDeliverableObservation"
     },
     {
       "classification": "record",
@@ -117027,11 +117045,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4879,
-    "contract_set_memberships": 6516,
-    "edges": 13220,
+    "contract_references": 4880,
+    "contract_set_memberships": 6517,
+    "edges": 13222,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6503
+    "nodes": 6504
   }
 }

@@ -11,6 +11,16 @@ last_reviewed: 2026-12-04
 
 # src/Meridian.Ui/dashboard
 
+The options chain explorer retains independent quote/trade/underlying source times, collection and
+contract receipt times, and date-only open interest in an accessible per-contract evidence disclosure.
+Feed and entitlement labels come from retained observations; indicative data is not presented as OPRA.
+Exact timestamp text/nanoseconds stay strings, missing values stay unavailable, and price multiplier,
+exercise style, currency and classification remain inspectable. The chain's oldest quote time is
+labelled separately from receipt time; component ages are shown at receipt in whole seconds and
+the collection is explicitly non-atomic. Failed or incomplete
+refresh keeps the prior collection visible with the service's failure explanation. Focused tests:
+`options-screen.chain.test.tsx`.
+
 In Data → Storage assurance, a low-completeness row opens a read-only drawer with the selected score snapshot and separately loaded detector intervals. The drawer retains symbol and UTC date through retries. A valid empty result reports the limits of currently retained evidence.
 
 ## Financial investigation visualizations

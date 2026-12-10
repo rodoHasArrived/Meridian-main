@@ -22,9 +22,10 @@ public sealed record AlpacaOptions(
     string Feed = "iex",            // stocks: iex, sip, delayed_sip, boats, overnight, otc; streams also support test
     bool UseSandbox = false,        // stream.data.sandbox.alpaca.markets / paper-api.alpaca.markets
     bool SubscribeQuotes = false,   // if true, subscribes to quotes too (currently not wired to L2 collector)
-    string? OptionsFeed = null,     // indicative (default) or opra; OPRA requires the corresponding entitlement
+    string? OptionsFeed = null,     // null retains explicit indicative compatibility; opra requires entitlement
     string CryptoFeed = "us",
-    string NewsFeed = "basic"
+    string NewsFeed = "basic",
+    string OptionsUnderlyingFeed = "iex" // independent options underlying trade source: iex, sip or delayed_sip
 )
 {
     /// <summary>Equity feed retained under its original configuration name for compatibility.</summary>
