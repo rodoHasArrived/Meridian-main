@@ -65,7 +65,7 @@ public sealed class BatchBacktestServiceTests
 
         var batchTask = service.RunBatchAsync(new BatchBacktestRequest
         {
-            BaseRequest = CreateBaseRequest(),
+            BaseRequest = CreateBaseRequest() with { LedgerJournalScopeId = "sweep" },
             ParameterGrid = Enumerable.Range(1, 3)
                 .Select(static weight => new Dictionary<string, object> { ["Weight"] = (decimal)weight })
                 .ToArray(),
@@ -86,6 +86,8 @@ public sealed class BatchBacktestServiceTests
         Assert.Equal(
             [1m, 2m, 3m],
             summary.Runs.Select(static run => Convert.ToDecimal(run.Parameters["Weight"])).ToArray());
+        Assert.Equal(["sweep/batch/0", "sweep/batch/1", "sweep/batch/2"],
+            summary.Runs.Select(run => run.Result!.Request.LedgerJournalScopeId).ToArray());
     }
 
     [Fact]
