@@ -389,23 +389,32 @@ public static class FinancialArrangementBuilder
         var ordered = lines.OrderBy(l => l.Date).ThenBy(l => l.Component).ThenBy(l => l.ComponentId, StringComparer.Ordinal).ToArray();
         var finalBalance = result.Events.Count > 0 ? result.Events[^1].ClosingBalance : d.Principal;
         return new(d, hash, asOf, diagnostics, Capabilities(d, diagnostics, contract, result), ordered,
-            Totals(ordered, asOf, finalBalance), contract, result, assumptions);
+            Totals(ordered, asOf, finalBalance, d.Perspective), contract, result, assumptions);
     }
 
     /// <summary>
-    /// Per-component totals. The weighted-average life is principal-weighted Act/365F years from the
+    /// Per-component magnitude totals for callers without a perspective. The weighted-average life is principal-weighted Act/365F years from the
     /// as-of date; it is null when no principal is repaid in view.
     /// </summary>
     public static ArrangementCashFlowTotals Totals(IReadOnlyList<ArrangementCashFlowLine> lines, DateOnly asOf, decimal finalBalance)
+        => Totals(lines, asOf, finalBalance, Math.Abs);
+
+    /// <summary>Net payments by component from the specified perspective.</summary>
+    public static ArrangementCashFlowTotals Totals(IReadOnlyList<ArrangementCashFlowLine> lines, DateOnly asOf,
+        decimal finalBalance, ArrangementPerspective perspective)
+        => Totals(lines, asOf, finalBalance, amount => perspective == ArrangementPerspective.Borrower ? -amount : amount);
+
+    private static ArrangementCashFlowTotals Totals(IReadOnlyList<ArrangementCashFlowLine> lines, DateOnly asOf,
+        decimal finalBalance, Func<decimal, decimal> normalize)
     {
-        decimal Sum(ArrangementCashFlowComponent component) => lines.Where(l => l.Component == component).Sum(l => Math.Abs(l.Amount));
+        decimal Sum(ArrangementCashFlowComponent component) => lines.Where(l => l.Component == component).Sum(l => normalize(l.Amount));
         var interest = Sum(ArrangementCashFlowComponent.Interest);
         var capitalized = Sum(ArrangementCashFlowComponent.CapitalizedInterest);
         var principal = Sum(ArrangementCashFlowComponent.Principal);
         var fees = Sum(ArrangementCashFlowComponent.Fee);
         var principalLines = lines.Where(l => l.Component == ArrangementCashFlowComponent.Principal).ToArray();
         decimal? wal = principal == 0 ? null
-            : decimal.Round(principalLines.Sum(l => Math.Abs(l.Amount) * (l.Date.DayNumber - asOf.DayNumber) / 365m) / principal, 8, MidpointRounding.AwayFromZero);
+            : decimal.Round(principalLines.Sum(l => normalize(l.Amount) * (l.Date.DayNumber - asOf.DayNumber) / 365m) / principal, 8, MidpointRounding.AwayFromZero);
         var cash = lines.Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest).ToArray();
         return new(interest, capitalized, principal, fees, interest + principal + fees, finalBalance, wal,
             cash.Length == 0 ? null : cash.Min(l => l.Date), cash.Length == 0 ? null : cash.Max(l => l.Date));

@@ -11,6 +11,10 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui/dashboard
 
+The arrangement builder exports the previewed terms as portable JSON. Account asset-liability
+analysis accepts the source definition with decimal precision intact, displays projected borrower
+payments by component and reopens the retained analysis. See [the methodology](../../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
 arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;

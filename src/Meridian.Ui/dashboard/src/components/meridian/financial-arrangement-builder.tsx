@@ -104,7 +104,8 @@ const levelTone: Record<string, string> = {
 export function FinancialArrangementBuilder() {
   const [templates, setTemplates] = useState<FinancialArrangementTemplate[]>([]);
   const [draft, setDraft] = useState<ArrangementDraft>(initialDraft);
-  const [preview, setPreview] = useState<FinancialArrangementPreview | null>(null);
+  const [submitted, setSubmitted] = useState<{ definition: FinancialArrangementDefinition; result: FinancialArrangementPreview } | null>(null);
+  const preview = submitted?.result;
   const [alternatives, setAlternatives] = useState<FinancialArrangementDefinition[]>([]);
   const [discountRate, setDiscountRate] = useState("");
   const [comparison, setComparison] = useState<FinancialArrangementComparison | null>(null);
@@ -125,7 +126,7 @@ export function FinancialArrangementBuilder() {
   }, []);
 
   const template = useMemo(() => templates.find((t) => t.templateId === draft.templateId), [templates, draft.templateId]);
-  const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setPreview(null); setDraft((current) => ({ ...current, ...change })); };
+  const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setDraft((current) => ({ ...current, ...change })); };
   const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
 
@@ -138,7 +139,9 @@ export function FinancialArrangementBuilder() {
     setBusy("preview");
     setError(null);
     try {
-      setPreview(await previewFinancialArrangement({ definition: toArrangementDefinition(draft, template) }, { signal: controller.signal }));
+      const definition = toArrangementDefinition(draft, template);
+      const result = await previewFinancialArrangement({ definition }, { signal: controller.signal });
+      if (!controller.signal.aborted) setSubmitted({ definition, result });
     } catch (reason) {
       if (!controller.signal.aborted) setError(describeApiError(reason, "The arrangement could not be calculated.").summary);
     } finally {
@@ -261,8 +264,14 @@ export function FinancialArrangementBuilder() {
           {preview.totals ? (
             <p className="font-mono" aria-label="Arrangement totals">
               Interest {bondDecimalText(preview.totals.interest)} · principal {bondDecimalText(preview.totals.principal)} · fees {bondDecimalText(preview.totals.fees)} ·
-              total payments {bondDecimalText(preview.totals.totalPayments)} · WAL {bondDecimalText(preview.totals.weightedAverageLifeYears, "n/a")} years
+              net payments {bondDecimalText(preview.totals.totalPayments)} · WAL {bondDecimalText(preview.totals.weightedAverageLifeYears, "n/a")} years
             </p>
+          ) : null}
+          {submitted && preview.isCalculated ? (
+            <a className="w-fit text-primary underline" download="financial-arrangement.json"
+              href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(submitted.definition, null, 2))}`}>
+              Download arrangement definition
+            </a>
           ) : null}
           <DenseDataTable rows={preview.cashFlows} getRowId={(row) => `${row.date}:${row.component}:${row.componentId}`} caption={null}
             ariaLabel="Arrangement contractual cash flows" emptyText="No contractual cash flows: see the diagnostics."

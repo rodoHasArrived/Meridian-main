@@ -11,8 +11,10 @@ public static class FinancialArrangementAnalysis
     public const string ComparisonMethodology =
         "Contractual cash from the shared engine, per component, from a common as-of date. Present value discounts each payment at one "
         + "user-supplied annual-compounded rate over Act/365F years from the as-of date. Effective annual cost solves the same discounting "
-        + "for the rate that equates start-date net proceeds (principal less start-date fees) with later payments. Analytical only: not fair "
-        + "value, no credit, curve or optionality adjustment, and no currency conversion.";
+        + "for the rate that equates start-date net proceeds (principal less start-date fees) with later net payments. Reverse cash flows "
+        + "reduce payments. Annual cost is unavailable if any later date has a net receipt or the solution falls outside –99% to 1000%. "
+        + "Analytical only: not fair value, no credit, "
+        + "curve or optionality adjustment, and no currency conversion.";
 
     public const string AmendmentAccountingImpact =
         "NotDetermined: an amendment preview is not an accounting adjustment. No journal, accrual or cost-basis change is produced; "
@@ -56,7 +58,7 @@ public static class FinancialArrangementAnalysis
         foreach (var preview in previews)
         {
             var calculated = preview.IsCalculated && preview.Totals is not null;
-            decimal? pv = calculated && discount is { } r ? PresentValue(preview.CashFlows, asOf, r) : null;
+            decimal? pv = calculated && discount is { } r ? PresentValue(preview.CashFlows, asOf, r, preview.Definition.Perspective) : null;
             decimal? cost = calculated && asOf == preview.Definition.StartDate ? EffectiveAnnualCost(preview) : null;
             var row = new ArrangementComparisonRow(preview.Definition.Name, preview.Definition.TemplateId, preview.DefinitionHash, calculated,
                 preview.Totals, pv, cost, null, null, null, null, preview.Diagnostics, preview.EngineResult?.Blockers ?? []);
@@ -78,44 +80,56 @@ public static class FinancialArrangementAnalysis
         return new(currencies[0], perspectives[0], asOf, discount, ComparisonMethodology, rows, diagnostics);
     }
 
-    /// <summary>Σ |amount| / (1 + r)^(days/365) over cash lines (capitalized interest is not cash).</summary>
+    /// <summary>Discounted magnitude of cash lines for callers without a perspective.</summary>
     public static decimal PresentValue(IReadOnlyList<ArrangementCashFlowLine> lines, DateOnly asOf, decimal annualRate)
+        => PresentValue(lines, asOf, annualRate, Math.Abs);
+
+    /// <summary>Discounted net payments from the specified perspective.</summary>
+    public static decimal PresentValue(IReadOnlyList<ArrangementCashFlowLine> lines, DateOnly asOf, decimal annualRate,
+        ArrangementPerspective perspective)
+        => PresentValue(lines, asOf, annualRate, amount => perspective == ArrangementPerspective.Borrower ? -amount : amount);
+
+    private static decimal PresentValue(IReadOnlyList<ArrangementCashFlowLine> lines, DateOnly asOf, decimal annualRate,
+        Func<decimal, decimal> normalize)
     {
         if (annualRate < 0m)
             throw new ArgumentOutOfRangeException(nameof(annualRate), "Analytical discounting supports non-negative rates.");
         var baseFactor = 1m / (1m + annualRate);
         var total = 0m;
         foreach (var line in lines.Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest && l.Date >= asOf))
-            total += Math.Abs(line.Amount) * DecimalMath.Power(baseFactor, (line.Date.DayNumber - asOf.DayNumber) / 365m);
+            total += normalize(line.Amount) * DecimalMath.Power(baseFactor, (line.Date.DayNumber - asOf.DayNumber) / 365m);
         return decimal.Round(total, 8, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>
     /// Annual-compounded rate equating start-date net proceeds (principal less start-date fees) with
-    /// later contractual payments, by bisection. Null when there is no sign change to solve.
+    /// later net payments, by bisection. Requires a positive initial advance and nonnegative net
+    /// payments on each later date so that discounted payments decrease monotonically with the rate.
     /// </summary>
     public static decimal? EffectiveAnnualCost(FinancialArrangementPreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
-        if (!preview.IsCalculated)
-            return null;
         var start = preview.Definition.StartDate;
+        if (!preview.IsCalculated || preview.AsOfDate != start)
+            return null;
+        var direction = preview.Definition.Perspective == ArrangementPerspective.Borrower ? -1m : 1m;
         var proceeds = (double)(preview.Definition.Principal - preview.CashFlows
-            .Where(l => l.Date == start && l.Component == ArrangementCashFlowComponent.Fee).Sum(l => Math.Abs(l.Amount)));
+            .Where(l => l.Date == start && l.Component == ArrangementCashFlowComponent.Fee).Sum(l => direction * l.Amount));
         var flows = preview.CashFlows
             .Where(l => l.Date > start && l.Component != ArrangementCashFlowComponent.CapitalizedInterest)
-            .Select(l => ((l.Date.DayNumber - start.DayNumber) / 365d, (double)Math.Abs(l.Amount)))
+            .GroupBy(l => l.Date)
+            .Select(g => (Years: (g.Key.DayNumber - start.DayNumber) / 365d, Amount: (double)g.Sum(l => direction * l.Amount)))
             .ToArray();
-        if (proceeds <= 0 || flows.Length == 0)
+        if (proceeds <= 0 || flows.Any(f => f.Amount < 0) || !flows.Any(f => f.Amount > 0))
             return null;
-        double Gap(double rate) => flows.Sum(f => f.Item2 / Math.Pow(1d + rate, f.Item1)) - proceeds;
+        double Gap(double rate) => flows.Sum(f => f.Amount / Math.Pow(1d + rate, f.Years)) - proceeds;
         double low = -0.99, high = 10d;
-        if (Gap(low) * Gap(high) > 0)
+        if (Gap(low) < 0 || Gap(high) > 0)
             return null;
         for (var i = 0; i < 200 && high - low > 1e-14; i++)
         {
             var mid = (low + high) / 2d;
-            if (Gap(low) * Gap(mid) <= 0)
+            if (Gap(mid) <= 0)
                 high = mid;
             else
                 low = mid;

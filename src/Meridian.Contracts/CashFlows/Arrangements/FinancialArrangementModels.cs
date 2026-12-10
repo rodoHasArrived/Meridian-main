@@ -151,7 +151,7 @@ public sealed record ArrangementCashFlowLine(
     decimal? ClosingBalance,
     string RateBasis);
 
-/// <summary>Unsigned totals for the perspective's contractual cash from the as-of date.</summary>
+/// <summary>Net payments by component from the as-of date. Reverse flows reduce the corresponding totals.</summary>
 public sealed record ArrangementCashFlowTotals(
     decimal Interest,
     decimal CapitalizedInterest,
