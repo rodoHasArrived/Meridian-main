@@ -287,24 +287,24 @@ public sealed class SymbolSearchService : IDisposable
             }
         }
 
-        // Deduplicate by symbol with exact-match ranking plus consensus and priority tiebreakers.
+        // Rank corroborated listings without merging instruments solely by their ticker.
         var normalizedQuery = NormalizeSymbolKey(request.Query);
-        var deduped = allResults
-            .GroupBy(r => NormalizeSymbolKey(r.Symbol))
-            .Select(g => RankSymbolGroup(g, normalizedQuery, providerPriorities))
+        var deduped = GroupListings(allResults)
+            .Select(group => RankSymbolGroup(group, normalizedQuery, providerPriorities))
             .OrderByDescending(r => IsExactSymbolMatch(r.Result, normalizedQuery))
             .ThenByDescending(r => r.Result.MatchScore)
             .ThenByDescending(r => r.ContributingSourceCount)
             .ThenBy(r => GetProviderPriority(r.Result.Source, providerPriorities))
             .ThenBy(r => r.Result.Symbol, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Result.Exchange, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Result.AssetType, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Result.Figi, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Result.Source, StringComparer.OrdinalIgnoreCase)
             .Take(request.Limit)
             .Select(r => r.Result)
             .ToList();
 
-        // Enrich with local metadata
-        deduped = await EnrichWithMetadataAsync(deduped, ct).ConfigureAwait(false);
-
-        // Optionally enrich with FIGI
+        // Resolve FIGI before applying ticker-only metadata.
         if (request.IncludeFigi && _figiClient is not null && deduped.Count > 0)
         {
             try
@@ -319,6 +319,7 @@ public sealed class SymbolSearchService : IDisposable
             }
         }
 
+        deduped = await EnrichWithMetadataAsync(deduped, ct).ConfigureAwait(false);
         sw.Stop();
 
         var response = new SymbolSearchResponse(
@@ -348,12 +349,67 @@ public sealed class SymbolSearchService : IDisposable
             ? result with { Source = provider }
             : result;
 
+    private static IEnumerable<IEnumerable<SymbolSearchResult>> GroupListings(
+        IEnumerable<SymbolSearchResult> results)
+    {
+        var resolved = new List<(ListingKey Key, SymbolSearchResult Result)>();
+        foreach (var group in results.GroupBy(result => (
+            Symbol: result.Symbol,
+            Venue: NormalizeVenue(result.Exchange),
+            Asset: NormalizeAssetType(result.AssetType))))
+        {
+            var listing = group.Key;
+            var currencies = group.Select(result => NormalizeSymbolKey(result.Currency))
+                .Where(static currency => currency.Length != 0)
+                .Distinct(StringComparer.Ordinal)
+                .Take(2)
+                .ToArray();
+            var figis = group.Select(result => NormalizeSymbolKey(result.Figi))
+                .Where(static figi => figi.Length != 0)
+                .Distinct(StringComparer.Ordinal)
+                .Take(2)
+                .ToArray();
+
+            foreach (var result in group)
+            {
+                var figi = NormalizeSymbolKey(result.Figi);
+                var hasListingFacts = listing.Venue.Length != 0 && listing.Asset.Length != 0;
+                var currency = NormalizeSymbolKey(result.Currency);
+                if (currency.Length == 0 && currencies.Length == 1)
+                    currency = currencies[0];
+
+                if (figi.Length == 0 && hasListingFacts && figis.Length == 1 && currencies.Length < 2)
+                    figi = figis[0];
+
+                var key = figi.Length != 0
+                    ? new ListingKey(figi, "", "", "", "", "")
+                    : new ListingKey("", listing.Symbol, listing.Venue, listing.Asset, currency,
+                        hasListingFacts && figis.Length == 0 && (currency.Length != 0 || currencies.Length < 2)
+                            ? "" : NormalizeSymbolKey(result.Source));
+                resolved.Add((key, result));
+            }
+        }
+        return resolved.GroupBy(row => row.Key, row => row.Result);
+    }
+
+    private static string NormalizeVenue(string? exchange)
+        => MicReference.TryResolve(exchange, out var mic) ? mic.Value : NormalizeSymbolKey(exchange);
+
+    private static string NormalizeAssetType(string? assetType)
+        => NormalizeSymbolKey(assetType) switch
+        {
+            "STOCK" or "COMMON STOCK" or "EQUITY" or "CS" => "STOCK",
+            var normalized => normalized
+        };
+
+    private sealed record ListingKey(string Figi, string Symbol, string Venue, string Asset, string Currency, string Source);
+
     private static RankedSymbolSearchResult RankSymbolGroup(
-        IGrouping<string, SymbolSearchResult> group,
+        IEnumerable<SymbolSearchResult> group,
         string normalizedQuery,
         IReadOnlyDictionary<string, int> providerPriorities)
     {
-        var candidates = group.Select(NormalizeResultSymbol).ToList();
+        var candidates = group.ToArray();
         var contributingSourceCount = candidates
             .Select(static r => r.Source)
             .Where(static source => !string.IsNullOrWhiteSpace(source))
@@ -365,6 +421,13 @@ public sealed class SymbolSearchService : IDisposable
             .ThenBy(r => GetProviderPriority(r.Source, providerPriorities))
             .ThenBy(r => r.Source ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .First();
+
+        if (string.IsNullOrWhiteSpace(result.Figi))
+        {
+            var identified = candidates.FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate.Figi));
+            if (identified is not null)
+                result = result with { Figi = identified.Figi, CompositeFigi = identified.CompositeFigi };
+        }
 
         return new RankedSymbolSearchResult(result, contributingSourceCount);
     }
@@ -434,21 +497,15 @@ public sealed class SymbolSearchService : IDisposable
             }
         }
 
-        // Enrich with local metadata
-        if (details is not null)
-        {
-            details = await EnrichDetailsWithMetadataAsync(details, ct).ConfigureAwait(false);
-        }
-
-        // Enrich with FIGI if available
+        // Resolve FIGI using provider-supplied listing facts before applying ticker-only metadata.
         if (details is not null && _figiClient is not null && string.IsNullOrEmpty(details.Figi))
         {
             try
             {
-                var figiResults = await _figiClient.LookupByTickerAsync(normalizedSymbol, ct: ct).ConfigureAwait(false);
-                if (figiResults.Count > 0)
+                var figi = await _figiClient.ResolveUniqueListingAsync(
+                    normalizedSymbol, details.Exchange, details.AssetType, ct).ConfigureAwait(false);
+                if (figi is not null)
                 {
-                    var figi = figiResults.First();
                     details = details with
                     {
                         Figi = figi.Figi,
@@ -462,10 +519,11 @@ public sealed class SymbolSearchService : IDisposable
             }
         }
 
-        // Cache the result
         ct.ThrowIfCancellationRequested();
         if (details is not null)
         {
+            details = await EnrichDetailsWithMetadataAsync(details, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             _detailsCache.Set(cacheKey, details);
         }
 
@@ -531,8 +589,6 @@ public sealed class SymbolSearchService : IDisposable
                     Name = string.IsNullOrEmpty(result.Name) || result.Name == result.Symbol
                         ? metadata.Name
                         : result.Name,
-                    Exchange = result.Exchange ?? metadata.Exchange,
-                    AssetType = result.AssetType ?? metadata.AssetType,
                     Country = result.Country ?? metadata.Country
                 });
             }

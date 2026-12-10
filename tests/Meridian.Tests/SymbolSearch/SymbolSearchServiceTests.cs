@@ -234,6 +234,32 @@ public class SymbolSearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchAsync_KeepsListingsOnDifferentVenuesAndMergesVenueAliases()
+    {
+        var first = Substitute.For<ISymbolSearchProvider>();
+        first.Name.Returns("first");
+        first.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        first.SearchAsync("DUAL", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
+            {
+                new("DUAL", "US listing", "NASDAQ", "Common Stock", Currency: "USD", MatchScore: 100),
+                new("DUAL", "Canadian listing", "XTSE", "Stock", Currency: "CAD", MatchScore: 80)
+            });
+        var second = Substitute.For<ISymbolSearchProvider>();
+        second.Name.Returns("second");
+        second.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        second.SearchAsync("DUAL", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult> { new("DUAL", "US listing", "XNAS", "Equity", Figi: "LISTING-US") });
+        _service = new SymbolSearchService([first, second], null, new MetadataEnrichmentService());
+
+        var response = await _service.SearchAsync(new SymbolSearchRequest("DUAL", IncludeFigi: false));
+
+        response.Results.Select(result => result.Exchange).Should().Equal("NASDAQ", "XTSE");
+        response.Results[0].Figi.Should().Be("LISTING-US");
+        response.Results[1].Figi.Should().BeNull();
+    }
+
+    [Fact]
     public async Task SearchAsync_UsesProviderConsensusAsTieBreakerForSecondaryAmbiguity()
     {
         var firstProvider = Substitute.For<ISymbolSearchProvider>();
