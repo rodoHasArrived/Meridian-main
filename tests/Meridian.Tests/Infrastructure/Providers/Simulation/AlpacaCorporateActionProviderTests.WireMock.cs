@@ -38,6 +38,6 @@ public sealed partial class AlpacaCorporateActionProviderTests
             result.Observations.Should().OnlyContain(x => x.SecurityId == security
                 && x.ReleaseStatus == CorporateActionProviderReleaseStatusDto.ReviewOnly && x.EvidenceHash != null);
         }
-        sim.Complete.Should().BeTrue();
+        OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
     }
 }
