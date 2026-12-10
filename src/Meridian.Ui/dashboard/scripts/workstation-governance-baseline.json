@@ -32,5 +32,11 @@
       "reason": "Financial closing-entry balance statement bound to the exact close preview."
     }
   ],
-  "legacyViolationIds": []
+  "legacyViolationIds": [
+    "localDisplayFormatter:src/features/first-run/first-run-screen.tsx:SampleWorkspacePanel:2d22c75e29874617",
+    "localDisplayFormatter:src/features/setup-assistant/setup-assistant-panel.tsx:SetupAssistantPanel:1bc816f4207a9ebe",
+    "localDisplayFormatter:src/features/setup-assistant/setup-assistant-panel.tsx:SetupAssistantPanel:581097b16bc9cc30",
+    "localDisplayFormatter:src/features/setup-assistant/upgrade-readiness-section.tsx:UpgradeReadinessSection:ec5bcc129a9c122d",
+    "rawBrowseTable:src/features/first-run/first-run-screen.tsx:SampleWorkspacePanel:dff15fdc54094b2c"
+  ]
 }

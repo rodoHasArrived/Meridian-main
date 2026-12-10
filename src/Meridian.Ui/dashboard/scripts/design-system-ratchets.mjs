@@ -2,7 +2,7 @@
 /* global process, console */
 // Design-system ratchets for the browser workstation.
 //
-// Each ratchet counts one legacy pattern per file under src/screens/ (tests excluded) and
+// Each ratchet counts one legacy pattern per file under src/screens/ and src/features/ (tests excluded) and
 // compares it with a checked-in baseline that may only shrink:
 //   - adHocStatusBadges: hand-styled status chips (a class string with uppercase, tracking,
 //     a border or radius, and horizontal padding) instead of the design-system StatusBadge.
@@ -47,10 +47,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { presentationFiles } from "./workstation-source-files.mjs";
 
 const DASHBOARD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const BASELINE_PATH = path.join(DASHBOARD_ROOT, "scripts", "design-system-ratchets.baseline.json");
-const SCREENS_DIR = path.join(DASHBOARD_ROOT, "src", "screens");
 
 const STRING_LITERAL = /"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g;
 // `\b` keeps type references such as `Intl.DateTimeFormatOptions` out of the count.
@@ -231,23 +231,10 @@ export const RATCHETS = {
   }
 };
 
-function screenFiles(dir = SCREENS_DIR) {
-  const files = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...screenFiles(full));
-    } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
-      files.push(full);
-    }
-  }
-  return files.sort();
-}
-
 /** Current per-file counts for every ratchet, keyed by dashboard-relative POSIX path. */
 export function scanRatchets() {
   const result = Object.fromEntries(Object.keys(RATCHETS).map((name) => [name, {}]));
-  for (const file of screenFiles()) {
+  for (const file of presentationFiles(DASHBOARD_ROOT)) {
     const source = fs.readFileSync(file, "utf8");
     const relative = path.relative(DASHBOARD_ROOT, file).split(path.sep).join("/");
     for (const [name, ratchet] of Object.entries(RATCHETS)) {
@@ -269,10 +256,10 @@ function validateCounts(counts, label) {
   for (const name of Object.keys(RATCHETS)) {
     if (!object(counts[name])) throw new Error(`${label}: ${name} must be a file/count object`);
     for (const [file, count] of Object.entries(counts[name])) {
-      if (!file.startsWith("src/screens/") || file.includes("\\") || file.includes("\0")
+      if (!/^src\/(?:screens|features)\//.test(file) || file.includes("\\") || file.includes("\0")
           || file.split("/").some((part) => !part || part === "." || part === "..")
-          || !/\.(ts|tsx)$/.test(file) || /\.test\.(ts|tsx)$/.test(file)) {
-        throw new Error(`${label}: unsafe or non-screen source path ${file}`);
+          || !/\.[cm]?[jt]sx?$/.test(file) || /\.(?:test|spec|d)\.[cm]?[jt]sx?$/.test(file)) {
+        throw new Error(`${label}: unsafe or non-presentation source path ${file}`);
       }
       if (!Number.isSafeInteger(count) || count <= 0) {
         throw new Error(`${label}: ${name}/${file} must have a positive integer count`);

@@ -110,7 +110,7 @@ class Audit:
         clean = unquote(url.path).replace("\\", "/")
         return (self.root / clean.lstrip("/") if clean.startswith("/") else path.parent / clean).resolve()
     def component_checks(self):
-        for jsx in sorted(self.root.glob("components/*/*.jsx")):
+        for jsx in sorted((self.root / "components").rglob("*.jsx")):
             if not jsx.stem[:1].isupper(): continue
             if not jsx.with_suffix(".d.ts").exists(): self.add("trio", jsx, f"Missing {jsx.stem}.d.ts")
             if not jsx.with_name(jsx.stem + ".prompt.md").exists(): self.add("prompt-coverage", jsx, f"Missing {jsx.stem}.prompt.md")
@@ -286,7 +286,9 @@ class Audit:
                 self.add("manifest", retired_path, f"Retired export {name}: replacement {replacement!r} is not in the public manifest")
         for comp in self.manifest.get("components", []):
             path = comp.get("sourcePath")
-            if path and not (self.root / path).is_file(): self.add("manifest", self.root / "_ds_manifest.json", f"Missing component source {path}")
+            source = (self.root / path).resolve() if path else None
+            if not source or not source.is_file() or not source.is_relative_to(self.root / "components"):
+                self.add("manifest", self.root / "_ds_manifest.json", f"Component source must exist under components/: {path}")
         for entry in self.manifest.get("templates", []):
             path = entry.get("entryPath")
             if not path or not (self.root / path).is_file(): self.add("manifest", self.root / "_ds_manifest.json", f"Missing template entry {path}")

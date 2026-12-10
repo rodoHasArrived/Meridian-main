@@ -70,6 +70,23 @@ const bundle = await build({
       reactNames.map(name => `export const ${name} = React.${name};`).join('\n'), loader: 'js' }));
   } }]
 });
+// A moved module must still resolve inside the retained library inventory. This
+// examines the actual esbuild graph, including transitive imports and re-exports.
+for (const [input, metadata] of Object.entries(bundle.metafile.inputs)) {
+  const file = input.replaceAll('\\', '/');
+  if (!Object.hasOwn(sourceHashes, file) &&
+      !['meridian-design-system-entry.js', 'meridian-peer:react'].includes(file)) {
+    throw new Error(`Portable bundle depends on an unregistered source: ${file}`);
+  }
+  if (file.startsWith('components/')) {
+    for (const dependency of metadata.imports) {
+      const target = dependency.path.replaceAll('\\', '/');
+      if (!target.startsWith('components/') && target !== 'meridian-peer:react') {
+        throw new Error(`Portable component ${file} may not depend on ${target}`);
+      }
+    }
+  }
+}
 const runtime = await build({ ...common,
   stdin: { contents: `import React from 'react'; import * as ReactDOM from 'react-dom'; import {createRoot} from 'react-dom/client'; window.React=React; window.ReactDOM={...ReactDOM,createRoot};`, resolveDir: root, sourcefile: 'meridian-preview-runtime.js', loader: 'js' },
   define: { 'process.env.NODE_ENV': '"production"' },
