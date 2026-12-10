@@ -35,7 +35,7 @@ public sealed class ProviderAdmissionCertificationTests
         Func<Task> fetch = () => provider.GetAdjustedDailyBarsAsync("ZZSYN1", Date, Date);
         (await fetch.Should().ThrowAsync<AlpacaHistoricalAdmissionException>()).Which.Rejection.Should().Be(
             conflict ? AlpacaHistoricalRejection.ConflictingObservation : AlpacaHistoricalRejection.MissingRequiredField);
-        sim.Complete.Should().BeTrue();
+        OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
     }
 
     [Theory]
@@ -60,7 +60,7 @@ public sealed class ProviderAdmissionCertificationTests
             BondMarketValueUnit.Percent, "synthetic-fred", "USD");
         Func<Task> fetch = () => provider.GetEconomicObservationsAsync(definition, Date, Date, vintage);
         await fetch.Should().ThrowAsync<InvalidDataException>();
-        sim.Complete.Should().BeTrue();
+        OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
     }
 
     // These are genuine certification probes, not assertions that the currently deficient
