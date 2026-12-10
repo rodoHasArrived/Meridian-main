@@ -336,6 +336,37 @@ describe("buildAccountingPostedLedgerViewState", () => {
     expect(view.pnl.signoffLabel).toBe("Signed off");
   });
 
+  it.each([
+    ["Asset", -27300, "Net credit movement"],
+    ["Asset", 1250, "Net debit movement"],
+    ["Revenue", 2500, "Net credit movement"],
+    ["Revenue", -50, "Net debit movement"],
+    ["Asset", 0, "No net movement"],
+    ["Unsupported", 12, "Selected-period movement"]
+  ] as const)("describes %s activity %s as %s without implying an ending asset or payable", (accountType, balance, statusLabel) => {
+    const source = toTrialBalanceLine(makeLine({ accountType, balance, balanceExact: String(balance) }));
+    const original = { ...source };
+    const view = buildAccountingPostedLedgerViewState({
+      periods: [makePeriod()], periodsLoading: false, periodsError: null,
+      selectedPeriodId: makePeriod().periodId, periodNotice: null,
+      trialBalanceRows: [source], trialBalanceLoading: false, trialBalanceError: null,
+      pnl: makePnl(), pnlLoading: false, pnlError: null, selectedRowId: null,
+      selectedBasis: "Primary", accountFilter: "", selectedBookLabel: "Master Fund",
+      booksErrorText: null, baseCurrency: "USD", bookOptions: []
+    });
+    const row = view.trialBalance.rows[0];
+    const detail = view.trialBalance.selectedDetail!;
+    expect(row.balance).toBe(balance);
+    expect(row.balanceExact).toBe(String(balance));
+    expect(detail.statusLabel).toBe(statusLabel);
+    expect(detail.statusLabel).not.toMatch(/payable|asset/i);
+    expect(detail.fields).toContainEqual({ label: "Selected-period movement", value: row.balanceLabel });
+    expect(detail.fields.some((field) => field.label === "Balance")).toBe(false);
+    expect(detail.description).toContain("Selected-period movement excludes opening balances.");
+    expect(detail.description).toContain("Use Closing balances vs prior close for cumulative balances.");
+    expect(source).toEqual(original);
+  });
+
   it("explains how to create the governed book when no periods exist", () => {
     const view = buildAccountingPostedLedgerViewState({
       periods: [],

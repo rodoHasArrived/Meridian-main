@@ -218,6 +218,8 @@ public static partial class WorkstationEndpoints
             "break-occurrence-age-data");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
             "accounting-period-comparison", "accounting-period-closing-balance-comparison", "accounting-ledger-search", "accounting-mark-preview",
+            // Explanation tables read the same authorized posted-period comparison population.
+            "accounting-explanation-drivers", "accounting-explanation-entries",
             // Mirrors the dossier's ledger period/journal entry reads.
             "instrument-dossier-ledger",
             "accounting-payment-evidence-workflows", "accounting-private-capital-events", "accounting-private-capital-activity",

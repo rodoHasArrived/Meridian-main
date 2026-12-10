@@ -33,6 +33,11 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Financial Intelligence Opportunities (2026-12-09)](reviews/financial-intelligence-opportunities-2026-12-09.md) —
+  dated assessment at `8a26ac6e` with 25 scored opportunities, competitive evidence, three flagship
+  hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside
+  the existing Accounting comparison, preserving source scope, unknown contributions and journal
+  proof. Implementation and validation receipts are bounded in the assessment; changes no registry status.
 - [Lot Direction and Product Development Review (2026-12-06)](reviews/lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
 - [Recurring Opportunity Review (2026-12-03)](reviews/recurring-opportunity-review-2026-12-03.md) —
   novelty-checked review against the prior 30–90 days of reviews, weighted toward quiet projects
