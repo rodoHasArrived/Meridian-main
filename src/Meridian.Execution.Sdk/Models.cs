@@ -433,6 +433,10 @@ public sealed record OrderState
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? JournalAttemptId { get; init; }
 
+    /// <summary>The paper session bound to this in-process order instance.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? PaperSessionId { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OrderSessionIntent? SessionIntent { get; init; }
     public required string OrderId { get; init; }

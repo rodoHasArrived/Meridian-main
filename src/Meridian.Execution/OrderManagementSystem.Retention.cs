@@ -76,7 +76,6 @@ public sealed partial class OrderManagementSystem
                 continue;
             }
             _brokerIdentities.ForgetActiveId(removableOrderId);
-            _orderSessionIds.TryRemove(removableOrderId, out _);
             _adoptedFillGaps.TryRemove(removableOrderId, out _);
         }
     }

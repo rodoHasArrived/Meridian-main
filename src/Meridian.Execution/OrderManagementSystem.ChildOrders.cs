@@ -65,6 +65,7 @@ public sealed partial class OrderManagementSystem
                 // Links the exit legs to their entry so position controls can treat sibling
                 // legs as one-cancels-other instead of two independent working orders.
                 ParentOrderId = parentOrderId,
+                PaperSessionId = parent.PaperSessionId,
                 // The parent's scope, deliberately: a bracket's exit legs settle into the same
                 // fund account and derivative identity the entry was admitted under.
                 FundAccountId = parent.FundAccountId,
@@ -83,12 +84,6 @@ public sealed partial class OrderManagementSystem
             if (!string.IsNullOrWhiteSpace(child.OrderId))
             {
                 _brokerIdentities.Confirm(childOrderId, child.OrderId);
-            }
-
-            // Session association remains separate from the child's retained economic context.
-            if (_orderSessionIds.TryGetValue(parentOrderId, out var parentSessionId))
-            {
-                _orderSessionIds[childOrderId] = parentSessionId;
             }
 
             if (_recoveryJournal.IsDispatched(parentOrderId))

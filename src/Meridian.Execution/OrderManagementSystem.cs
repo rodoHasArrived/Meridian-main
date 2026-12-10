@@ -49,7 +49,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     private readonly BrokerageConfiguration? _brokerageConfiguration;
     private readonly OrderManagementSystemOptions _options;
     private readonly ILogger<OrderManagementSystem> _logger;
-    private readonly ConcurrentDictionary<string, string> _orderSessionIds = new(StringComparer.OrdinalIgnoreCase);
     // Serializes pre-trade risk validation with the registration that reserves the order's
     // exposure. Without it, concurrent submissions each evaluate against the same
     // pre-order book and can collectively breach a ceiling none of them breaches alone.
@@ -490,6 +489,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 StrategyArtifactId = OrderAuthorityResolver.Root(prepared.Authority).StrategyArtifactId,
                 OrderId = orderId,
                 JournalAttemptId = journalAttemptId,
+                PaperSessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId,
                 Symbol = safeRequest.Symbol,
                 AccountingSecurityId = admission.AccountingSecurityId,
                 AccountingRunId = admission.AccountingRunId,
@@ -604,6 +604,15 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 {
                     sessionId = await _sessionPersistence!.ReserveNativeOrderAsync(safeRequest,
                         prepared.Authority, prepared.SessionId, orderId, ct).ConfigureAwait(false);
+                    var boundOrder = orderState with { PaperSessionId = sessionId };
+                    // Binding is internal bookkeeping and does not change the order lifecycle.
+                    if (!_orders.TryUpdate(orderId, boundOrder, orderState, publish: false))
+                    {
+                        await RecordSessionOrderUpdateAsync(sessionId, boundOrder with { Status = OrderStatus.Rejected },
+                            CancellationToken.None).ConfigureAwait(false);
+                        throw new InvalidOperationException("The tracked order changed before its paper session could be bound.");
+                    }
+                    orderState = boundOrder;
                 }
                 catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or InvalidDataException or IOException)
                 {
@@ -624,14 +633,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             }
 
             TrimRetainedOrdersIfNeeded();
-            if (!string.IsNullOrWhiteSpace(sessionId))
-            {
-                _orderSessionIds[orderId] = sessionId;
-            }
-            else
-            {
-                _orderSessionIds.TryRemove(orderId, out _);
-            }
 
             // The order now holds its own id in the tracked table, so an escalation
             // reservation on it has nothing left to protect.
@@ -1286,11 +1287,10 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // been surfaced without being booked.
             if (isFillReport)
             {
-                var sessionId = string.IsNullOrWhiteSpace(orderId) ? null : ResolveSessionId(orderId);
                 try
                 {
                     await _fillProcessor.ProcessAsync(
-                            sessionId,
+                            updatedState?.PaperSessionId,
                             report,
                             previousFilledQuantity,
                             updatedState)
@@ -1339,7 +1339,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     }
                 }
                 RetainProcessedBrokerageOrder(orderId!, report, recoveryVersion);
-                await RecordSessionOrderUpdateAsync(ResolveSessionId(orderId!), updatedState, ct).ConfigureAwait(false);
+                await RecordSessionOrderUpdateAsync(updatedState.PaperSessionId, updatedState, ct).ConfigureAwait(false);
             }
         }
         finally
@@ -1366,9 +1366,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
         await _sessionPersistence.RecordOrderUpdateAsync(sessionId, orderState, ct).ConfigureAwait(false);
     }
-
-    private string? ResolveSessionId(string orderId) =>
-        _orderSessionIds.TryGetValue(orderId, out var sessionId) ? sessionId : null;
 
     private async Task<OrderResult> RejectOrderAsync(
         string orderId,

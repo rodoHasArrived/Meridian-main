@@ -52,9 +52,11 @@ journals also retain `execution.accountingRunId.v1`, which must match the `strat
 for trusted ownership; historical labels alone remain unavailable. Retained prepared intents and
 receipts replay unchanged.
 
-Fill processing takes the accepted order snapshot from the OMS state transition. The
-account, security and sizing travel with the existing fill checkpoint through retries,
-including its original session association. Locally refused and withdrawn requests remain
+Fill processing takes the accepted order snapshot from the OMS state transition. The order's
+paper-session binding travels with that snapshot into fill persistence and order history, including
+when an ID is reused by a replacement order or a child leg is registered from the snapshot.
+The account, security and sizing travel with the existing fill checkpoint through retries.
+Locally refused and withdrawn requests remain
 visible in order history without supplying admitted fill economics. Gateway-provided
 sizing and security evidence retain their existing precedence, and retry and journal
 formats are unchanged.

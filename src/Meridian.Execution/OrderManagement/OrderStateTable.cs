@@ -51,13 +51,14 @@ internal sealed class OrderStateTable : IReadOnlyDictionary<string, OrderState>
         }
     }
 
-    public bool TryUpdate(string key, OrderState newValue, OrderState comparisonValue)
+    public bool TryUpdate(string key, OrderState newValue, OrderState comparisonValue, bool publish = true)
     {
         lock (_writeLock)
         {
             if (!_inner.TryUpdate(key, newValue, comparisonValue))
                 return false;
-            Publish(key, comparisonValue, newValue);
+            if (publish)
+                Publish(key, comparisonValue, newValue);
             return true;
         }
     }
