@@ -250,6 +250,7 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
                 throw new TimeoutException("Cancellation did not reach engine preflight.");
             });
         services.AddSingleton(preflight);
+        services.AddSingleton(Substitute.For<ILedgerJournalLogFactory>());
         new StrategyFeatureModule().Register(services);
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<IBacktestPreflightService>().Should().BeSameAs(preflight);
@@ -262,7 +263,11 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
         desktop.BacktestCancelled += (_, _) => cancelled++;
         desktop.BacktestCompleted += (_, _) => completed++;
         var run = desktop.RunAsync(CreateRequest(TestDataRoot), strategy, ct: caller.Token);
-        var engineToken = await engineEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var first = await Task.WhenAny(engineEntered.Task, run).WaitAsync(TimeSpan.FromSeconds(5));
+        if (first == run)
+            await run; // Surface engine construction errors before asserting that preflight started.
+        first.Should().BeSameAs(engineEntered.Task);
+        var engineToken = await engineEntered.Task;
         desktop.IsRunning.Should().BeTrue();
         if (cancelFromCaller)
             caller.Cancel();
