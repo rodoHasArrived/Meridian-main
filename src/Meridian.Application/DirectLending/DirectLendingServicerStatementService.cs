@@ -102,6 +102,7 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
         var contractByLoan = new Dictionary<Guid, LoanContractDetailDto>();
         // Each reference keeps every loan that carries it. One borrower commonly has several
         // facilities, so a reference is only an identification when it names exactly one loan.
+        var loansBySecurityId = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
         var loansBySymbol = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
         var loansByBorrower = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
         var loansByFacility = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
@@ -116,6 +117,10 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             }
 
             contractByLoan[loan.LoanId] = contract;
+            if (contract.CurrentTerms.SecurityMasterReference is { } security && security.SecurityId != Guid.Empty)
+            {
+                IndexLoanReference(loansBySecurityId, security.SecurityId.ToString("D"), loan.LoanId);
+            }
             IndexLoanReference(loansByBorrower, contract.Borrower.BorrowerName, loan.LoanId);
             IndexLoanReference(loansByFacility, contract.FacilityName, loan.LoanId);
             IndexLoanReference(loansBySymbol, contract.CurrentTerms.SecurityMasterReference?.Symbol, loan.LoanId);
@@ -138,17 +143,24 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
 
         foreach (var row in rows)
         {
-            var rowIssues = new List<ServicerStatementValidationIssueDto>();
-            var resolution = ResolveLoan(row, contractByLoan, loansBySymbol, loansByBorrower, loansByFacility, loansByServicerNumber);
-            var loanId = resolution.LoanId;
+            var rowIssues = new List<ServicerStatementValidationIssueDto>(row.Issues ?? []);
+            var resolution = ResolveLoan(row, contractByLoan, loansBySecurityId, loansBySymbol, loansByBorrower, loansByFacility, loansByServicerNumber);
+            var loanId = rowIssues.Any(IsHardIssue) ? null : resolution.LoanId;
             var contract = loanId is Guid id && contractByLoan.TryGetValue(id, out var resolvedContract) ? resolvedContract : null;
             var status = row.Status;
 
-            if (loanId is null)
+            if (rowIssues.Any(IsHardIssue))
+            {
+                status = ServicerStatementRowStatus.Rejected;
+            }
+            else if (loanId is null)
             {
                 status = ServicerStatementRowStatus.Unmapped;
                 rowIssues.Add(resolution.Outcome switch
                 {
+                    LoanResolutionOutcome.UnknownSecurityId => Issue(
+                        "servicer-statement.security-id-unknown", "Error",
+                        "No Direct Lending contract carries the supplied security id.", row.RowId, "securityId"),
                     LoanResolutionOutcome.UnknownLoanId => Issue(
                         "servicer-statement.loan-id-unknown",
                         "Error",
@@ -835,6 +847,13 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
         }
 
         var headers = SplitCsvLine(lines[0]).Select(static h => h.Trim()).ToArray();
+        var duplicateIdentifiers = headers
+            .Where(header => header.Equals("loanId", StringComparison.OrdinalIgnoreCase) ||
+                header.Equals("securityId", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(header => header, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToArray();
         var rows = new List<ServicerStatementRowDto>();
         for (var i = 1; i < lines.Length; i++)
         {
@@ -848,13 +867,30 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             var rowKind = ParseKind(Get(fields, "kind"), request.Kind);
             var rowHash = ComputeHash(lines[i]);
             var rawJson = JsonSerializer.Serialize(fields, JsonOptions);
+            var rowId = Get(fields, "rowId") ?? i.ToString(CultureInfo.InvariantCulture);
+            var identityIssues = duplicateIdentifiers.Select(field => Issue(
+                "servicer-statement.identifier-column-repeated", "Error",
+                $"The CSV header repeats {field}. Supply one column per identifier.", rowId, field)).ToList();
+
+            Guid? ReadIdentifier(string field)
+            {
+                var value = Get(fields, field);
+                if (value is null)
+                    return null;
+                if (Guid.TryParse(value, out var id))
+                    return id;
+                identityIssues.Add(Issue("servicer-statement.identifier-invalid", "Error",
+                    $"The supplied {field} must be a GUID.", rowId, field));
+                return null;
+            }
+
             rows.Add(new ServicerStatementRowDto(
-                RowId: Get(fields, "rowId") ?? (i).ToString(CultureInfo.InvariantCulture),
+                RowId: rowId,
                 Kind: rowKind,
                 RowNumber: i,
                 Status: ServicerStatementRowStatus.Mapped,
-                LoanId: ParseGuid(Get(fields, "loanId")),
-                SecurityId: ParseGuid(Get(fields, "securityId")),
+                LoanId: ReadIdentifier("loanId"),
+                SecurityId: ReadIdentifier("securityId"),
                 SecuritySymbol: Get(fields, "securitySymbol") ?? Get(fields, "symbol"),
                 ExternalLoanReference: Get(fields, "externalLoanReference") ?? Get(fields, "externalRef"),
                 ServicerLoanNumber: Get(fields, "servicerLoanNumber"),
@@ -879,7 +915,7 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
                 RowHash: rowHash,
                 RawPayloadJson: rawJson,
                 SuggestedApplyMode: ParseApplyMode(Get(fields, "applyMode")),
-                Issues: []));
+                Issues: identityIssues));
         }
 
         return rows;
@@ -1017,6 +1053,7 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
         Resolved,
         Unmapped,
         UnknownLoanId,
+        UnknownSecurityId,
         Conflicting,
         Ambiguous
     }
@@ -1046,13 +1083,14 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
     /// whose references name different loans, or whose only matching reference is shared by
     /// several loans (a borrower with two facilities), is left unresolved so that no payment,
     /// fee or penalty can be applied to a loan the servicer did not single out. A reference that
-    /// matches no loan says nothing either way, except an explicit loan id, which is never
+    /// matches no loan says nothing either way, except an explicit loan or security id, which is never
     /// replaced by a weaker reference.
     /// </para>
     /// </summary>
     private static LoanResolution ResolveLoan(
         ServicerStatementRowDto row,
         IReadOnlyDictionary<Guid, LoanContractDetailDto> contractByLoan,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansBySecurityId,
         IReadOnlyDictionary<string, HashSet<Guid>> loansBySymbol,
         IReadOnlyDictionary<string, HashSet<Guid>> loansByBorrower,
         IReadOnlyDictionary<string, HashSet<Guid>> loansByFacility,
@@ -1072,7 +1110,14 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             matched.Add("loan id");
         }
 
-        if (!Narrow(loansBySymbol, row.SecuritySymbol, "security symbol") ||
+        var securityId = row.SecurityId?.ToString("D");
+        if (securityId is not null && !loansBySecurityId.ContainsKey(securityId))
+        {
+            return new LoanResolution(LoanResolutionOutcome.UnknownSecurityId, null, 0, null);
+        }
+
+        if (!Narrow(loansBySecurityId, securityId, "security id") ||
+            !Narrow(loansBySymbol, row.SecuritySymbol, "security symbol") ||
             !Narrow(loansByBorrower, row.BorrowerReference, "borrower") ||
             !Narrow(loansByFacility, row.ExternalLoanReference, "facility") ||
             !Narrow(loansByServicerNumber, row.ServicerLoanNumber, "servicer loan number"))
@@ -1150,9 +1195,6 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
 
     private static string? Get(IReadOnlyDictionary<string, string> values, string key)
         => values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
-
-    private static Guid? ParseGuid(string? value)
-        => Guid.TryParse(value, out var parsed) ? parsed : null;
 
     private static decimal? ParseDecimal(string? value)
         => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;

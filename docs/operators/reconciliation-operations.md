@@ -396,6 +396,8 @@ the caller does not own are never read or returned.
 
 ## Servicer Statements: Imported Once, Applied Once
 
+A statement row can identify a loan by its Security Master `securityId`. When several contracts share that ID, supply another matching loan reference. An unknown security ID, conflicting references, or a malformed or repeated CSV identifier column blocks the import. Correct the source row and preview the batch again.
+
 Servicer statement batches, the outcome of every attempt to apply a row, and servicer loan numbers
 are kept in `direct-lending/servicer-statement-batches.json` under the workstation data directory.
 They survive a restart.
