@@ -36,6 +36,54 @@ public sealed class YahooFinanceHistoricalDataProviderTests
         raw.Should().Throw<InvalidOperationException>();
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "{\"chart\":{\"result\":null,\"error\":{\"code\":\"Forbidden\"}}}")]
+    [InlineData(HttpStatusCode.OK, "{\"chart\":{\"result\":[{\"timestamp\":[1704205800]}]}}")]
+    [InlineData(HttpStatusCode.PartialContent, "{\"chart\":{\"result\":[],\"error\":null}}")]
+    public async Task GetDailyBarsAsync_IncompleteChartFailsInsteadOfReturningNoData(HttpStatusCode status, string body)
+    {
+        using var handler = new CallbackHttpMessageHandler(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        });
+        using var provider = new YahooFinanceHistoricalDataProvider(httpClient: new HttpClient(handler));
+
+        Func<Task> fetch = () => provider.GetDailyBarsAsync("SPY", null, null);
+
+        await fetch.Should().ThrowAsync<Meridian.Core.Exceptions.DataProviderException>();
+    }
+
+    [Fact]
+    public async Task GetDailyBarsAsync_RejectsAnEntirelyUnusableQuotePage()
+    {
+        const string body = """
+            {"chart":{"result":[{"timestamp":[1704205800],
+            "indicators":{"quote":[{"open":[null],"high":[null],"low":[null],"close":[null]}]}}]}}
+            """;
+        using var http = CreateHttpClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        });
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+
+        Func<Task> fetch = () => provider.GetDailyBarsAsync("SPY", null, null);
+
+        var failure = await fetch.Should().ThrowAsync<InvalidOperationException>();
+        failure.Which.InnerException.Should().BeOfType<Meridian.Core.Exceptions.DataProviderException>();
+    }
+
+    [Fact]
+    public async Task GetDailyBarsAsync_ExplicitlyEmptyChartReturnsNoData()
+    {
+        using var handler = new CallbackHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"chart":{"result":[],"error":null}}""", Encoding.UTF8, "application/json")
+        });
+        using var provider = new YahooFinanceHistoricalDataProvider(httpClient: new HttpClient(handler));
+
+        (await provider.GetDailyBarsAsync("SPY", null, null)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task IsAvailableAsync_WhenCallerCancelsMidRequest_ThrowsInsteadOfReportingUnavailable()
     {

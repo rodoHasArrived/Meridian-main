@@ -111,17 +111,41 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var normalizedSymbol = NormalizeSymbol(symbol);
         var url = BuildRequestUrl(normalizedSymbol, from, to, "1d", includePrePost: false, includeEvents: true);
 
-        var json = await ExecuteGetAndReadAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
-        if (json is null)
+        using var response = await ExecuteGetAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
+        var httpResult = await HandleHttpResponseAsync(response, symbol, "daily bars", ct).ConfigureAwait(false);
+        if (httpResult.IsNotFound)
             return Array.Empty<AdjustedHistoricalBar>();
+        if (httpResult.IsRateLimited)
+            throw CreateRateLimitException($"Yahoo Finance rate limit exceeded for {symbol}", symbol,
+                httpResult.RetryAfter ?? TimeSpan.FromSeconds(60), response);
+        if (httpResult.IsAuthError)
+            throw new ConnectionException("Yahoo Finance refused authentication.", provider: Name);
+        if (!httpResult.IsSuccess)
+            throw new DataProviderException("Yahoo Finance daily bars request failed.", provider: Name, symbol: symbol);
+        if (CorporateActionFetchResult.IsPartialResponse(response) || response.StatusCode == HttpStatusCode.Accepted)
+            throw new DataProviderException("Yahoo Finance returned incomplete daily bars.", provider: Name, symbol: symbol);
+
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var chart = DeserializeResponse<YahooChartResponse>(json, symbol)?.Chart;
+        if (chart is null || chart.Error.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) || chart.Result is null)
+            throw new DataProviderException("Yahoo Finance did not return a successful daily chart.", provider: Name, symbol: symbol);
+        if (chart.Result.Count == 0)
+            return Array.Empty<AdjustedHistoricalBar>();
+
+        var result = chart.Result.Count == 1 ? chart.Result[0] : null;
+        var timestamps = result?.Timestamp;
+        var quote = result?.Indicators?.Quote is { Count: 1 } quotes ? quotes[0] : null;
+        if (timestamps is null || quote is null ||
+            quote.Open?.Length != timestamps.Length || quote.High?.Length != timestamps.Length ||
+            quote.Low?.Length != timestamps.Length || quote.Close?.Length != timestamps.Length ||
+            (quote.Volume is not null && quote.Volume.Length != timestamps.Length))
+            throw new DataProviderException("Yahoo Finance daily chart is missing aligned quote data.", provider: Name, symbol: symbol);
+
+        // Preserve the established adapter exception for invalid corporate-action evidence.
         try
         {
-            var data = DeserializeResponse<YahooChartResponse>(json, symbol);
-            var chartResult = data?.Chart?.Result?.FirstOrDefault();
-            if (chartResult?.Indicators?.Quote?.FirstOrDefault() is null)
-                return Array.Empty<AdjustedHistoricalBar>();
-
-            return ParseChartResult(chartResult, symbol, from, to).OrderBy(b => b.SessionDate).ToList();
+            return ParseChartResult(result!, symbol, from, to).OrderBy(bar => bar.SessionDate).ToList();
         }
         catch (DataProviderException ex)
         {
@@ -199,6 +223,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             chartResult.Meta,
             "split");
         var bars = new List<AdjustedHistoricalBar>();
+        var hasRequestedQuote = false;
 
         for (var i = 0; i < timestamps.Length; i++)
         {
@@ -208,6 +233,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             if (to.HasValue && sessionDate > to.Value)
                 continue;
 
+            hasRequestedQuote = true;
             var open = GetDecimalValue(quote.Open, i);
             var high = GetDecimalValue(quote.High, i);
             var low = GetDecimalValue(quote.Low, i);
@@ -243,6 +269,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 PriceBasis: HistoricalPriceBasis.SplitAdjusted,
                 AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted));
         }
+
+        if (hasRequestedQuote && bars.Count == 0)
+            throw new DataProviderException("Yahoo Finance provided no usable quotes for its reported daily timestamps.", provider: Name, symbol: symbol);
 
         return bars;
     }
@@ -756,6 +785,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
     private sealed class YahooChart
     {
+        [JsonPropertyName("error")]
+        public JsonElement Error { get; set; }
+
         [JsonPropertyName("result")]
         public List<YahooChartResult>? Result { get; set; }
     }
