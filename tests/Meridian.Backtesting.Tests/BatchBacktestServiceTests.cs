@@ -86,8 +86,9 @@ public sealed class BatchBacktestServiceTests
         Assert.Equal(
             [1m, 2m, 3m],
             summary.Runs.Select(static run => Convert.ToDecimal(run.Parameters["Weight"])).ToArray());
-        Assert.Equal(["sweep/batch/0", "sweep/batch/1", "sweep/batch/2"],
-            summary.Runs.Select(run => run.Result!.Request.LedgerJournalScopeId).ToArray());
+        Assert.Equal<string?>(
+            ["sweep/batch/0", "sweep/batch/1", "sweep/batch/2"],
+            summary.Runs.Select(static run => run.Result!.Request.LedgerJournalScopeId));
     }
 
     [Fact]

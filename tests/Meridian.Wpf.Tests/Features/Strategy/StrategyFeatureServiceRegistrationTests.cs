@@ -239,17 +239,8 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
         using var env = new EnvironmentVariableScope().Set("MERIDIAN_SECURITY_MASTER_CONNECTION_STRING", null);
         var services = new ServiceCollection();
         services.AddLogging();
-        var engineEntered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var preflight = Substitute.For<IBacktestPreflightService>();
-        preflight.RunAsync(Arg.Any<BacktestPreflightRequestDto>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                var token = call.Arg<CancellationToken>();
-                engineEntered.SetResult(token);
-                await Task.Delay(TimeSpan.FromSeconds(10), token);
-                throw new TimeoutException("Cancellation did not reach engine preflight.");
-            });
-        services.AddSingleton(preflight);
+        var preflight = new BlockingPreflight();
+        services.AddSingleton<IBacktestPreflightService>(preflight);
         services.AddSingleton(Substitute.For<ILedgerJournalLogFactory>());
         new StrategyFeatureModule().Register(services);
         using var provider = services.BuildServiceProvider();
@@ -263,24 +254,31 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
         desktop.BacktestCancelled += (_, _) => cancelled++;
         desktop.BacktestCompleted += (_, _) => completed++;
         var run = desktop.RunAsync(CreateRequest(TestDataRoot), strategy, ct: caller.Token);
-        var first = await Task.WhenAny(engineEntered.Task, run).WaitAsync(TimeSpan.FromSeconds(5));
-        if (first == run)
-            await run; // Surface engine construction errors before asserting that preflight started.
-        first.Should().BeSameAs(engineEntered.Task);
-        var engineToken = await engineEntered.Task;
-        desktop.IsRunning.Should().BeTrue();
-        if (cancelFromCaller)
-            caller.Cancel();
-        else
-            desktop.Cancel();
+        try
+        {
+            var first = await Task.WhenAny(preflight.Entered, run).WaitAsync(TimeSpan.FromSeconds(5));
+            if (first == run)
+                await run; // Surface engine construction errors before asserting that preflight started.
+            first.Should().BeSameAs(preflight.Entered);
+            var engineToken = await preflight.Entered;
+            desktop.IsRunning.Should().BeTrue();
+            if (cancelFromCaller)
+                caller.Cancel();
+            else
+                desktop.Cancel();
 
-        (await run.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeNull();
-        engineToken.IsCancellationRequested.Should().BeTrue();
-        strategy.Initialized.Should().BeFalse();
-        desktop.IsRunning.Should().BeFalse();
-        desktop.LastResult.Should().BeNull();
-        cancelled.Should().Be(1);
-        completed.Should().Be(0);
+            (await run.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeNull();
+            engineToken.IsCancellationRequested.Should().BeTrue();
+            strategy.Initialized.Should().BeFalse();
+            desktop.IsRunning.Should().BeFalse();
+            desktop.LastResult.Should().BeNull();
+            cancelled.Should().Be(1);
+            completed.Should().Be(0);
+        }
+        finally
+        {
+            caller.Cancel();
+        }
     }
 
     [Theory]
@@ -360,6 +358,24 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
                 MarketDataJsonContext.HighPerformanceOptions);
         });
         return File.WriteAllLinesAsync(Path.Combine(symbolRoot, $"{Symbol}_bars_{From:yyyy-MM-dd}.jsonl"), bars);
+    }
+
+    private sealed class BlockingPreflight : IBacktestPreflightService
+    {
+        private readonly TaskCompletionSource<CancellationToken> _entered =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<BacktestPreflightReportV2Dto> _result =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<CancellationToken> Entered => _entered.Task;
+
+        public Task<BacktestPreflightReportV2Dto> RunAsync(
+            BacktestPreflightRequestDto request,
+            CancellationToken ct = default)
+        {
+            _entered.SetResult(ct);
+            return _result.Task.WaitAsync(ct);
+        }
     }
 
     private sealed class ReplayProbe : IBacktestStrategy
