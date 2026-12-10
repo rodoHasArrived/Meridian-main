@@ -66,7 +66,8 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
                     .RunAsync(backtest with { Definition = Assign(definition, candidate), IncludeDailySeries = false }, token)
                     .ConfigureAwait(false);
                 var none = new Dictionary<string, double>();
-                rows[index] = response.Summary is { } summary
+                var economicGap = StrategyBuilderEconomicEvidence.QualificationGap(definition, response.EconomicInputs);
+                rows[index] = response.Summary is { } summary && economicGap is null
                     ? new StrategyBuilderUniverseScanRow(
                         candidate.Label!, candidate.Symbols,
                         StrategyBuilderResearchService.Score(none, response, summary, request.Objective),
@@ -74,7 +75,7 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
                         response.DataQuality?.Warnings.Count ?? 0)
                     : new StrategyBuilderUniverseScanRow(
                         candidate.Label!, candidate.Symbols,
-                        new StrategyBuilderResearchRun(none, Error: StrategyBuilderResearchService.Failure(response)));
+                        new StrategyBuilderResearchRun(none, Error: economicGap ?? StrategyBuilderResearchService.Failure(response)));
             }).ConfigureAwait(false);
 
         var ranked = rows
@@ -122,8 +123,9 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
                 var response = await backtests
                     .RunAsync(new StrategyBuilderBacktestRequest(assigned, from, asOf, IncludeDailySeries: true), token)
                     .ConfigureAwait(false);
-                rows[index] = response.Summary is null || response.Daily is not { Dates.Count: > 0 } daily
-                    ? new StrategyBuilderSignalScanRow(candidate.Label!, candidate.Symbols, Error: StrategyBuilderResearchService.Failure(response))
+                var economicGap = StrategyBuilderEconomicEvidence.QualificationGap(assigned, response.EconomicInputs);
+                rows[index] = economicGap is not null || response.Summary is null || response.Daily is not { Dates.Count: > 0 } daily
+                    ? new StrategyBuilderSignalScanRow(candidate.Label!, candidate.Symbols, Error: economicGap ?? StrategyBuilderResearchService.Failure(response))
                     : Standing(candidate, assigned, response, daily);
             }).ConfigureAwait(false);
 

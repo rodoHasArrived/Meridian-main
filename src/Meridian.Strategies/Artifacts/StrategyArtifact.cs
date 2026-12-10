@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Meridian.Backtesting.Sdk;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
@@ -13,7 +14,8 @@ public enum StrategyAuthoringRoute
 {
     Code,
     Designer,
-    QuantScript
+    QuantScript,
+    ComposedResearch
 }
 
 /// <summary>The inputs that determine how one retained strategy revision trades.</summary>
@@ -27,9 +29,11 @@ public sealed record StrategyArtifact(
     string? ExecutionRealism,
     IReadOnlyDictionary<string, string>? RiskLimits = null,
     StrategyDesignDocument? DesignerDocument = null,
-    string? ScriptSource = null)
+    string? ScriptSource = null,
+    string? ComposedDefinitionJson = null)
 {
     public const string IdPrefix = "sa1-";
+    public const string ComposedResearchPrefix = "composed-research-";
 
     public static bool IsValidId(string? value) =>
         value is { Length: 68 } && value.StartsWith(IdPrefix, StringComparison.Ordinal)
@@ -51,6 +55,8 @@ public sealed record StrategyArtifact(
         Append(canonical, ExecutionRealism);
         AppendMap(canonical, RiskLimits);
         Append(canonical, ScriptSource);
+        if (Route == StrategyAuthoringRoute.ComposedResearch)
+            Append(canonical, ComposedDefinitionJson);
         if (DesignerDocument is { } document)
         {
             Append(canonical, document.DocumentId);
@@ -84,6 +90,26 @@ public sealed record StrategyArtifact(
         }
 
         return IdPrefix + Sha256Digest.ComputeUtf8(canonical.ToString());
+    }
+
+    /// <summary>Scoped immutable research identity, deliberately not a deployable executable.</summary>
+    public static StrategyArtifact FromComposedResearch(string tenantId, string companyId, string definitionId, StrategyDefinition definition)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(definitionId);
+        ArgumentNullException.ThrowIfNull(definition);
+        var scope = new StringBuilder();
+        Append(scope, tenantId);
+        Append(scope, companyId);
+        Append(scope, definitionId);
+        var json = StrategyDefinitionJson.Serialize(definition);
+        var dependency = string.Join(",", definition.Series.Where(series => series.EconomicInput is not null)
+            .Select(series => series.EconomicInput!.ReceiptSha256).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        return new(ComposedResearchPrefix + Sha256Digest.ComputeUtf8(scope.ToString()),
+            StrategyAuthoringRoute.ComposedResearch, Sha256Digest.ComputeUtf8(json),
+            new Dictionary<string, string>(), definition.Instruments.Select(instrument => instrument.Symbol).ToArray(),
+            dependency, null, ComposedDefinitionJson: json);
     }
 
     public static StrategyArtifact FromCode(

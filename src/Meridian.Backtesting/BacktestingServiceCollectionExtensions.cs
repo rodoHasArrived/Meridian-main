@@ -7,6 +7,7 @@ using Meridian.Storage;
 using Meridian.Storage.Backfill;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Services;
+using Meridian.Strategies.Artifacts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -143,13 +144,15 @@ public static class BacktestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
             resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyArtifactRegistry(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetRequiredService<StrategyArtifactRegistry>()));
         return services;
     }
 }

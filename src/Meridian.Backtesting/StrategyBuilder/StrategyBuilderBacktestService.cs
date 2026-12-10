@@ -101,10 +101,12 @@ public sealed class StrategyBuilderBacktestService(
         }
 
         IReadOnlyDictionary<string, FredEconomicDataset> economicDatasets;
+        IReadOnlyDictionary<string, RetainedFredEconomicDataset> retainedEconomicInputs;
         ComposedStrategy strategy;
         try
         {
-            economicDatasets = await LoadEconomicDatasetsAsync(request.Definition, ct).ConfigureAwait(false);
+            retainedEconomicInputs = await LoadEconomicDatasetsAsync(request.Definition, ct).ConfigureAwait(false);
+            economicDatasets = retainedEconomicInputs.ToDictionary(pair => pair.Key, pair => pair.Value.Receipt.Dataset, StringComparer.Ordinal);
             strategy = new ComposedStrategy(request.Definition, referenceData: reference.Data, economicDatasets: economicDatasets);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or InvalidDataException
@@ -181,6 +183,7 @@ public sealed class StrategyBuilderBacktestService(
         if (ShareCountChangeError(request.Definition, strategy.Symbols, result.Request.AssetEvents) is { } shareCountError)
             return Refused(validation, shareCountError);
 
+        var economicEvidence = StrategyBuilderEconomicEvidence.Capture(request.Definition, retainedEconomicInputs, strategy.Journal);
         var warnings = new List<string>(result.EngineMetadata?.CoverageWarnings ?? []);
         foreach (var series in request.Definition.Series.Where(series => series.EconomicInput is not null))
         {
@@ -271,7 +274,8 @@ public sealed class StrategyBuilderBacktestService(
             TradeSignificance: significance,
             Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
             DataSources: dataSources,
-            WorkingSet: result.ResearchWorkingSet);
+            WorkingSet: result.ResearchWorkingSet,
+            EconomicInputs: economicEvidence.Count == 0 ? null : economicEvidence);
     }
 
     /// <summary>
@@ -524,10 +528,10 @@ public sealed class StrategyBuilderBacktestService(
             tradingDays);
     }
 
-    private async Task<IReadOnlyDictionary<string, FredEconomicDataset>> LoadEconomicDatasetsAsync(
+    private async Task<IReadOnlyDictionary<string, RetainedFredEconomicDataset>> LoadEconomicDatasetsAsync(
         StrategyDefinition definition, CancellationToken ct)
     {
-        var datasets = new Dictionary<string, FredEconomicDataset>(StringComparer.Ordinal);
+        var datasets = new Dictionary<string, RetainedFredEconomicDataset>(StringComparer.Ordinal);
         var bindings = definition.Series.Where(series => series.EconomicInput is not null)
             .Select(series => series.EconomicInput!).ToArray();
         if (bindings.Length == 0) return datasets;
@@ -543,7 +547,7 @@ public sealed class StrategyBuilderBacktestService(
                 ?? throw new InvalidOperationException("A required retained economic dataset is not available in this scope.");
             if (!retained.Receipt.HasBoundConnector)
                 throw new InvalidOperationException("The economic receipt predates immutable connector binding. Reacquire it through an owned FRED connection.");
-            datasets.Add(binding.ReceiptSha256, retained.Receipt.Dataset);
+            datasets.Add(binding.ReceiptSha256, retained);
         }
         return datasets;
     }

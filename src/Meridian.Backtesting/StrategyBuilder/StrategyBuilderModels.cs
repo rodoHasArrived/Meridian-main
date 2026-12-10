@@ -237,7 +237,8 @@ public sealed record StrategyBuilderBacktestResponse(
     ComposedTradeSignificance? TradeSignificance = null,
     IReadOnlyList<StrategyBuilderRegimeResult>? Regimes = null,
     IReadOnlyList<StrategyBuilderDataSource>? DataSources = null,
-    ResearchWorkingSetEvidence? WorkingSet = null);
+    ResearchWorkingSetEvidence? WorkingSet = null,
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null);
 
 /// <summary>Closed trades entered under one condition.</summary>
 /// <param name="Label">The condition, in words.</param>

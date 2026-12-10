@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Integrity;
+using Meridian.Strategies.Artifacts;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 
@@ -21,7 +22,8 @@ public sealed class StrategyBuilderEvidenceService(
     StrategyBuilderEvidenceStore store,
     StrategyBuilderBacktestService backtests,
     StrategyBuilderResearchService research,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    StrategyArtifactRegistry? artifacts = null)
 {
     /// <summary>Evidence older than this is reported stale unless the caller chooses another age.</summary>
     public const int DefaultMaxEvidenceAgeDays = 90;
@@ -205,7 +207,7 @@ public sealed class StrategyBuilderEvidenceService(
                             Warnings = response.Warnings ?? [],
                             Backtest = new StrategyBuilderBacktestEvidence(
                                 response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
-                                response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response))
+                                response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
                         };
                     }
 
@@ -322,6 +324,14 @@ public sealed class StrategyBuilderEvidenceService(
         if (error is not null)
             return Refused(error);
 
+        if (saved.Definition.Series.Any(series => series.EconomicInput is not null))
+        {
+            if (artifacts is null)
+                return Refused("The immutable composed research artifact registry is unavailable.");
+            var artifact = StrategyArtifact.FromComposedResearch(tenantId, companyId, definitionId, saved.Definition);
+            record = record with { StrategyArtifactId = await artifacts.RetainAsync(artifact, ct).ConfigureAwait(false) };
+        }
+
         return await store.AppendEvidenceAsync(tenantId, companyId, record, ct).ConfigureAwait(false)
             ? new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.Recorded, Evidence: record)
             : LimitReached();
@@ -393,6 +403,8 @@ public sealed class StrategyBuilderEvidenceService(
             text.Append(CultureInfo.InvariantCulture, $"equity|{point.Date:yyyy-MM-dd}|{Plain(point.Equity)}|{(point.BaselineEquity is { } baseline ? Plain(baseline) : "")}\n");
         foreach (var fill in response.Fills ?? [])
             text.Append(CultureInfo.InvariantCulture, $"fill|{fill.Date:yyyy-MM-dd}|{fill.Symbol}|{fill.Quantity}|{Plain(fill.Price)}|{Plain(fill.Commission)}\n");
+        foreach (var input in (response.EconomicInputs ?? []).OrderBy(input => input.SeriesName, StringComparer.Ordinal))
+            text.Append(CultureInfo.InvariantCulture, $"economic|{input.ReceiptSha256}|{input.AdmissionSha256}\n");
         return Sha256Digest.ComputeUtf8(text.ToString());
     }
 
@@ -660,6 +672,23 @@ public sealed class StrategyBuilderEvidenceService(
                 _ => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.Missing,
                     "The retained backtest has not been run again since it was recorded.", [backtest.Record.EvidenceId])
             });
+        }
+
+        if (saved.Definition.Series.Any(series => series.EconomicInput is not null))
+        {
+            var gap = StrategyBuilderEconomicEvidence.QualificationGap(saved.Definition, backtest?.Record.Backtest?.EconomicInputs);
+            var id = backtest?.Record.StrategyArtifactId;
+            var ready = gap is null && StrategyArtifact.IsValidId(id)
+                && validation?.IsRunnable == true && backtest is not null && !TooOld(backtest)
+                && backtest.LatestCheck?.Outcome == StrategyBuilderReproductionOutcome.Reproduced;
+            requirements.Add(new("economic-inputs", "Receipt-bound economic evidence reproduced", true,
+                ready ? StrategyBuilderReadinessStatus.Satisfied : StrategyBuilderReadinessStatus.Missing,
+                ready ? "The latest backtest reproduces its complete point-in-time economic evidence."
+                    : gap ?? "Retain the exact scoped artifact, verify the receipts, and reproduce the current backtest.",
+                backtest is null ? [] : [backtest.Record.EvidenceId]));
+            requirements.Add(new("economic-runtime", "Governed execution compatibility", true,
+                StrategyBuilderReadinessStatus.Missing,
+                "Composed economic research has no approved paper/live execution adapter. Research evidence is not trading authority.", []));
         }
 
         var latestSuperseded = records.Evidence.FirstOrDefault(record =>
