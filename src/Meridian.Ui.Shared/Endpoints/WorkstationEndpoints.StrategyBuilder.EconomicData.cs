@@ -29,7 +29,8 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
             var (request, problem) = await ReadStrategyBuilderBodyAsync(context, FredEconomicJsonContext.Default.FredEconomicDatasetRequest).ConfigureAwait(false);
-            if (request is null) return problem!;
+            if (request is null)
+                return problem!;
             if (context.RequestServices.GetService<FileFredEconomicDatasetStore>() is not { } store)
                 return StrategyBuilderProblem(501, "The retained economic dataset store is not configured.");
             var scope = ResolveDesignerScope(context);

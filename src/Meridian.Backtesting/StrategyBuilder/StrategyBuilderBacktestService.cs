@@ -534,7 +534,8 @@ public sealed class StrategyBuilderBacktestService(
         var datasets = new Dictionary<string, RetainedFredEconomicDataset>(StringComparer.Ordinal);
         var bindings = definition.Series.Where(series => series.EconomicInput is not null)
             .Select(series => series.EconomicInput!).ToArray();
-        if (bindings.Length == 0) return datasets;
+        if (bindings.Length == 0)
+            return datasets;
         if (economicStore is null || economicScope?.Invoke() is not { } scope
             || string.IsNullOrWhiteSpace(scope.TenantId) || string.IsNullOrWhiteSpace(scope.CompanyId))
             throw new InvalidOperationException("Retained economic research requires an authenticated tenant/company scope.");
@@ -542,7 +543,8 @@ public sealed class StrategyBuilderBacktestService(
             throw new ArgumentException("A strategy can read at most sixteen retained economic datasets.");
         foreach (var binding in bindings)
         {
-            if (datasets.ContainsKey(binding.ReceiptSha256)) continue;
+            if (datasets.ContainsKey(binding.ReceiptSha256))
+                continue;
             var retained = await economicStore.ReadAsync(scope.TenantId, scope.CompanyId, binding.ReceiptSha256, ct).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("A required retained economic dataset is not available in this scope.");
             if (!retained.Receipt.HasBoundConnector)

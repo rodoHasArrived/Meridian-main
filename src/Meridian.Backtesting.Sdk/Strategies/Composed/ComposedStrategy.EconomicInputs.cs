@@ -8,7 +8,8 @@ public sealed partial class ComposedStrategy
     {
         foreach (var series in _compiled.Series)
         {
-            if (series.EconomicInput is not { } binding) continue;
+            if (series.EconomicInput is not { } binding)
+                continue;
             if (!_economicDatasets.TryGetValue(binding.ReceiptSha256, out var dataset)
                 || dataset.Request.Mode is FredEconomicAcquisitionMode.LatestAvailable or FredEconomicAcquisitionMode.InitialRelease
                 || dataset.Slices is not { Count: > 0 }

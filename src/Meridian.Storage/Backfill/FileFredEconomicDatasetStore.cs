@@ -47,7 +47,8 @@ public sealed class FileFredEconomicDatasetStore(string dataRoot)
                 stream.Flush(flushToDisk: true);
             }
             ct.ThrowIfCancellationRequested();
-            try { File.Move(temporary, path, overwrite: false); }
+            try
+            { File.Move(temporary, path, overwrite: false); }
             catch (IOException) when (File.Exists(path)) { /* Concurrent publication: verify winner below. */ }
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
@@ -59,7 +60,8 @@ public sealed class FileFredEconomicDatasetStore(string dataRoot)
         string receiptSha256, CancellationToken ct = default)
     {
         var path = ReceiptPath(tenantId, companyId, receiptSha256);
-        if (!File.Exists(path)) return null;
+        if (!File.Exists(path))
+            return null;
         if (new FileInfo(path).Length > MaxBytes)
             throw new InvalidDataException("Retained FRED receipt exceeds its size bound.");
         var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
@@ -99,7 +101,8 @@ public sealed class FileFredEconomicDatasetStore(string dataRoot)
             if (slice.VintageStart > slice.VintageEnd || slice.Pages is not { Count: > 0 })
                 throw new InvalidDataException("FRED receipt lacks a complete source window.");
             ValidateEvidence(slice.Metadata);
-            foreach (var page in slice.Pages) ValidateEvidence(page);
+            foreach (var page in slice.Pages)
+                ValidateEvidence(page);
         }
     }
 

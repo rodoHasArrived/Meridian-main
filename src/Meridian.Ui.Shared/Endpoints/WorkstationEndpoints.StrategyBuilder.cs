@@ -413,6 +413,7 @@ public static partial class WorkstationEndpoints
         .Produces(404)
         .Produces(501);
 
+        MapStrategyBuilderDiscoveryEndpoints(group, jsonOptions);
         MapStrategyBuilderEvidenceEndpoints(group, jsonOptions);
     }
 

@@ -156,16 +156,26 @@ public sealed class FredAsOfEconomicSnapshotTests
 
     private static string Metadata(string id = "UNRATE") => JsonSerializer.Serialize(new
     {
-        realtime_start = "2020-02-15", realtime_end = "2020-02-15",
+        realtime_start = "2020-02-15",
+        realtime_end = "2020-02-15",
         seriess = new[] { new { id, realtime_start = "2020-02-15", realtime_end = "2020-02-15",
             units = "Percent", frequency = "Daily", seasonal_adjustment = "Not Seasonally Adjusted" } }
     });
 
     private static string Page(int count, int offset, int limit, params object[] observations) => JsonSerializer.Serialize(new
     {
-        realtime_start = "2020-02-15", realtime_end = "2020-02-15",
-        observation_start = "2020-01-01", observation_end = "2020-01-03", units = "lin",
-        output_type = 1, sort_order = "asc", order_by = "observation_date", count, offset, limit, observations
+        realtime_start = "2020-02-15",
+        realtime_end = "2020-02-15",
+        observation_start = "2020-01-01",
+        observation_end = "2020-01-03",
+        units = "lin",
+        output_type = 1,
+        sort_order = "asc",
+        order_by = "observation_date",
+        count,
+        offset,
+        limit,
+        observations
     });
 
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)

@@ -164,9 +164,12 @@ public sealed partial class FredHistoricalDataProvider
                 var complete = false;
                 foreach (var definition in metadata)
                 {
-                    if (definition.To < covered) continue;
-                    if (definition.From > covered) break;
-                    if (definition.To >= validTo) { complete = true; break; }
+                    if (definition.To < covered)
+                        continue;
+                    if (definition.From > covered)
+                        break;
+                    if (definition.To >= validTo)
+                    { complete = true; break; }
                     covered = definition.To.AddDays(1);
                 }
                 if (!complete)
@@ -184,7 +187,8 @@ public sealed partial class FredHistoricalDataProvider
             }
             pages.Add(new(json, AsOfEvidence(json).Sha256));
             offset += pageRows.GetArrayLength();
-            if (offset != count) continue;
+            if (offset != count)
+                continue;
             var ordered = observations.OrderBy(row => row.ObservationDate).ThenBy(row => row.RealtimeStart).ToArray();
             for (var i = 1; i < ordered.Length; i++)
                 if (ordered[i - 1].ObservationDate == ordered[i].ObservationDate

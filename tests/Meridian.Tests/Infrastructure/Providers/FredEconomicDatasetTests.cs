@@ -52,7 +52,8 @@ public sealed class FredEconomicDatasetTests
         using var handler = new StubHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
-            if (uri.AbsolutePath.EndsWith("/series", StringComparison.Ordinal)) return Json(Metadata(Earliest, Cutoff));
+            if (uri.AbsolutePath.EndsWith("/series", StringComparison.Ordinal))
+                return Json(Metadata(Earliest, Cutoff));
             uri.Query.Should().Contain("output_type=4");
             return Json(Page(Earliest, Cutoff, 4, 1, 0, 2, Row("2020-02-15", "2020-02-19", "5.5")));
         });
@@ -115,20 +116,31 @@ public sealed class FredEconomicDatasetTests
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private static string Metadata(DateOnly start, DateOnly end) => JsonSerializer.Serialize(new
     {
-        realtime_start = Iso(start), realtime_end = Iso(end),
+        realtime_start = Iso(start),
+        realtime_end = Iso(end),
         seriess = new[] { new { id = "UNRATE", realtime_start = Iso(start), realtime_end = Iso(end),
             units = "Percent", frequency = "Monthly", seasonal_adjustment = "Seasonally Adjusted" } }
     });
     private static string Page(DateOnly start, DateOnly end, int output, int count, int offset, int limit, params object[] observations) =>
         JsonSerializer.Serialize(new
         {
-            realtime_start = Iso(start), realtime_end = Iso(end), observation_start = Iso(From), observation_end = Iso(Through),
-            units = "lin", order_by = "observation_date", sort_order = "asc", output_type = output, count, offset, limit, observations
+            realtime_start = Iso(start),
+            realtime_end = Iso(end),
+            observation_start = Iso(From),
+            observation_end = Iso(Through),
+            units = "lin",
+            order_by = "observation_date",
+            sort_order = "asc",
+            output_type = output,
+            count,
+            offset,
+            limit,
+            observations
         });
     private static object Row(string start, string end, string value) => new
-        { date = "2020-01-31", realtime_start = start, realtime_end = end, value };
+    { date = "2020-01-31", realtime_start = start, realtime_end = end, value };
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)
-        { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    { Content = new StringContent(json, Encoding.UTF8, "application/json") };
     private sealed class FixedClock : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(2020, 3, 1, 12, 0, 0, TimeSpan.Zero);

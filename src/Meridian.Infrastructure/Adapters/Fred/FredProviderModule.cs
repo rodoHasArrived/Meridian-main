@@ -58,7 +58,8 @@ public sealed class FredProviderModule : ConfigurableProviderModuleBase,
     private static FredHistoricalDataProvider? CreateHistorical(ProviderFactory factory, string? moduleApiKey = null)
     {
         var key = ResolveApiKey(factory, typeof(IHistoricalDataProvider), moduleApiKey, out var context);
-        if (key is null) return null;
+        if (key is null)
+            return null;
         var adapter = new FredHistoricalDataProvider(apiKey: key, log: factory.Log);
         // Only the context that actually supplied the key may attest this instance.
         // Never bind a module/environment fallback to another connection's generation.

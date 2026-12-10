@@ -31,7 +31,8 @@ public static class StrategyBuilderEconomicEvidence
             foreach (var day in journal)
             {
                 var value = day.Series[series.Name];
-                if (value is null) missing++;
+                if (value is null)
+                    missing++;
                 canonical.Append(CultureInfo.InvariantCulture,
                     $"{day.Date:yyyy-MM-dd}|{(value is { } observed ? observed.ToString(CultureInfo.InvariantCulture) : "unavailable")}\n");
             }
@@ -45,14 +46,16 @@ public static class StrategyBuilderEconomicEvidence
     public static string? QualificationGap(StrategyDefinition definition, IReadOnlyList<StrategyBuilderEconomicInputEvidence>? evidence)
     {
         var bindings = definition.Series.Where(series => series.EconomicInput is not null).ToArray();
-        if (bindings.Length == 0) return null;
+        if (bindings.Length == 0)
+            return null;
         if (evidence is null || evidence.Count != bindings.Length)
             return "Economic inputs lack complete receipt-bound admission evidence.";
         foreach (var series in bindings)
         {
             var binding = series.EconomicInput!;
             var matches = evidence.Where(item => item.SeriesName == series.Name).ToArray();
-            if (matches.Length != 1) return $"Economic input {series.Name} lacks unique admission evidence.";
+            if (matches.Length != 1)
+                return $"Economic input {series.Name} lacks unique admission evidence.";
             var item = matches[0];
             if (item.ReceiptSha256 != binding.ReceiptSha256 || item.NativeUnits != binding.NativeUnits
                 || item.MaxObservationAgeDays != binding.MaxObservationAgeDays
