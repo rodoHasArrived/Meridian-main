@@ -6,10 +6,17 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui.Shared
+
+Plaid balance synchronization admits the linked population before recording snapshots: every linked
+account must have exactly one current balance, a retained account/entity match, and matching currency.
+Missing current cash remains unavailable even when available funds are reported; available and current
+balances have different meanings. Missing, duplicate, or inconsistent observations reject the response
+before snapshot writes. A numeric current balance of zero remains valid. This validation does not make
+unrelated storage failures transactional. The behavior applies to both workstation surfaces.
 
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal

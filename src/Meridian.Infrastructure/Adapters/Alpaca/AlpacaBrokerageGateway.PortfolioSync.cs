@@ -70,7 +70,8 @@ public sealed partial class AlpacaBrokerageGateway
                 Equity: account.Equity,
                 BuyingPower: account.BuyingPower,
                 Currency: account.Currency,
-                MarginBalance: Math.Max(0m, -account.Cash)),
+                // Missing or malformed cash cannot establish a zero financing debit.
+                MarginBalance: account.CashEvidenceComplete == true ? Math.Max(0m, -account.Cash) : null),
             Positions: positions
                 .Select(position => new BrokeragePositionSnapshotDto(
                     Symbol: position.Symbol,
@@ -119,7 +120,8 @@ public sealed partial class AlpacaBrokerageGateway
                 SpecialMemorandumAccount: account.SpecialMemorandumAccount,
                 // An Alpaca account holds one currency, so its cash figure is the whole picture: a debit
                 // is the loan, and no debit is a reported zero.
-                MarginLoan: Math.Max(0m, -account.Cash),
+                // Preserve unavailable financing evidence instead of deriving zero from the legacy cash fallback.
+                MarginLoan: account.CashEvidenceComplete == true ? Math.Max(0m, -account.Cash) : null,
                 Multiplier: account.MarginMultiplier,
                 TradingBlocked: account.TradingBlocked,
                 TransfersBlocked: account.TransfersBlocked,

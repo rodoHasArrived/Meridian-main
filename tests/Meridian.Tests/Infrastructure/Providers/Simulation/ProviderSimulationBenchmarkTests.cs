@@ -45,7 +45,8 @@ public sealed class ProviderSimulationBenchmarkTests
         var index = 0;
         transport.Script((request, _) =>
         {
-            if (index >= scenario.Steps.Count) throw new InvalidOperationException("Unexpected request.");
+            if (index >= scenario.Steps.Count)
+                throw new InvalidOperationException("Unexpected request.");
             var step = scenario.Steps[index++];
             request.Method.Should().Be(HttpMethod.Get);
             request.RequestUri!.AbsolutePath.Should().Be(step.Path);
@@ -86,7 +87,7 @@ public sealed class ProviderSimulationBenchmarkTests
             var scenario = new ProviderScenario("benchmark-" + item.Id, 1, "data.alpaca.markets", [
                 new("GET", Path, 200, First),
                 new("GET", Path, 200, item.Body, "page_token", "next")
-            ]);
+            ], ClockUtc: new DateTimeOffset(2026, 11, 6, 0, 0, 0, TimeSpan.Zero));
             // Repeat both orderings so a single cold-start ordering cannot define the comparison.
             for (var repeat = 0; repeat < 2; repeat++)
             {
@@ -112,8 +113,11 @@ public sealed class ProviderSimulationBenchmarkTests
             using var stream = new FileStream(path, FileMode.CreateNew);
             JsonSerializer.Serialize(stream, new
             {
-                schemaVersion = 1, notice = "SYNTHETIC TEST MEASUREMENTS ONLY", sourceRevision = revision,
-                sampleCount = samples.Count, samples
+                schemaVersion = 1,
+                notice = "SYNTHETIC TEST MEASUREMENTS ONLY",
+                sourceRevision = revision,
+                sampleCount = samples.Count,
+                samples
             }, new JsonSerializerOptions { WriteIndented = true });
         }
     }

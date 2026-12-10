@@ -40,9 +40,109 @@ for the manifest map. The selection rationale lives in the
 | `BlackScholesCalculator.Ncdf` (Abramowitz & Stegun 26.2.17, max error 7.5e-8) | `CumulativeNormalDistribution` (near machine precision) | Price/delta tolerances are the 7.5e-8 budget propagated through the formula; the measured maximum error is asserted. |
 
 
-## WireMock.Net (OSS-01 candidate)
+## WireMock.NET Minimal (OSS-01)
 
-- Version: `2.36.0`, test-only private reference in `Meridian.Tests`.
-- License: Apache-2.0; upstream https://github.com/wiremock/WireMock.Net; package https://www.nuget.org/packages/WireMock.Net/2.36.0 (2026-12-06).
-- Mechanism: bounded offline HTTP simulation and stateful regression fixtures, not production financial authority. No vendor data rights are granted by the library license.
-- Acceptance: restore and inspect transitive dependencies, license/advisory evidence and reviewed lock profiles; execute targeted tests. See [provider simulation and certification](../development/provider-simulation-certification.md).
+Reviewed 2026-12-10. The selected component is the unmodified **`WireMock.Net.Minimal` 2.36.0**
+NuGet package. Meridian uses its local HTTP and native WebSocket transports to exercise actual
+provider adapters against bounded synthetic scenarios.
+
+| Field | Record |
+| --- | --- |
+| Upstream | [wiremock/WireMock.Net](https://github.com/wiremock/WireMock.Net) |
+| Exact package | [WireMock.Net.Minimal 2.36.0](https://www.nuget.org/packages/WireMock.Net.Minimal/2.36.0), published 2026-12-06. The package's `repository commit` identifies `1b7d8c6893d2b9be42c4215dffb704e8fe0b9bc5`. |
+| Licence | Apache-2.0, declared in the package metadata and independently checked against the [licence at the pinned commit](https://github.com/wiremock/WireMock.Net/blob/1b7d8c6893d2b9be42c4215dffb704e8fe0b9bc5/LICENSE). Package author: Stef Heyenrath. |
+| Incorporated material | The binary NuGet package and its resolved dependencies. No upstream source is copied or modified. |
+| Integration | `PrivateAssets="all"` in [ProviderSimulation.props](../../tests/Shared/ProviderSimulation/ProviderSimulation.props), imported by `Meridian.Tests` and `Meridian.Execution.Tests`. The production projects do not reference WireMock. The version pin remains in [Directory.Packages.props](../../Directory.Packages.props). |
+| Framework compatibility | The pinned [Minimal project](https://github.com/wiremock/WireMock.Net/blob/1b7d8c6893d2b9be42c4215dffb704e8fe0b9bc5/src/WireMock.Net.Minimal/WireMock.Net.Minimal.csproj) builds `netstandard2.0`, `net8.0` and `net10.0` assets. Meridian resolves the `net10.0` asset; a separate `net9.0` build is not claimed. |
+| Package selection | Minimal contains the server, request/response builders, exact/JSON matchers and native WebSocket APIs used by the harness. The full `WireMock.Net` aggregator would additionally introduce the unused GraphQL, protobuf, MIME, OpenTelemetry and SystemTextJsonPath plugins. |
+| Operational boundary | Per-scenario loopback servers, bounded requests and responses, explicit state, and synthetic credentials. Proxy recording, the admin API, executable matchers and templates are not enabled. Financial expectations are supplied independently by Meridian tests. |
+| Redistribution | Retain applicable licence texts, copyright notices, disclaimers and any upstream NOTICE obligations when redistributing these packages or test tooling. `PrivateAssets` controls dependency propagation; it does not replace licence obligations. |
+
+### Package integrity
+
+The NuGet **package content SHA-512** for `wiremock.net.minimal.2.36.0.nupkg`, in Base64, is:
+
+```text
++xHjLhTy7dWkatGfOLegNB1weTCoTvSc+OE9GpyaxO7c4vKma20LJxFIpwuJlTdSefRynSHcZMLe3OweGfU3vg==
+```
+
+This value matches the fresh restore's `.nupkg.metadata`, `project.assets.json`, and the content
+hash printed by the .NET 10 verifier. NuGet's [content-hash design](https://github.com/NuGet/Home/wiki/Nupkg-Metadata-File)
+excludes signature metadata. It differs from the raw SHA-512 of the signed archive; the latter
+was independently recomputed and matches the cache's `.nupkg.sha512` sidecar:
+
+```text
+dRTtfEBYyEfZqe61Y06FOfhSNGZMaD+dZ2CH4AxUDcq5FNrExIwlS2vxY3QXqndyHL1DH0CIdODwYtcwudqkGw==
+```
+
+The original OSS-01 environment returned exit code 0 for
+`dotnet nuget verify wiremock.net.minimal.2.36.0.nupkg --all`. Its temporary log was lost when that
+execution environment was replaced. **Independent fresh-cache verification on 2026-12-10 also
+returned exit code 0**, using SDK 10.0.100 and its code-signing/timestamp trust bundles:
+
+| Fresh verification field | Observed result |
+| --- | --- |
+| Signature | NuGet.org repository signature, service index `https://api.nuget.org/v3/index.json` |
+| Signing certificate | `CN=NuGet.org Repository by Microsoft, O=NuGet.org Repository by Microsoft, L=Redmond, S=Washington, C=US` |
+| Certificate SHA-256 | `1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D` |
+| Reported timestamp | `2026-12-06 15:08:31` |
+| Result | `Successfully verified package 'WireMock.Net.Minimal.2.36.0'.` |
+
+The package signature establishes package provenance, not financial correctness or a signed
+upstream Git tag. [Microsoft's verifier documentation](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-verify)
+explains the signature check and the content hash emitted by .NET 10 and later.
+
+### Resolved licence and security review
+
+The `net10.0` dependency closure was recounted from the fresh restore and contains
+**94 packages, including Minimal itself**.
+This is the WireMock closure within the selected test graph, not every package in the solution.
+The package metadata inventory was:
+
+| Package metadata classification | Count | Specific qualifications |
+| --- | ---: | --- |
+| MIT | 86 | Package-declared licence expressions. |
+| Apache-2.0 | 3 | Includes WireMock.Net.Minimal, WireMock.Net.Shared and JmesPath.Net. |
+| BSD-2-Clause | 1 | Scriban.Signed 7.6.1. |
+| MS-PL | 1 | XPath2 1.1.5. |
+| Legacy licence URL | 3 | Fare 2.2.1, SimMetrics.Net 1.0.5 and JmesPath.Net.Parser 1.1.0; examined separately below. |
+
+The legacy URLs resolve to the upstream [Fare MIT licence](https://github.com/moodmosaic/Fare/blob/master/LICENSE),
+[SimMetrics.Net MIT licence](https://github.com/StefH/SimMetrics.Net/blob/master/LICENSE), and
+[JmesPath.Net.Parser's Apache-2.0 licence](https://github.com/jmespath-community/csharp-jmespath/blob/main/LICENSE).
+The parser's package URL redirects from `jdevillard/JmesPath.Net` to the moved repository. That
+last check establishes the **current source-tree licence**, not a package-embedded SPDX declaration
+or an independently verified licence at the exact parser release commit. These counts describe
+the examined package metadata; they do not replace the individual packages' notice requirements.
+
+Minimal requires `Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.23.0. The resulting
+IdentityModel token dependency initially selected `Microsoft.Bcl.Cryptography` 10.0.2, reported
+by restore as NU1903. Microsoft's [GHSA-jhxf-6qff-p2jg / CVE-2026-128145 advisory](https://github.com/dotnet/runtime/security/advisories/GHSA-jhxf-6qff-p2jg)
+identifies 10.0.0–10.0.15 as affected and **10.0.16** as the patched .NET 10 package.
+Meridian centrally pins 10.0.16 for `Meridian.Tests` and `Meridian.Execution.Tests`; the required
+IdentityModel 8.23.0 family selection is likewise confined to those test graphs. This package
+remediation does not certify the deployed runtime or other independently referenced packages
+covered by the same advisory.
+
+### Upgrade procedure and authority limits
+
+1. Read the upstream changelog between the pinned and proposed versions. Inspect the proposed
+   package's repository commit, target frameworks, licence and all changed transitive dependencies.
+2. Update the central version and regenerate the reviewed NuGet lock profiles. Compare the
+   resolved package closure, licence metadata and advisory results; deliberately review changes
+   to the test-scoped IdentityModel and cryptography selections.
+3. Recompute the signed archive's SHA-512 and compare it with its cache sidecar. Run
+   `dotnet nuget verify <package.nupkg> --all`, compare its package content hash with the lock file,
+   and retain the signature result and both correctly labelled hashes with the upgrade evidence.
+4. Execute the shared HTTP/WebSocket contract tests, real-adapter financial probes, report
+   integrity checks and aggregate certification described in
+   [provider simulation and certification](../development/provider-simulation-certification.md).
+   Investigate changed outcomes against the independent expectations before accepting an upgrade.
+5. Update this version, commit, hash, licence inventory and verification record. Rerun certification
+   for the changed dependency/adapter scope; previous evidence does not certify the new combination.
+
+The software licence grants **no vendor market-data, account-data, recording or redistribution
+rights**. Any reviewed replay must separately establish its permitted source and sanitization.
+Synthetic or reviewed replay results demonstrate only the tested offline contract: they do not
+establish live connectivity, entitlement, source truth, dividend authority or permission to post
+to financial books.

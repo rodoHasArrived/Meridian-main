@@ -16,23 +16,29 @@ internal static class ReviewedResponseReplay
 
     public sealed record Approval(string Provider, string LicenseEvidence, string ReviewReference,
         bool RedistributionAllowed, DateOnly? ValidThrough = null, IReadOnlyList<string>? AllowedFormats = null,
-        bool DerivedValuesAllowed = false);
+        bool DerivedValuesAllowed = false, bool CaptureAuthorized = false, bool SanitizationReviewed = false,
+        DateOnly? CapturedOn = null, string? SourceSchemaRevision = null);
 
     public sealed record Replay(string Body, string Origin, string? ReviewReference,
-        string? LicenseEvidenceDigest = null, string? Format = null);
+        string? LicenseEvidenceDigest = null, string? Format = null,
+        string? SourceProvider = null, string? SourceSchemaRevision = null);
 
     public static Replay ImportDailyBar(string recordedBody, Approval? approval, string syntheticSubstitute, DateOnly reviewAsOf)
         => Import(DailyBar, recordedBody, approval, syntheticSubstitute, reviewAsOf);
 
     public static Replay Import(string format, string recordedBody, Approval? approval, string syntheticSubstitute, DateOnly reviewAsOf)
     {
-        Replay Substitute() => new(syntheticSubstitute, "synthetic-substitute", null, Format: format);
+        Replay Substitute() => new(SafeSubstitute(format, syntheticSubstitute), "synthetic-substitute", null, Format: SafeFormat(format));
         if (format is not (DailyBar or OptionQuote or EconomicRate or CorporateDividend)
-            || approval is not { RedistributionAllowed: true, DerivedValuesAllowed: true }
+            || approval is not { RedistributionAllowed: true, DerivedValuesAllowed: true, CaptureAuthorized: true, SanitizationReviewed: true }
             || approval.ValidThrough is not { } expires || expires < reviewAsOf || reviewAsOf == default
+            || approval.CapturedOn is not { } captured || captured == default || captured > reviewAsOf
+            || !CertificationReportStore.SafeToken(approval.SourceSchemaRevision)
             || approval.AllowedFormats?.Contains(format, StringComparer.Ordinal) != true
-            || string.IsNullOrWhiteSpace(approval.Provider) || string.IsNullOrWhiteSpace(approval.LicenseEvidence)
-            || string.IsNullOrWhiteSpace(approval.ReviewReference) || recordedBody.Length > 1_000_000)
+            || approval.AllowedFormats.Count > 4 || !CertificationReportStore.SafeToken(approval.Provider)
+            || string.IsNullOrWhiteSpace(approval.LicenseEvidence) || approval.LicenseEvidence.Length > 2048
+            || string.IsNullOrWhiteSpace(approval.ReviewReference) || approval.ReviewReference.Length > 2048
+            || recordedBody is null || Encoding.UTF8.GetByteCount(recordedBody) > 1_000_000)
             return Substitute();
         try
         {
@@ -49,11 +55,60 @@ internal static class ReviewedResponseReplay
                 _ => null
             };
             return projection is null ? Substitute() : new(JsonSerializer.Serialize(projection),
-                "reviewed-projection", Digest(approval.ReviewReference), Digest(approval.LicenseEvidence), format);
+                "reviewed-projection", Digest(approval.ReviewReference), Digest(approval.LicenseEvidence), format,
+                approval.Provider, approval.SourceSchemaRevision);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
         {
             return Substitute();
+        }
+    }
+
+    /// <summary>All pages/messages share one reviewed schema and rights scope. One rejected frame
+    /// makes the entire sequence synthetic; partial licensed/unlicensed replay is never admitted.</summary>
+    public static IReadOnlyList<Replay> ImportSequence(string format, IReadOnlyList<string> recordedBodies,
+        Approval? approval, IReadOnlyList<string> syntheticSubstitutes, DateOnly reviewAsOf)
+    {
+        if (recordedBodies.Count is < 1 or > 64 || recordedBodies.Count != syntheticSubstitutes.Count
+            || recordedBodies.Any(x => x is null) || recordedBodies.Sum(x => (long)Encoding.UTF8.GetByteCount(x)) > 8_000_000
+            || syntheticSubstitutes.Sum(x => x is null ? 0 : (long)Encoding.UTF8.GetByteCount(x)) > 8_000_000)
+            throw new ArgumentException("Replay sequence must be bounded and have one synthetic substitute per frame.");
+        var frames = recordedBodies.Select((body, index) => Import(format, body, approval, syntheticSubstitutes[index], reviewAsOf)).ToArray();
+        return frames.All(x => x.Origin == "reviewed-projection") ? frames
+            : syntheticSubstitutes.Select(body => new Replay(SafeSubstitute(format, body), "synthetic-substitute", null, Format: SafeFormat(format))).ToArray();
+    }
+
+    private static string SafeFormat(string format) => format is DailyBar or OptionQuote or EconomicRate or CorporateDividend ? format : "unsupported";
+
+    private static string SafeSubstitute(string format, string body)
+    {
+        if (body is null || Encoding.UTF8.GetByteCount(body) > 1_000_000)
+            return "{}";
+        try
+        {
+            using var document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 8 });
+            var row = document.RootElement;
+            if (row.ValueKind != JsonValueKind.Object || row.EnumerateObject().Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != row.EnumerateObject().Count())
+                return "{}";
+            if (!row.EnumerateObject().Any())
+                return "{}";
+            if (!row.TryGetProperty("synthetic", out var marker) || marker.ValueKind != JsonValueKind.True)
+                return "{}";
+            if (row.EnumerateObject().Count() == 1)
+                return "{\"synthetic\":true}";
+            object? projection = format switch
+            {
+                DailyBar => ProjectDailyBar(row),
+                OptionQuote => ProjectOptionQuote(row),
+                EconomicRate => ProjectRate(row),
+                CorporateDividend => ProjectDividend(row),
+                _ => null
+            };
+            return projection is null ? "{\"synthetic\":true}" : JsonSerializer.Serialize(projection);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException)
+        {
+            return "{}";
         }
     }
 

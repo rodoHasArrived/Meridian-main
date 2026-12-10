@@ -66,10 +66,13 @@ public sealed class ProviderAdmissionCertificationTests
     // These are genuine certification probes, not assertions that the currently deficient
     // adapter passes. Batch O owns EDGAR admission fixes. A report records the observed
     // outcome without requiring an unsafe waiver or encoding failure as a pass.
-    internal static async Task<CertificationEvidence> EdgarIdentityProbe(string name, CancellationToken ct)
+    internal static async Task<CertificationEvidence> EdgarIdentityProbe(string name, CancellationToken ct,
+        bool mismatchTranscript = false)
     {
         using var sim = new ProviderSimulation(new(name, 1, "data.sec.gov", [
-            new("GET", "/submissions/CIK0900000001.json", 200, """{"cik":"0900000002","name":"SYNTHETIC OTHER ISSUER","tickers":["ZZSYN2"]}""")
+            new("GET", "/submissions/CIK0900000001.json", 200, """{"cik":"0900000002","name":"SYNTHETIC OTHER ISSUER","tickers":["ZZSYN2"]}""",
+                HeaderName: mismatchTranscript ? "X-Synthetic-Required-Transcript" : null,
+                HeaderValue: mismatchTranscript ? "unfulfilled" : null)
         ]));
         using var web = sim.CreateClient();
         using var data = sim.CreateClient();
@@ -80,20 +83,27 @@ public sealed class ProviderAdmissionCertificationTests
         {
             var result = await provider.FetchSubmissionAsync("0900000001", ct);
             // Null means no unsafe issuer admitted but does not prove explicit failure semantics.
-            return result is null && sim.Complete
-                ? new(name, CertificationOutcome.Incomplete, "no-explicit-identity-rejection", sim.ScenarioDigest)
-                : OfflineProviderCertification.Check(name, sim, false);
+            return EdgarProbeEvidence(name, sim,
+                result is null ? CertificationOutcome.Incomplete : CertificationOutcome.Failed,
+                result is null ? "no-explicit-identity-rejection" : "issuer-identity-admitted");
         }
-        catch (Exception ex) when (ex is InvalidDataException or HttpRequestException or JsonException)
+        catch (Exception ex) when (ex is InvalidDataException or JsonException)
         {
-            return OfflineProviderCertification.Check(name, sim, true);
+            return EdgarProbeEvidence(name, sim, CertificationOutcome.Passed, "issuer-identity-rejected");
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return EdgarProbeEvidence(name, sim, CertificationOutcome.InfrastructureFailure, "negative-control-execution-error");
         }
     }
 
-    internal static async Task<CertificationEvidence> EdgarDriftProbe(string name, CancellationToken ct)
+    internal static async Task<CertificationEvidence> EdgarDriftProbe(string name, CancellationToken ct,
+        bool mismatchTranscript = false)
     {
         using var sim = new ProviderSimulation(new(name, 1, "data.sec.gov", [
-            new("GET", "/api/xbrl/companyfacts/CIK0900000001.json", 200, """{"cik":900000001,"facts_v2":{}}""")
+            new("GET", "/api/xbrl/companyfacts/CIK0900000001.json", 200, """{"cik":900000001,"facts_v2":{}}""",
+                HeaderName: mismatchTranscript ? "X-Synthetic-Required-Transcript" : null,
+                HeaderValue: mismatchTranscript ? "unfulfilled" : null)
         ]));
         using var web = sim.CreateClient();
         using var data = sim.CreateClient();
@@ -104,12 +114,46 @@ public sealed class ProviderAdmissionCertificationTests
         {
             _ = await provider.FetchCompanyFactsAsync("0900000001", ct);
             // Silent success, even an empty list, is not distinguishable from legitimate empty data.
-            return OfflineProviderCertification.Check(name, sim, false);
+            return EdgarProbeEvidence(name, sim, CertificationOutcome.Failed, "schema-drift-admitted");
         }
-        catch (Exception ex) when (ex is InvalidDataException or HttpRequestException or JsonException)
+        catch (Exception ex) when (ex is InvalidDataException or JsonException)
         {
-            return OfflineProviderCertification.Check(name, sim, true);
+            return EdgarProbeEvidence(name, sim, CertificationOutcome.Passed, "schema-drift-rejected");
         }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return EdgarProbeEvidence(name, sim, CertificationOutcome.InfrastructureFailure, "negative-control-execution-error");
+        }
+    }
+
+    private static CertificationEvidence EdgarProbeEvidence(string name, ProviderSimulation simulation,
+        CertificationOutcome outcome, string code)
+    {
+        if (!simulation.Complete)
+        {
+            outcome = outcome == CertificationOutcome.InfrastructureFailure ? outcome : CertificationOutcome.Incomplete;
+            code = "negative-control-transcript-incomplete";
+        }
+        return new(name, outcome, code, simulation.ScenarioDigest,
+            Scenario: new(simulation.Scenario.Id, simulation.Scenario.Version, simulation.ScenarioDigest,
+                simulation.Scenario.Seed, simulation.Scenario.EffectiveClock));
+    }
+
+    [Theory]
+    [InlineData("identity")]
+    [InlineData("schema-drift")]
+    public async Task EdgarNegativeControl_UnmatchedExchangeCannotCountAsDetectedFinancialDefect(string defect)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var name = "edgar-control-incomplete-" + defect;
+        var evidence = defect == "identity"
+            ? await EdgarIdentityProbe(name, deadline.Token, mismatchTranscript: true)
+            : await EdgarDriftProbe(name, deadline.Token, mismatchTranscript: true);
+
+        evidence.Outcome.Should().BeOneOf(CertificationOutcome.Incomplete, CertificationOutcome.InfrastructureFailure);
+        evidence.Code.Should().Be("negative-control-transcript-incomplete");
+        evidence.Scenario.Should().NotBeNull();
+        evidence.Scenario!.Digest.Should().Be(evidence.ScenarioDigest);
     }
 
     [Fact]

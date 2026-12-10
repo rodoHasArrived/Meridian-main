@@ -43,12 +43,13 @@ public sealed class ProviderSimulationContractTests
         var path = $"/v2/stocks/{symbol}/bars";
         string PageBody(SyntheticBar bar, string? cursor) => JsonSerializer.Serialize(new
         {
-            symbol, bars = new[] { new { t = Date(bar.Session) + "T05:00:00Z", o = bar.Open, h = bar.High, l = bar.Low, c = bar.Close, v = bar.Volume } },
+            symbol,
+            bars = new[] { new { t = Date(bar.Session) + "T05:00:00Z", o = bar.Open, h = bar.High, l = bar.Low, c = bar.Close, v = bar.Volume } },
             next_page_token = cursor
         });
         using var sim = new ProviderSimulation(new("alpaca-daily", 1, "data.alpaca.markets",
             [Get(path, PageBody(expected[0], "page-2"), "adjustment", "raw"),
-             Get(path, PageBody(expected[1], null), "page_token", "page-2")]));
+             Get(path, PageBody(expected[1], null), "page_token", "page-2")], ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
         using var client = sim.CreateClient();
         using var provider = new AlpacaHistoricalDataProvider(Secret, Secret, adjustment: "raw", httpClient: client);
         var bars = await provider.GetDailyBarsAsync(symbol, expected[0].Session, expected[1].Session);
@@ -67,10 +68,15 @@ public sealed class ProviderSimulationContractTests
         var path = $"/v2/aggs/ticker/{symbol}/range/1/day/{Date(expected[0].Session)}/{Date(expected[1].Session)}";
         var body = JsonSerializer.Serialize(new
         {
-            ticker = symbol, queryCount = 2, resultsCount = 2, adjusted = true, status = "OK", request_id = "synthetic-1",
+            ticker = symbol,
+            queryCount = 2,
+            resultsCount = 2,
+            adjusted = true,
+            status = "OK",
+            request_id = "synthetic-1",
             results = expected.Select(b => new { t = Epoch(b.Session), o = b.Open, h = b.High, l = b.Low, c = b.Close, v = b.Volume, n = 1 })
         });
-        using var sim = new ProviderSimulation(new("polygon-daily", 1, "api.polygon.io", [Get(path, body, "adjusted", "true")]));
+        using var sim = new ProviderSimulation(new("polygon-daily", 1, "api.polygon.io", [Get(path, body, "adjusted", "true")], ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
         using var client = sim.CreateClient();
         using var provider = new PolygonHistoricalDataProvider(Secret, client);
         var bars = await provider.GetDailyBarsAsync(symbol, expected[0].Session, expected[1].Session);
@@ -123,7 +129,7 @@ public sealed class ProviderSimulationContractTests
             Row("2026-03-03", 101m, 103m, 100m, 102m, 1200, symbol));
         var step = Get($"/v1/prices/{symbol}", payload, "interval", "1d") with
         { HeaderName = "Authorization", HeaderValue = "Bearer " + Secret };
-        using var sim = new ProviderSimulation(new(name + (malformed ? "-malformed" : "-complete"), 1, "api.acme.example", [step]));
+        using var sim = new ProviderSimulation(new(name + (malformed ? "-malformed" : "-complete"), 1, "api.acme.example", [step], ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
         var root = Path.Combine(Path.GetTempPath(), "meridian-oss01", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
@@ -147,12 +153,35 @@ public sealed class ProviderSimulationContractTests
             page.UnverifiableEntries.Should().Be(0);
             var receipt = page.Receipts.Should().ContainSingle().Subject;
             var revision = (await store.GetRevisionsAsync("oss01-sandbox")).Should().ContainSingle().Subject;
+            DeclarativeConnectorEvidence.IsIntact(receipt).Should().BeTrue();
+            DeclarativeConnectorEvidence.IsIntact(revision).Should().BeTrue();
+            var artifacts = new List<CertificationArtifactReference>();
+            var output = Environment.GetEnvironmentVariable("MERIDIAN_PROVIDER_CERTIFICATION_DIR");
+            if (!string.IsNullOrWhiteSpace(output))
+            {
+                var receiptBytes = JsonSerializer.SerializeToUtf8Bytes(receipt,
+                    DeclarativeConnectorEvidenceJsonContext.Default.DeclarativeAcquisitionReceipt);
+                var revisionBytes = JsonSerializer.SerializeToUtf8Bytes(revision,
+                    DeclarativeConnectorEvidenceJsonContext.Default.DeclarativeConnectorRevisionRecord);
+                System.Text.Encoding.UTF8.GetString(receiptBytes).Should().NotContain(Secret);
+                System.Text.Encoding.UTF8.GetString(revisionBytes).Should().NotContain(Secret);
+                artifacts.Add(CertificationReportStore.WriteArtifact(output, "acquisition-receipt", receiptBytes));
+                artifacts.Add(CertificationReportStore.WriteArtifact(output, "connector-revision", revisionBytes));
+                var retainedReceipt = JsonSerializer.Deserialize(File.ReadAllBytes(Path.Combine(output, artifacts[0].RelativePath)),
+                    DeclarativeConnectorEvidenceJsonContext.Default.DeclarativeAcquisitionReceipt)!;
+                var retainedRevision = JsonSerializer.Deserialize(File.ReadAllBytes(Path.Combine(output, artifacts[1].RelativePath)),
+                    DeclarativeConnectorEvidenceJsonContext.Default.DeclarativeConnectorRevisionRecord)!;
+                DeclarativeConnectorEvidence.IsIntact(retainedReceipt).Should().BeTrue();
+                DeclarativeConnectorEvidence.IsIntact(retainedRevision).Should().BeTrue();
+                retainedReceipt.ReceiptId.Should().Be(receipt.ReceiptId);
+                retainedReceipt.InstanceRevision.Should().Be(retainedRevision.InstanceRevision);
+            }
             OfflineProviderCertification.Check(name, sim, DeclarativeConnectorEvidence.IsIntact(receipt)
                 && DeclarativeConnectorEvidence.IsIntact(revision)
                 && receipt.InstanceRevision == revision.InstanceRevision
                 && receipt.Environment == "sandbox"
                 && receipt.Outcome == (malformed ? "rejected" : "complete")
-                && receipt.RowsAdmitted == (malformed ? 0 : 2), receipt.ReceiptId).Outcome.Should().Be(CertificationOutcome.Passed);
+                && receipt.RowsAdmitted == (malformed ? 0 : 2), receipt.ReceiptId, revision.InstanceRevision, artifacts).Outcome.Should().Be(CertificationOutcome.Passed);
             foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
                 (await File.ReadAllTextAsync(file)).Should().NotContain(Secret);
         }
@@ -197,7 +226,8 @@ public sealed class ProviderSimulationContractTests
         (await client.GetStringAsync("https://provider.example/prices")).Should().Contain("two");
         using var result = await client.GetAsync("https://provider.example/prices?cursor=two");
         ((int)result.StatusCode).Should().Be(status);
-        if (status == 429) result.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(20));
+        if (status == 429)
+            result.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(20));
         sim.Complete.Should().BeTrue();
     }
 
@@ -205,7 +235,7 @@ public sealed class ProviderSimulationContractTests
     public async Task DelayedResponse_ObservesCallerCancellation()
     {
         using var sim = new ProviderSimulation(new("delay", 1, "provider.example",
-            [Get("/prices", "{}") with { DelayMilliseconds = 5000 }]));
+            [Get("/prices", "{}") with { DelayMilliseconds = 1000 }]));
         using var client = sim.CreateClient();
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
         await FluentActions.Awaiting(() => client.GetAsync("https://provider.example/prices", cts.Token))

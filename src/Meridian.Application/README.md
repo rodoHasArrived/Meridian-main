@@ -6,10 +6,15 @@ module_id: SRC-APP
 path: src/Meridian.Application
 status: active
 owner_lane: Runtime Host
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Application
+
+Cross-source historical reconciliation requires a known common price basis before comparing
+prices or volumes. Missing basis evidence and raw/adjusted mismatches block closure while
+retaining each original observation. Equal numbers alone cannot certify comparable prices.
+Focused coverage: `CrossSourceBackfillReconciliationServiceTests`, `CrossProviderSimulationTests`.
 
 Direct-lending restructuring validates principal relief before mutation and retains the same applied
 amount for servicing principal, drawdown lots, event evidence and the restructuring journal. A stable
