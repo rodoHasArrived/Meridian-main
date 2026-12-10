@@ -79,6 +79,14 @@ class DesignSystemGovernanceTests(unittest.TestCase):
                 violations = self.run_on_files(files)
                 self.assertTrue(any(v.code == "manifest" for v in violations))
 
+    def test_retired_identity_survives_removal_of_its_source(self):
+        files = self.retirement_files()
+        files.pop("components/core/Legacy.jsx")
+        files["api/retired-exports.json"] = json.dumps({
+            "exports": {"Legacy": {"source": None, "replacement": "Current"}},
+        })
+        self.assertFalse(any(v.code == "manifest" for v in self.run_on_files(files)))
+
     def test_missing_local_link_is_reported(self):
         violations = self.run_on_files({"index.html": '<a href="missing.html">Broken</a>'})
         self.assertTrue(any(v.code == "local-link" for v in violations))

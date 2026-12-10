@@ -2,7 +2,7 @@
 /* global process, console */
 // Design-system ratchets for the browser workstation.
 //
-// Each ratchet counts one legacy pattern per file under src/screens/ and src/features/ (tests excluded) and
+// Each ratchet counts one legacy pattern per file in production rendering and feature modules (tests excluded) and
 // compares it with a checked-in baseline that may only shrink:
 //   - adHocStatusBadges: hand-styled status chips (a class string with uppercase, tracking,
 //     a border or radius, and horizontal padding) instead of the design-system StatusBadge.
@@ -232,11 +232,11 @@ export const RATCHETS = {
 };
 
 /** Current per-file counts for every ratchet, keyed by dashboard-relative POSIX path. */
-export function scanRatchets() {
+export function scanRatchets(dashboardRoot = DASHBOARD_ROOT) {
   const result = Object.fromEntries(Object.keys(RATCHETS).map((name) => [name, {}]));
-  for (const file of presentationFiles(DASHBOARD_ROOT)) {
+  for (const file of presentationFiles(dashboardRoot)) {
     const source = fs.readFileSync(file, "utf8");
-    const relative = path.relative(DASHBOARD_ROOT, file).split(path.sep).join("/");
+    const relative = path.relative(dashboardRoot, file).split(path.sep).join("/");
     for (const [name, ratchet] of Object.entries(RATCHETS)) {
       const count = ratchet.count(source);
       if (count > 0) {
@@ -256,7 +256,7 @@ function validateCounts(counts, label) {
   for (const name of Object.keys(RATCHETS)) {
     if (!object(counts[name])) throw new Error(`${label}: ${name} must be a file/count object`);
     for (const [file, count] of Object.entries(counts[name])) {
-      if (!/^src\/(?:screens|features)\//.test(file) || file.includes("\\") || file.includes("\0")
+      if (!file.startsWith("src/") || file.includes("\\") || file.includes("\0")
           || file.split("/").some((part) => !part || part === "." || part === "..")
           || !/\.[cm]?[jt]sx?$/.test(file) || /\.(?:test|spec|d)\.[cm]?[jt]sx?$/.test(file)) {
         throw new Error(`${label}: unsafe or non-presentation source path ${file}`);

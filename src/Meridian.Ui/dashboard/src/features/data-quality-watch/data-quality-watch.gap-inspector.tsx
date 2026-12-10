@@ -5,9 +5,9 @@ import { Drawer, DrawerBody } from "@/components/ui/drawer";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { formatCount, formatTimestamp } from "@/lib/format";
-import { getQualitySymbolGapAnalysis } from "@/lib/api/data-quality-watch.api";
-import type { LowCompletenessRowViewModel } from "@/screens/data-quality-watch.view-model";
-import type { QualitySymbolGapAnalysis } from "@/types/data-quality-watch.types";
+import { getQualitySymbolGapAnalysis } from "./quality-read.api";
+import type { LowCompletenessRowViewModel } from "./data-quality-watch.view-model";
+import type { QualitySymbolGapAnalysis } from "./data-quality-watch.types";
 
 const pageSize = 20;
 

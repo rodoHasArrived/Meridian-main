@@ -1,0 +1,124 @@
+{
+  "contracts": {
+    "Button": {
+      "layer": "primitives",
+      "purpose": "Invoke one operator action.",
+      "capabilities": ["Primary, secondary, danger and link treatments", "Icon, size and busy variants"],
+      "accessibility": "Use a native button, name icon-only actions, preserve visible focus, and expose the busy label.",
+      "financialSemantics": "Busy feedback describes interaction state. Business acceptance comes from the owning workflow.",
+      "limitations": "Use the platform's button props and variants. A busy indicator carries no receipt.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/button.tsx", "src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx"],
+      "wpf": ["src/Meridian.Wpf/Styles/ThemeControls.xaml"]
+    },
+    "Badge": {
+      "layer": "primitives",
+      "purpose": "Show a compact label or count beside its subject.",
+      "capabilities": ["Neutral and outlined styles", "Compact textual label"],
+      "accessibility": "Keep the label readable and retain a text equivalent for meaning carried by color.",
+      "financialSemantics": "For workflow state, use the state vocabulary and mapping supplied by the owner.",
+      "limitations": "A generic badge carries no direction, approval, freshness or provider authority.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/badge.tsx", "src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx"],
+      "wpf": ["src/Meridian.Wpf/Controls/ToneBadge.xaml"]
+    },
+    "StatusBanner": {
+      "purpose": "Communicate the current outcome of a section or operation.",
+      "capabilities": ["Information, warning, failure and success", "Accessible announcement of a state change"],
+      "accessibility": "Use polite status for ordinary changes and alert for failures needing immediate attention. Include a textual title and cause.",
+      "financialSemantics": "Keep partial coverage and unavailable evidence distinct. Display authoritative outcomes from the caller.",
+      "limitations": "The browser adapter accepts rich detail and an explicit role. Portable props differ.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/status-banner.tsx"],
+      "wpf": ["src/Meridian.Wpf/Controls/InlineAlertPanel.xaml"]
+    },
+    "Dialog": {
+      "purpose": "Move focus into a bounded inspection or confirmation task.",
+      "capabilities": ["Named modal surface", "Body, footer and form composition"],
+      "accessibility": "Supply a visible title, retain focus containment and Escape, and restore focus to the invoking control when it still exists.",
+      "financialSemantics": "Mutating workflows provide scope, prerequisites and server refusal text.",
+      "limitations": "A dialog does not implement transaction authorization or record a decision.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/dialog.tsx"]
+    },
+    "DataGrid": {
+      "purpose": "Browse records with stable identity, headers, and optional selection or evidence drilldown.",
+      "capabilities": ["Portable column and proof schemas", "Optional sorting, grouping, expansion, totals and editing", "Browser dense table with caller-projected columns and populated/empty states", "WPF dense grid with native commands and automation"],
+      "accessibility": "Name the table, supply row identities and headings, and verify keyboard selection, sort announcements, and focus return from detail.",
+      "financialSemantics": "Preserve column currency, units and basis. Missing or invalid operands withhold portable proof. Product ledger proofs belong to the authoritative workflow.",
+      "limitations": "Platform table APIs differ. Portable grouping/expansion can prevent virtualization. Native dense tables have no portable proof-schema parity.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/meridian/ui-kit-primitives.tsx"],
+      "wpf": ["src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml", "src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml.cs"]
+    },
+    "DataStateSwitch": {
+      "purpose": "Select the appropriate content or recovery affordance for a read.",
+      "capabilities": ["Ready, loading, empty and error presentations"],
+      "accessibility": "Supply descriptive labels and keyboard-accessible recovery actions. Keep prior evidence identifiable during refresh.",
+      "financialSemantics": "An unavailable read cannot establish zero records, zero value or complete coverage.",
+      "limitations": "The caller composes partial, stale and read-only states and supplies recovery. WPF has a state-panel projection with its own states and API.",
+      "wpf": ["src/Meridian.Wpf/Workstation/Controls/WorkstationStatePanelControl.xaml"]
+    },
+    "Money": {
+      "purpose": "Display or format amounts with their financial context.",
+      "capabilities": ["Portable amount formatting and allocation helpers", "Native accounting decimal parsing and currency formatting"],
+      "accessibility": "Expose currency and sign with text or accessible labels, including when columns use compact display.",
+      "financialSemantics": "Retain currency, scale, sign and the exact source representation where the contract requires it. Keep missing distinct from zero.",
+      "limitations": "Formatting and specimen calculations do not establish ledger authority, conversion basis or balance proof.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/accounting/money.ts"]
+    },
+    "TrialBalance": {
+      "purpose": "Inspect debit and credit balances within the selected ledger scope.",
+      "capabilities": ["Account rows, subtotals and balance indicators", "Native row inspection"],
+      "accessibility": "Label debit and credit columns separately, announce balance status, and support keyboard drilldown.",
+      "financialSemantics": "Preserve ledger, period, basis, currency and decimal values. A balance indication does not authorize a journal or certify completeness.",
+      "limitations": "The desktop uses the native ledger page and table projection. Server evidence determines coverage and proof.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/accounting/TrialBalanceTable.tsx"],
+      "wpf": ["src/Meridian.Wpf/Views/FundLedgerPage.xaml"]
+    },
+    "ReconciliationPanel": {
+      "purpose": "Compare source and book records while retaining evidence for breaks.",
+      "capabilities": ["Comparison by record identity", "Matched and unmatched evidence", "Explicit break and recovery states"],
+      "accessibility": "Keep the two sources labelled, name selected rows, and keep the comparison and recovery actions keyboard-operable.",
+      "financialSemantics": "Difference and match status depend on source scope, currency, approved tolerance and the authoritative workflow result.",
+      "limitations": "Native comparison panes and desktop reconciliation bindings have different APIs. Publishing a result requires authoritative workflow evidence.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/accounting/ReconciliationComparisonPanel.tsx"],
+      "wpf": ["src/Meridian.Wpf/Views/FundLedgerPage.xaml"]
+    },
+    "ChartCard": {
+      "purpose": "Frame a chart with its title, evidence and supporting controls.",
+      "capabilities": ["Chart frame, title, actions and readout", "Browser chart frame for site-native series"],
+      "accessibility": "Give the chart a name and a textual readout or data alternative. Make controls and annotations accessible to the keyboard.",
+      "financialSemantics": "Identify time, unit, metric and coverage before interpreting the figure.",
+      "limitations": "The frame supplies context. Its child and caller own missing-data behavior, scale and calculation basis.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/charts/ChartCard.tsx"]
+    },
+    "WorkstationTopbar": {
+      "purpose": "Expose global workstation context and navigation controls.",
+      "capabilities": ["Brand, session and command access", "Current environment and operator scope"],
+      "accessibility": "Name each action and navigation region, preserve skip/focus order, and expose the active scope in text.",
+      "financialSemantics": "Show environment and scope as provided by the session. The topbar does not grant permission.",
+      "limitations": "Desktop implements its own shell and command routing.",
+      "browser": ["src/Meridian.Ui/dashboard/src/components/meridian/workstation-topbar.tsx"],
+      "wpf": ["src/Meridian.Wpf/MainWindow.xaml"]
+    },
+    "ActionGuard": {
+      "purpose": "Explain the prerequisites and blockers for a proposed action.",
+      "capabilities": ["Pending, satisfied, warning and blocking presentation", "Remediation hints"],
+      "accessibility": "Expose the blocker as text and link remediation to the blocked action.",
+      "financialSemantics": "Eligibility comes from the command authority and is bound to the affected record and revision.",
+      "limitations": "Portable guard states guide presentation. Native action handlers must honor authorization and authoritative refusals."
+    },
+    "EvidenceRail": {
+      "purpose": "Present sources, authority and retained evidence beside a decision.",
+      "capabilities": ["Grouped evidence links and freshness", "Controlled disclosure"],
+      "accessibility": "Provide a named region, descriptive link text, and keyboard-accessible disclosure.",
+      "financialSemantics": "Retain record identity, observation time, source, and the distinction between observed and verified state.",
+      "limitations": "Portable release-candidate contract. Native equivalents require a reviewed projection."
+    }
+  },
+  "compatibility": [
+    {
+      "id": "meridian.browser.primitives-barrel",
+      "lifecycle": "deprecated",
+      "path": "src/Meridian.Ui/dashboard/src/design-system/primitives.tsx",
+      "replacement": "Import the named adapter from its owning module under src/design-system.",
+      "removalCondition": "Migrate and verify every remaining import before removing the barrel."
+    }
+  ]
+}

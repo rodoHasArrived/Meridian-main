@@ -2,8 +2,8 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "@/test/render";
-import { CrossProviderTolerancePanel, policyLoosens } from "@/screens/data-quality-watch.cross-provider-policy";
-import type { CrossProviderTolerancePolicy, CrossProviderTolerancePolicyResponse } from "@/types/data-quality-watch.types";
+import { CrossProviderTolerancePanel, policyLoosens } from "./data-quality-watch.cross-provider-policy";
+import type { CrossProviderTolerancePolicy, CrossProviderTolerancePolicyResponse } from "./data-quality-watch.types";
 
 const defaults: CrossProviderTolerancePolicy = {
   priceTolerancePercent: 0.5, quoteTolerancePercent: 0.5, volumeTolerancePercent: 10, volumeMode: "Alert",

@@ -23,7 +23,7 @@ import {
   type QualityLatencyStatistics,
   type QualitySymbolHealth,
   type QualityTopErrorSymbol
-} from "@/types/data-quality-watch.types";
+} from "./data-quality-watch.types";
 import { formatCount, formatDecimal, formatPercent as formatPercentValue, formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
 
 export type QualityTone = "default" | "success" | "warning" | "danger";

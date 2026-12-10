@@ -26,8 +26,9 @@ function owner(file) {
   }
   if (first === "components" && second === "ui") return "composites";
   if (first === "components" && second === "charts") return "analytics";
+  if (first === "screens") return "screen";
   if (first === "features") return `feature:${second}`;
-  if (first === "assets" || first === "styles") return "resources";
+  if ((first === "assets" || first === "styles") && !/\.[cm]?[jt]sx?$/.test(file)) return "resources";
   if (first === "lib" && ["utils.ts", "time.ts", "local-date.ts", "format.ts", "exact-decimal.ts",
     "bond-decimal-format.ts", "display-labels.ts"].includes(second)) return "presentation support";
   if (first === "components" && second === "meridian" &&
@@ -42,6 +43,10 @@ export function moduleReferences(source) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) add(node.moduleSpecifier);
     if (ts.isExternalModuleReference(node) && node.expression) add(node.expression);
     if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) add(node.argument.literal);
+    if (ts.isNewExpression(node) && node.expression.getText(source) === "URL" &&
+        node.arguments?.length === 2 && node.arguments[1].getText(source) === "import.meta.url") {
+      add(node.arguments[0]);
+    }
     if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
       (ts.isIdentifier(node.expression) && node.expression.text === "require") ||
       (ts.isPropertyAccessExpression(node.expression) && node.expression.expression.getText(source) === "import.meta" &&
@@ -60,7 +65,7 @@ function forbidden(from, to) {
     return to !== from && to !== "resources" && to !== "presentation support" && !layerEdges[from].includes(to);
   }
   if (from === "presentation support") return !["presentation support", "resources", "foundations"].includes(to);
-  return from.startsWith("feature:") && to.startsWith("feature:") && from !== to;
+  return from.startsWith("feature:") && (to === "screen" || (to.startsWith("feature:") && from !== to));
 }
 
 export function dependencyViolations(dashboard) {
@@ -81,18 +86,21 @@ export function dependencyViolations(dashboard) {
         if (!Object.hasOwn(layerEdges, fromOwner) && fromOwner !== "presentation support") continue;
         to = "<computed module>";
         toOwner = "outside dashboard";
-      } else if (specifier.includes("Meridian Design System") || /^(?:@meridian\/design-system)(?:\/|$)/.test(specifier)) {
+      } else if (specifier.replaceAll("%20", " ").includes("Meridian Design System") ||
+          /^(?:@meridian\/design-system)(?:\/|$)/.test(specifier)) {
         to = specifier;
         toOwner = "portable package";
-      } else if (specifier.startsWith(".") || specifier.startsWith("@/") || specifier.startsWith("/")) {
+      } else {
         const reference = specifier.split(/[?#]/, 1)[0];
-        const fallback = reference.startsWith("@/") ? path.join(sourceRoot, reference.slice(2))
-          : reference.startsWith("/") ? path.join(dashboard, reference.slice(1)) : path.resolve(path.dirname(file), reference);
-        const resolved = ts.resolveModuleName(reference, file, options, ts.sys, cache).resolvedModule?.resolvedFileName ?? fallback;
+        const resolution = ts.resolveModuleName(reference, file, options, ts.sys, cache).resolvedModule;
+        if (resolution?.isExternalLibraryImport) continue;
+        let resolved = resolution?.resolvedFileName;
+        if (!resolved && reference.startsWith("@/")) resolved = path.join(sourceRoot, reference.slice(2));
+        if (!resolved && reference.startsWith("/")) resolved = path.join(dashboard, reference.slice(1));
+        if (!resolved && reference.startsWith(".")) resolved = path.resolve(path.dirname(file), reference);
+        if (!resolved) continue; // An unresolved bare package name is handled by the compiler or bundler.
         to = path.relative(sourceRoot, resolved).split(path.sep).join("/");
         toOwner = to.startsWith("../") ? "outside dashboard" : owner(to);
-      } else {
-        continue; // External toolchain and framework dependencies are governed by the lockfile.
       }
       if (!forbidden(fromOwner, toOwner)) continue;
       const id = `${from} -> ${to}`;

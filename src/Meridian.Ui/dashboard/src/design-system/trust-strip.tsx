@@ -5,7 +5,7 @@ import type { AppShellAttentionState, AppShellTrustStripState, AppShellWorkflowC
 import { buildDataProvenanceBadgeViewModel, type DataProvenanceKind } from "@/app-shell.data-provenance-badge";
 import { DataProvenanceBanner } from "@/components/meridian/data-provenance-banner";
 import { cn } from "@/lib/utils";
-import { DesignSystemBadge } from "@/design-system/badge";
+import { DesignSystemBadge } from "@/design-system/primitives/badge";
 
 const trustToneRank = { ready: 0, pending: 1, review: 2, blocked: 3 } as const;
 

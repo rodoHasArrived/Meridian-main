@@ -10,5 +10,10 @@ export function sourceFiles(directory) {
 }
 
 export function presentationFiles(dashboard) {
-  return ["screens", "features"].flatMap(owner => sourceFiles(path.join(dashboard, "src", owner)));
+  const root = path.join(dashboard, "src");
+  return sourceFiles(root).filter(file => {
+    const [owner] = path.relative(root, file).split(path.sep);
+    if (["dev", "test", "scenarios"].includes(owner) || /\.scenario\.[jt]sx?$/.test(file)) return false;
+    return /\.[jt]sx$/.test(file) || ["screens", "features", "components", "design-system"].includes(owner);
+  });
 }

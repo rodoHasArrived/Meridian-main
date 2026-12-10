@@ -278,9 +278,10 @@ class Audit:
                 self.add("manifest", retired_path, f"{name} is listed as retired but the public manifest exports it")
             source = record.get("source")
             path = (self.root / source).resolve() if isinstance(source, str) and source else None
-            if (path is None or not path.is_relative_to(self.root) or not path.is_file()
-                    or not re.search(rf"export (?:const|function) {re.escape(name)}\b", strip_comments(self.text(path)))):
-                self.add("manifest", retired_path, f"Retired export {name}: {source!r} no longer exports it; remove the stale retirement record")
+            if "source" not in record or (source is not None and (
+                    path is None or not path.is_relative_to(self.root / "components") or not path.is_file()
+                    or not re.search(rf"export (?:const|function) {re.escape(name)}\b", strip_comments(self.text(path))))):
+                self.add("manifest", retired_path, f"Retired export {name}: {source!r} is not a retained component export; use null after removing its source")
             replacement = record.get("replacement")
             if not isinstance(replacement, str) or replacement not in self.sources:
                 self.add("manifest", retired_path, f"Retired export {name}: replacement {replacement!r} is not in the public manifest")

@@ -1,4 +1,4 @@
-import type { ConfigurationApplyEntry, ConfigurationChangeStatus } from "@/screens/settings-change-impact";
+import type { ConfigurationApplyEntry, ConfigurationChangeStatus } from "@/types/configuration-change";
 
 export interface ConfigurationApplyMessage {
   tone: "success" | "warning";

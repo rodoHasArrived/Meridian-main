@@ -1,11 +1,12 @@
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as qualityApi from "@/lib/api/data-quality-watch.api";
-import { DataQualityWatch } from "@/screens/data-quality-watch";
+import * as qualityApi from "./quality-read.api";
+import { qualityWatchScenario } from "./quality-watch.scenario";
+import { DataQualityWatch } from "./data-quality-watch";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 
-vi.mock("@/lib/api/data-quality-watch.api", async (importOriginal) => ({
+vi.mock("./quality-read.api", async (importOriginal) => ({
   ...await importOriginal<typeof qualityApi>(),
   getQualityHealth: vi.fn(),
   getUnhealthyQualitySymbols: vi.fn(),
@@ -26,87 +27,15 @@ afterEach(() => {
 });
 
 function primeReads(overrides: { stale?: string[] } = {}) {
-  api.getQualityHealth.mockResolvedValue({
-    status: "degraded",
-    score: 0.812,
-    activeSymbols: 42,
-    symbolsWithIssues: 5,
-    gapsLast5Min: 2,
-    errorsLast5Min: 7,
-    anomaliesLast5Min: 1,
-    timestamp: "2026-08-26T16:00:00Z"
-  });
-  api.getUnhealthyQualitySymbols.mockResolvedValue([
-    {
-      symbol: "AAPL",
-      state: 2,
-      score: 0.41,
-      lastEvent: "2026-08-26T15:52:00Z",
-      timeSinceLastEvent: "00:08:00",
-      activeIssues: ["Sequence gaps"]
-    }
-  ]);
-  api.getQualityLatencyStatistics.mockResolvedValue({
-    symbolsTracked: 42,
-    totalSamples: 128_400,
-    globalMeanMs: 18.4,
-    globalP50Ms: 12,
-    globalP90Ms: 44.5,
-    globalP99Ms: 1240,
-    fastestSymbol: "MSFT",
-    slowestSymbol: "TSLA",
-    distributionsBySymbol: {},
-    calculatedAt: "2026-08-26T16:00:00Z"
-  });
-  api.getHighLatencyQualitySymbols.mockResolvedValue([{ symbol: "TSLA", p99Ms: 1240 }]);
-  api.getTopErrorQualitySymbols.mockResolvedValue([{ symbol: "NVDA", errorCount: 1200 }]);
-  api.getQualityCompletenessSummary.mockResolvedValue({
-    totalSymbolDates: 210,
-    averageScore: 0.94,
-    minScore: 0.32,
-    maxScore: 1,
-    symbolsTracked: 42,
-    datesTracked: 5,
-    totalEvents: 900_000,
-    totalExpectedEvents: 950_000,
-    overallCoverage: 0.947,
-    gradeDistribution: { A: 180, F: 8 },
-    calculatedAt: "2026-08-26T16:00:00Z"
-  });
-  api.getLowCompletenessQualitySymbols.mockResolvedValue([
-    {
-      symbol: "TSLA",
-      date: "2026-08-26",
-      score: 0.42,
-      expectedEvents: 20_000,
-      actualEvents: 8_400,
-      isAutoCalibrated: true,
-      missingEvents: 11_600,
-      tradingDuration: "06:30:00",
-      coveredDuration: "02:44:00",
-      coveragePercent: 42,
-      calculatedAt: "2026-08-26T16:00:00Z",
-      grade: "F"
-    }
-  ]);
-  api.getUnacknowledgedQualityAnomalies.mockResolvedValue([
-    {
-      id: "anomaly-1",
-      timestamp: "2026-08-26T15:40:00Z",
-      symbol: "TSLA",
-      type: 0,
-      severity: 3,
-      description: "Price moved 12 standard deviations in one tick.",
-      expectedValue: 250,
-      actualValue: 310,
-      deviationPercent: 24,
-      zScore: 12.4,
-      provider: "polygon",
-      isAcknowledged: false,
-      detectedAt: "2026-08-26T15:40:01Z"
-    }
-  ]);
-  api.getStaleQualitySymbols.mockResolvedValue(overrides.stale ?? []);
+  api.getQualityHealth.mockResolvedValue(qualityWatchScenario.health);
+  api.getUnhealthyQualitySymbols.mockResolvedValue(qualityWatchScenario.unhealthy);
+  api.getQualityLatencyStatistics.mockResolvedValue(qualityWatchScenario.latency);
+  api.getHighLatencyQualitySymbols.mockResolvedValue(qualityWatchScenario.slow);
+  api.getTopErrorQualitySymbols.mockResolvedValue(qualityWatchScenario.noisy);
+  api.getQualityCompletenessSummary.mockResolvedValue(qualityWatchScenario.completeness);
+  api.getLowCompletenessQualitySymbols.mockResolvedValue(qualityWatchScenario.lowCompleteness);
+  api.getUnacknowledgedQualityAnomalies.mockResolvedValue(qualityWatchScenario.anomalies);
+  api.getStaleQualitySymbols.mockResolvedValue(overrides.stale ?? qualityWatchScenario.stale);
 }
 
 describe("DataQualityWatch", () => {

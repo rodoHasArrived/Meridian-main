@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { dependencyViolations } from "./workstation-dependencies.mjs";
+import { RATCHETS, scanRatchets } from "./design-system-ratchets.mjs";
 import { currentViolations } from "./workstation-governance.mjs";
 
 function checkout(t, files) {
@@ -47,5 +48,23 @@ test("catches relative, dynamic, and types-only edges while allowing components 
     "design-system/patterns/screen.ts -> <computed module>",
     "features/another/view.ts -> features/orders/query.ts",
     "screens/production.ts -> @meridian/design-system"
+  ]);
+});
+
+test("checks composed UI, configured aliases and executable resource directories", (t) => {
+  const root = checkout(t, {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@app/*": ["./src/features/*"] } } }),
+    "src/components/meridian/watch.tsx": "export const Watch = () => <table>{(1).toFixed(2)}</table>;",
+    "src/features/quality/query.ts": "export const read = () => 1;",
+    "src/styles/helper.ts": 'export { read } from "@app/quality/query";',
+    "src/design-system/primitives/label.ts": 'export { read } from "../../styles/helper";',
+    "src/design-system/primitives/button.ts": 'export { read } from "@app/quality/query";'
+  });
+  assert.deepEqual(currentViolations(root).map(item => item.rule), ["rawBrowseTable", "localDisplayFormatter"]);
+  assert.equal(scanRatchets(root).rawTables["src/components/meridian/watch.tsx"], 1);
+  assert.equal(RATCHETS.handRolledNumberFormatting.count("amount.toFixed(2)"), 1);
+  assert.deepEqual([...dependencyViolations(root).keys()], [
+    "design-system/primitives/button.ts -> features/quality/query.ts",
+    "design-system/primitives/label.ts -> styles/helper.ts"
   ]);
 });

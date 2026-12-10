@@ -10,7 +10,7 @@ type Rgb = [number, number, number];
 
 const styles = postcss.parse(readFileSync(resolve(process.cwd(), "src/styles/index.css"), "utf8"));
 const tableStyles = postcss.parse(readFileSync(resolve(process.cwd(), "src/styles/ui-kit-primitives.css"), "utf8"));
-const buttonSource = readFileSync(resolve(process.cwd(), "src/design-system/button.tsx"), "utf8");
+const buttonSource = readFileSync(resolve(process.cwd(), "src/design-system/primitives/button.tsx"), "utf8");
 const semanticText = [
   { utility: "text-danger", role: "--ws-row-selected-danger-text", shade: "--red-dim" },
   { utility: "text-warning", role: "--ws-row-selected-warning-text", shade: "--orange-dim" },
