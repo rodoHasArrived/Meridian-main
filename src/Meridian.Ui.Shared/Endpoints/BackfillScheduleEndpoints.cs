@@ -5,10 +5,10 @@ using Meridian.Application.Scheduling;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Integrity;
-using Meridian.Storage.Backfill;
 using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
+using Meridian.Storage.Backfill;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -254,7 +254,7 @@ public static class BackfillScheduleEndpoints
             {
                 // The on-disk revision includes every row digest. Bound the verification work
                 // before deserializing it, and return only the receipt needed for investigation.
-                const long maximumBytes = 8 * 1024 * 1024;
+                const int maximumBytes = 8 * 1024 * 1024;
                 var batch = await coordinator.GetReceiptStore().Batches.ReadAsync(revisionId, maximumBytes, ct);
                 if (batch is null)
                     return ApiProblemDetails.NotFound(context);

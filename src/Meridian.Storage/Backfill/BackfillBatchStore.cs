@@ -36,17 +36,34 @@ public sealed class BackfillBatchStore(string directory)
         ReadAsync(revisionId, null, ct);
 
     /// <summary>Caps one interactive verification, including the retained per-row digests.</summary>
-    public async Task<BackfillBatchRevision?> ReadAsync(string revisionId, long? maximumBytes, CancellationToken ct)
+    public async Task<BackfillBatchRevision?> ReadAsync(string revisionId, int? maximumBytes, CancellationToken ct)
     {
         try
         {
             await using var stream = new FileStream(PathFor(revisionId), FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (maximumBytes.HasValue && stream.Length > maximumBytes.Value)
-                throw new BackfillBatchReadLimitException();
+            string json;
+            if (maximumBytes is int limit)
+            {
+                var length = stream.Length;
+                if (length > limit)
+                    throw new BackfillBatchReadLimitException();
 
-            var batch = await JsonSerializer.DeserializeAsync(stream,
-                BackfillStatusStoreJsonContext.Default.BackfillBatchRevision, ct).ConfigureAwait(false)
+                // Even a non-cooperating writer extending the file cannot exceed the caller's budget.
+                var bytes = new byte[(int)length];
+                await stream.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
+                if (stream.Length != length)
+                    throw new InvalidDataException("The retained batch changed during verification.");
+                using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
+                json = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                using var reader = new StreamReader(stream);
+                json = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            }
+            ct.ThrowIfCancellationRequested();
+            var batch = JsonSerializer.Deserialize(json, BackfillStatusStoreJsonContext.Default.BackfillBatchRevision)
                 ?? throw new InvalidDataException("The backfill batch receipt is empty.");
             batch.Validate();
             if (!Sha256Digest.FixedEquals(batch.Receipt.RevisionId, revisionId))
