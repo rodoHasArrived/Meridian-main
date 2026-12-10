@@ -1,23 +1,67 @@
-# docs/ — developer documentation
+# Developer documentation
 
-| Doc | Owns |
+Start with the [package README](../README.md) for the design-system overview and
+source-of-truth map. These guides describe the portable browser package. The
+[native browser workstation](../../src/Meridian.Ui/dashboard/README.md),
+[WPF workstation](../../src/Meridian.Wpf/README.md), and
+[product design charter](../../docs/product/meridian-design-document.md) retain
+their own implementation, workflow, and validation boundaries.
+
+## Use and maintain the package
+
+| Guide | Use it for |
 | --- | --- |
-| `AUDIT_4_3_0.md` | Current PR #3501 export audit: source census, original gate failures, operating-contract coverage, and integration boundaries |
-| `EXPORT_4_3_0.md` | Reproducible build/export, archive verification, required assets, and dependency handoff |
-| `ARCHITECTURE.md` | compile model, layer/dependency rules, component anatomy, quality gates |
-| `GETTING_STARTED.md` | load the bundle, mount components, consume tokens |
-| `COOKBOOK.md` | assembly recipes — which components, in what order, for five common screens |
-| `WORKSTATION_BLUEPRINT.md` | v2.0 composition law for a workstation screen — archetype, work plane, surface hierarchy, data states, quality gate (card: `workstation-blueprint.card.html`) |
-| `COORDINATED_COMPONENTS.md` | 3.1 state ownership, compound component map, reference compositions, responsive and performance contracts |
-| `RELEASE_NOTES_<version>.md` | per-release narrative — what shipped and why, what was deferred (latest: `RELEASE_NOTES_4.3.0.md`) |
-| `QA_REPORT_<version>.md` | per-release evidence — what was run, what was inherited, what is not claimed (latest: `QA_REPORT_4.3.0.md`; `release.json › qaReport` names the one in force) |
-| `COMPONENT_API_REFERENCE.card.html` | live API reference story |
-| `PERFORMANCE.md` | what a consumer pays — measured payload, CSS injection behavior |
-| `UPGRADING.md` | per-release consumer migration notes |
-| `CONTRACT_AUDIT.md` | prop-contract audit across the inventory |
-| `UX_DEPTH_4_1.md` | **proposal, not law** — six tracks deepening the layer around the decision (continuity, in-flight state, attention, keyboard, annotation, coverage debt). Card: *UX depth proposal* |
-| `ACCOUNTING_INTERFACE_4_3.md` | **proposal, not law** — assurance as carried state (O-4); shipped in 4.3 |
-| `ACCOUNTING_INTERFACE_4_2.md` | **proposal, not law** — reorganizing the books around scope and obligation: the books spine (period × basis × entity), account as destination, the evidence/consequence archetype, six carried-state concepts. Card: *Books interface proposal* |
-| `reviews/` | archived audit artifacts — the 2026-08 adversarial review and template-improvements proposal (remediated in 1.24–1.25; kept as record, not live law) |
+| [Getting started](GETTING_STARTED.md) | Choose between the standalone preview, Design Component templates, and native workstation; use current component, token, theme, and density contracts. |
+| [Architecture](ARCHITECTURE.md) | Understand the source, peer/runtime, dependency, and generated-artifact boundaries. |
+| [Contributing](../CONTRIBUTING.md) | Change a component, token, or template and select the relevant checks. |
+| [Script reference](../scripts/README.md) | Find the maintained build, metadata, catalogue, and validation commands and their limits. |
+| [Upgrading](UPGRADING.md) | Apply consumer-facing changes and distinguish current migration guidance from earlier release notes. |
+| [Build, verify, and export](EXPORT_4_3_0.md) | Reproduce the distribution, validate its inventory, and record source-bound handoff evidence. The filename follows the declared release; it does not certify the current checkout. |
+| [Local patches](LOCAL_PATCHES.md) | Keep monorepo fixes and their regressions when accepting a new upstream export. |
+| [Test guide](../tests/README.md) | Distinguish source/governance checks, public types, synthetic browser journeys, and deferred native/assistive-technology coverage. |
+| [Metrics](METRICS.md) | Read the generated release identity and current manifest census. Counts are not coverage claims. |
+| [API registry](../api/README.md) | Resolve export families, maturity, template eligibility, and compatibility evidence. |
+| [Component reference card](COMPONENT_API_REFERENCE.card.html) | Discover APIs in a rendered specimen; use each component's source and `.d.ts` for the current contract. |
+| [Cookbook](COOKBOOK.md) | Find assembly recipes; check copied snippets against current component declarations. |
+| [Performance](PERFORMANCE.md) | Understand the package's loading and style-injection model; keep recorded measurements tied to their stated scope. |
 
-Design references live in `../guidelines/`. Contribution checklists: `../CONTRIBUTING.md`. Version history: `../CHANGELOG.md`.
+## Composition and behavior
+
+The [guideline index](../guidelines/README.md) owns the visual and interaction
+contracts, including numeric authority, time, data condition, commands, tables,
+and accessibility. These supporting guides connect those rules to larger flows:
+
+| Guide | Status and scope |
+| --- | --- |
+| [Workstation blueprint](WORKSTATION_BLUEPRINT.md) | Composition guidance for a work plane, context, evidence, and action regions. |
+| [Coordinated components](COORDINATED_COMPONENTS.md) | State ownership and compositions introduced in 3.1; confirm current props in the component contracts. |
+| [Semantic safety and accounting loop](SEMANTIC_SAFETY_4_4.md) | Package increments A/B are implemented in the referenced components and synthetic books-loop fixture; C remains proposed. The record does not claim a backend service or a 4.4 release. |
+| [Suite cohesion](SUITE_COHESION_4_4.md) | Records template navigation, shared fixture identity, and preference work, with remaining items identified separately. Historical template counts and navigation labels describe that suite, not current product navigation. |
+| [UX depth](UX_DEPTH_4_1.md) | Design proposal with later adoption notes; not a replacement for normative guidelines or current implementation evidence. |
+| [Accounting interface 4.3](ACCOUNTING_INTERFACE_4_3.md) | Proposal/rationale for carried assurance, with 4.3 implementation notes. Current eligibility and history behavior live in the components and semantic-safety guide. |
+| [Accounting interface 4.2](ACCOUNTING_INTERFACE_4_2.md) | Proposal/rationale for book scope, account destinations, and evidence/consequence composition; adoption varies by surface. |
+
+The `4_4` filenames are increment labels. [release.json](../release.json) remains
+the release authority. A browser fixture can demonstrate an interaction while
+server authorization, posting, persistence, and production readiness remain
+separate product concerns.
+
+## Historical release and review evidence
+
+Retain these records with their original dates, revisions, results, and deferrals.
+A later documentation refresh does not rerun their checks or promote their scope.
+
+| Record | What it establishes |
+| --- | --- |
+| [4.3.0 release notes](RELEASE_NOTES_4.3.0.md) and [QA report](QA_REPORT_4.3.0.md) | The declared upstream release narrative and its recorded test scope. `release.json` names the applicable QA report. |
+| [4.3.0 integration/export audit](AUDIT_4_3_0.md) | The PR #3501 baseline and dated follow-up findings, source census, repairs, and integration boundaries. |
+| [Contract audit](CONTRACT_AUDIT.md) | The recorded public-prop review; it does not replace current declarations or executed regressions. |
+| [4.2.0 release notes](RELEASE_NOTES_4.2.0.md) and [QA report](QA_REPORT_4.2.0.md) | Earlier release behavior, repairs, and explicitly limited validation. |
+| [3.5.0 release notes](RELEASE_NOTES_3.5.0.md) and [QA report](QA_REPORT_3.5.md) | Earlier strategy-formation/template and tooling work. |
+| [3.3.1 release notes](RELEASE_NOTES_3.3.1.md), [3.2.0 release notes](RELEASE_NOTES_3.2.0.md), and [3.1.0 release notes](RELEASE_NOTES_3.1.0.md) | Earlier composition, operating-language, and coordinated-component changes. |
+| [Changelog](../CHANGELOG.md) and [earlier history index](changelog/README.md) | Version history and explicitly unreleased work, with original release-time counts. |
+| [Browser test plan](../tests/BROWSER_TEST_PLAN.md) and [4.3.0 accessibility run](../tests/A11Y_RUN_4.3.0.md) | Planned journeys versus the scope actually recorded. Current assistive-technology and browser claims require current evidence. |
+
+For a new contribution or handoff, report the source revision, exact commands,
+outcomes, and meaningful gaps. Use [the test guide](../tests/README.md) to select
+the relevant proof; historical totals are not a substitute for it.

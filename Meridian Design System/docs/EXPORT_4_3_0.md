@@ -1,9 +1,15 @@
 # Build, verify, and export
 
-This handoff packages the existing PR #3501 design system under the release
-identity declared in `release.json`. It does not replace that identity, invent a
-new release history, or certify later working-tree additions using upstream QA.
-Read [Current export audit](AUDIT_4_3_0.md) for the source census and baseline.
+This is the maintained handoff guide for the package identity declared in
+[release.json](../release.json). The `4_3_0` filename follows that declared
+identity; later source and documentation changes do not acquire the upstream
+release's QA evidence automatically. Record new verification against the actual
+revision being exported.
+
+The [integration/export audit](AUDIT_4_3_0.md) retains the PR #3501 baseline and
+follow-up evidence. Its findings and the historical results below remain scoped
+to their named revisions. Use [Contributing](../CONTRIBUTING.md) and the
+[script reference](../scripts/README.md) for current edit/generation responsibilities.
 
 ## Source and generated assets
 
@@ -25,17 +31,45 @@ directory:
 
 ```bash
 npm ci
-python3 scripts/sync_manifest_metadata.py --write
+python3 scripts/sync_manifest_metadata.py --check
 npm run build
 npm run build:check
-npm run test:release
+python3 scripts/validate_release.py
+python3 -m unittest discover -s tests -p 'test_*.py'
+```
+
+If metadata or catalogue checks report drift, update the owning input and run its
+maintained generator as described in [Contributing](../CONTRIBUTING.md), then
+repeat the checks. `validate_release.py` runs the seven package governance and
+metadata gates; it does not run the npm build, Python test suite, contrast/parity
+checks, or browser journeys on their behalf.
+
+For component/runtime changes or a new compatibility evidence packet, select the
+additional checks in [the test guide](../tests/README.md). The full source and
+library runs write source-bound results, and require the declared browser and
+peer dependencies:
+
+```bash
 npm run test:source -- --out=api/source-contract-results.json
 npm run test:library -- --out=/tmp/meridian-library
-python scripts/project_compatibility.py
-python scripts/validate_release.py
-python scripts/export_release.py --check
-python scripts/export_release.py
+python3 scripts/project_compatibility.py
 ```
+
+The compatibility validator consumes retained review and executed-browser evidence.
+It does not create reviewer decisions or turn an incomplete run into a pass.
+Freeze the relevant source/test inputs before assembling that packet.
+
+After all source, documentation, and evidence writes are complete, validate and
+create the final archive:
+
+```bash
+python3 scripts/export_release.py --check
+python3 scripts/export_release.py
+```
+
+The archive includes documentation and retained evidence under `api/`. If any of
+those files changes after export, run the final export again and record its new
+checksum. Do not hand off an archive created before the last evidence write.
 
 The build requires the Node version declared in `package.json`; Python gates use
 the standard library. Build-time dependencies and their exact versions are pinned
@@ -43,12 +77,19 @@ in `package-lock.json`. The source freshness check and export integrity check
 must pass after component changes. Documentation-only edits still change the
 archive's per-file hashes and require a new export.
 
-With Chromium available, `npm run test:components` runs the ScenarioSelector and
-optimistic-observer source regressions. `npm run test:agency` exercises agency
+With Chromium available, `npm run test:components` runs the ScenarioSelector,
+optimistic-observer, modal-label, and chart-accessibility source regressions. `npm run test:agency` exercises agency
 contracts and `npm run test:browser` exercises the standalone reference. Set
 `MERIDIAN_CHROMIUM_PATH` when selecting a system Chromium. These browser checks
 have their own synthetic-data scope; they do not replace workstation integration
 or live-backend validation.
+
+## Historical integration evidence
+
+The following results were recorded during the PR #3501 integration and its
+follow-ups. They are retained here as handoff context, not reported as checks run
+for a later documentation edit or export. Consult the audit and stored evidence
+for their source revisions; current verification must be reported separately.
 
 The full compatibility follow-up repaired the 67 original governance findings.
 All seven release gates now pass, with retained warnings reported separately.
@@ -133,12 +174,13 @@ MERIDIAN_CHROMIUM_PATH=/path/to/chromium npm run test:patches
 
 ## Hosted checks
 
-`.github/workflows/design-system-package.yml` runs on pull requests and `main` pushes that
+[Design System Package](../../.github/workflows/design-system-package.yml) runs on pull requests and `main` pushes that
 change this package or the dashboard asset synchronization script. `package-integrity` runs
 `build:check`, `release:check`, `test:release`, the dashboard asset projection check,
 `test:patches`, `test:agency` and `test:browser`. `release-governance` runs
-`scripts/validate_release.py` and the Python suite with no allowance for failure. Neither
-is a required check.
+`scripts/validate_release.py` and the Python suite with no allowance for failure.
+Required merge checks remain governed by the repository rules; this path-filtered
+workflow does not change the Meridian CI gate identities.
 
 ## Consumer dependencies
 
@@ -157,12 +199,12 @@ is a required check.
   deliberately. `tokens/parity-manifest.json` records the names and, since the
   4.3.0 migration, the values the package shares with the Meridian browser
   workstation; `scripts/check_token_parity.py` checks both when the package
-  sits in that repository and skips the comparison when it does not. No
-  divergence is recorded. The production browser integration in this PR is
-  delivered through the monorepo's native source and built workstation assets;
-  this standalone archive contains the design-system package. Concurrent WPF
-  integration uses its platform resources and requires Windows validation
-  separately.
+  sits in that repository and skips the comparison when it does not. The manifest
+  records the comparison contract; run the checker before claiming
+  current parity. The native browser integration is owned by the monorepo's
+  [dashboard source](../../src/Meridian.Ui/dashboard/README.md), native adapters,
+  and maintained asset projection; this archive contains the portable package.
+  WPF owns separate platform resources and requires Windows validation.
 
 The archive excludes uploads, scraps, screenshots, embedded application-source
 snapshots, local dependency directories, and previous export output. It retains
