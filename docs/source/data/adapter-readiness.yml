@@ -72,6 +72,15 @@ adapters:
   - path: src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaProviderModule.cs
     symbol: AlpacaProviderModule
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaBrokerageGatewayTests.WireMock.cs
+    symbol: AlpacaBrokerageGatewayTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaCorporateActionProviderTests.WireMock.cs
+    symbol: AlpacaCorporateActionProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs
+    symbol: ProviderAdmissionCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/AlpacaConnectionReadinessTests.cs
     symbol: AlpacaConnectionReadinessTests
     kind: test
@@ -313,6 +322,9 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs
     symbol: StorageFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AggregateProviderCertificationTests.cs
+    symbol: AggregateProviderCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/EdgarSymbolSearchProviderTests.cs
     symbol: EdgarSymbolSearchProviderTests
     kind: test
@@ -517,6 +529,9 @@ adapters:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs
     symbol: ProviderFactory
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs
+    symbol: ProviderAdmissionCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs
     symbol: FredHistoricalDataProviderTests
     kind: test
@@ -955,6 +970,12 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs
     symbol: StorageFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs
+    symbol: PolygonOptionsChainProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderSimulationContractTests.cs
+    symbol: ProviderSimulationContractTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/PolygonTimestampIntegrityTests.cs
     symbol: PolygonTimestampIntegrityTests
     kind: test
