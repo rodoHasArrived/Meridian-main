@@ -234,7 +234,7 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
         var knownId = field == "loanId" ? termLoan : contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
         var request = Remittance($$"""
             [{"rowId":"REM-1","{{field}}":"00000000-0000-0000-0000-000000000001",
-              "{{repeatedField}}":"{{knownId:D}}","grossAmount":5000,"principalAmount":5000,"currency":"USD"}]
+              "{{repeatedField}}":"{{knownId:D}}","grossAmount":5000,"principalAmount":5000,"currency":{{(int)CurrencyCode.USD}}}]
             """) with { SourceFormat = "json" };
 
         var result = await service.ImportAsync(request);
