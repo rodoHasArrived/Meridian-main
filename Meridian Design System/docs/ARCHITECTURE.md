@@ -9,6 +9,27 @@ Use [Contributing](../CONTRIBUTING.md) for the edit/build sequence and
 [Getting started](GETTING_STARTED.md) for consumption. This guide describes the
 ownership boundaries that those workflows preserve.
 
+[Overview](#architecture-at-a-glance) ·
+[Source ownership](#sources-of-truth-and-generated-views) ·
+[Build and runtime](#compilation-and-consumption) ·
+[Component responsibilities](#component-responsibilities) ·
+[Application integration](#meridian-application-integration) ·
+[Verification](#validation-and-evidence-boundaries)
+
+## Architecture at a glance
+
+| Design choice | Purpose | Owning surface |
+| --- | --- | --- |
+| Explicit public membership | Keep a reviewed API even when retained source contains additional exports | `_ds_manifest.json` and `api/` |
+| Reproducible browser distribution | Bind bundle bytes and build evidence to their source and tool inputs | `scripts/build_package.mjs` and `release-build.json` |
+| Shared presentation contracts | Keep money, source conditions, context and interaction semantics consistent across compositions | `components/`, `tokens/` and `guidelines/` |
+| Native application implementations | Give browser and desktop operators application-owned controls, routing and behavior | `src/Meridian.Ui/dashboard/` and `src/Meridian.Wpf/` |
+| Shared service authority | Keep financial state, persistence and permissions in their owning services | Meridian API, shared read models and backend services |
+
+The diagrams below show selected build and runtime relationships. Their arrows
+describe an owning operation or a required asset; the tables and source links
+provide the detail needed to check each relationship.
+
 ## Sources of truth and generated views
 
 | Concern | Owning input | Derived output or consumer |
@@ -38,12 +59,81 @@ it does not certify subsequent source changes or application integration.
 
 ## Compilation and consumption
 
+### From source to distribution
+
+The build joins reviewed public membership, implementation source and locked
+tool inputs. Generated documentation has its own renderers; producing the bundle
+does not replace those documentation steps.
+
+```mermaid
+flowchart TB
+    accTitle: Package sources, build outputs and generated documentation
+    accDescr: Reviewed public membership, source modules and locked tool inputs feed the package builder. The builder emits the component bundle, standalone preview assets and a build receipt. Manifest and release inputs also feed separate renderers for generated documentation.
+    MANIFEST["Reviewed public manifest"]
+    SOURCE["Component source modules"]
+    TOOLS["Release and locked tool inputs"]
+    BUILD["build_package.mjs"]
+    BUNDLE["Component bundle"]
+    PREVIEW["Preview runtime and JSX compiler"]
+    RECEIPT["Build hashes and requirements"]
+    RENDER["Documentation renderers"]
+    VIEWS["Identity and inventory views"]
+    MANIFEST -->|declares imports| BUILD
+    SOURCE -->|compiles| BUILD
+    TOOLS -->|pins build inputs| BUILD
+    BUILD -->|emits| BUNDLE
+    BUILD -->|emits| PREVIEW
+    BUILD -->|records| RECEIPT
+    MANIFEST -->|supplies membership| RENDER
+    TOOLS -->|supplies release identity| RENDER
+    RENDER -->|refresh| VIEWS
+```
+
+The component bundle is `_ds_bundle.js`; the preview assets are
+`_preview_runtime.js` and `_preview_jsx.js`; the receipt is `release-build.json`.
+The [builder](../scripts/build_package.mjs), [identity renderer](../scripts/release_identity.py),
+and [inventory renderer](../scripts/generate_inventory.py) define these operations.
+The ownership table above identifies other generated views and their inputs.
+
 [`scripts/build_package.mjs`](../scripts/build_package.mjs) imports each declared
 public name from its source and compiles it into
 `window.MeridianDesignSystem_205d17`. It checks duplicate public names, retains
 the declared API, records source hashes, and verifies pinned template-host
 runtime bytes. `npm run build:check` reproduces the generated output and rejects
 byte drift rather than updating it.
+
+### Preview and template runtime paths
+
+These two included entry points illustrate the runtime boundary. Arrows show
+required assets, not script execution order. The [setup guide](GETTING_STARTED.md)
+and each entry's script tags specify the loading order.
+
+```mermaid
+flowchart TB
+    accTitle: Runtime dependencies of the smoke page and a Design Component template
+    accDescr: The smoke page and Blank Workstation template share the component bundle and stylesheet closure. The smoke page loads the standalone preview React and JSX assets. The template uses the Design Component host with its pinned React runtime and the shared template scaffold.
+    PREVIEW["Preview React and JSX assets"]
+    BUNDLE["Component bundle"]
+    STYLES["Stylesheet and font closure"]
+    HOST["Design Component host and React"]
+    SCAFFOLD["Template scaffold and fixtures"]
+    SMOKE["Smoke page"]
+    TEMPLATE["Blank Workstation template"]
+    PREVIEW -->|supplies runtime| SMOKE
+    BUNDLE -->|supplies components| SMOKE
+    STYLES -->|styles| SMOKE
+    BUNDLE -->|supplies components| TEMPLATE
+    STYLES -->|styles| TEMPLATE
+    HOST -->|interprets template| TEMPLATE
+    SCAFFOLD -->|bootstraps| TEMPLATE
+```
+
+The [smoke page](../tests/smoke.html) loads the preview files directly.
+[Blank Workstation](../templates/blank-workstation/BlankWorkstation.dc.html)
+loads the pinned host React/ReactDOM files, bundle and `support.js`; its
+[shared scaffold](../templates/_scaffold/ds-base.js) loads the stylesheet and
+fixture helpers. Other consumers supply the dependencies their entry point
+declares. These paths demonstrate synthetic package behavior.
 
 The component bundle requires the consumer's React global. It does not embed a
 second React runtime. The separate `_preview_runtime.js` supplies React/ReactDOM

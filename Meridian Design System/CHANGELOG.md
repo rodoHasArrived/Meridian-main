@@ -11,6 +11,12 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 - Reorganized the package entry point and developer index around previewing,
   contributing, integration, and export; distinguished the package, synthetic
   templates, native React workstation, and WPF resources.
+- Aligned the entry point with the project README's branded introduction,
+  navigation, capabilities, architecture, setup, status, and contribution sections;
+  kept the generated component inventory in an expandable reference section.
+- Added accessible Mermaid diagrams for composition, workstation integration,
+  build ownership, runtime dependencies, contribution, and export, with linked
+  prose explanations and a diagram index.
 - Corrected setup, component examples, theme/density contracts, migration notes,
   and build/metadata command responsibilities against the current source.
 - Routed census and maturity to generated inventories; labeled release-time QA,

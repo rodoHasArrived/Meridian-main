@@ -1,4 +1,6 @@
-# Developer documentation
+# Meridian Design System documentation
+
+[Meridian](../../README.md) / [Design system](../README.md) / Documentation
 
 Start with the [package README](../README.md) for the design-system overview and
 source-of-truth map. These guides describe the portable browser package. The
@@ -7,7 +9,39 @@ source-of-truth map. These guides describe the portable browser package. The
 [product design charter](../../docs/product/meridian-design-document.md) retain
 their own implementation, workflow, and validation boundaries.
 
-## Use and maintain the package
+[Getting started](#getting-started) · [Diagrams](#architecture-and-workflows) ·
+[Documentation](#documentation) · [Composition](#composition-and-behavior) ·
+[Status and evidence](#project-status-and-roadmap)
+
+## Getting started
+
+| I want to… | Start with | Then use |
+| --- | --- | --- |
+| Understand the system | [Package overview](../README.md#what-is-the-meridian-design-system) | [Current surfaces](../README.md#what-works-today) and the diagrams below |
+| Preview or consume components | [Getting started](GETTING_STARTED.md) | [Patterns](../guidelines/PATTERNS.md) and the component's declarations |
+| Implement a native application screen | [Browser workstation](../../src/Meridian.Ui/dashboard/README.md) or [WPF](../../src/Meridian.Wpf/README.md) | The owning application's setup, service contracts, and checks |
+| Make a package change | [Contributing](../CONTRIBUTING.md) | [Architecture](ARCHITECTURE.md), [scripts](../scripts/README.md), and [tests](../tests/README.md) |
+| Upgrade or deliver a package | [Upgrading](UPGRADING.md) | [Build, verify, and export](EXPORT_4_3_0.md) and the retained [local patches](LOCAL_PATCHES.md) |
+
+## Architecture and workflows
+
+The diagrams live beside the prose and source links they explain. GitHub renders
+their Mermaid source directly; the accompanying text and tables provide a reading
+path when a viewer does not render diagrams. They describe ownership and flow;
+current declarations and source remain authoritative for API behavior.
+
+| Diagram | Question it answers |
+| --- | --- |
+| [Package composition](../README.md#how-the-workflow-connects) | How do guidelines, contracts, components, previews, and template hosts fit together? |
+| [Workstation integration](../README.md#architecture) | Which assets are shared, and where do native browser, WPF, and application-service ownership begin? |
+| [Source and generated artifacts](ARCHITECTURE.md#from-source-to-distribution) | Which source or tool owns each generated output? |
+| [Build and runtime dependencies](ARCHITECTURE.md#preview-and-template-runtime-paths) | What does a standalone preview or hosted template need to load? |
+| [Contribution workflow](../CONTRIBUTING.md) | Where should a change be made, and how does it reach validation and review? |
+| [Export workflow](EXPORT_4_3_0.md#how-the-workflow-connects) | When are build outputs, validation evidence, and the final archive produced? |
+
+## Documentation
+
+### Use and maintain the package
 
 | Guide | Use it for |
 | --- | --- |
@@ -46,7 +80,16 @@ the release authority. A browser fixture can demonstrate an interaction while
 server authorization, posting, persistence, and production readiness remain
 separate product concerns.
 
-## Historical release and review evidence
+## Project status and roadmap
+
+Use the [package status and source map](../README.md#project-status-and-roadmap)
+for the declared release, current census, and evidence owners.
+[release.json](../release.json) owns release identity; the
+[project roadmap](../../docs/roadmap/README.md) owns product delivery status.
+The composition notes above identify implemented increments and proposals within
+their stated scope.
+
+### Historical release and review evidence
 
 Retain these records with their original dates, revisions, results, and deferrals.
 A later documentation refresh does not rerun their checks or promote their scope.

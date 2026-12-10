@@ -7,6 +7,38 @@ component patterns. In the Meridian repository, the
 [solo-developer workflow](../docs/ai/solo-developer-workflow.md) determines the
 change's verification tier and the normal pull-request process.
 
+[Workflow](#how-the-workflow-connects) · [Ownership](#choose-the-owning-surface) ·
+[Components](#add-or-change-a-component) · [Build](#build-and-refresh-generated-views) ·
+[Verification](#validate-the-change-and-report-its-scope) · [Handoff](#release-and-consumer-handoff)
+
+## How the workflow connects
+
+Start by locating the behavior's owner. Package edits follow the source,
+generated-output, and scoped-check sequence below; application edits use the
+client's own contribution and validation workflow. Both paths finish with a
+reviewable diff and an explicit account of what was checked.
+
+```mermaid
+flowchart TB
+    accTitle: Design-system contribution workflow
+    accDescr: Choose package or application ownership. Package edits refresh affected outputs and run scoped checks; failed checks return to editing. Application changes follow the client workflow. Both paths record evidence before a pull request.
+    CHANGE["Define change"] --> OWNER{"Owning surface?"}
+    OWNER -->|Portable package| EDIT["Edit source or guidance"]
+    OWNER -->|Browser or WPF| CLIENT["Use client workflow"]
+    EDIT --> DERIVED["Refresh generated outputs"]
+    DERIVED --> CHECK{"Scoped checks pass?"}
+    CHECK -->|No| EDIT
+    CHECK -->|Yes| EVIDENCE["Record checks and limits"]
+    CLIENT --> EVIDENCE
+    EVIDENCE --> PR["Review diff and open PR"]
+```
+
+The diagram describes the contribution path, not a new verification tier.
+Documentation-only edits use the documentation checks in the
+[verification table](#validate-the-change-and-report-its-scope); runtime and
+consumer changes use their applicable build and interaction checks. Release
+assembly is a separate [handoff workflow](docs/EXPORT_4_3_0.md#how-the-workflow-connects).
+
 ## Choose the owning surface
 
 | Change | Edit here |
