@@ -7,7 +7,7 @@ import { listIntegrationBooks } from "@/lib/api/accounting-integration.api";
 import type { LedgerBook } from "@/types";
 import { FormRow } from "@/components/ui/form";
 import { PeriodComparisonPanel } from "@/components/meridian/period-comparison-panel";
-import { getNavComparison, getNavTrend, type PeriodComparison } from "@/lib/api/period-comparison.api";
+import { getFundAccountHeadline, getNavComparison, getNavTrend, type PeriodComparison } from "@/lib/api/period-comparison.api";
 import { NavTrendChart } from "@/components/meridian/nav-trend-chart";
 import type { ApiRequestOptions } from "@/lib/api";
 import { defaultMaterialityPolicyForClass } from "@/lib/reporting-materiality";
@@ -20,14 +20,15 @@ type NavComparisonService = (query: { fundProfileId: string; baselineAsOf?: stri
 const NAV_MATERIALITY = defaultMaterialityPolicyForClass("Portfolio");
 
 /**
- * NAV against a prior date (UX Phase E). Both figures are rebuilt from the posted ledger as of their
- * own date, in total and by asset class. The fund comes from the link or the reporting selection;
+ * NAV against a prior date (UX Phase E). Both figures use the ledger source identified by the
+ * comparison response. The fund comes from the link or the reporting selection;
  * the prior date defaults to the end of the previous month.
  */
-export function NavComparisonScreen({ defaultFundProfileId = null, service = getNavComparison, trendService = getNavTrend, booksService = listIntegrationBooks }: {
+export function NavComparisonScreen({ defaultFundProfileId = null, service = getNavComparison, trendService = getNavTrend, booksService = listIntegrationBooks, headlineService = getFundAccountHeadline }: {
   defaultFundProfileId?: string | null;
   service?: NavComparisonService;
   trendService?: typeof getNavTrend;
+  headlineService?: typeof getFundAccountHeadline;
   /** Ledger books, whose fund profiles fill the picker; tests inject fakes. */
   booksService?: () => Promise<LedgerBook[]>;
 }) {
@@ -53,7 +54,7 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
       <Card>
         <CardHeader>
           <CardTitle>NAV vs prior period</CardTitle>
-          <CardDescription>Net asset value now against a prior date, in total and by asset class, rebuilt from the posted ledger as of each date.</CardDescription>
+          <CardDescription>Compare retained ledger balances at two dates, in total and by asset class. The comparison identifies the ledger source.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -74,6 +75,7 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
               </div>
             </FormRow>
           </div>
+          {fundProfileId ? <AccountHeadline key={fundProfileId} fundProfileId={fundProfileId} load={headlineService} /> : null}
           {fundProfileId ? <NavTrendChart fundProfileId={fundProfileId} service={trendService} /> : null}
           {fundProfileId
             ? <PeriodComparisonPanel title="NAV comparison" workbenchId="portfolio-nav-comparison" state={comparison} onRetry={comparison.retry} policy={NAV_MATERIALITY} currentLabel="Now" />
@@ -81,6 +83,38 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function AccountHeadline({ fundProfileId, load }: { fundProfileId: string; load: typeof getFundAccountHeadline }) {
+  const [headline, setHeadline] = useState<Awaited<ReturnType<typeof getFundAccountHeadline>> | undefined>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(fundProfileId, { signal: controller.signal }).then((value) => {
+      if (!controller.signal.aborted) setHeadline(value);
+    }).catch(() => {
+      if (!controller.signal.aborted) setHeadline(null);
+    });
+    return () => controller.abort();
+  }, [fundProfileId, load]);
+
+  const amount = headline?.amount;
+  const dates = headline?.observations.map((observation) => observation.asOfDate).sort() ?? [];
+  const first = dates[0];
+  const last = dates.at(-1);
+  return (
+    <section aria-label="Observed account cash and securities" className="rounded-md border p-3">
+      <p className="text-sm font-medium">Observed account cash + securities</p>
+      {headline === undefined ? <p role="status">Loading account balances…</p>
+        : amount != null && headline?.source === "AccountBalanceSnapshot" && Number.isFinite(amount)
+          ? <>
+            <p>{new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)} {headline.currency}</p>
+            {first && <p className="text-sm text-muted-foreground">
+              {first === last ? `Retained account balances for ${first}.` : `Retained account balances dated ${first} through ${last}.`}
+            </p>}
+          </>
+          : <p role="status">{headline?.unavailableReason ?? "Account headline evidence is unavailable."}</p>}
+    </section>
   );
 }
 

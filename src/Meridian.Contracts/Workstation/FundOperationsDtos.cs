@@ -52,7 +52,7 @@ public sealed record FundWorkspaceSummary(
     decimal TotalCash,
     decimal GrossExposure,
     decimal NetExposure,
-    decimal TotalEquity,
+    decimal? TotalEquity, // Legacy field: account cash plus securities does not establish equity.
     decimal? FinancingCost, // null when any contributing run's financing is unavailable
     decimal PendingSettlement,
     int OpenReconciliationBreaks,
@@ -66,7 +66,31 @@ public sealed record FundWorkspaceSummary(
     int BreachedReconciliationCases = 0,
     int AwaitingEvidenceReconciliationCases = 0,
     int SignedOffReconciliationCaseEvidenceCount = 0,
-    string? ReportPackExceptionSummary = null);
+    string? ReportPackExceptionSummary = null,
+    FundAccountHeadlineDto? AccountHeadline = null);
+
+/// <summary>
+/// Native-currency subtotal from retained financial-account balance observations under the
+/// workspace fund scope. A null amount carries an explicit reason.
+/// </summary>
+public sealed record FundAccountHeadlineDto(
+    int InterpretationVersion,
+    string Source,
+    string FundProfileId,
+    FundLedgerScope ScopeKind,
+    string? ScopeId,
+    DateTimeOffset AsOf,
+    string Currency,
+    decimal? Amount,
+    string? UnavailableReason,
+    IReadOnlyList<FundAccountHeadlineObservationDto> Observations);
+
+/// <summary>Identity and economic date of a balance observation used for the subtotal.</summary>
+public sealed record FundAccountHeadlineObservationDto(
+    Guid AccountId,
+    Guid SnapshotId,
+    DateOnly AsOfDate,
+    string Source);
 
 /// <summary>
 /// Account-first row used by Accounting banking and account tabs.

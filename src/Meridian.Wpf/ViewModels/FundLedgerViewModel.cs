@@ -56,6 +56,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
     private string _grossExposureText = "-";
     private string _netExposureText = "-";
     private string _totalEquityText = "-";
+    private string _accountHeadlineEvidence = string.Empty;
     private string _financingCostText = "-";
     private string _pendingSettlementText = "-";
     private string _cashProjectionStatusText = "Cash-flow projection will appear once fund-scoped runs record funding events.";
@@ -543,6 +544,12 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
         private set => SetProperty(ref _netExposureText, value);
     }
 
+    public string AccountHeadlineEvidence
+    {
+        get => _accountHeadlineEvidence;
+        private set => SetProperty(ref _accountHeadlineEvidence, value);
+    }
+
     public string TotalEquityText
     {
         get => _totalEquityText;
@@ -1013,7 +1020,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
                 ApplyAccounts(accounts, context);
                 BuildLedgerDimensions(activeFund, ledger);
                 ApplyBankSnapshots(bankSnapshots);
-                ApplyCashSummary(cashSummary);
+                ApplyCashSummary(cashSummary, accountingWorkspace.Workspace.AccountHeadline);
                 ApplyPortfolio(portfolioPositions);
                 await ApplyReconciliationWorkbenchAsync(activeFund, reconciliationSnapshot, ct);
                 await LoadStatementReconciliationAsync(ct);
@@ -1038,7 +1045,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
             ApplyAccounts(accounts, context);
             BuildLedgerDimensions(activeFund, ledger);
             ApplyBankSnapshots(bankSnapshots);
-            ApplyCashSummary(cashSummary);
+            ApplyCashSummary(cashSummary, accountingWorkspace.Workspace.AccountHeadline);
             ApplyPortfolio(portfolioPositions);
             await ApplyReconciliationWorkbenchAsync(activeFund, reconciliationSnapshot, ct);
             await LoadStatementReconciliationAsync(ct);
@@ -1142,6 +1149,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
         GrossExposureText = "-";
         NetExposureText = "-";
         TotalEquityText = "-";
+        AccountHeadlineEvidence = string.Empty;
         FinancingCostText = "-";
         PendingSettlementText = "-";
         CashProjectionStatusText = "Cash-flow projection will appear once fund-scoped runs record funding events.";
@@ -1306,12 +1314,26 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
             : $"{snapshots.Count} bank-facing account snapshot(s) loaded.";
     }
 
-    private void ApplyCashSummary(CashFinancingSummary summary)
+    private void ApplyCashSummary(CashFinancingSummary summary, FundAccountHeadlineDto? headline)
     {
         TotalCashText = summary.TotalCash.ToString("C2");
         GrossExposureText = summary.GrossExposure.ToString("C2");
         NetExposureText = summary.NetExposure.ToString("C2");
-        TotalEquityText = summary.TotalEquity.ToString("C2");
+        TotalEquityText = headline?.Amount is decimal amount
+            ? $"{amount:N2} {headline.Currency}"
+            : "Unavailable";
+        if (headline is { Amount: not null, Observations.Count: > 0 })
+        {
+            var earliest = headline.Observations.Min(static observation => observation.AsOfDate);
+            var latest = headline.Observations.Max(static observation => observation.AsOfDate);
+            AccountHeadlineEvidence = earliest == latest
+                ? $"Retained account balances for {earliest:yyyy-MM-dd}."
+                : $"Retained account balances dated {earliest:yyyy-MM-dd} through {latest:yyyy-MM-dd}.";
+        }
+        else
+        {
+            AccountHeadlineEvidence = headline?.UnavailableReason ?? "Account headline evidence is unavailable.";
+        }
         FinancingCostText = summary.FinancingCost?.ToString("C2") ?? "Unavailable";
         PendingSettlementText = summary.PendingSettlement.ToString("C2");
         CashFlowEntryCountText = summary.CashFlowEntryCount.ToString("N0");
@@ -1669,7 +1691,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
             TotalCash: cashSummary.TotalCash,
             GrossExposure: cashSummary.GrossExposure,
             NetExposure: cashSummary.NetExposure,
-            TotalEquity: cashSummary.TotalEquity,
+            TotalEquity: null,
             FinancingCost: cashSummary.FinancingCost,
             PendingSettlement: cashSummary.PendingSettlement,
             OpenReconciliationBreaks: reconciliation.OpenBreakCount,

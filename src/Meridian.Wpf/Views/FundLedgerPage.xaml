@@ -199,8 +199,9 @@
                                         </Border>
                                         <Border Style="{StaticResource WorkbenchMetricCardStyle}">
                                             <StackPanel>
-                                                <TextBlock Text="Total Equity" Style="{StaticResource MetricLabelStyle}" />
+                                                <TextBlock Text="Observed account cash + securities" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding TotalEquityText}" Style="{StaticResource MetricValueMonoStyle}" />
+                                                <TextBlock Text="{Binding AccountHeadlineEvidence}" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Border>
                                     </UniformGrid>
@@ -470,8 +471,9 @@
                                         </Border>
                                         <Border Style="{StaticResource WorkbenchMetricCardStyle}" Margin="0,0,12,0">
                                             <StackPanel>
-                                                <TextBlock Text="Total Equity" Style="{StaticResource MetricLabelStyle}" />
+                                                <TextBlock Text="Observed account cash + securities" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding TotalEquityText}" Style="{StaticResource MetricValueMonoStyle}" />
+                                                <TextBlock Text="{Binding AccountHeadlineEvidence}" Style="{StaticResource MetricLabelStyle}" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Border>
                                         <Border Style="{StaticResource WorkbenchMetricCardStyle}">

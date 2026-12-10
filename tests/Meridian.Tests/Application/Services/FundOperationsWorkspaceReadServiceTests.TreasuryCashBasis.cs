@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Reporting;
+using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
@@ -106,11 +108,121 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             .LiquiditySummary.Should().Be("100.00 USD cash is available with no pending settlement in this reporting cut.");
     }
 
-    private static (FundOperationsWorkspaceReadService Service, InMemoryFundAccountService Accounts) CreateTreasuryCashService()
+    [Theory]
+    [InlineData(0, null, null)]
+    [InlineData(0, 0, 0)]
+    [InlineData(-40, -35, -35)]
+    [InlineData(0, 125, 125)]
+    [InlineData(-10, 125, 125)]
+    [InlineData(10, 125, 125)]
+    public async Task GetWorkspaceAsync_AccountHeadlineIsIndependentOfRunEquity(
+        int runEquity, int? observedCash, int? expected)
+    {
+        var fundProfileId = $"fund-{Guid.NewGuid():N}";
+        var runs = new StrategyRunStore();
+        var (service, accounts) = CreateTreasuryCashService(runs);
+        var account = await CreateTreasuryAccountAsync(accounts, fundProfileId, "CASH", "USD");
+        var date = new DateOnly(2026, 12, 1);
+        if (observedCash is int cash)
+        {
+            await accounts.RecordBalanceSnapshotAsync(new(account.AccountId, date, "USD", cash, "bank"));
+        }
+
+        // Both research runs retain the exact same financial-account identity.
+        var sharedAccountId = account.AccountId.ToString();
+        foreach (var runId in new[] { "research-1", "research-2" })
+        {
+            var run = BuildRun(runId, "research", "Research", fundProfileId, "Fund") with { RunType = RunType.Backtest };
+            var metrics = run.Metrics!;
+            var snapshot = metrics.Snapshots.Single();
+            var runAccount = snapshot.Accounts.Values.Single() with
+            {
+                AccountId = sharedAccountId, Cash = runEquity, Equity = runEquity,
+                LongMarketValue = 0m, Positions = new Dictionary<string, Position>()
+            };
+            await runs.RecordRunAsync(run with
+            {
+                Metrics = metrics with
+                {
+                    Snapshots = [snapshot with
+                    {
+                        Cash = runEquity,
+                        LongMarketValue = 0m,
+                        TotalEquity = runEquity,
+                        Positions = runAccount.Positions,
+                        Accounts = new Dictionary<string, FinancialAccountSnapshot>
+                        {
+                            [sharedAccountId] = runAccount
+                        }
+                    }]
+                }
+            });
+        }
+
+        var asOf = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero);
+        var workspace = await service.GetWorkspaceAsync(new FundOperationsWorkspaceQuery(fundProfileId, AsOf: asOf, Currency: "USD"));
+        workspace.RecordedRunCount.Should().Be(2);
+        workspace.CashFinancing.TotalEquity.Should().Be(2m * runEquity);
+        workspace.Workspace.TotalEquity.Should().BeNull("cash plus securities does not establish comprehensive equity");
+        var headline = workspace.Workspace.AccountHeadline!;
+        headline.InterpretationVersion.Should().Be(1);
+        headline.Source.Should().Be("AccountBalanceSnapshot");
+        headline.FundProfileId.Should().Be(fundProfileId);
+        headline.ScopeKind.Should().Be(FundLedgerScope.Consolidated);
+        headline.AsOf.Should().Be(asOf);
+        headline.Amount.Should().Be((decimal?)expected);
+        if (expected is null)
+        {
+            headline.UnavailableReason.Should().NotBeNullOrWhiteSpace();
+            headline.Observations.Should().BeEmpty();
+        }
+        else
+        {
+            headline.UnavailableReason.Should().BeNull();
+            headline.Observations.Should().ContainSingle().Which.AccountId.Should().Be(account.AccountId);
+        }
+    }
+
+    [Fact]
+    public async Task GetWorkspaceAsync_AccountHeadlinePreservesObservationCurrencyAndCutoff()
+    {
+        var fundProfileId = $"fund-{Guid.NewGuid():N}";
+        var (service, accounts) = CreateTreasuryCashService();
+        var usd = await CreateTreasuryAccountAsync(accounts, fundProfileId, "USD-CASH", "USD");
+        var eur = await CreateTreasuryAccountAsync(accounts, fundProfileId, "EUR-CASH", "EUR");
+        var date = new DateOnly(2026, 12, 1);
+        var retained = await accounts.RecordBalanceSnapshotAsync(new(usd.AccountId, date, "USD", 100m, "bank"));
+        await accounts.RecordBalanceSnapshotAsync(new(eur.AccountId, date, "EUR", 50m, "bank", PendingSettlement: 12m));
+        await accounts.RecordBalanceSnapshotAsync(new(usd.AccountId, date.AddDays(2), "USD", 200m, "bank"));
+        var query = new FundOperationsWorkspaceQuery(fundProfileId, AsOf: new(2026, 12, 2, 0, 0, 0, TimeSpan.Zero), Currency: "USD");
+
+        var dollars = (await service.GetWorkspaceAsync(query)).Workspace.AccountHeadline!;
+        dollars.Amount.Should().Be(100m);
+        dollars.Currency.Should().Be("USD");
+        var observation = dollars.Observations.Should().ContainSingle().Which;
+        observation.SnapshotId.Should().Be(retained.SnapshotId);
+        observation.AsOfDate.Should().Be(date);
+
+        var euros = (await service.GetWorkspaceAsync(query with { Currency = "EUR" })).Workspace.AccountHeadline!;
+        euros.Amount.Should().Be(50m);
+        euros.Currency.Should().Be("EUR");
+
+        var selected = (await service.GetWorkspaceAsync(query with { SelectedLedgerIds = ["unknown"] })).Workspace.AccountHeadline!;
+        selected.Amount.Should().BeNull();
+        selected.Source.Should().Be("Unestablished");
+        selected.UnavailableReason.Should().NotBeNullOrWhiteSpace();
+
+        var entity = (await service.GetWorkspaceAsync(query with { ScopeKind = FundLedgerScope.Entity, ScopeId = "entity" })).Workspace.AccountHeadline!;
+        entity.Amount.Should().BeNull();
+        entity.ScopeId.Should().Be("entity");
+    }
+
+    private static (FundOperationsWorkspaceReadService Service, InMemoryFundAccountService Accounts) CreateTreasuryCashService(
+        StrategyRunStore? runs = null)
     {
         var accounts = new InMemoryFundAccountService();
         var securityMaster = new NullSecurityMasterQueryService();
-        var service = new FundOperationsWorkspaceReadService(accounts, new StrategyRunStore(),
+        var service = new FundOperationsWorkspaceReadService(accounts, runs ?? new StrategyRunStore(),
             new PortfolioReadService(), new NavAttributionService(securityMaster), new ReportGenerationService(securityMaster));
         return (service, accounts);
     }
