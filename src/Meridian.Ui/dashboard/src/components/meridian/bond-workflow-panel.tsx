@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { BondMarketInputsPanel } from "@/components/meridian/bond-market-inputs-panel";
 import { BondSavedComparison } from "@/components/meridian/bond-saved-comparison";
-import { BondScreeningPanel } from "@/components/meridian/bond-screening-panel";
+import { BondScreeningPanel, type BondResearchShortlist } from "@/components/meridian/bond-screening-panel";
 import { calculateBondWorkflow } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText, DECIMAL_LITERAL, utcInstantFromLocalInput } from "@/lib/bond-decimal-format";
@@ -17,15 +17,24 @@ import type { BondWorkflowRequest, BondWorkflowResult } from "@/types/bond-workf
 const today = () => new Date().toISOString().slice(0, 10);
 type ComparisonRow = { securityId: string; result?: BondWorkflowResult; error?: string };
 
-export function BondWorkflowPanel({ securityId, calculate = calculateBondWorkflow }: {
-  securityId: string; calculate?: typeof calculateBondWorkflow;
-}) {
-  return <WorkflowInputs key={securityId} securityId={securityId} calculate={calculate} />;
+interface BondWorkflowPanelProps {
+  securityId: string;
+  calculate?: typeof calculateBondWorkflow;
+  shortlist?: BondResearchShortlist;
 }
 
-function WorkflowInputs({ securityId, calculate }: { securityId: string; calculate: typeof calculateBondWorkflow }) {
+export function BondWorkflowPanel({ securityId, calculate = calculateBondWorkflow, shortlist }: BondWorkflowPanelProps) {
+  return <WorkflowInputs key={securityId} securityId={securityId} calculate={calculate} shortlist={shortlist} />;
+}
+
+function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelProps & { calculate: typeof calculateBondWorkflow }) {
   const id = useId();
-  const [economicTime, setEconomicTime] = useState(() => new Date().toISOString().slice(0, 19));
+  const [economicTime, setEconomicTime] = useState(() => {
+    if (!shortlist) return new Date().toISOString().slice(0, 19);
+    const dayEnd = Date.parse(`${shortlist.criteria.asOf}T23:59:59Z`);
+    return new Date(Math.min(dayEnd, Date.now())).toISOString().slice(0, 19);
+  });
+  const [peerPrices, setPeerPrices] = useState<Record<string, string>>({});
   const [settlement, setSettlement] = useState(today);
   const [quoteDate, setQuoteDate] = useState(today);
   const [face, setFace] = useState("10000");
@@ -38,7 +47,7 @@ function WorkflowInputs({ securityId, calculate }: { securityId: string; calcula
   const [comparisonOpen, setComparisonOpen] = useState(false);
   const [comparisonFocusVersion, setComparisonFocusVersion] = useState(0);
   const comparisonInput = useRef<HTMLTextAreaElement | null>(null);
-  const [knownAt, setKnownAt] = useState("");
+  const [knownAt, setKnownAt] = useState(shortlist?.criteria.knownAtUtc.replace(/Z$/, "") ?? "");
   const [quoteObservationId, setQuoteObservationId] = useState<string | null>(null);
   const [selectionReceiptId, setSelectionReceiptId] = useState("");
   const [pricingAccountId, setPricingAccountId] = useState("");
@@ -60,7 +69,7 @@ function WorkflowInputs({ securityId, calculate }: { securityId: string; calcula
   async function submit(event: FormEvent) {
     event.preventDefault(); active.current?.abort();
     const controller = new AbortController(); active.current = controller;
-    setError(null); setResult(null); setRows([]);
+    setError(null); setResult(null); setRows([]); setSubmittedRequests([]);
     const asOf = utcInstantFromLocalInput(economicTime);
     if (![face, fees, rateShift, spreadShift].every((value) => DECIMAL_LITERAL.test(value.trim()))
       || !Number.isFinite(Date.parse(asOf)) || !settlement || !quoteDate || Number(face) <= 0 || Number(fees) < 0
@@ -74,26 +83,34 @@ function WorkflowInputs({ securityId, calculate }: { securityId: string; calcula
     if (Boolean(pricingAccountId.trim()) !== Boolean(pricingBookId.trim())) {
       setError("Account-specific pricing requires both its account ID and authorized ledger book ID."); return;
     }
-    const peers = comparisons.split(/\r?\n/).filter((line) => line.trim()).map((line) => line.split(",").map((part) => part.trim()));
+    const peers = shortlist
+      ? shortlist.securityIds.slice(1).map((peer) => [peer, peerPrices[peer]?.trim() ?? ""])
+      : comparisons.split(/\r?\n/).filter((line) => line.trim()).map((line) => line.split(",").map((part) => part.trim()));
     if (peers.length > 9 || peers.some((parts) => parts.length !== 2 || !parts[0] || !DECIMAL_LITERAL.test(parts[1]) || Number(parts[1]) < 0)) {
-      setError("Enter up to nine comparison rows as security ID, clean price. Each row needs its own price."); return;
+      setError(shortlist ? "Enter a clean price for each selected comparison bond."
+        : "Enter up to nine comparison rows as security ID, clean price. Each row needs its own price.");
+      return;
     }
     const request: BondWorkflowRequest = {
-      securityId, context: { asOf, settlementDate: settlement, ...(knownAt ? { knownAt: utcInstantFromLocalInput(knownAt) } : {}) },
+      securityId, context: { asOf, settlementDate: settlement, ...(knownAt ? { knownAt: shortlist?.criteria.knownAtUtc ?? utcInstantFromLocalInput(knownAt) } : {}) },
       originalFace: face.trim(), cleanPricePer100: price.trim() || null, quoteSettlementDate: quoteDate,
       fees: fees.trim(), priceBasis, rateShiftBps: rateShift.trim(), spreadShiftBps: spreadShift.trim(),
       quoteObservationId, priceSelectionReceiptId: selectionReceiptId.trim() || null, accountId: pricingAccountId.trim() || null,
       observedDirtyCash: confirmationCash.trim() || null, confirmationEvidenceReference: confirmationEvidence.trim() || null
     };
     setPending(true);
-    const candidates = [{ securityId, price: request.cleanPricePer100 }, ...peers.map(([peer, peerPrice]) => ({ securityId: peer, price: peerPrice }))];
+    const candidates: BondWorkflowRequest[] = [request, ...peers.map(([peer, peerPrice]) => ({
+      ...request, securityId: peer, cleanPricePer100: peerPrice,
+      quoteSettlementDate: shortlist ? settlement : request.quoteSettlementDate,
+      quoteObservationId: null, priceSelectionReceiptId: null, observedDirtyCash: null, confirmationEvidenceReference: null
+    }))];
     const responses = await Promise.all(candidates.map(async (candidate): Promise<ComparisonRow> => {
       try {
-        const calculated = await calculate({ ...request, securityId: candidate.securityId, cleanPricePer100: candidate.price,
-          ...(candidate.securityId !== securityId ? { quoteObservationId: null, priceSelectionReceiptId: null, observedDirtyCash: null, confirmationEvidenceReference: null } : {}) },
+        const calculated = await calculate(candidate,
           { signal: controller.signal, allowDevelopmentFallback: false, ledgerBookId: pricingBookId.trim() || undefined });
         if (calculated.securityId.toLowerCase() !== candidate.securityId.toLowerCase()) throw new Error("Response security does not match the requested bond.");
-        if (calculated.context.settlementDate !== settlement || Date.parse(calculated.context.asOf) !== Date.parse(request.context.asOf))
+        if (calculated.context.settlementDate !== settlement || Date.parse(calculated.context.asOf) !== Date.parse(request.context.asOf)
+          || (shortlist && (!calculated.context.knownAt || Date.parse(calculated.context.knownAt) !== Date.parse(knownAt + "Z"))))
           throw new Error("Response dates do not match the reviewed calculation.");
         return { securityId: candidate.securityId, result: calculated };
       } catch (failure) {
@@ -101,18 +118,19 @@ function WorkflowInputs({ securityId, calculate }: { securityId: string; calcula
       }
     }));
     if (controller.signal.aborted) return;
-    setSubmittedRequests(candidates.map((candidate, index) => responses[index].result?.request ?? ({ ...request, securityId: candidate.securityId, cleanPricePer100: candidate.price,
-      ...(candidate.securityId !== securityId ? { quoteObservationId: null, priceSelectionReceiptId: null, observedDirtyCash: null, confirmationEvidenceReference: null } : {}) })));
+    if (!shortlist || responses.every((row) => row.result && !row.result.isBlocked)) {
+      setSubmittedRequests(candidates.map((candidate, index) => responses[index].result?.request ?? candidate));
+    }
     setRows(responses); setResult(responses[0].result ?? null); setError(responses[0].error ?? null); setPending(false);
   }
 
   return <Card className="panel-surface">
     <CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle>Bond purchase and comparison</CardTitle><Badge variant="outline">All-model analysis</Badge></div>
-      <CardDescription>Original face, signed cash flows and retained model inputs. Manual prices are operator assumptions. Forecast yields and modeled settlement adjustments remain distinct from provider quotes.</CardDescription></CardHeader>
+      <CardDescription>{shortlist ? <>Primary bond <span className="break-all font-mono">{shortlist.labels[securityId] ?? securityId}</span>. </> : null}Original face, signed cash flows and retained model inputs. Manual prices are operator assumptions. Forecast yields and modeled settlement adjustments remain distinct from provider quotes.</CardDescription></CardHeader>
     <CardContent className="space-y-4">
       <form onSubmit={submit} aria-label="Bond workflow inputs" className="space-y-3">
         <FormGrid columns={3}>
-          <FormRow label="Economic date and time (UTC)" labelFor={`${id}-date`} hint={<span id={`${id}-economic-help`}>Enter UTC. Quotes observed after this instant remain unavailable. Selecting a quote keeps this cutoff unchanged.</span>}><Input id={`${id}-date`} type="datetime-local" step="1" aria-describedby={`${id}-economic-help`} value={economicTime} onChange={(e) => edit(() => setEconomicTime(e.target.value))} required /></FormRow>
+          <FormRow label="Economic date and time (UTC)" labelFor={`${id}-date`} hint={<span id={`${id}-economic-help`}>Enter UTC. Quotes observed after this instant remain unavailable. Selecting a quote keeps this cutoff unchanged.</span>}><Input id={`${id}-date`} type="datetime-local" step="1" aria-describedby={`${id}-economic-help`} readOnly={Boolean(shortlist)} value={economicTime} onChange={(e) => edit(() => setEconomicTime(e.target.value))} required /></FormRow>
           <FormRow label="Comparison settlement" labelFor={`${id}-settle`}><Input id={`${id}-settle`} type="date" value={settlement} onChange={(e) => edit(() => setSettlement(e.target.value))} required /></FormRow>
           <FormRow label="Original quote settlement" labelFor={`${id}-quote`}><Input id={`${id}-quote`} type="date" value={quoteDate} onChange={(e) => edit(() => setQuoteDate(e.target.value))} required /></FormRow>
           <FormRow label="Original face amount" labelFor={`${id}-face`}><Input id={`${id}-face`} inputMode="decimal" value={face} onChange={(e) => edit(() => setFace(e.target.value))} /></FormRow>
@@ -122,36 +140,48 @@ function WorkflowInputs({ securityId, calculate }: { securityId: string; calcula
           <FormRow label="Parallel rate shift (bp)" labelFor={`${id}-rates`}><Input id={`${id}-rates`} inputMode="decimal" value={rateShift} onChange={(e) => edit(() => setRateShift(e.target.value))} /></FormRow>
           <FormRow label="Credit spread shift (bp)" labelFor={`${id}-spread`}><Input id={`${id}-spread`} inputMode="decimal" value={spreadShift} onChange={(e) => edit(() => setSpreadShift(e.target.value))} /></FormRow>
         </FormGrid>
-        <FormRow label="Knowledge cutoff (UTC, optional)" labelFor={`${id}-known`}><Input id={`${id}-known`} type="datetime-local" value={knownAt} onChange={(e) => edit(() => setKnownAt(e.target.value))} /></FormRow>
+        <FormRow label="Knowledge cutoff (UTC, optional)" labelFor={`${id}-known`}><Input id={`${id}-known`} type="datetime-local" step="0.001" readOnly={Boolean(shortlist)} value={knownAt} onChange={(e) => edit(() => setKnownAt(e.target.value))} /></FormRow>
         <FormRow label="Price selection receipt ID (optional)" labelFor={`${id}-receipt`} hint="Use an existing retained pricing decision. The server verifies its exact inputs."><Input id={`${id}-receipt`} value={selectionReceiptId} onChange={(e) => edit(() => setSelectionReceiptId(e.target.value))} /></FormRow>
         <FormRow label="Pricing account ID (optional)" labelFor={`${id}-pricing-account`} hint="Scopes connection entitlement checks and retained pricing selection."><Input id={`${id}-pricing-account`} value={pricingAccountId} onChange={(e) => edit(() => setPricingAccountId(e.target.value))} /></FormRow>
         <FormRow label="Pricing ledger book ID (required with account)" labelFor={`${id}-pricing-book`}><Input id={`${id}-pricing-book`} value={pricingBookId} onChange={(e) => edit(() => setPricingBookId(e.target.value))} /></FormRow>
         <details><summary className="cursor-pointer text-sm font-medium">Compare a broker confirmation</summary><FormGrid columns={2}><FormRow label="Observed confirmation cash" labelFor={`${id}-confirmation`}><Input id={`${id}-confirmation`} inputMode="decimal" value={confirmationCash} onChange={(e) => edit(() => setConfirmationCash(e.target.value))} /></FormRow><FormRow label="Confirmation evidence reference" labelFor={`${id}-confirmation-evidence`}><Input id={`${id}-confirmation-evidence`} value={confirmationEvidence} onChange={(e) => edit(() => setConfirmationEvidence(e.target.value))} /></FormRow></FormGrid></details>
         {quoteObservationId ? <p className="break-all text-xs text-muted-foreground">Selected retained quote {quoteObservationId}. <Button type="button" variant="outline" size="sm" onClick={() => edit(() => setQuoteObservationId(null))}>Clear retained quote</Button></p> : null}
-        <details open={comparisonOpen} onToggle={(event) => setComparisonOpen(event.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">Compare other bonds at the same face and settlement</summary>
+        {shortlist ? <FormGrid columns={3}>
+          {shortlist.securityIds.slice(1).map((peer) => <FormRow key={peer} label={`Clean quote for ${shortlist.labels[peer] ?? peer}`} labelFor={`${id}-price-${peer}`} hint="Price per 100 current face at comparison settlement.">
+            <Input id={`${id}-price-${peer}`} inputMode="decimal" value={peerPrices[peer] ?? ""}
+              onChange={(event) => edit(() => setPeerPrices((current) => ({ ...current, [peer]: event.target.value })))} />
+          </FormRow>)}
+        </FormGrid> : <details open={comparisonOpen} onToggle={(event) => setComparisonOpen(event.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">Compare other bonds at the same face and settlement</summary>
           <label className="mt-2 block text-sm" htmlFor={`${id}-compare`}>One security ID and clean price per line, separated by a comma</label>
           <textarea ref={comparisonInput} id={`${id}-compare`} className="mt-1 min-h-24 w-full rounded border border-border bg-background p-2 text-sm focus-visible:outline focus-visible:outline-2" value={comparisons} onChange={(e) => edit(() => setComparisons(e.target.value))} />
           <p className="text-xs text-muted-foreground">Up to nine alternatives. Compare monetary values within the same currency; no FX conversion is implied.</p>
-        </details>
+        </details>}
         <Button type="submit" disabled={pending}>{pending ? "Calculating bonds…" : "Calculate purchase and comparison"}</Button>
       </form>
       <BondMarketInputsPanel key={`${securityId}-${pricingAccountId}`} securityId={securityId} accountId={pricingAccountId} onQuoteSelected={(observation) => edit(() => { setQuoteObservationId(observation.observationId); setPrice(""); setSelectionReceiptId(""); if (observation.input.quote) setQuoteDate(observation.input.quote.settlementDate); })} />
-      <BondScreeningPanel key={`screen-${economicTime.slice(0, 10)}-${knownAt}`} asOf={economicTime.slice(0, 10)} knownAtUtc={knownAt ? utcInstantFromLocalInput(knownAt) : undefined} currentSecurityId={securityId} onCandidate={(candidate) => edit(() => { setComparisons((current) => current.split(/\r?\n/).some((line) => line.split(",")[0].trim() === candidate) ? current : `${current}${current.trim() ? "\n" : ""}${candidate}, `); setComparisonOpen(true); setComparisonFocusVersion((version) => version + 1); })} />
+      {shortlist ? null : <BondScreeningPanel key={`screen-${economicTime.slice(0, 10)}-${knownAt}`} asOf={economicTime.slice(0, 10)} knownAtUtc={knownAt ? utcInstantFromLocalInput(knownAt) : undefined} currentSecurityId={securityId} onCandidate={(candidate) => edit(() => { setComparisons((current) => current.split(/\r?\n/).some((line) => line.split(",")[0].trim() === candidate) ? current : `${current}${current.trim() ? "\n" : ""}${candidate}, `); setComparisonOpen(true); setComparisonFocusVersion((version) => version + 1); })} />}
       {error ? <StatusBanner tone="danger" role="alert" title="Calculation unavailable" detail={error} /> : null}
       {rows.length > 1 ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
         <caption className="sr-only">Bond comparison at common original face and settlement; amounts remain in each currency</caption>
-        <thead><tr>{["Security", "Currency", "Total purchase cash", "Present value", "Projected-flow yield", "Yield to worst", "Duration (years)", "DV01 / bp", "Coverage / evidence"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>
+        <thead><tr>{["Security", "Currency", "Total purchase cash", "Present value", "Projected-flow yield (annual fraction)", "Yield to worst (annual fraction)", "Duration (years)", "DV01 / bp", "Coverage / evidence"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => <tr key={`${row.securityId}-${index}`} className="border-t border-border">
-          <th className="max-w-64 break-all p-2 font-normal">{row.securityId}</th><td className="p-2">{row.result?.currency ?? "Unavailable"}</td>
+          <th className="max-w-64 break-words p-2 font-normal">{shortlist?.labels[row.securityId] ?? row.securityId}</th><td className="p-2">{row.result?.currency ?? "Unavailable"}</td>
           <td className="p-2">{bondDecimalText(row.result?.totalCash)}</td><td className="p-2">{bondDecimalText(row.result?.presentValue)}</td>
-          <td className="p-2">{bondDecimalText(row.result?.yield)}</td><td className="p-2">{bondDecimalText(row.result?.yieldToWorst)}</td>
+          <td className="p-2">{bondDecimalText(row.result?.yield)}
+            {row.result?.yieldBasis === "NominalForecastCashFlowAnnualEffective"
+              ? <p className="text-xs text-muted-foreground">Forecast cash flows</p> : null}
+          </td><td className="p-2">{bondDecimalText(row.result?.yieldToWorst)}</td>
           <td className="p-2">{bondDecimalText(row.result?.duration)}</td><td className="p-2">{bondDecimalText(row.result?.dv01)}</td>
           <td className="p-2"><div className="flex flex-wrap items-center gap-2"><span>{row.error ?? (row.result?.isBlocked ? "Blocked" : row.result?.issues.length || row.result?.metrics.some((metric) => !metric.available) ? "Partial coverage" : "Calculated")}</span>
             {row.result ? <Button type="button" size="sm" variant="outline" aria-label={`Inspect calculation for ${row.securityId}`} onClick={() => { setResult(row.result!); setError(null); }}>Inspect</Button> : null}
           </div></td>
         </tr>)}</tbody></table></div> : null}
       {result ? <WorkflowResult result={result} /> : null}
-      <BondSavedComparison requests={submittedRequests} />
+      {shortlist && rows.some((row) => !row.result || row.result.isBlocked)
+        ? <StatusBanner tone="warning" title="Comparison coverage is incomplete" detail="Resolve unavailable or blocked bonds before retaining this shortlist." />
+        : null}
+      <BondSavedComparison requests={submittedRequests} screeningCriteria={shortlist?.criteria}
+        pricingScope={shortlist && pricingAccountId.trim() ? { accountId: pricingAccountId.trim(), bookId: pricingBookId.trim() } : undefined} />
     </CardContent>
   </Card>;
 }

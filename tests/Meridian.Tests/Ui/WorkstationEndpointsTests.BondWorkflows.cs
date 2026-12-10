@@ -172,6 +172,51 @@ public sealed partial class WorkstationEndpointsTests
         (await client.GetStringAsync(fixture.Route + "/bond-comparisons/" + request.RunId)).Should().Be(original);
     }
 
+    [Fact]
+    public async Task Scenario_BondLeavesCandidateCoverage_RestartPreservesBothSelectedIdsAndCriteria()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure,
+            currentUserPermissions: UserPermission.ManageLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var unavailablePeer = Guid.Parse("704b9f41-ccfb-4ae9-b8a1-bbc38018ab18");
+        var criteria = new BondScreeningQuery(fixture.Date, fixture.Context.KnownAt!.Value,
+            fixture.Date, fixture.Date.AddYears(10), Currency: "USD", RatingAgency: "Fitch", AcceptedRatings: ["AA"]);
+        var request = new BondComparisonRequest("screened-comparison", fixture.Context,
+            [new(fixture.Security, fixture.Context, 1000m, 100m), new(unavailablePeer, fixture.Context, 1000m, 99.5m)])
+        {
+            ScreeningCriteria = criteria
+        };
+
+        using var rejected = await client.PostAsJsonAsync(fixture.Route + "/bond-comparisons",
+            request with { ScreeningCriteria = criteria with { KnownAtUtc = criteria.KnownAtUtc.AddSeconds(-1) } },
+            BondWorkflowEndpointsTests.Transport, ct);
+        rejected.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        using var duplicate = await client.PostAsJsonAsync(fixture.Route + "/bond-comparisons",
+            request with { Bonds = [request.Bonds[0], request.Bonds[0]] }, BondWorkflowEndpointsTests.Transport, ct);
+        duplicate.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        using var saved = await client.PostAsJsonAsync(fixture.Route + "/bond-comparisons", request,
+            BondWorkflowEndpointsTests.Transport, ct);
+        saved.StatusCode.Should().Be(HttpStatusCode.OK);
+        var retained = await fixture.ReopenComparisonAsync(request.RunId, ct);
+        retained.Should().NotBeNull();
+        retained!.Request.Bonds.Select(row => row.SecurityId).Should().Equal(fixture.Security, unavailablePeer);
+        retained.Request.ScreeningCriteria.Should().BeEquivalentTo(criteria);
+        retained.Result.IsComplete.Should().BeFalse();
+
+        using var conflict = await client.PostAsJsonAsync(fixture.Route + "/bond-comparisons",
+            request with { ScreeningCriteria = criteria with { AcceptedRatings = ["A+"] } },
+            BondWorkflowEndpointsTests.Transport, ct);
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var after = await fixture.ReopenComparisonAsync(request.RunId, ct);
+        after!.Request.ScreeningCriteria.Should().BeEquivalentTo(criteria);
+    }
+
     [Theory]
     [InlineData("Fixed")]
     [InlineData("ZeroCoupon")]
@@ -324,6 +369,9 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton<IReconciliationBreakQueueRepository>(_queue);
             services.AddSingleton(new BondCollectionCaseworkProjection(_queue, Monitor));
         }
+        public Task<BondComparisonSnapshotDto?> ReopenComparisonAsync(string runId, CancellationToken ct) =>
+            new BondWorkspaceSnapshotStore(_source.Root).ReadAsync<BondComparisonSnapshotDto>(Scope, "comparison", runId, ct);
+
         public void Dispose() => _source.Dispose();
     }
 }
