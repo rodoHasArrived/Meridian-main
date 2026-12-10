@@ -127,6 +127,167 @@ class ReadinessDashboardEvidenceTests(unittest.TestCase):
             shutil.copyfile(REPO_ROOT / source, target)
 
 
+class Dk1DashboardSignoffTests(unittest.TestCase):
+    def assert_signoff(self, root: Path, status: str, reason: str = "") -> None:
+        for dashboard, check_id in (
+            (pilot_dashboard, "kernel-signoff"),
+            (evidence_continuity_dashboard, "kernel-evidence-link"),
+        ):
+            with self.subTest(check=check_id):
+                payload = dashboard.build_dashboard(root)
+                check = next(item for item in payload["checks"] if item["id"] == check_id)
+                self.assertEqual(status, check["status"], check)
+                self.assertEqual(check["weight"] if status == "pass" else 0, check["score"])
+                self.assertEqual(payload["passed_weight"], sum(item["score"] for item in payload["checks"]))
+                if reason:
+                    self.assertIn(reason, check["validation_error"])
+
+    def test_same_run_signoff_passes_on_both_dashboards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_dk1_run(root)
+            self.assert_signoff(root, "pass")
+            pilot = pilot_dashboard.build_dashboard(root)
+            self.assertEqual("not_generated", pilot["pilot_acceptance_artifact"]["status"])
+
+    def test_prose_and_older_signed_packets_cannot_supply_the_latest_signoff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "docs/status/kernel-readiness-dashboard.md"
+            stub.parent.mkdir(parents=True)
+            stub.write_text("operatorSignoff.status=signed operatorSignoff.validForDk1Exit=true "
+                            "ready-for-operator-review", encoding="utf-8")
+            self.assert_signoff(root, "gap", "No dated")
+            write_dk1_run(root)
+            incomplete = root / "artifacts/provider-validation/_automation/2026-12-10"
+            incomplete.mkdir()
+            self.assert_signoff(root, "gap", "wave1-validation-summary.json")
+            self.assertEqual(
+                "gap",
+                next(c for c in governance_dashboard.build_dashboard(root)["checks"]
+                     if c["id"] == "kernel-governance")["status"],
+            )
+
+    def test_invalid_same_run_evidence_stays_a_gap(self) -> None:
+        cases = [
+            ("packet timestamp", "signoff", ("packetReview", "generatedAtUtc"), "2026-12-09T14:00:00.1234568Z", "bind"),
+            ("copied packet", "signoff", ("packetReview", "path"), "older/dk1-pilot-parity-packet.json", "bind"),
+            ("changed readiness counts", "signoff", ("packetReview", "readySampleCount"), 2, "bind"),
+            ("replaced sample", "packet", ("sampleReview", "samples", 0, "id"), "another-sample", "bind"),
+            ("contradictory sample", "packet", ("sampleReview", "samples", 0, "missingRequirements"),
+             ["sample proof"], "ready samples"),
+            ("recorded decision mismatch", "packet", ("operatorSignoff", "approvals", 0, "signedBy"),
+             "different-owner", "recorded owner decisions"),
+            ("newer summary", "summary", ("generatedAtUtc",), "2026-12-09T14:01:00Z", "same successful run"),
+            ("failed summary", "summary", ("result",), "failed", "same successful run"),
+            ("partial packet", "packet", ("operatorSignoff", "status"), "partial", "complete, bound"),
+            ("string flag", "packet", ("operatorSignoff", "validForDk1Exit"), "true", "complete, bound"),
+            ("missing owner", "signoff", ("approvals",), [], "decisions are missing"),
+            ("old decision", "signoff", ("approvals", 0, "signedAtUtc"), "2026-12-09T13:59:00Z", "valid decision"),
+            ("denied decision", "signoff", ("approvals", 0, "decision"), "denied", "valid decision"),
+        ]
+        for name, artifact, fields, value, reason in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                paths = write_dk1_run(root)
+                path = paths[artifact]
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                field = payload
+                for key in fields[:-1]:
+                    field = field[key]
+                field[fields[-1]] = value
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assert_signoff(root, "gap", reason)
+
+    def test_missing_and_malformed_approval_file_stay_a_gap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            signoff = write_dk1_run(root)["signoff"]
+            payload = json.loads(signoff.read_text(encoding="utf-8"))
+            payload["signoffs"] = payload.pop("approvals")
+            signoff.write_text(json.dumps(payload), encoding="utf-8")
+            self.assert_signoff(root, "pass")
+            payload["approvals"] = []
+            signoff.write_text(json.dumps(payload), encoding="utf-8")
+            self.assert_signoff(root, "gap", "decisions are missing")
+            signoff.unlink()
+            self.assert_signoff(root, "gap", "Cannot read dk1-operator-signoff.json")
+            signoff.write_text("{", encoding="utf-8")
+            self.assert_signoff(root, "gap", "not valid JSON")
+
+
+def write_dk1_run(root: Path) -> dict[str, Path]:
+    run_date = "2026-12-09"
+    directory = root / "artifacts/provider-validation/_automation" / run_date
+    directory.mkdir(parents=True)
+    paths = {
+        "summary": directory / "wave1-validation-summary.json",
+        "packet": directory / "dk1-pilot-parity-packet.json",
+        "signoff": directory / "dk1-operator-signoff.json",
+    }
+    owners = ["Data", "Provider Reliability", "Trading"]
+    packet_id = {
+        "generatedAtUtc": "2026-12-09T14:00:00.1234567Z",
+        "sourceSummary": paths["summary"].relative_to(root).as_posix(),
+        "sourceResult": "passed",
+        "status": "ready-for-operator-review",
+    }
+    sample = {"id": "sample", "status": "ready", "missingRequirements": []}
+    document = {"name": "Evidence", "gate": "parity", "path": "docs/reference/provider-validation-matrix.md",
+                "status": "validated", "missingRequirements": []}
+    dependency = {"provider": "example", "status": "represented", "missingRequirements": []}
+    review = {
+        **packet_id,
+        "generatedAtUtc": "2026-12-09T09:00:00.1234567-05:00",
+        "path": paths["packet"].relative_to(root).as_posix(),
+        "requiredSampleCount": 1,
+        "readySampleCount": 1,
+        "evidenceDocumentCount": 1,
+        "validatedEvidenceDocumentCount": 1,
+        "trustRationaleContractStatus": "validated",
+        "baselineThresholdContractStatus": "validated",
+        "requiredSearchDependencyCount": 1,
+        "representedSearchDependencyCount": 1,
+        "searchDependencyReviewStatus": "represented",
+        "validForOperatorReview": True,
+        "blockers": [],
+        "samples": [sample],
+        "evidenceDocuments": [document],
+        "searchDependencies": [dependency],
+    }
+    approvals = [
+        {"owner": owner, "signedBy": "synthetic-test-owner", "decision": "approved",
+         "signedAtUtc": "2026-12-10T14:00:00Z", "rationale": "Reviewed the synthetic test packet."}
+        for owner in owners
+    ]
+    payloads = {
+        "summary": {"dateStamp": run_date, "generatedAtUtc": "2026-12-09T13:59:00Z", "result": "passed"},
+        "packet": {
+            **packet_id,
+            "dateStamp": run_date,
+            "blockers": [],
+            "sampleReview": {"requiredCount": 1, "samples": [sample]},
+            "evidenceDocuments": [document],
+            "trustRationaleContract": {"status": "validated"},
+            "baselineThresholdContract": {"status": "validated"},
+            "searchDependencyReview": {
+                "requiredCount": 1, "status": "represented", "dependencies": [dependency]
+            },
+            "operatorSignoff": {
+                "status": "signed", "requiredBeforeDk1Exit": True, "validForDk1Exit": True,
+                "packetBindingStatus": "valid", "packetBindingMissingRequirements": [],
+                "missingOwners": [], "requiredOwners": owners, "signedOwners": owners,
+                "packetReview": review, "sourcePath": paths["signoff"].relative_to(root).as_posix(),
+                "approvals": approvals,
+            },
+        },
+        "signoff": {"packetReview": review, "approvals": approvals},
+    }
+    for name, path in paths.items():
+        path.write_text(json.dumps(payloads[name]), encoding="utf-8")
+    return paths
+
+
 class PilotReadinessDashboardTests(unittest.TestCase):
     def test_dashboard_loads_pilot_acceptance_stage_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

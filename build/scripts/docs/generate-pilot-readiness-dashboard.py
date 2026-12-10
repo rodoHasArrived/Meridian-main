@@ -25,11 +25,13 @@ from dashboard_rendering import (
     write_canonical_json,
 )
 
+from dk1_signoff_evidence import RUN_ROOT, latest_dk1_signoff
+
 
 DATA_SOURCES = [
     "docs/reference/provider-validation-matrix.md",
     "docs/status/evidence/dk1-pilot-parity-runbook.md",
-    "docs/status/kernel-readiness-dashboard.md",
+    RUN_ROOT,
     "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
     "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
     "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs",
@@ -111,15 +113,9 @@ CHECKS = [
     {
         "id": "kernel-signoff",
         "category": "Operator Sign-off",
-        "label": "Kernel dashboard records signed packet-bound DK1 operator sign-off",
-        "paths": ["docs/status/kernel-readiness-dashboard.md"],
-        "terms": [
-            "operatorSignoff.status=signed",
-            "operatorSignoff.validForDk1Exit=true",
-            "ready-for-operator-review",
-        ],
+        "label": "Latest DK1 run has verified packet-bound operator sign-off",
         "weight": 3,
-        "remediation": "Update the kernel dashboard with the current signed, packet-bound DK1 evidence.",
+        "remediation": "Retain the latest run's Wave 1 summary, reviewed packet, and bound sign-off file.",
     },
     {
         "id": "automation-scripts",
@@ -177,7 +173,10 @@ def build_dashboard(root: Path) -> dict:
             "the trading readiness handoff, and local golden-path acceptance "
             "artifact remain present and synchronized."
         ),
-        checks=CHECKS,
+        checks=[
+            {**check, **latest_dk1_signoff(root)} if check["id"] == "kernel-signoff" else check
+            for check in CHECKS
+        ],
     )
     payload["pilot_acceptance_artifact"] = load_pilot_acceptance_artifact(root)
     apply_pilot_acceptance_artifact_consistency(payload)

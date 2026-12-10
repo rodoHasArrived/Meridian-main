@@ -11,8 +11,8 @@
     "check_count": 7,
     "passed_checks": 5,
     "gap_checks": 2,
-    "missing_source_count": 1,
-    "missing_term_count": 8
+    "missing_source_count": 2,
+    "missing_term_count": 5
   },
   "checks": [
     {
@@ -114,32 +114,25 @@
     {
       "id": "kernel-signoff",
       "category": "Operator Sign-off",
-      "label": "Kernel dashboard records signed packet-bound DK1 operator sign-off",
+      "label": "Latest DK1 run has verified packet-bound operator sign-off",
       "status": "gap",
       "weight": 3,
       "score": 0,
       "path_mode": "all",
       "term_mode": "all",
       "patterns": [
-        "docs/status/kernel-readiness-dashboard.md"
+        "artifacts/provider-validation/_automation"
       ],
-      "matched_paths": [
-        "docs/status/kernel-readiness-dashboard.md"
+      "matched_paths": [],
+      "missing_patterns": [
+        "artifacts/provider-validation/_automation"
       ],
-      "missing_patterns": [],
-      "terms": [
-        "operatorSignoff.status=signed",
-        "operatorSignoff.validForDk1Exit=true",
-        "ready-for-operator-review"
-      ],
+      "terms": [],
       "found_terms": [],
-      "missing_terms": [
-        "operatorSignoff.status=signed",
-        "operatorSignoff.validForDk1Exit=true",
-        "ready-for-operator-review"
-      ],
+      "missing_terms": [],
       "detail": "",
-      "remediation": "Update the kernel dashboard with the current signed, packet-bound DK1 evidence."
+      "validation_error": "No dated DK1 validation run was found.",
+      "remediation": "Retain the latest run's Wave 1 summary, reviewed packet, and bound sign-off file."
     },
     {
       "id": "automation-scripts",
