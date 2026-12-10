@@ -117,19 +117,104 @@ public sealed class OptionsRefreshContractTests
     }
 
     [Fact]
-    public async Task Refresh_WhenProviderReturnsNoChain_ReturnsNotFoundInsteadOfNullBody()
+    public async Task ChainReads_WhenProviderReturnsNoChain_PreserveCompletedEmptyOutcome()
     {
         var provider = Substitute.For<IOptionsChainProvider>();
+        provider.Capabilities.Returns(OptionsChainCapabilities.Basic with { DistinguishesEmptyFromUnavailable = true });
         provider.GetChainSnapshotAsync(Arg.Any<string>(), Arg.Any<DateOnly>(), Arg.Any<int?>(), Arg.Any<CancellationToken>())
             .Returns((OptionChainSnapshot?)null);
         await using var app = await CreateAppAsync(provider);
         using var client = app.GetTestClient();
 
-        var response = await client.PostAsJsonAsync(
+        using var read = await client.GetAsync("/api/options/chains/XYZ?expiration=2027-01-15&strikeRange=5");
+        using var refresh = await client.PostAsJsonAsync(
             "/api/options/refresh",
-            new OptionsRefreshRequest("XYZ", "2027-01-15"));
+            new OptionsRefreshRequest("XYZ", "2027-01-15", 5));
+
+        foreach (var response in new[] { read, refresh })
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            var body = await response.Content.ReadFromJsonAsync<ErrorResponse>(Json);
+            body!.Type.Should().Be("https://meridian.io/errors/options-acquisition");
+            body.Extensions!["outcome"]!.ToString().Should().Be("Empty");
+            body.Extensions["underlyingSymbol"]!.ToString().Should().Be("XYZ");
+            body.Extensions["expiration"]!.ToString().Should().Be("2027-01-15");
+            body.Extensions["strikeRange"]!.ToString().Should().Be("5");
+            body.Detail.Should().Contain("acquisition completed");
+        }
+    }
+
+    [Fact]
+    public async Task CachedChains_WithoutAProviderAcquisition_DoNotClaimCompletedEmpty()
+    {
+        var provider = Substitute.For<IOptionsChainProvider>();
+        await using var app = await CreateAppAsync(provider);
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync("/api/options/chains/XYZ");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var body = await response.Content.ReadFromJsonAsync<ErrorResponse>(Json);
+        body!.Type.Should().Be("https://meridian.io/errors/not-found");
+        body.Extensions.Should().NotContainKey("outcome");
+        _ = provider.DidNotReceiveWithAnyArgs().GetChainSnapshotAsync(default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task CompletedEmptyRefresh_DoesNotResurrectPreviousChainOnNextRead()
+    {
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.Capabilities.Returns(OptionsChainCapabilities.Basic with { DistinguishesEmptyFromUnavailable = true });
+        provider.GetChainSnapshotAsync("XYZ", Expiry, 5, Arg.Any<CancellationToken>())
+            .Returns((OptionChainSnapshot?)null);
+        await using var app = await CreateAppAsync(provider);
+        var collector = app.Services.GetRequiredService<OptionDataCollector>();
+        collector.OnChainSnapshot(CreateChain("XYZ"), 5);
+        using var client = app.GetTestClient();
+
+        using var refresh = await client.PostAsJsonAsync(
+            "/api/options/refresh", new OptionsRefreshRequest("XYZ", "2027-01-15", 5));
+        using var read = await client.GetAsync("/api/options/chains/XYZ?expiration=2027-01-15&strikeRange=5");
+
+        foreach (var response in new[] { refresh, read })
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            var body = await response.Content.ReadFromJsonAsync<ErrorResponse>(Json);
+            body!.Extensions!["outcome"]!.ToString().Should().Be("Empty");
+        }
+        collector.GetLatestChain("XYZ", Expiry, 5).Should().BeNull();
+        _ = provider.Received(2).GetChainSnapshotAsync("XYZ", Expiry, 5, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyNullRefresh_WithoutAnEmptyOutcomeGuarantee_RemainsUnavailableAndPreservesChain(
+        bool reportsLegacyCapabilities)
+    {
+        var provider = Substitute.For<IOptionsChainProvider>();
+        if (reportsLegacyCapabilities)
+            provider.Capabilities.Returns(OptionsChainCapabilities.Basic);
+        provider.GetChainSnapshotAsync("XYZ", Expiry, 5, Arg.Any<CancellationToken>())
+            .Returns((OptionChainSnapshot?)null);
+        await using var app = await CreateAppAsync(provider);
+        var collector = app.Services.GetRequiredService<OptionDataCollector>();
+        var previous = CreateChain("XYZ");
+        collector.OnChainSnapshot(previous, 5);
+        using var client = app.GetTestClient();
+
+        using var refresh = await client.PostAsJsonAsync(
+            "/api/options/refresh", new OptionsRefreshRequest("XYZ", "2027-01-15", 5));
+
+        refresh.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        var problem = await refresh.Content.ReadFromJsonAsync<ErrorResponse>(Json);
+        problem!.Extensions!["outcome"]!.ToString().Should().Be("Unavailable");
+        collector.GetLatestChain("XYZ", Expiry, 5).Should().BeSameAs(previous);
+        using var read = await client.GetAsync("/api/options/chains/XYZ?expiration=2027-01-15&strikeRange=5");
+        read.StatusCode.Should().Be(HttpStatusCode.OK);
+        var retained = await read.Content.ReadFromJsonAsync<OptionsChainResponse>(Json);
+        retained!.Calls.Select(static quote => quote.Symbol).Should().Equal(previous.Calls.Select(static quote => quote.Symbol));
+        _ = provider.Received(1).GetChainSnapshotAsync("XYZ", Expiry, 5, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -250,6 +335,7 @@ public sealed class OptionsRefreshContractTests
     public async Task ListingReads_CompletedEmptyResultRetains200EmptyPopulation(string route, string property)
     {
         var provider = Substitute.For<IOptionsChainProvider>();
+        provider.Capabilities.Returns(OptionsChainCapabilities.Basic with { DistinguishesEmptyFromUnavailable = true });
         provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns(Array.Empty<DateOnly>());
         provider.GetStrikesAsync("XYZ", Expiry, Arg.Any<CancellationToken>()).Returns(Array.Empty<decimal>());
         await using var app = await CreateAppAsync(provider);

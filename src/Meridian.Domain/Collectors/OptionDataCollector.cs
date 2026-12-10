@@ -148,6 +148,16 @@ public sealed class OptionDataCollector
             ? chain.Snapshot : null;
     }
 
+    /// <summary>Invalidates only the retained observation inspected before a complete-empty read.</summary>
+    public bool TryRemoveChain(OptionChainSnapshot expectedSnapshot, int? strikeRange = null)
+    {
+        ArgumentNullException.ThrowIfNull(expectedSnapshot);
+        var key = BuildChainKey(expectedSnapshot.UnderlyingSymbol, expectedSnapshot.Expiration);
+        return _latestChains.TryGetValue(key, out var cached) && cached.StrikeRange == strikeRange
+            && ReferenceEquals(cached.Snapshot, expectedSnapshot)
+            && _latestChains.TryRemove(new KeyValuePair<OptionChainKey, CachedOptionChain>(key, cached));
+    }
+
     /// <summary>
     /// Returns all cached chain snapshots for an underlying symbol.
     /// </summary>
@@ -258,21 +268,110 @@ public sealed class OptionDataCollector
 
         if (current.Observation?.Quote.TimestampNanoseconds is { } currentNanoseconds
             && incoming.Observation?.Quote.TimestampNanoseconds is { } incomingNanoseconds)
-            return incomingNanoseconds > currentNanoseconds ? incoming : current;
+            return incomingNanoseconds > currentNanoseconds || incomingNanoseconds == currentNanoseconds
+                && ImprovesIndependentObservation(current, incoming) ? incoming : current;
 
         var currentTime = current.Observation is null ? current.Timestamp : current.Observation.Quote.SourceTimestamp;
         var incomingTime = incoming.Observation is null ? incoming.Timestamp : incoming.Observation.Quote.SourceTimestamp;
-        // Equal source times cannot order competing values. Retain the earlier accepted cache
-        // entry, while OnOptionQuote still publishes the original event for inspection.
-        return currentTime is { } retained && incomingTime is { } candidate && candidate <= retained
-            ? current : incoming;
+        if (currentTime is { } retained && incomingTime is { } candidate)
+            return candidate > retained || candidate == retained && ImprovesIndependentObservation(current, incoming)
+                ? incoming : current;
+        return incoming;
+    }
+
+    private static bool ImprovesIndependentObservation(OptionQuote current, OptionQuote incoming)
+    {
+        // An unchanged BBO can accompany newer or newly established independent observations.
+        // Select one complete received observation; never synthesize a quote from separate reads.
+        if (current.Observation is not { } prior || incoming.Observation is not { } next
+            || current.BidPrice != incoming.BidPrice || current.AskPrice != incoming.AskPrice
+            || current.BidSize != incoming.BidSize || current.AskSize != incoming.AskSize
+            || prior.Provenance.ConnectionId != next.Provenance.ConnectionId
+            || prior.Provenance.Environment != next.Provenance.Environment
+            || prior.Provenance.EntitlementLabel != next.Provenance.EntitlementLabel
+            || prior.ResponseStatus != next.ResponseStatus
+            || prior.ContractNativeId != next.ContractNativeId || prior.UnderlyingNativeId != next.UnderlyingNativeId
+            || !(prior.Deliverables ?? []).SequenceEqual(next.Deliverables ?? []))
+            return false;
+
+        var improved = false;
+        if (!AcceptIndependentComponent<decimal>(prior.Underlying, next.Underlying,
+                current.UnderlyingPrice, incoming.UnderlyingPrice, ref improved)
+            || !AcceptIndependentComponent(prior.Trade, next.Trade,
+                current.LastPrice, incoming.LastPrice, ref improved)
+            || !AcceptIndependentComponent(prior.Day, next.Day,
+                current.Volume, incoming.Volume, ref improved))
+            return false;
+
+        if (current.OpenInterest.HasValue && !incoming.OpenInterest.HasValue)
+            return false;
+        if (prior.OpenInterestSourceDate is { } currentDate)
+        {
+            if (next.OpenInterestSourceDate is not { } incomingDate || incomingDate < currentDate
+                || incomingDate == currentDate && current.OpenInterest.HasValue && current.OpenInterest != incoming.OpenInterest)
+                return false;
+            improved |= incomingDate > currentDate || !current.OpenInterest.HasValue && incoming.OpenInterest.HasValue;
+        }
+        else
+            improved |= next.OpenInterestSourceDate.HasValue && incoming.OpenInterest.HasValue;
+
+        // Greeks/IV and unclocked optional values retain the incoming source's uncertainty.
+        // Their change, or a later receipt alone, never establishes an improvement. Newly known
+        // source evidence improves coverage without claiming chronology for the prior unknown.
+        return improved;
+    }
+
+    private static bool AcceptIndependentComponent<T>(OptionObservationComponent? current,
+        OptionObservationComponent? incoming, T? currentValue, T? incomingValue, ref bool improved) where T : struct
+    {
+        if (currentValue.HasValue && !incomingValue.HasValue)
+            return false;
+        if (current is null)
+        {
+            improved |= incoming is { } observed && (observed.SourceTimestamp.HasValue || observed.TimestampNanoseconds.HasValue)
+                && incomingValue.HasValue;
+            return true;
+        }
+        if (incoming is null)
+            return current.SourceTimestamp is null && current.TimestampNanoseconds is null;
+        if (!string.Equals(current.Feed, incoming.Feed, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(current.Timeframe, incoming.Timeframe, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        int comparison;
+        if (current.TimestampNanoseconds is { } currentNanoseconds)
+        {
+            if (incoming.TimestampNanoseconds is not { } incomingNanoseconds)
+                return false;
+            comparison = incomingNanoseconds.CompareTo(currentNanoseconds);
+        }
+        else if (current.SourceTimestamp is { } currentTime)
+        {
+            if (incoming.SourceTimestamp is not { } incomingTime)
+                return false;
+            comparison = incomingTime.CompareTo(currentTime);
+        }
+        else
+        {
+            improved |= (incoming.SourceTimestamp.HasValue || incoming.TimestampNanoseconds.HasValue) && incomingValue.HasValue;
+            return true;
+        }
+
+        if (comparison < 0 || comparison == 0 && currentValue.HasValue && !EqualityComparer<T?>.Default.Equals(currentValue, incomingValue))
+            return false;
+        improved |= comparison > 0 || !currentValue.HasValue && incomingValue.HasValue;
+        return true;
     }
 
     private sealed record OptionContractKey(string Underlying, DateOnly Expiration, OptionRight Right,
         decimal Strike, OptionStyle Style, ushort Multiplier, string Exchange, string Currency,
         string? NativeSymbol, InstrumentType InstrumentType);
 
-    private sealed record CachedOptionChain(OptionChainSnapshot Snapshot, int? StrikeRange);
+    private sealed class CachedOptionChain(OptionChainSnapshot snapshot, int? strikeRange)
+    {
+        public OptionChainSnapshot Snapshot { get; } = snapshot;
+        public int? StrikeRange { get; } = strikeRange;
+    }
 
     private sealed record OptionChainKey(string Underlying, DateOnly Expiration);
 

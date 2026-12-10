@@ -18,6 +18,8 @@ Polygon. Source quote, trade and underlying timestamps, open-interest reporting 
 times remain separate. Missing optional values remain unknown; a missing required quote component
 or underlying price is explicitly unavailable. Incomplete pages and conflicting duplicates cannot
 publish a complete chain. Adjusted or otherwise unrepresentable contracts refuse explicitly.
+Alpaca and Polygon declare `DistinguishesEmptyFromUnavailable`; their exhausted empty populations
+can be distinguished from legacy adapters that collapse failed acquisition to null or empty lists.
 
 `Alpaca:OptionsFeed` is sent on every options request; `indicative` (also the omitted/null compatibility
 default) retains modified quote and delayed trade semantics, while `opra` requests the entitled OPRA

@@ -231,6 +231,7 @@ public sealed class OptionsChainService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
         ct.ThrowIfCancellationRequested();
+        var previouslyCached = _collector.GetLatestChain(underlyingSymbol, expiration, strikeRange);
         var acquisition = new OptionsAcquisitionState();
 
         var chain = await QueryProvidersAsync(
@@ -242,6 +243,10 @@ public sealed class OptionsChainService
 
         if (chain is null)
         {
+            // A proved empty population supersedes this request's prior cache entry. Failure,
+            // cancellation, other requested coverage, or a concurrent new snapshot cannot erase it.
+            if (acquisition.Outcome == OptionsChainAcquisitionOutcome.Empty && previouslyCached is not null)
+                _collector.TryRemoveChain(previouslyCached, strikeRange);
             _logger.LogWarning("No options chain provider returned a chain.");
             return new(null, acquisition.Outcome);
         }
@@ -439,7 +444,8 @@ public sealed class OptionsChainService
                     OptionQuote quote => quote.Observation?.Provenance,
                     _ => null
                 };
-                provenance?.Record(index, requested: true, hasData, observation);
+                var confirmedEmpty = !hasData && provider.Capabilities is { DistinguishesEmptyFromUnavailable: true };
+                provenance?.Record(index, requested: true, hasData ? true : confirmedEmpty ? false : null, observation);
                 if (hasData)
                 {
                     if (failureCount > 0)
@@ -455,14 +461,17 @@ public sealed class OptionsChainService
                 }
 
                 failureCount++;
-                acquisition?.ReturnedEmpty();
+                if (confirmedEmpty)
+                    acquisition?.ReturnedEmpty();
+                else
+                    acquisition?.Failed(OptionsChainAcquisitionOutcome.Unavailable);
                 _logger.LogDebug(
                     "Options provider {ProviderId} returned no data for {Operation}; trying fallback provider.",
                     telemetryProviderId,
                     operation);
                 FallbackCounter.Add(1,
                     new KeyValuePair<string, object?>("provider", telemetryProviderId),
-                    new KeyValuePair<string, object?>("reason", "empty"));
+                    new KeyValuePair<string, object?>("reason", confirmedEmpty ? "empty" : "unavailable"));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

@@ -118,7 +118,7 @@ class EvidenceChecks(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "POSIX process-group integration; Windows taskkill has a separate contract check")
     def test_timeout_stops_descendant_before_it_can_write(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             marker = Path(directory) / "late-write"
             child = f"import time;from pathlib import Path;time.sleep(0.6);Path({str(marker)!r}).write_text('late')"
             parent = f"import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',{child!r}]);time.sleep(5)"
@@ -194,7 +194,7 @@ class FixtureContractChecks(unittest.TestCase):
 
 class RunnerCommandChecks(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temp.cleanup)
         self.skill = Path(self.temp.name) / "example-skill"
         self.evals = self.skill / "evals"

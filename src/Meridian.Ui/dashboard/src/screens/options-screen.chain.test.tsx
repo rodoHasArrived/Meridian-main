@@ -68,16 +68,42 @@ describe("OptionsChainPanel", () => {
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
-  it("keeps the loaded chain and explains a failed refresh", async () => {
+  it.each([
+    null, "{", JSON.stringify({ extensions: { outcome: "Empty" } }),
+    JSON.stringify({ type: "https://meridian.io/errors/options-acquisition", extensions: { outcome: "Empty", underlyingSymbol: "OTHER", expiration: "2027-01-15", strikeRange: 10 } }),
+    JSON.stringify({ type: "https://meridian.io/errors/options-acquisition", extensions: { outcome: "Empty", underlyingSymbol: "XYZ", expiration: "2027-01-15", strikeRange: 2 } })
+  ])("keeps the loaded chain when a 404 does not prove completed-empty acquisition for this request (%s)", async responseBody => {
     const user = userEvent.setup();
-    mocks.refresh.mockRejectedValue(new ApiError({ path: "/api/options/refresh", status: 404 }));
+    mocks.refresh.mockRejectedValue(new ApiError({ path: "/api/options/refresh", status: 404, responseBody }));
     renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ&chainExpiration=2027-01-15"] });
     await user.click(await screen.findByRole("button", { name: "Load expirations" }));
     await user.click(await screen.findByRole("button", { name: "Load chain" }));
     await screen.findByRole("table", { name: "XYZ 2027-01-15 calls" });
     await user.click(screen.getByRole("button", { name: "Refresh from provider" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/returned no chain for XYZ expiring 2027-01-15/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No chain is available for XYZ expiring 2027-01-15/);
     expect(screen.getByRole("table", { name: "XYZ 2027-01-15 calls" })).toBeInTheDocument();
+    expect(screen.queryByText("No contracts returned")).not.toBeInTheDocument();
+  });
+
+  it.each(["Load chain", "Refresh from provider"])("clears the previous chain when %s establishes completed-empty acquisition", async button => {
+    const user = userEvent.setup();
+    renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ&chainExpiration=2027-01-15"] });
+    await user.click(await screen.findByRole("button", { name: "Load expirations" }));
+    await user.click(await screen.findByRole("button", { name: "Load chain" }));
+    await screen.findByRole("table", { name: "XYZ 2027-01-15 calls" });
+    const empty = new ApiError({ path: "/api/options/refresh", status: 404, responseBody: JSON.stringify({
+      type: "https://meridian.io/errors/options-acquisition", extensions: { outcome: "Empty", underlyingSymbol: "XYZ", expiration: "2027-01-15", strikeRange: 10 }
+    }) });
+    (button === "Load chain" ? mocks.chain : mocks.refresh).mockRejectedValueOnce(empty);
+
+    await user.click(screen.getByRole("button", { name: button }));
+
+    expect(await screen.findByText("No contracts returned")).toBeInTheDocument();
+    expect(screen.getByText(/completed the requested chain acquisition for XYZ expiring 2027-01-15/)).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "XYZ 2027-01-15 calls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Loaded option chain" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/provider has no credentials|credentials or coverage may be missing/)).not.toBeInTheDocument();
   });
 
   it.each(["indicative", "opra"] as const)("shows %s feed, independent observations and date-only open interest", async feed => {
@@ -126,18 +152,21 @@ describe("OptionsChainPanel", () => {
     expect(within(calls).getByText("0 / Not available")).toBeInTheDocument();
   });
 
-  it("keeps the previous chain visible when refresh reports incomplete acquisition", async () => {
+  it.each([
+    ["Incomplete", "The options provider could not establish complete chain coverage. No partial chain was accepted."],
+    ["Unavailable", "The configured options providers could not supply a usable chain. This does not establish an empty option population."]
+  ])("keeps the previous chain visible when refresh reports %s acquisition", async (outcome, detail) => {
     const user = userEvent.setup();
     mocks.refresh.mockRejectedValue(new ApiError({ path: "/api/options/refresh", status: 503,
-      title: "Options acquisition incomplete", detail: "The options provider could not establish complete chain coverage. No partial chain was accepted." }));
+      detail, responseBody: JSON.stringify({ type: "https://meridian.io/errors/options-acquisition", extensions: { outcome } }) }));
     renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ&chainExpiration=2027-01-15"] });
     await user.click(await screen.findByRole("button", { name: "Load expirations" }));
     await user.click(await screen.findByRole("button", { name: "Load chain" }));
     await screen.findByRole("table", { name: "XYZ 2027-01-15 calls" });
     await user.click(screen.getByRole("button", { name: "Refresh from provider" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No partial chain was accepted.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
     expect(screen.getByRole("table", { name: "XYZ 2027-01-15 calls" })).toBeInTheDocument();
-    expect(screen.queryByText(/returned no chain/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No contracts returned")).not.toBeInTheDocument();
   });
 
   it("labels a synthetic fallback provider and disables refresh when no provider is configured", async () => {
@@ -170,6 +199,8 @@ describe("OptionsChainPanel", () => {
     await user.click(screen.getByRole("button", { name: "Load expirations" }));
     expect(await screen.findByText("No expirations reported")).toBeInTheDocument();
     expect(screen.getByText(/does not prove the underlying has no listed options/)).toBeInTheDocument();
+    expect(screen.getByText(/completed the expiration listing for XYZ and returned no expirations/)).toBeInTheDocument();
+    expect(screen.queryByText(/credentials or coverage may be missing/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load chain" })).not.toBeInTheDocument();
   });
 

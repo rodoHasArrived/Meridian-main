@@ -8,6 +8,31 @@ namespace Meridian.Tests.Infrastructure.Providers;
 public sealed partial class AlpacaOptionsChainProviderTests
 {
     [Fact]
+    public async Task GetChainSnapshotAsync_SameDayExpiryWithoutGreeksOrIv_RetainsObservedQuote()
+    {
+        using var timeout = Deadline();
+        var expiry = DateOnly.FromDateTime(ReceiptTime.UtcDateTime);
+        var snapshot = Snapshot();
+        snapshot.Remove("greeks");
+        snapshot.Remove("impliedVolatility");
+        using var handler = Market(Contract(expiry: expiry), snapshot);
+        using var http = new HttpClient(handler);
+
+        var chain = await Create(http).GetChainSnapshotAsync("ACME", expiry, ct: timeout.Token);
+
+        var quote = chain!.Calls.Should().ContainSingle().Which;
+        quote.Contract.Expiration.Should().Be(expiry);
+        quote.BidPrice.Should().Be(4.90m);
+        quote.AskPrice.Should().Be(5.10m);
+        quote.Delta.Should().BeNull();
+        quote.Gamma.Should().BeNull();
+        quote.Theta.Should().BeNull();
+        quote.Vega.Should().BeNull();
+        quote.ImpliedVolatility.Should().BeNull();
+        quote.Timestamp.Should().Be(SourceTime(QuoteNanoseconds));
+    }
+
+    [Fact]
     public async Task GetChainSnapshotAsync_IndependentObservationTimes_PreserveSourcePrecisionAndMetadataDate()
     {
         using var timeout = Deadline();

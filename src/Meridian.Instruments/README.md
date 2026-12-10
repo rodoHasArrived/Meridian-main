@@ -21,6 +21,11 @@ not erase a prior failed acquisition, and cancellation never publishes a collect
 only answer the same requested strike range. Neither receipt time nor a successful response upgrades
 an unknown/delayed/indicative feed to live. Deterministic consumer cases are in
 `OptionsObservationCollectionTests`.
+Confirmed-empty acquisition invalidates the prior chain for the same requested range, while
+unavailable, incomplete and cancelled reads retain it. A concurrent replacement remains cached;
+the empty read can invalidate only the snapshot present when its acquisition began.
+Only adapters declaring `DistinguishesEmptyFromUnavailable` establish a confirmed-empty outcome;
+legacy null/empty answers retain unavailable provenance and preserve the previous collection.
 The outcome-bearing expiration and strike reads retain the same distinction for operator discovery;
 the original list-only methods preserve compatibility for existing consumers.
 

@@ -58,6 +58,7 @@ public sealed partial class AlpacaOptionsChainProvider : IOptionsChainProvider
     internal string UnderlyingFeed => _underlyingFeed;
     public OptionsChainCapabilities Capabilities { get; } = new()
     {
+        DistinguishesEmptyFromUnavailable = true,
         SupportsGreeks = true,
         SupportsOpenInterest = true,
         SupportsImpliedVolatility = true,

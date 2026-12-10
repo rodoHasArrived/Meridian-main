@@ -19,6 +19,10 @@ missing values remain attached to collected payloads and published events.
 For the same declared source/feed, source timestamps (including native nanoseconds) order the
 latest quote cache. Later receipt of an older or conflicting equal-time quote does not replace it;
 the original event is still published. Different feeds are not treated as time-comparable.
+When the BBO and its source time are unchanged, newer or newly established source-dated underlying,
+trade or open-interest evidence may replace the whole observation only when comparable evidence does not
+regress or conflict. Untimed Greeks keep their unknown source time; receipt alone never orders a
+refresh. Confirmed-empty acquisition removes only its unchanged, matching-range chain cache entry.
 
 `CanonicalStatementRow` retains optional `RelatedTransactionId`, `SecurityId`, `ReceiptAllocations`,
 `ObligationKey` and `ProjectedCashFlowId` alongside the original row identity. These fields carry

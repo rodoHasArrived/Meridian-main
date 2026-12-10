@@ -148,6 +148,7 @@ public sealed partial class AlpacaOptionsChainProviderTests
     [InlineData("mixed-deliverables")]
     [InlineData("cash")]
     [InlineData("delayed-undetermined")]
+    [InlineData("delayed-null")]
     [InlineData("size-differs-from-multiplier")]
     [InlineData("wrong-deliverable-symbol")]
     [InlineData("wrong-deliverable-asset")]
@@ -174,6 +175,10 @@ public sealed partial class AlpacaOptionsChainProviderTests
                 break;
             case "delayed-undetermined":
                 deliverable["amount"] = "0";
+                deliverable["delayed_settlement"] = true;
+                break;
+            case "delayed-null":
+                deliverable["amount"] = null;
                 deliverable["delayed_settlement"] = true;
                 break;
             case "size-differs-from-multiplier":

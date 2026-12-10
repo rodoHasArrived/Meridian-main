@@ -6,7 +6,7 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-09
 ---
 
 # src/Meridian.Ui/dashboard
@@ -18,8 +18,32 @@ Exact timestamp text/nanoseconds stay strings, missing values stay unavailable, 
 exercise style, currency and classification remain inspectable. The chain's oldest quote time is
 labelled separately from receipt time; component ages are shown at receipt in whole seconds and
 the collection is explicitly non-atomic. Failed or incomplete
-refresh keeps the prior collection visible with the service's failure explanation. Focused tests:
+refresh keeps the prior collection visible with the service's failure explanation. A confirmed-empty
+receipt matching the requested symbol, expiration and strike range clears the old chain and shows
+the provider's empty returned population; generic 404s cannot establish that outcome. Focused tests:
 `options-screen.chain.test.tsx`.
+
+Accounting's existing posted-period comparison includes **Explain change** for a selected account.
+The panel presents server-calculated drivers, exact source entries, unclassified amounts,
+arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;
+scope changes discard pending reads. Journal links lead to existing amount proof, and JSON export
+retains the selected scope, source fingerprint and calculation. The journal investigation retains
+a scoped return target with the resolved baseline, cutoff, account and expected population;
+returning requires explicit refresh if that population changed. Current amount-proof evaluation
+remains distinct from the comparison's historical cutoff. No financial calculation or action
+authority moves into the browser. See [posted balance explanations](../../../docs/operators/posted-balance-explanations.md).
+
+The adjacent posted trial-balance detail explicitly labels **Selected-period movement**, excluding
+opening balances. Its debit/credit movement label respects the account's normal side; it does not
+infer an asset or payable from the amount's sign. Cumulative closing amounts remain in the existing
+closing-balance comparison. Missing explanation metadata uses the shared value-state vocabulary.
+
+The synthetic rendered acceptance command is `node scripts/e2e-posted-balance-explanation.mjs`
+from this directory. It launches the real Vite app, mocks only the HTTP edge and exercises the
+comparison, source inspection, complete export, journal amount proof, pinned return, stale recovery and keyboard
+focus at 1440×900 and 1366×768. Set `MERIDIAN_CHROMIUM_PATH` when using a separately installed
+Chromium. Server financial/authority expectations are covered independently by
+`PostedBalanceExplanationEndpointTests`; browser fixtures do not establish a connected deployment.
 
 In Data → Storage assurance, a low-completeness row opens a read-only drawer with the selected score snapshot and separately loaded detector intervals. The drawer retains symbol and UTC date through retries. A valid empty result reports the limits of currently retained evidence.
 

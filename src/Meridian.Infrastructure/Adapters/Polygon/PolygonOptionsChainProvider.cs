@@ -47,6 +47,7 @@ public sealed partial class PolygonOptionsChainProvider : IOptionsChainProvider
     public ProviderCapabilities ProviderCapabilities => ProviderCapabilities.OptionsChain();
     public OptionsChainCapabilities Capabilities { get; } = new()
     {
+        DistinguishesEmptyFromUnavailable = true,
         SupportsGreeks = true,
         SupportsOpenInterest = true,
         SupportsImpliedVolatility = true,

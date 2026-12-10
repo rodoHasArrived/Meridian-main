@@ -230,6 +230,8 @@ Security Master checks. Contract metadata is mandatory, not optional open-intere
 underlying/expiration, style and multiplier. An alternate native root requires a complete governed
 standard-option definition, as in the Polygon admission rule. `/v2/assets/{underlying}` independently verifies native
 underlying UUID, symbol and class. Single quotes use the dedicated contract-by-symbol endpoint.
+Expiration discovery is explicitly limited to the current UTC date through five years ahead;
+it does not claim unbounded future listings. Exact-expiration requests use the supplied date.
 
 Native `multiplier` and share-delivery `size` are separate. Admitted contracts require one verified
 underlying-equity deliverable with amount equal to size and multiplier, 100% allocation, known T+0
@@ -237,7 +239,7 @@ through T+5 settlement and CCC settlement method. Native settlement evidence is 
 adding settlement-processing capability. Non-100 positive integral multipliers are retained when
 representable. Missing terms, adjusted numeric roots, mixed/cash/unknown deliverables, delayed or
 undetermined settlement, fractional/oversized multipliers and contradictory governed terms refuse
-explicitly. A delayed deliverable amount of zero is not known zero. Verified index classification
+explicitly. A delayed deliverable amount of zero or null is unresolved. Verified index classification
 is refused as unsupported: this adapter cannot provide the required index spot observation or
 index settlement semantics and never relabels it as an equity option.
 
@@ -269,11 +271,19 @@ zero selects ATM, and a positive range selects that many listed strikes either s
 
 Valid exhausted empty metadata and snapshot populations return a successful empty result; failure
 uses `OptionsDataUnavailableException` with unavailable/incomplete outcomes. Provider order and
-fallback remain intact. The browser chain, expiration and strike routes distinguish failed coverage
+fallback remain intact. `DistinguishesEmptyFromUnavailable` explicitly declares successful-empty
+semantics for Alpaca, Polygon and synthetic options. Legacy adapters that can hide failure behind
+null or empty lists keep the conservative false default; these answers remain unavailable and
+cannot clear retained observations. The browser chain, expiration and strike routes distinguish failed coverage
 from empty results; a failed refresh keeps the previous chain. Native contract identities, exact
 strikes and request range survive collection; component source times, feed/entitlement labels and
 receipt time remain inspectable in the browser. Put/call aggregates remain unknown if any
 component is missing or reported open-interest dates disagree.
+Confirmed-empty acquisition clears the prior matching-range chain from the browser and cache;
+it does not erase a concurrent replacement. An unchanged BBO can still carry newer or newly
+established source-dated underlying, trade or open-interest evidence. The quote cache accepts that
+whole observation only when independent evidence improves without comparable regressions or conflicts; retrieval time alone
+never establishes freshness.
 
 **Evidence:** deterministic synthetic fixtures; live compatibility remains `live-untested`. The
 supported contract profile is intentionally narrower than Alpaca's full product set. Current

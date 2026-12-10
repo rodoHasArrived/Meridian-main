@@ -115,10 +115,7 @@ public static class OptionsEndpoints
                 {
                     if (acquisition.Outcome != OptionsChainAcquisitionOutcome.Empty)
                         return AcquisitionFailure(acquisition.Outcome, jsonOptions);
-                    return Results.Json(
-                        ErrorResponse.NotFound("OptionChain", $"{underlyingSymbol}/{expiration}"),
-                        jsonOptions,
-                        statusCode: StatusCodes.Status404NotFound);
+                    return CompletedEmptyChain(underlyingSymbol, expirationDate, strikeRange, jsonOptions);
                 }
 
                 return Results.Json(MapChainToResponse(chain), jsonOptions);
@@ -244,16 +241,13 @@ public static class OptionsEndpoints
                     request.UnderlyingSymbol, expDate, request.StrikeRange, ct);
                 var chain = acquisition.Chain;
 
-                // Same contract as GET /api/options/chains: callers render one chain shape,
-                // and an empty provider answer is a not-found rather than a 200 with null.
+                // Same contract as GET /api/options/chains: preserve 404 compatibility for
+                // an empty provider answer while retaining its completed acquisition outcome.
                 if (chain is null)
                 {
                     if (acquisition.Outcome != OptionsChainAcquisitionOutcome.Empty)
                         return AcquisitionFailure(acquisition.Outcome, jsonOptions);
-                    return Results.Json(
-                        ErrorResponse.NotFound("OptionChain", $"{request.UnderlyingSymbol}/{request.Expiration}"),
-                        jsonOptions,
-                        statusCode: StatusCodes.Status404NotFound);
+                    return CompletedEmptyChain(request.UnderlyingSymbol, expDate, request.StrikeRange, jsonOptions);
                 }
 
                 return Results.Json(MapChainToResponse(chain), jsonOptions);
@@ -294,6 +288,27 @@ public static class OptionsEndpoints
                 : $"The configured options providers could not supply a usable {population}. This does not establish an empty option population.",
             Extensions = new Dictionary<string, object?> { ["outcome"] = outcome.ToString() }
         }, jsonOptions, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static IResult CompletedEmptyChain(string underlyingSymbol, DateOnly expiration, int? strikeRange,
+        JsonSerializerOptions jsonOptions)
+    {
+        return Results.Json(new ErrorResponse
+        {
+            Type = "https://meridian.io/errors/options-acquisition",
+            Title = "No option contracts returned",
+            Status = StatusCodes.Status404NotFound,
+            ErrorCode = 1004,
+            Detail = "The provider acquisition completed without returning contracts for the requested chain. "
+                + "This describes the provider's returned population.",
+            Extensions = new Dictionary<string, object?>
+            {
+                ["outcome"] = OptionsChainAcquisitionOutcome.Empty.ToString(),
+                ["underlyingSymbol"] = underlyingSymbol,
+                ["expiration"] = expiration,
+                ["strikeRange"] = strikeRange
+            }
+        }, jsonOptions, statusCode: StatusCodes.Status404NotFound);
     }
 
     private static IResult ValidationError(string field, string message, JsonSerializerOptions jsonOptions)

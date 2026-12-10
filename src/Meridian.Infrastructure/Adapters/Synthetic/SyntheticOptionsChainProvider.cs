@@ -54,6 +54,7 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
     /// <inheritdoc/>
     public OptionsChainCapabilities Capabilities { get; } = new()
     {
+        DistinguishesEmptyFromUnavailable = true,
         SupportsGreeks = true,
         SupportsOpenInterest = true,
         SupportsImpliedVolatility = true,
