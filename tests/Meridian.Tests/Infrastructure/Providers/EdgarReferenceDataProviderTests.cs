@@ -583,6 +583,11 @@ public sealed class EdgarReferenceDataProviderTests
     [InlineData("{\"cik\":789019,\"facts\":[]}")]
     [InlineData("{\"cik\":320193,\"facts\":{}}")]
     [InlineData("{\"cik\":789019,\"facts\":{\"us-gaap\":null}}")]
+    [InlineData("""
+        {"cik":789019,"facts":{"us-gaap":{"Revenues":{"units":{"USD":[
+            {"start":"invalid","end":"2025-03-31","filed":"2025-04-15","accn":"0001564590-25-000001","val":12}
+        ]}}}}}
+        """)]
     public async Task CompanyFacts_MalformedOrForeignPayloadFails(string payload)
     {
         using var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
