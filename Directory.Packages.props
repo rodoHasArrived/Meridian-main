@@ -147,6 +147,8 @@
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="Bogus" Version="35.6.5" />
+    <!-- OSS-01: test-only HTTP simulation, Apache-2.0. -->
+    <PackageVersion Include="WireMock.Net" Version="2.36.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
