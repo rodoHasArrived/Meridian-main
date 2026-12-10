@@ -136,6 +136,10 @@ jobs:
         if: steps.changes.outputs.dotnet == 'true'
         env:
           MERIDIAN_DEPENDENCY_CACHE_HIT: ${{ steps.nuget.outputs.cache-hit || 'false' }}
+          # Offline provider certification is part of the normal test roster. Preserve its
+          # report and observed paired timings in the existing lane's evidence artifact.
+          MERIDIAN_PROVIDER_CERTIFICATION_DIR: ${{ github.workspace }}/artifacts/provider-certification
+          MERIDIAN_PROVIDER_CERTIFICATION_SHA: ${{ github.sha }}
         run: bash scripts/ci.sh --lane verify-dotnet
 
       # The lane's exit code is not enough: this proves it ran the complete default roster
@@ -165,6 +169,7 @@ jobs:
             artifacts/build-logs/
             artifacts/dotnet-shards/
             artifacts/test-results/dotnet/
+            artifacts/provider-certification/
             artifacts/ci-summary/
           if-no-files-found: ignore
           compression-level: 1
