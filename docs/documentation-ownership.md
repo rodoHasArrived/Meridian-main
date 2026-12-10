@@ -23,7 +23,7 @@ remaining compatibility-lane cleanup.
 | Reviewed generated output | `docs/generated/`, `docs/roadmap/generated/`, `docs/source/generated/`, `docs/ai/generated/`, `docs/ai/exports/` | Update generators or inputs; commit reviewable views behind freshness checks. Machine-only manifests, `docs/generated/repository-structure.md`, and `docs/reference/source-api/` are CI-produced. |
 | Automation-owned status output | `docs/status/` | Keep canonical paths for tools; declared mechanical reports are ignored and exported by CI. Reviewed health baselines and hybrid documents remain committed. |
 | Detailed supporting guidance | `docs/development/`, `docs/security/`, `docs/testing/`, `docs/integrations/`, and related specialist folders | Development holds active implementation, extension, testing, and tooling guides reached from Engineering. Link specialist material from its canonical owner and avoid duplicating entrypoint commands or product status. |
-| Transitional compatibility paths | `docs/operations/` and `docs/plans/` | Retain only when active code, tests, tooling, or strong links require the path; do not add new durable guidance. |
+| Transitional compatibility paths | `docs/operations/` | Retain only when active code, tests, tooling, or strong links require the path; do not add new durable guidance. |
 | Historical or superseded material | Git history; `docs/adr/historical/` for ADRs still cited by source | The repository no longer keeps an `archive/` folder. Delete superseded material with explicit approval (git history retains it), or keep it in place with a status note and replacement link. |
 
 ## Placement Classes
@@ -77,8 +77,8 @@ Before adding or moving docs:
   `operators`, `product`, `reference`, `roadmap`, `source`, and `start`.
 - Supporting folders are allowed without migration warnings when their README routes readers to the
   canonical owner and explains any automation contract.
-- `operations` and `plans` are transitional and continue to warn until their strong references and
-  tooling contracts are retired or moved.
+- `operations` is transitional and continues to warn until its active references and
+  tooling contracts are migrated.
 - Removed or unexpected top-level folders are errors. Add active documentation to a canonical or
   supporting lane.
 - The validator still warns on missing lifecycle fields so legacy files can be cleaned up in batches instead of blocking unrelated slices.

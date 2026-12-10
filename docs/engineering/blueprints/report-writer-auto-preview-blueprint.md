@@ -9,12 +9,7 @@
 **Depth mode:** full.
 **Registered in:** [`docs/engineering/blueprints/README.md`](README.md).
 
-> **Why this file lives in `docs/plans/`.** New durable planning docs belong in canonical lanes
-> ([`docs/plans/README.md`](../../plans/README.md)). This blueprint stays here because the 2026-07-13 brainstorm
-> ledger (`.claude/skills/meridian-brainstorm/brainstorm-history.jsonl`) records this path as its
-> `document_updated` target. It is an active, unimplemented design — not archived source material.
-> Relocate it to `docs/product/` alongside the other browser-workstation blueprints when the
-> brainstorm ledger entry is repointed.
+> The 2026-07-13 brainstorm ledger records the blueprint’s original path.
 
 ## Implementation notes (2026-11)
 

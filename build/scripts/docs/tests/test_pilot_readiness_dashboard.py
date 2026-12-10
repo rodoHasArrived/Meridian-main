@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -29,6 +30,75 @@ pilot_dashboard = load_module(
     "generate_pilot_readiness_dashboard_under_test",
     "generate-pilot-readiness-dashboard.py",
 )
+
+
+paper_replay_dashboard = load_module(
+    "generate_paper_replay_reliability_dashboard_under_test",
+    "generate-paper-replay-reliability-dashboard.py",
+)
+
+REPO_ROOT = DOCS_SCRIPT_DIR.parents[2]
+WAVE2_RUNBOOK = "docs/testing/wave2-cockpit-reliability-evidence-runbook.md"
+TRADING_READINESS_SERVICE = "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs"
+WORKSTATION_ENDPOINTS = "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs"
+DK1_RUNBOOK = "docs/status/evidence/dk1-pilot-parity-runbook.md"
+DK1_READINESS_SERVICE = "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs"
+
+
+class ReadinessDashboardEvidenceTests(unittest.TestCase):
+    def test_paper_replay_sources(self) -> None:
+        self.assert_evidence_required(paper_replay_dashboard, "replay-plan", [WAVE2_RUNBOOK])
+        self.assert_evidence_required(
+            paper_replay_dashboard,
+            "readiness-contract",
+            [WAVE2_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS],
+        )
+
+    def test_pilot_handoff_sources(self) -> None:
+        self.assert_evidence_required(
+            pilot_dashboard,
+            "readiness-handoff",
+            [DK1_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS, DK1_READINESS_SERVICE],
+        )
+
+    def test_handoff_wiring_does_not_supply_pilot_acceptance_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_sources(
+                root, [DK1_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS, DK1_READINESS_SERVICE]
+            )
+
+            payload = pilot_dashboard.build_dashboard(root)
+
+            checks = {check["id"]: check for check in payload["checks"]}
+            self.assertEqual("pass", checks["readiness-handoff"]["status"])
+            self.assertEqual("gap", checks["pilot-acceptance-artifact"]["status"])
+            self.assertEqual("not_generated", payload["pilot_acceptance_artifact"]["status"])
+
+    def assert_evidence_required(self, dashboard, check_id: str, sources: list[str]) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_sources(root, sources)
+            check = next(check for check in dashboard.build_dashboard(root)["checks"] if check["id"] == check_id)
+            self.assertEqual("pass", check["status"], check)
+            self.assertCountEqual(sources, check["matched_paths"])
+
+            for source in sources:
+                with self.subTest(check=check_id, missing_source=source):
+                    (root / source).unlink()
+                    check = next(
+                        check for check in dashboard.build_dashboard(root)["checks"] if check["id"] == check_id
+                    )
+                    self.assertEqual("gap", check["status"])
+                    self.assertEqual([source], check["missing_patterns"])
+                    self.copy_sources(root, [source])
+
+    @staticmethod
+    def copy_sources(root: Path, sources: list[str]) -> None:
+        for source in sources:
+            target = root / source
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / source, target)
 
 
 class PilotReadinessDashboardTests(unittest.TestCase):
