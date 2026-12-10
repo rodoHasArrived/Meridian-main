@@ -19,6 +19,7 @@ export interface StrategyInstrument {
 export interface StrategySeries {
   name: string;
   expression: string;
+  economicInput?: { receiptSha256: string; nativeUnits: string; maxObservationAgeDays: number };
 }
 
 export interface StrategyBaseAllocation {
