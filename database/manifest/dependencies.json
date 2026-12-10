@@ -46480,6 +46480,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondComparisonRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScreeningQuery"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondComparisonRequest",
       "target": "contract:Meridian.Contracts.FixedIncome.BondWorkflowRequest"
     },
     {
@@ -79646,7 +79652,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "03789463d11c712a80c67831f85c18f1a3d54b32e49fcf497689719563df24c6",
+  "fingerprint": "5df0a7399b0cc384c30bbc24a60a6e3c39c434f7258eeabcfb20f9177040eef7",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -117135,9 +117141,9 @@
     }
   ],
   "summary": {
-    "contract_references": 4885,
+    "contract_references": 4886,
     "contract_set_memberships": 6524,
-    "edges": 13234,
+    "edges": 13235,
     "foreign_keys": 225,
     "logical_references": 6,
     "nodes": 6507
