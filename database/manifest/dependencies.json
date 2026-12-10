@@ -21106,6 +21106,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineObservationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FundAccountSummary"
     },
     {
@@ -60135,6 +60147,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineDto",
+      "target": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineObservationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineDto",
+      "target": "contract:Meridian.Contracts.Workstation.FundLedgerScope"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FundAccountSummary",
       "target": "contract:Meridian.Contracts.FundStructure.AccountTypeDto"
     },
@@ -60683,6 +60707,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FundWorkflowState",
       "target": "contract:Meridian.Contracts.Workstation.FundWorkflowSubStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FundWorkspaceSummary",
+      "target": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineDto"
     },
     {
       "kind": "contract-reference",
@@ -79646,7 +79676,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "03789463d11c712a80c67831f85c18f1a3d54b32e49fcf497689719563df24c6",
+  "fingerprint": "caf81d378602b875fb1000b06a4df5d0bf26cf9285757e8c40d7523c6787fd15",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -100802,6 +100832,18 @@
       "label": "Meridian.Contracts.Workstation.FundAccountCloseReadinessStatusDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FundAccountHeadlineDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FundAccountHeadlineObservationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FundAccountHeadlineObservationDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.FundAccountSummary",
       "kind": "contract-type",
@@ -117135,11 +117177,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4885,
-    "contract_set_memberships": 6524,
-    "edges": 13234,
+    "contract_references": 4888,
+    "contract_set_memberships": 6526,
+    "edges": 13239,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6507
+    "nodes": 6509
   }
 }

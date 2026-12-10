@@ -10,6 +10,7 @@ import { PeriodComparisonPanel } from "@/components/meridian/period-comparison-p
 import { getFundAccountHeadline, getNavComparison, getNavTrend, type PeriodComparison } from "@/lib/api/period-comparison.api";
 import { NavTrendChart } from "@/components/meridian/nav-trend-chart";
 import type { ApiRequestOptions } from "@/lib/api";
+import { formatDecimal } from "@/lib/format";
 import { defaultMaterialityPolicyForClass } from "@/lib/reporting-materiality";
 import { usePeriodComparison } from "@/lib/use-period-comparison";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,7 @@ function AccountHeadline({ fundProfileId, load }: { fundProfileId: string; load:
       {headline === undefined ? <p role="status">Loading account balances…</p>
         : amount != null && headline?.source === "AccountBalanceSnapshot" && Number.isFinite(amount)
           ? <>
-            <p>{new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)} {headline.currency}</p>
+            <p>{formatDecimal(amount, 2)} {headline.currency}</p>
             {first && <p className="text-sm text-muted-foreground">
               {first === last ? `Retained account balances for ${first}.` : `Retained account balances dated ${first} through ${last}.`}
             </p>}

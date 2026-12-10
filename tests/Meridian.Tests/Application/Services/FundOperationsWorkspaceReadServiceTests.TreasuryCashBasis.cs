@@ -137,8 +137,11 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             var snapshot = metrics.Snapshots.Single();
             var runAccount = snapshot.Accounts.Values.Single() with
             {
-                AccountId = sharedAccountId, Cash = runEquity, Equity = runEquity,
-                LongMarketValue = 0m, Positions = new Dictionary<string, Position>()
+                AccountId = sharedAccountId,
+                Cash = runEquity,
+                Equity = runEquity,
+                LongMarketValue = 0m,
+                Positions = new Dictionary<string, Position>()
             };
             await runs.RecordRunAsync(run with
             {
