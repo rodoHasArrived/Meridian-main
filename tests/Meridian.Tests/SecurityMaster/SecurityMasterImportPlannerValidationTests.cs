@@ -85,6 +85,32 @@ public sealed class SecurityMasterImportPlannerValidationTests
     }
 
     [Fact]
+    public async Task AmbiguousFirstRow_AllowsCorrectedRowToStageOnce()
+    {
+        var (planner, store, _) = CreatePlanner();
+        var corrected = Row("ABC");
+        var conflicting = corrected with
+        {
+            Identifiers =
+            [
+                .. corrected.Identifiers,
+                new(SecurityIdentifierKind.Isin, "US0378331005", false, DateTimeOffset.UtcNow)
+            ]
+        };
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Isin, "US0378331005", null, Arg.Any<DateTimeOffset>(),
+                true, Arg.Any<CancellationToken>())
+            .Returns([new SecurityIdentityClaim(Guid.NewGuid(), false), new SecurityIdentityClaim(Guid.NewGuid(), false)]);
+        var revision = Guid.NewGuid();
+
+        var plan = await planner.PlanAsync(Json([conflicting, corrected, corrected]), "json", "ops.importer",
+            stageDraft: (_, _) => Task.FromResult(revision));
+
+        plan.Rows.Select(row => row.Disposition).Should().Equal(SecurityMasterImportRowDisposition.Ambiguous,
+            SecurityMasterImportRowDisposition.Create, SecurityMasterImportRowDisposition.Duplicate);
+        plan.Rows.Select(row => row.PendingRevisionId).Should().Equal(null, revision, null);
+    }
+
+    [Fact]
     public async Task ClaimWithUnreadableProjection_CannotStageACreation()
     {
         var (planner, store, upserted) = CreatePlanner();

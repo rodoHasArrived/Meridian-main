@@ -166,10 +166,11 @@ public sealed class SecurityMasterImportPlanner
                 }
             }
 
-            // A refusal reserved no identity. A corrected or retried row still needs its own decision.
-            if (row.Disposition != SecurityMasterImportRowDisposition.Refused && key.HasValue)
+            // An unresolved row reserves no identity. A corrected row still needs its own decision.
+            if (key is { } resolvedKey && row.Disposition is SecurityMasterImportRowDisposition.Create
+                or SecurityMasterImportRowDisposition.Unchanged or SecurityMasterImportRowDisposition.AmendProposal)
             {
-                seenPrimaries[key.Value] = index;
+                seenPrimaries[resolvedKey] = index;
             }
 
             rows.Add(row);
