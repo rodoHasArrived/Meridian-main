@@ -16,6 +16,8 @@ import type { BondWorkflowRequest, BondWorkflowResult } from "@/types/bond-workf
 
 const today = () => new Date().toISOString().slice(0, 10);
 type ComparisonRow = { securityId: string; result?: BondWorkflowResult; error?: string };
+type PeerQuoteInputs = { price: string; fees: string; priceBasis: BondWorkflowRequest["priceBasis"] };
+const defaultPeerQuote: PeerQuoteInputs = { price: "", fees: "0", priceBasis: "NominalClean" };
 
 interface BondWorkflowPanelProps {
   securityId: string;
@@ -34,7 +36,7 @@ function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelP
     const dayEnd = Date.parse(`${shortlist.criteria.asOf}T23:59:59Z`);
     return new Date(Math.min(dayEnd, Date.now())).toISOString().slice(0, 19);
   });
-  const [peerPrices, setPeerPrices] = useState<Record<string, string>>({});
+  const [peerQuotes, setPeerQuotes] = useState<Record<string, PeerQuoteInputs>>({});
   const [settlement, setSettlement] = useState(today);
   const [quoteDate, setQuoteDate] = useState(today);
   const [face, setFace] = useState("10000");
@@ -66,6 +68,11 @@ function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelP
   function edit(change: () => void) {
     active.current?.abort(); setPending(false); setResult(null); setRows([]); setSubmittedRequests([]); setError(null); change();
   }
+
+  function editPeer(peer: string, inputs: Partial<PeerQuoteInputs>) {
+    edit(() => setPeerQuotes((current) => ({ ...current, [peer]: { ...defaultPeerQuote, ...current[peer], ...inputs } })));
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault(); active.current?.abort();
     const controller = new AbortController(); active.current = controller;
@@ -83,11 +90,19 @@ function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelP
     if (Boolean(pricingAccountId.trim()) !== Boolean(pricingBookId.trim())) {
       setError("Account-specific pricing requires both its account ID and authorized ledger book ID."); return;
     }
+    const manualPeers = shortlist ? [] : comparisons.split(/\r?\n/).filter((line) => line.trim())
+      .map((line) => line.split(",").map((part) => part.trim()));
+    if (manualPeers.some((parts) => parts.length !== 2)) {
+      setError("Enter comparison rows as security ID, clean price.");
+      return;
+    }
     const peers = shortlist
-      ? shortlist.securityIds.slice(1).map((peer) => [peer, peerPrices[peer]?.trim() ?? ""])
-      : comparisons.split(/\r?\n/).filter((line) => line.trim()).map((line) => line.split(",").map((part) => part.trim()));
-    if (peers.length > 9 || peers.some((parts) => parts.length !== 2 || !parts[0] || !DECIMAL_LITERAL.test(parts[1]) || Number(parts[1]) < 0)) {
-      setError(shortlist ? "Enter a clean price for each selected comparison bond."
+      ? shortlist.securityIds.slice(1).map((peer) => ({ securityId: peer, ...(peerQuotes[peer] ?? defaultPeerQuote) }))
+      : manualPeers.map(([peer, peerPrice]) => ({ securityId: peer, price: peerPrice, fees, priceBasis }));
+    if (peers.length > 9 || peers.some((peer) => !peer.securityId
+      || !DECIMAL_LITERAL.test(peer.price.trim()) || Number(peer.price) < 0
+      || !DECIMAL_LITERAL.test(peer.fees.trim()) || Number(peer.fees) < 0)) {
+      setError(shortlist ? "Enter a valid clean quote and nonnegative fees for each selected comparison bond."
         : "Enter up to nine comparison rows as security ID, clean price. Each row needs its own price.");
       return;
     }
@@ -99,8 +114,9 @@ function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelP
       observedDirtyCash: confirmationCash.trim() || null, confirmationEvidenceReference: confirmationEvidence.trim() || null
     };
     setPending(true);
-    const candidates: BondWorkflowRequest[] = [request, ...peers.map(([peer, peerPrice]) => ({
-      ...request, securityId: peer, cleanPricePer100: peerPrice,
+    const candidates: BondWorkflowRequest[] = [request, ...peers.map((peer) => ({
+      ...request, securityId: peer.securityId, cleanPricePer100: peer.price.trim(),
+      fees: peer.fees.trim(), priceBasis: peer.priceBasis,
       quoteSettlementDate: shortlist ? settlement : request.quoteSettlementDate,
       quoteObservationId: null, priceSelectionReceiptId: null, observedDirtyCash: null, confirmationEvidenceReference: null
     }))];
@@ -146,12 +162,27 @@ function WorkflowInputs({ securityId, calculate, shortlist }: BondWorkflowPanelP
         <FormRow label="Pricing ledger book ID (required with account)" labelFor={`${id}-pricing-book`}><Input id={`${id}-pricing-book`} value={pricingBookId} onChange={(e) => edit(() => setPricingBookId(e.target.value))} /></FormRow>
         <details><summary className="cursor-pointer text-sm font-medium">Compare a broker confirmation</summary><FormGrid columns={2}><FormRow label="Observed confirmation cash" labelFor={`${id}-confirmation`}><Input id={`${id}-confirmation`} inputMode="decimal" value={confirmationCash} onChange={(e) => edit(() => setConfirmationCash(e.target.value))} /></FormRow><FormRow label="Confirmation evidence reference" labelFor={`${id}-confirmation-evidence`}><Input id={`${id}-confirmation-evidence`} value={confirmationEvidence} onChange={(e) => edit(() => setConfirmationEvidence(e.target.value))} /></FormRow></FormGrid></details>
         {quoteObservationId ? <p className="break-all text-xs text-muted-foreground">Selected retained quote {quoteObservationId}. <Button type="button" variant="outline" size="sm" onClick={() => edit(() => setQuoteObservationId(null))}>Clear retained quote</Button></p> : null}
-        {shortlist ? <FormGrid columns={3}>
-          {shortlist.securityIds.slice(1).map((peer) => <FormRow key={peer} label={`Clean quote for ${shortlist.labels[peer] ?? peer}`} labelFor={`${id}-price-${peer}`} hint="Price per 100 current face at comparison settlement.">
-            <Input id={`${id}-price-${peer}`} inputMode="decimal" value={peerPrices[peer] ?? ""}
-              onChange={(event) => edit(() => setPeerPrices((current) => ({ ...current, [peer]: event.target.value })))} />
-          </FormRow>)}
-        </FormGrid> : <details open={comparisonOpen} onToggle={(event) => setComparisonOpen(event.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">Compare other bonds at the same face and settlement</summary>
+        {shortlist ? shortlist.securityIds.slice(1).map((peer) => {
+          const label = shortlist.labels[peer] ?? peer;
+          const quote = peerQuotes[peer] ?? defaultPeerQuote;
+          return <FormGrid key={peer} columns={3}>
+            <FormRow label={`Clean quote for ${label}`} labelFor={`${id}-price-${peer}`} hint="Price per 100 current face at comparison settlement.">
+              <Input id={`${id}-price-${peer}`} inputMode="decimal" value={quote.price}
+                onChange={(event) => editPeer(peer, { price: event.target.value })} />
+            </FormRow>
+            <FormRow label={`Quote basis for ${label}`} labelFor={`${id}-basis-${peer}`}>
+              <Select id={`${id}-basis-${peer}`} value={quote.priceBasis}
+                onChange={(event) => editPeer(peer, { priceBasis: event.target.value as PeerQuoteInputs["priceBasis"] })}>
+                <option value="NominalClean">Nominal clean</option>
+                <option value="RealClean">Real clean · indexed principal</option>
+              </Select>
+            </FormRow>
+            <FormRow label={`Fees for ${label}`} labelFor={`${id}-fees-${peer}`} hint="In this bond's transaction currency.">
+              <Input id={`${id}-fees-${peer}`} inputMode="decimal" value={quote.fees}
+                onChange={(event) => editPeer(peer, { fees: event.target.value })} />
+            </FormRow>
+          </FormGrid>;
+        }) : <details open={comparisonOpen} onToggle={(event) => setComparisonOpen(event.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">Compare other bonds at the same face and settlement</summary>
           <label className="mt-2 block text-sm" htmlFor={`${id}-compare`}>One security ID and clean price per line, separated by a comma</label>
           <textarea ref={comparisonInput} id={`${id}-compare`} className="mt-1 min-h-24 w-full rounded border border-border bg-background p-2 text-sm focus-visible:outline focus-visible:outline-2" value={comparisons} onChange={(e) => edit(() => setComparisons(e.target.value))} />
           <p className="text-xs text-muted-foreground">Up to nine alternatives. Compare monetary values within the same currency; no FX conversion is implied.</p>

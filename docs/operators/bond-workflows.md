@@ -104,8 +104,9 @@ missing and conflicting evidence in its coverage gaps.
   selection and effective criteria stay fixed when the screen is rerun. The date-only screen feeds
   an economic instant at 23:59:59 UTC for prior dates and the current UTC instant for today.
   The screen's knowledge cutoff is preserved exactly.
-- Enter each peer's own clean quote per 100 of current face at comparison settlement. The primary
-  can use a manual assumption or an eligible retained quote with its own original settlement.
+- Enter each peer's clean quote per 100 of current face, quote basis, and fees in its transaction
+  currency. Peer quotes use comparison settlement. The primary can use a manual assumption or an
+  eligible retained quote with its own original settlement.
   Values use the same original face and comparison settlement, and remain in each bond's currency.
 - **Retain calculated comparison** uses the authorized account and book to calculate and save the
   inputs, result and researcher-supplied screening criteria. The account result can differ from an
