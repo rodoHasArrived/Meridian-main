@@ -26,6 +26,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Bogus" />
+    <PackageReference Include="WireMock.Net" PrivateAssets="all" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="FsCheck.Xunit" />
     <PackageReference Include="Npgsql" />
