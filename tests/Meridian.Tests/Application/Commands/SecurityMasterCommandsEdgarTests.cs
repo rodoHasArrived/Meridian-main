@@ -3,6 +3,8 @@ using Meridian.Application.Commands;
 using Meridian.Platform.Results;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.SecurityMaster;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Serilog.Core;
 using Xunit;
 
@@ -86,7 +88,7 @@ public sealed class SecurityMasterCommandsEdgarTests
         var root = Path.Combine(Path.GetTempPath(), $"meridian-security-master-cli-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var filePath = Path.Combine(root, "securities.txt");
-        await File.WriteAllTextAsync(filePath, "Ticker,Name,AssetClass\nSPY,SPDR S&P 500 ETF,Equity\n");
+        await File.WriteAllTextAsync(filePath, "Ticker,Name,AssetClass,Currency\nSPY,SPDR S&P 500 ETF,Equity,USD\n");
 
         var command = new SecurityMasterCommands(
             importService: null,
@@ -116,7 +118,7 @@ public sealed class SecurityMasterCommandsEdgarTests
         var root = Path.Combine(Path.GetTempPath(), $"meridian-security-master-cli-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var filePath = Path.Combine(root, "securities.csv");
-        await File.WriteAllTextAsync(filePath, "Ticker,Name,AssetClass\nSPY,SPDR S&P 500 ETF,Equity\n");
+        await File.WriteAllTextAsync(filePath, "Ticker,Name,AssetClass,Currency\nSPY,SPDR S&P 500 ETF,Equity,USD\n");
         var importService = new TrackingImportService();
         var command = new SecurityMasterCommands(importService, Logger.None);
 
@@ -137,6 +139,41 @@ public sealed class SecurityMasterCommandsEdgarTests
         {
             Console.SetError(originalError);
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("{", false)]
+    [InlineData("[]", true)]
+    public async Task ExecuteAsync_FileWithZeroCountedRows_RefusesMalformedJsonAndAcceptsEmptyBatch(string content, bool expectedSuccess)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var path = Path.Combine(Path.GetTempPath(), $"securities-{Guid.NewGuid():N}.json");
+        var service = Substitute.For<ISecurityMasterService>();
+        var importer = new SecurityMasterImportService(service, new SecurityMasterCsvParser(),
+            NullLogger<SecurityMasterImportService>.Instance);
+        var command = new SecurityMasterCommands(importer, Logger.None, fileImportAuthority: new TestFileAuthority());
+        try
+        {
+            await File.WriteAllTextAsync(path, content, timeout.Token);
+            var result = await command.ExecuteAsync(["--security-master-ingest", path], timeout.Token);
+            result.Success.Should().Be(expectedSuccess);
+            if (!expectedSuccess)
+                result.Error.Should().Be(ErrorCode.ValidationFailed);
+            await service.DidNotReceive().CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private sealed class TestFileAuthority : ISecurityMasterCliImportAuthority
+    {
+        public bool TryResolveActor(out string actor)
+        {
+            actor = "synthetic-import-operator";
+            return true;
         }
     }
 

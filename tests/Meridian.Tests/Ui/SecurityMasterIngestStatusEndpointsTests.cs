@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using ContractsSecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 
@@ -336,6 +337,38 @@ public sealed class SecurityMasterIngestStatusEndpointsTests
         payload.LastCompleted!.FileExtension.Should().Be(".json");
         payload.LastCompleted.ConflictsDetected.Should().Be(3);
         payload.LastCompleted.ErrorCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("{", true)]
+    [InlineData("[]", false)]
+    public async Task ImportAndPoll_RefusedFileAndEmptyBatch_ReportDistinctTerminalOutcomes(string content, bool refused)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var securityService = Substitute.For<ISecurityMasterService>();
+        var importer = new SecurityMasterImportService(securityService, new SecurityMasterCsvParser(),
+            NullLogger<SecurityMasterImportService>.Instance);
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<SecurityMasterConflict>());
+        await using var app = await CreateAppAsync(Substitute.For<ContractsSecurityMasterQueryService>(),
+            conflicts, importer, securityService, importer, Substitute.For<ISecurityMasterEventStore>());
+        using var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(UiApiRoutes.SecurityMasterImport,
+            new SecurityMasterImportRequest(content, ".json"), timeout.Token);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<SecurityMasterImportResult>(timeout.Token);
+        result!.HasFailures.Should().Be(refused);
+        (result.FileError is not null).Should().Be(refused);
+        var status = await client.GetFromJsonAsync<SecurityMasterIngestStatusResponse>(
+            UiApiRoutes.SecurityMasterIngestStatus, timeout.Token);
+        var completed = status!.LastCompleted!;
+        completed.FileError.Should().Be(result.FileError);
+        completed.Total.Should().Be(0);
+        completed.Processed.Should().Be(0);
+        completed.Failed.Should().Be(0);
+        completed.ErrorCount.Should().Be(refused ? 1 : 0);
+        await securityService.DidNotReceive().CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

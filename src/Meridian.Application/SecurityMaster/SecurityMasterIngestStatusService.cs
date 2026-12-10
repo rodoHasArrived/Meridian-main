@@ -33,7 +33,20 @@ public sealed record SecurityMasterCompletedImportStatus(
     int ConflictsDetected,
     int ErrorCount,
     DateTimeOffset StartedAtUtc,
-    DateTimeOffset CompletedAtUtc);
+    DateTimeOffset CompletedAtUtc)
+{
+    public string? FileError { get; init; }
+
+    internal static SecurityMasterCompletedImportStatus FromResult(
+        string fileExtension, DateTimeOffset startedAtUtc, SecurityMasterImportResult result)
+    {
+        var countedRows = result.Imported + result.Skipped + result.Failed;
+        return new SecurityMasterCompletedImportStatus(
+            fileExtension, countedRows, countedRows, result.Imported, result.Skipped, result.Failed,
+            result.ConflictsDetected, result.Errors.Count, startedAtUtc, DateTimeOffset.UtcNow)
+        { FileError = result.FileError };
+    }
+}
 
 /// <summary>
 /// Exposes runtime Security Master ingest status.

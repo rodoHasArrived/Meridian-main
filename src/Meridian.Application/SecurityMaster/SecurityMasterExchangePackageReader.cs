@@ -167,7 +167,8 @@ public static class SecurityMasterExchangePackageReader
             return read.IsValid;
         }
 
-        requests = JsonSerializer.Deserialize(content, SecurityMasterJsonContext.Default.ListCreateSecurityRequest) ?? [];
+        requests = JsonSerializer.Deserialize(content, SecurityMasterJsonContext.Default.ListCreateSecurityRequest)
+            ?? throw new JsonException("A Security Master JSON import must contain an array or exchange package.");
         errors = [];
         return true;
     }

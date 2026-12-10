@@ -17,6 +17,7 @@ using Meridian.Wpf.Models;
 using Meridian.Wpf.Tests.Services;
 using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.ViewModels;
+using Microsoft.Extensions.Logging.Abstractions;
 using ISmQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 using ISmService = Meridian.Contracts.SecurityMaster.ISecurityMasterService;
 
@@ -166,6 +167,71 @@ public sealed class SecurityMasterViewModelTests
 
     private static string BackfillOnlyUsersJson()
         => $$"""[{"username":"backfill-operator","passwordHash":"{{PasswordHashing.HashPassword("pw")}}","role":"ReadOnly","permissions":["ViewSecurityMaster","TriggerBackfill"]}]""";
+
+    [Theory]
+    [InlineData(".json", "{", 0, "Import file refused")]
+    [InlineData(".csv", "Ticker,Name,AssetClass,Currency\nSYN,Synthetic equity,Equity, ", 1, "Currency")]
+    public void ImportSelectedFile_DisplaysRejectedInputAndFinalRowCount(
+        string extension, string content, int countedRows, string diagnostic)
+    {
+        using var env = new DesktopAuthenticationSessionTests.EnvironmentVariableScope()
+            .Set("MDC_USERS", DesktopAuthenticationSessionTests.HashedDesktopAdminUsersJson())
+            .Set("MDC_USERNAME", null)
+            .Set("MDC_PASSWORD_HASH", null)
+            .Set("MDC_AUTH_MODE", null)
+            .Set("MDC_ANONYMOUS_ROLE", null);
+        var session = DesktopAuthenticationSessionTests.CreateSession("Production");
+        session.SignIn("desktop-admin", "pw").Succeeded.Should().BeTrue();
+        WpfTestThread.Run(async () =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var path = Path.Combine(Path.GetTempPath(), $"securities-{Guid.NewGuid():N}{extension}");
+            var securityService = Substitute.For<ISmService>();
+            var importer = new SecurityMasterImportService(securityService, new SecurityMasterCsvParser(),
+                NullLogger<SecurityMasterImportService>.Instance);
+            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(),
+                importService: importer, authenticationSession: session);
+            try
+            {
+                await File.WriteAllTextAsync(path, content, timeout.Token);
+                await viewModel.ImportSelectedFileAsync(path, timeout.Token);
+
+                viewModel.IsImportResultVisible.Should().BeTrue();
+                viewModel.ImportTotal.Should().Be(countedRows);
+                viewModel.ImportProcessed.Should().Be(countedRows);
+                viewModel.ImportFailed.Should().Be(countedRows);
+                viewModel.ImportResultSummary.Should().Contain(diagnostic);
+                await securityService.DidNotReceive().CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>());
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        });
+    }
+
+    [Fact]
+    public void RefreshWorkflowCommand_FileRefused_DisplaysFileDiagnostic()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            const string reason = "Expected an array of securities.";
+            var client = new StubSecurityMasterOperatorWorkflowClient(new SecurityMasterIngestStatusResponse
+            {
+                LastCompleted = new SecurityMasterCompletedImportStatusResponse
+                {
+                    FileError = reason,
+                    FileExtension = ".json",
+                    ErrorCount = 1,
+                    CompletedAtUtc = new DateTimeOffset(2026, 4, 16, 14, 5, 0, TimeSpan.Zero)
+                }
+            }, []);
+            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(), client);
+
+            await WaitForConditionAsync(() => viewModel.ImportSessionText.Contains(reason, StringComparison.Ordinal));
+            viewModel.RuntimeStatusDetail.Should().Contain("Last ingest refused");
+        });
+    }
 
     [Fact]
     public void RefreshWorkflowCommand_LoadsIngestStatus_AndResolvesConflictQueue()

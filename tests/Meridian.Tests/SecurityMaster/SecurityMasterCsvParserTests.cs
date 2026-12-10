@@ -50,14 +50,26 @@ public sealed class SecurityMasterCsvParserTests
     }
 
     [Fact]
-    public void ParsedRow_DefaultsCurrencyAndOmitsAbsentExchange()
+    public void ParsedRow_PreservesExplicitCurrencyAndOmitsAbsentExchange()
     {
-        var parsed = Parse($"{Header}\nAAPL,Apple Inc.,Equity,,,,,");
+        var parsed = Parse($"{Header}\nJPY1,Synthetic JP equity,Equity,JPY,,,,");
 
         var commonTerms = parsed.Should().ContainSingle().Subject.CommonTerms;
-        ReadString(commonTerms, "currency").Should().Be("USD");
+        ReadString(commonTerms, "currency").Should().Be("JPY");
         commonTerms.TryGetProperty("exchange", out _).Should().BeFalse(
             "an absent exchange column must not be persisted as an empty string");
+    }
+
+    [Theory]
+    [InlineData("Ticker,Name,AssetClass", "JP1,Synthetic JP equity,Equity")]
+    [InlineData("Ticker,Name,AssetClass,Currency", "JP1,Synthetic JP equity,Equity,")]
+    [InlineData("Ticker,Name,AssetClass,Currency", "JP1,Synthetic JP equity,Equity,  ")]
+    public void MissingCurrencyRejectsTheOriginalLine(string header, string data)
+    {
+        var requests = new SecurityMasterCsvParser().Parse($"{header}\n\n{data}", out var errors, TestActor);
+
+        requests.Should().BeEmpty();
+        errors.Should().Equal("Row 3: Missing required field 'Currency'");
     }
 
     [Fact]
