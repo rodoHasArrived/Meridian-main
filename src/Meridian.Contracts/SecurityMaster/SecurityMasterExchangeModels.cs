@@ -169,7 +169,10 @@ public enum SecurityMasterExchangeOutcome
     Ambiguous,
 
     /// <summary>Neither the security id nor any exported identifier is known to the receiver.</summary>
-    Missing
+    Missing,
+
+    /// <summary>A receiving identity claim exists but its projection could not be read.</summary>
+    ProjectionUnavailable
 }
 
 /// <summary>One reconciled security.</summary>

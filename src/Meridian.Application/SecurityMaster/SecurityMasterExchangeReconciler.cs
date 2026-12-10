@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 
@@ -32,6 +33,8 @@ public sealed class SecurityMasterExchangeReconciler
         var rows = new List<SecurityMasterExchangeReconciliationRow>(package.Securities.Count);
         var destinationTotals = new Dictionary<(string AssetClass, string Currency), int>();
 
+        var countedSecurities = new HashSet<Guid>();
+
         foreach (var security in package.Securities)
         {
             ct.ThrowIfCancellationRequested();
@@ -42,7 +45,7 @@ public sealed class SecurityMasterExchangeReconciler
             SecurityProjectionRecord? destination;
             SecurityMasterExchangeOutcome outcome;
             var otherClaimants = candidates.Where(id => id != security.SecurityId).ToArray();
-            if (otherClaimants.Length > 0 && (sameId is not null || otherClaimants.Length > 1))
+            if (candidates.Count > 1 || (sameId is not null && otherClaimants.Length > 0))
             {
                 // The exported identities resolve to another security as well as (or instead of) this
                 // one; picking one would conflate distinct instruments.
@@ -70,36 +73,34 @@ public sealed class SecurityMasterExchangeReconciler
 
             if (destination is null)
             {
-                rows.Add(new(security.SecurityId, primary?.Value, SecurityMasterExchangeOutcome.Missing, null, [], [], []));
+                var unresolved = candidates.Count > 0 ? SecurityMasterExchangeOutcome.ProjectionUnavailable : SecurityMasterExchangeOutcome.Missing;
+                rows.Add(new(security.SecurityId, primary?.Value, unresolved, null, candidates, [], []));
                 continue;
             }
 
             var differing = new List<string>();
             if (!string.Equals(destination.AssetClass, security.AssetClass, StringComparison.OrdinalIgnoreCase))
                 differing.Add("assetClass");
-            differing.AddRange(SecurityMasterImportPlanner.DiffTopLevel("commonTerms", destination.CommonTerms, security.CommonTerms));
-            differing.AddRange(SecurityMasterImportPlanner.DiffTopLevel("assetSpecificTerms", destination.AssetSpecificTerms, security.AssetSpecificTerms));
+            differing.AddRange(CompareSnapshotTerms("commonTerms", destination.CommonTerms, security.CommonTerms));
+            differing.AddRange(CompareSnapshotTerms("assetSpecificTerms", destination.AssetSpecificTerms, security.AssetSpecificTerms));
             if (destination.Status != SecurityStatusDto.Active)
                 differing.Add("status");
 
-            var missingIdentifiers = security.Identifiers
-                .Where(exported => !destination.Identifiers.Any(held =>
-                    held.Kind == exported.Kind
-                    && string.Equals(
-                        SecurityIdentifierNormalizer.NormalizeValue(held.Kind, held.Value),
-                        SecurityIdentifierNormalizer.NormalizeValue(exported.Kind, exported.Value),
-                        StringComparison.Ordinal)
-                    && SecurityMasterExchangeExporter.IsCurrent(held.ValidFrom, held.ValidTo, now)))
-                .Select(static missing => $"{missing.Kind}:{missing.Value}")
-                .ToArray();
+            var identities = ImportIdentifierComparison.Compare(security.Identifiers, destination.Identifiers, now);
+            if (identities.PrimaryDiffers)
+                differing.Add("identifiers.primary");
 
-            if (outcome == SecurityMasterExchangeOutcome.Matched && (differing.Count > 0 || missingIdentifiers.Length > 0))
+            if (outcome == SecurityMasterExchangeOutcome.Matched && (differing.Count > 0 || identities.Missing.Length > 0))
                 outcome = SecurityMasterExchangeOutcome.Differs;
 
-            var key = (destination.AssetClass, destination.Currency.ToUpperInvariant());
-            destinationTotals[key] = destinationTotals.GetValueOrDefault(key) + 1;
+            if (countedSecurities.Add(destination.SecurityId))
+            {
+                var key = (destination.AssetClass, destination.Currency.ToUpperInvariant());
+                destinationTotals[key] = destinationTotals.GetValueOrDefault(key) + 1;
+            }
+
             rows.Add(new(security.SecurityId, primary?.Value, outcome, destination.SecurityId,
-                candidates.OrderBy(static id => id).ToArray(), differing, missingIdentifiers));
+                candidates.OrderBy(static id => id).ToArray(), differing, identities.Missing));
         }
 
         var sourceTotals = package.Securities
@@ -116,6 +117,31 @@ public sealed class SecurityMasterExchangeReconciler
             .ToDictionary(outcome => outcome, outcome => rows.Count(row => row.Outcome == outcome));
         return new SecurityMasterExchangeReconciliation(
             now, package.ContentSha256, rows.Count, counts, rows, controlTotals, package.Omissions.Count);
+    }
+
+    // Both documents are snapshots. An extra term on either side can change the contract.
+    private static IEnumerable<string> CompareSnapshotTerms(string prefix, JsonElement destination, JsonElement source)
+    {
+        if (JsonElement.DeepEquals(destination, source))
+            yield break;
+
+        if (destination.ValueKind != JsonValueKind.Object || source.ValueKind != JsonValueKind.Object)
+        {
+            yield return prefix;
+            yield break;
+        }
+
+        var keys = destination.EnumerateObject().Select(static p => p.Name)
+            .Union(source.EnumerateObject().Select(static p => p.Name), StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+        foreach (var key in keys)
+        {
+            if (!source.TryGetProperty(key, out var from) || !destination.TryGetProperty(key, out var to)
+                || !JsonElement.DeepEquals(from, to))
+            {
+                yield return $"{prefix}.{key}";
+            }
+        }
     }
 
     private async Task<IReadOnlyList<Guid>> ClaimantsAsync(CreateSecurityRequest security, DateTimeOffset asOf, CancellationToken ct)

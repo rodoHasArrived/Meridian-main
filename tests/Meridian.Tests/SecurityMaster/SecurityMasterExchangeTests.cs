@@ -256,6 +256,89 @@ public sealed class SecurityMasterExchangeTests
         none.OutcomeCounts[SecurityMasterExchangeOutcome.Missing].Should().Be(3);
     }
 
+    [Fact]
+    public async Task Review_ClaimWithoutProjection_PreservesCandidateAndBlocksCreation()
+    {
+        var package = await new SecurityMasterExchangeExporter(SourceStore()).ExportAsync("ops.exporter", asOfUtc: AsOf);
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "EXA", null, Arg.Any<DateTimeOffset>(),
+                Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns([new SecurityIdentityClaim(EquityA, true)]);
+        var planner = new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), store);
+        var content = SecurityMasterExchangePackageReader.Serialize(package);
+        var review = await new SecurityMasterExchangeReviewer(planner, new SecurityMasterExchangeReconciler(store))
+            .ReviewAsync(content, "ops.importer");
+
+        review.Verified.Should().BeTrue();
+        var claim = review.Reconciliation!.Rows.Single(r => r.SourceSecurityId == EquityA);
+        claim.Outcome.Should().Be(SecurityMasterExchangeOutcome.ProjectionUnavailable);
+        claim.CandidateSecurityIds.Should().Equal(EquityA);
+        var row = review.ImportPlan!.Rows.Single(r => r.PrimaryIdentifier == "EXA");
+        row.Disposition.Should().Be(SecurityMasterImportRowDisposition.Refused);
+        row.CandidateSecurityIds.Should().Equal(EquityA);
+        row.Issues.Should().ContainSingle().Which.Code.Should().Be("identity_projection_unavailable");
+        review.Reconciliation.IsComplete.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Reconcile_TwoExportedSecuritiesPointToOneReceiver_CountsItOnceAndShowsPrimaryChange()
+    {
+        var package = await new SecurityMasterExchangeExporter(SourceStore()).ExportAsync("ops.exporter", asOfUtc: AsOf);
+        var destination = new ExchangeFakeStore([Projection(EquityA, "Example A Common", "USD",
+            [Id(SecurityIdentifierKind.Ticker, "EXA"), Id(SecurityIdentifierKind.Ticker, "EXC"),
+             Id(SecurityIdentifierKind.Isin, "US0000000AA1", true)])]);
+
+        var report = await new SecurityMasterExchangeReconciler(destination).ReconcileAsync(package);
+
+        var first = report.Rows.Single(r => r.SourceSecurityId == EquityA);
+        first.DifferingFields.Should().Equal("identifiers.primary");
+        first.MissingIdentifiers.Should().BeEmpty();
+        first.Outcome.Should().Be(SecurityMasterExchangeOutcome.Differs);
+        report.Rows.Single(r => r.SourceSecurityId == EquityC).DestinationSecurityId.Should().Be(EquityA);
+        report.ControlTotals.Single(t => t.Currency == "USD").DestinationCount.Should().Be(1);
+        report.IsComplete.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Review_StableIdSurvivesTickerReplacement_AndReceiverOnlyTermsRemainVisible()
+    {
+        var source = Projection(EquityA, "Example A", "EUR", [Id(SecurityIdentifierKind.Ticker, "NEW", true)]);
+        var package = await new SecurityMasterExchangeExporter(new ExchangeFakeStore([source])).ExportAsync("export", asOfUtc: AsOf);
+        var receiver = Projection(EquityA, "Example A", "EUR", [Id(SecurityIdentifierKind.Ticker, "OLD", true)])
+            with
+        { CommonTerms = JsonSerializer.SerializeToElement(new { displayName = "Example A", currency = "EUR", lotSize = 100 }) };
+        var store = new ExchangeFakeStore([receiver]);
+        var reviewer = new SecurityMasterExchangeReviewer(new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), store),
+            new SecurityMasterExchangeReconciler(store));
+
+        var result = await reviewer.ReviewAsync(SecurityMasterExchangePackageReader.Serialize(package), "import");
+        var planned = result.ImportPlan!.Rows.Single();
+        planned.Disposition.Should().Be(SecurityMasterImportRowDisposition.AmendProposal);
+        planned.MatchedSecurityId.Should().Be(EquityA);
+        planned.ChangedFields.Should().Equal("identifiers", "identifiers.primary");
+        var compared = result.Reconciliation!.Rows.Single();
+        compared.DifferingFields.Should().Equal("commonTerms.lotSize", "identifiers.primary");
+        compared.MissingIdentifiers.Should().Equal("Ticker:NEW");
+        result.Reconciliation.IsComplete.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Review_StableIdAndTickerPointToDifferentRecords_SelectsNeither()
+    {
+        var package = await new SecurityMasterExchangeExporter(SourceStore()).ExportAsync("export", asOfUtc: AsOf);
+        var store = new ExchangeFakeStore([
+            Projection(EquityA, "Original", "USD", [Id(SecurityIdentifierKind.Ticker, "OLD", true)]),
+            Projection(EquityB, "Other", "EUR", [Id(SecurityIdentifierKind.Ticker, "EXA", true)])]);
+        var reviewer = new SecurityMasterExchangeReviewer(new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), store),
+            new SecurityMasterExchangeReconciler(store));
+
+        var result = await reviewer.ReviewAsync(SecurityMasterExchangePackageReader.Serialize(package), "import");
+        var plan = result.ImportPlan!.Rows.Single(r => r.PrimaryIdentifier == "EXA");
+        plan.Disposition.Should().Be(SecurityMasterImportRowDisposition.Ambiguous);
+        plan.CandidateSecurityIds.Should().Equal(EquityA, EquityB);
+        result.Reconciliation!.Rows.Single(r => r.SourceSecurityId == EquityA).Outcome.Should().Be(SecurityMasterExchangeOutcome.Ambiguous);
+    }
+
     // ── CSV renderings ───────────────────────────────────────────────────────
 
     [Fact]
