@@ -3,6 +3,7 @@
 **Status:** implemented offline foundation. Exact-commit certification evidence is recorded in PR #4108 and its retained packets.
 **Owner:** core-team. **Reviewed:** 2026-12-10.
 **Inspected main baseline:** `f5ced7d68c2996014969b8a9883275ee6a0b4914`.
+**Integrated main update:** `23a5c7cde3b3d4f1c4a7e3b79fd70e0a5e04f6c0` (#4109, design-system documentation).
 **Initial PR #4108 head:** `79eed5dce2a36b6765bf96fd320ce3ff1d17921e`.
 These are inspection references; retained packets identify the exact revision they certify.
 
@@ -111,11 +112,38 @@ leave cash USD7,575, dividend income USD75, shares100 and basisUSD2,500. This ch
 consumer under declared synthetic terms; issuer declarations and cumulative unpaid entitlements
 require separate authoritative evidence.
 
-Scenario clocks are explicit financial metadata, separate from run start/end times. Examples include
+Scenario clocks are declared fixture anchors, separate from run start/end times. Examples include
 March2 15:30Z for brokerage, March3 15:30Z for the transfer reversal, August25 noon for redemption,
-November5 15:31Z for Alpaca options and December9 15:31Z for Polygon options. A capability may group
-independent worlds; its scope clock must not imply every constituent scenario has one common as-of.
-Each scenario reference retains its own clock, seed, revision and digest.
+November5 15:31Z for Alpaca options and December9 15:31Z for Polygon options. The aggregate scope
+uses the latest referenced scenario anchor; individual references retain their own clocks, seeds,
+revisions and digests. This is not a common financial as-of or a claim that every adapter clock is
+injected. Streaming uses an explicit March2 14:31Z fixture anchor after its last source trade;
+the treasury scope uses its world's January1 2027 analysis start, with future cash flows remaining
+contractual projections. A common referenced seed is retained at scope level; mixed worlds keep the
+catalog seed zero and use per-scenario seeds as authority. Generated historical worlds explicitly
+propagate their actual generator seed 421 into their scenario metadata.
+
+## Capability status matrix
+
+“Independently verified” below means synthetic assertions checked against independently stated
+financial expectations or existing independent oracles. It does not mean independent human review,
+live provider validation or operational approval. The exact packet and test revision remain the
+source of execution evidence.
+
+| Capability | Status | Boundary of the evidence |
+| --- | --- | --- |
+| Historical HTTP acquisition and cross-provider comparisons | Implemented and independently verified | Actual parsers; exact pagination, conflicting prices, missing sessions and price-basis refusal |
+| Standard option units and contractual treasury cash flows | Implemented and independently verified | Explicit standard contracts and separate numeric oracles; no adjusted-option valuation claim |
+| Brokerage recovery, margin evidence and bank persistence | Implemented and independently verified | Synthetic HTTP plus actual consumers; restart/repeated-fill behavior, currencies and admission before writes |
+| Corporate-action and preferred financial effects | Implemented and independently verified | Reviewed redemption projection and noncumulative schedule/portfolio/ledger consumer; not posted-book approval |
+| Native WebSocket simulation | Implemented with limited verification | Actual Alpaca authentication, subscription, duplicate, reconnect and cancellation paths; no long-running soak or network-wide fault claim |
+| Versioned authoring, report retention and reviewed replay admission | Implemented with limited verification | Bounded formats and integrity controls; exact-commit CLI repetition and current hosted evidence are recorded in the PR |
+| EDGAR and Alpaca option admission integrity | Partially implemented | Detected defects stay failed negative controls; owning provider batches remain open |
+| Point-in-time research across full histories | Partially implemented | FRED vintage/future-vintage boundaries; no complete EDGAR amendment or FRED initial-release history |
+| Accounting from execution to posted journals and trial balance | Partially implemented | One accounting handoff and separate projections; full governed posting is not certified |
+| Native FIX and gRPC simulation | Unsupported | No integrated transport certification |
+| Additional custody/financing providers and operator scenario UI | Not evaluated | No implementation/readiness claim from the representative roster |
+| Live provider entitlements, production compatibility and native Windows runtime behavior | Not evaluated | Offline tests and native restore profiles cannot establish these properties |
 
 ## Three narrow production corrections
 
@@ -157,8 +185,12 @@ separate financial-oracle evidence with expected/actual digests.
 
 `CertificationScope` binds provider implementation, exact adapter checkout SHA, optional connector
 revision, source schema, feed, framework/catalog versions, environment, clock/seed, evidence kind,
-dependency versions and optional validity bound. A changed scope requires another run. Offline
-reports accept synthetic or reviewed replay evidence, never live-connectivity certification.
+dependency versions and optional validity bound. Each operational scope names its actual tested
+feed or consumer context, such as IEX/raw, indicative option snapshots with paper contract data,
+or Plaid sandbox; offline provenance is recorded separately in `EvidenceKind`. WireMock version and
+build metadata come from the loaded assembly's informational version, so stale restored assets
+cannot be relabeled with a hardcoded configured version. A changed scope requires another run.
+Offline reports accept synthetic or reviewed replay evidence, never live-connectivity certification.
 
 `CertificationReportStore.Write`, `ReadVerified` and `WriteArtifact` export schema-v2 JSON packets.
 `ResultDigest` covers stable normalized scope and outcomes plus source revision. UTC start/end and
@@ -205,6 +237,10 @@ the binaries just built. `--configuration` selects Debug/Release; `--repeats` de
 The execution-host filter retains two OMS recovery cases and three cash-evidence serialization
 cases as TRX evidence; this host does not emit a separate capability packet. The output records
 actual TRX counts, suite execution, stable digests, paired measurements and reproduction results. `--reproduce` verifies the packet's exact source revision before rerunning.
+Each run must retain the exact 19 capability/purpose packet roster: 16 supported capabilities,
+two negative controls and one transport assessment. Missing, duplicate, unexpected or reclassified
+packets fail verification; deleting a failed control or the unsupported FIX assessment cannot improve
+the reported coverage. Financial probe requirements remain owned by the C# aggregate.
 `--require-certified` additionally requires all assessed non-control capabilities to pass, so the
 explicit unsupported FIX assessment currently prevents that stronger claim.
 
@@ -235,16 +271,16 @@ not substitute for a passing required run. Governance files are subject to the r
 
 ## Validation state, overlaps and remaining work
 
-Fresh candidate validation on 2026-12-10 compiled both test hosts with their normal analyzers enabled.
+Earlier candidate validation on 2026-12-10 compiled both test hosts with their normal analyzers enabled.
 The complete focused main-host run passed **394 tests**, and the execution-host run passed **5 tests**,
 with zero failures or skips in either run. The main run includes the 19-scope aggregate: 16 supported
 capabilities, two deliberately failing known-defect reports and one unsupported FIX assessment.
 These are candidate checks; exact-commit repeat/reproduction outcomes and current hosted CI status
 are recorded in PR #4108 rather than inferred from an earlier working tree.
 
-Python runner validation passed **10 tests**. NuGet signature verification passed for the pinned
-WireMock package, and the restored main test project reported no vulnerable dependencies in its
-transitive package audit. All **67 Linux portable** lockfiles were freshly generated, verified and
+Python runner validation passed **15 tests**. NuGet signature verification passed for the pinned
+WireMock package, and both restored test projects reported no vulnerable dependencies in their
+transitive package audits. All **67 Linux portable** lockfiles were freshly generated, verified and
 adopted. Native Windows profile adoption is pending the updated PR workflow. Checks interrupted by
 the earlier environment replacement are excluded from these counts.
 

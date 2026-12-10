@@ -24,9 +24,10 @@ namespace Meridian.Tests.Infrastructure.Providers.Simulation;
 public sealed class ProviderSimulationContractTests
 {
     private const string Secret = "synthetic-oss01-not-a-credential";
+    private const ulong WorldSeed = 421UL;
     private static readonly DateOnly First = new(2026, 3, 2);
     private static SyntheticScenario World() => SyntheticScenarioGenerator.Generate(
-        new("oss01", 421UL, First, SessionCount: 2, InstrumentCount: 1, TradeCount: 0,
+        new("oss01", WorldSeed, First, SessionCount: 2, InstrumentCount: 1, TradeCount: 0,
             IncludeSplit: false, IncludeDividend: false));
 
     private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -49,7 +50,7 @@ public sealed class ProviderSimulationContractTests
         });
         using var sim = new ProviderSimulation(new("alpaca-daily", 1, "data.alpaca.markets",
             [Get(path, PageBody(expected[0], "page-2"), "adjustment", "raw"),
-             Get(path, PageBody(expected[1], null), "page_token", "page-2")], ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
+             Get(path, PageBody(expected[1], null), "page_token", "page-2")], Seed: WorldSeed, ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
         using var client = sim.CreateClient();
         using var provider = new AlpacaHistoricalDataProvider(Secret, Secret, adjustment: "raw", httpClient: client);
         var bars = await provider.GetDailyBarsAsync(symbol, expected[0].Session, expected[1].Session);
@@ -76,7 +77,7 @@ public sealed class ProviderSimulationContractTests
             request_id = "synthetic-1",
             results = expected.Select(b => new { t = Epoch(b.Session), o = b.Open, h = b.High, l = b.Low, c = b.Close, v = b.Volume, n = 1 })
         });
-        using var sim = new ProviderSimulation(new("polygon-daily", 1, "api.polygon.io", [Get(path, body, "adjusted", "true")], ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
+        using var sim = new ProviderSimulation(new("polygon-daily", 1, "api.polygon.io", [Get(path, body, "adjusted", "true")], Seed: WorldSeed, ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
         using var client = sim.CreateClient();
         using var provider = new PolygonHistoricalDataProvider(Secret, client);
         var bars = await provider.GetDailyBarsAsync(symbol, expected[0].Session, expected[1].Session);
@@ -129,7 +130,7 @@ public sealed class ProviderSimulationContractTests
             Row("2026-03-03", 101m, 103m, 100m, 102m, 1200, symbol));
         var step = Get($"/v1/prices/{symbol}", payload, "interval", "1d") with
         { HeaderName = "Authorization", HeaderValue = "Bearer " + Secret };
-        using var sim = new ProviderSimulation(new(name + (malformed ? "-malformed" : "-complete"), 1, "api.acme.example", [step], ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
+        using var sim = new ProviderSimulation(new(name + (malformed ? "-malformed" : "-complete"), 1, "api.acme.example", [step], Seed: WorldSeed, ClockUtc: new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero)));
         var root = Path.Combine(Path.GetTempPath(), "meridian-oss01", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try

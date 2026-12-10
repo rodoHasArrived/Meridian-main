@@ -14,6 +14,15 @@ SCENARIO_SPEC = importlib.util.spec_from_file_location("provider_scenario_tool",
 SCENARIO_TOOL = importlib.util.module_from_spec(SCENARIO_SPEC)
 SCENARIO_SPEC.loader.exec_module(SCENARIO_TOOL)
 REVISION = "c" * 40
+# Independently specified retained-result fixtures, without reproducing financial probes.
+CAPABILITY_PACKETS = (
+    "alpaca-historical-v1", "polygon-historical-v1", "polygon-options-v1", "alpaca-standard-options-v1",
+    "fred-contractual-fixing-v1", "edgar-discovery-v1", "declarative-acquisition-v1", "alpaca-brokerage-http-v1",
+    "alpaca-corporate-actions-v1", "bank-transactions-balances-v1", "openfigi-bond-identity-v1",
+    "configuration-authored-scenario-v1", "alpaca-streaming-v1", "cross-provider-reconciliation-v1",
+    "preferred-reviewed-distribution-v1", "fixed-income-independent-oracle-v1",
+)
+CONTROL_PACKETS = ("edgar-admission-known-defects-v1", "alpaca-contract-known-defects-v1")
 
 
 class ProviderCertificationRunnerTests(unittest.TestCase):
@@ -39,6 +48,65 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
         path = Path(directory) / (hashlib.sha256(raw).hexdigest() + ".json")
         path.write_bytes(raw)
         return path
+
+    def roster_packets(self, directory, omitted=()):
+        entries = [(name, "CapabilityCertification", "Passed") for name in CAPABILITY_PACKETS]
+        entries += [(name, "NegativeControl", "Failed") for name in CONTROL_PACKETS]
+        entries.append(("native-transports-v1", "TransportAssessment", "Unsupported"))
+        paths = {}
+        for name, purpose, outcome in entries:
+            if name not in omitted:
+                paths[name] = self.packet(directory, outcome, outcome,
+                    mutate=lambda packet, name=name, purpose=purpose: packet["Report"].update(Capability=name, Purpose=purpose))
+        return paths
+
+    def test_run_summary_accepts_the_complete_retained_packet_roster(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.roster_packets(directory)
+            summary = RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
+            self.assertEqual(19, len(summary["packets"]))
+            self.assertEqual(16, sum(packet["purpose"] == "CapabilityCertification" for packet in summary["packets"]))
+            self.assertEqual(2, sum(packet["purpose"] == "NegativeControl" for packet in summary["packets"]))
+            self.assertEqual(["Unsupported"], [packet["outcome"] for packet in summary["packets"]
+                                              if packet["capability"] == "native-transports-v1"])
+
+    def test_run_summary_rejects_missing_negative_control_packets(self):
+        for omitted in ((CONTROL_PACKETS[0],), (CONTROL_PACKETS[1],), CONTROL_PACKETS):
+            with self.subTest(omitted=omitted), tempfile.TemporaryDirectory() as directory:
+                self.roster_packets(directory, omitted)
+                with self.assertRaisesRegex(ValueError, "roster mismatch; missing:") as rejected:
+                    RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
+                for name in omitted:
+                    self.assertIn(name, str(rejected.exception))
+
+    def test_run_summary_rejects_missing_fix_assessment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.roster_packets(directory, ("native-transports-v1",))
+            with self.assertRaisesRegex(ValueError, "missing: native-transports-v1"):
+                RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
+
+    def test_run_summary_rejects_duplicate_and_unexpected_packets(self):
+        for defect in ("duplicate", "unexpected"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
+                self.roster_packets(directory)
+                def additional(packet):
+                    packet["Report"]["Capability"] = CAPABILITY_PACKETS[0] if defect == "duplicate" else "unregistered-capability"
+                    # Different execution bytes produce a second content-addressed packet for
+                    # the same stable result, rather than overwriting the first file.
+                    packet["Execution"] = {"StartedAtUtc": "2026-03-02T00:00:00+00:00",
+                        "CompletedAtUtc": "2026-03-02T00:00:01+00:00", "ElapsedMilliseconds": 1000, "Probes": []}
+                self.packet(directory, mutate=additional)
+                with self.assertRaisesRegex(ValueError, defect + ":"):
+                    RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
+
+    def test_run_summary_cannot_reclassify_required_capability_as_negative_control(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = self.roster_packets(directory)
+            paths[CAPABILITY_PACKETS[0]].unlink()
+            self.packet(directory, "Failed", "Failed", mutate=lambda packet:
+                packet["Report"].update(Capability=CAPABILITY_PACKETS[0], Purpose="NegativeControl"))
+            with self.assertRaisesRegex(ValueError, "wrong purpose: alpaca-historical-v1 expected CapabilityCertification, got NegativeControl"):
+                RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
 
     def test_exact_result_is_read_but_another_revision_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

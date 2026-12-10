@@ -28,6 +28,28 @@ BENCHMARK = ROOT / "tests/Meridian.Tests/Infrastructure/Providers/Simulation/Pro
 OUTCOMES = {"Passed", "Failed", "Incomplete", "Unsupported", "NotApplicable", "Cancelled", "InfrastructureFailure", "NotEvaluated"}
 PURPOSES = {"CapabilityCertification", "NegativeControl", "TransportAssessment"}
 NOTICE = "SYNTHETIC OR REVIEWED REPLAY — OFFLINE TEST EVIDENCE ONLY"
+# Retained output contract only; financial probe requirements remain in the C# aggregate.
+EXPECTED_PACKET_ROSTER = {
+    "alpaca-historical-v1": "CapabilityCertification",
+    "polygon-historical-v1": "CapabilityCertification",
+    "polygon-options-v1": "CapabilityCertification",
+    "alpaca-standard-options-v1": "CapabilityCertification",
+    "fred-contractual-fixing-v1": "CapabilityCertification",
+    "edgar-discovery-v1": "CapabilityCertification",
+    "declarative-acquisition-v1": "CapabilityCertification",
+    "alpaca-brokerage-http-v1": "CapabilityCertification",
+    "alpaca-corporate-actions-v1": "CapabilityCertification",
+    "bank-transactions-balances-v1": "CapabilityCertification",
+    "openfigi-bond-identity-v1": "CapabilityCertification",
+    "configuration-authored-scenario-v1": "CapabilityCertification",
+    "alpaca-streaming-v1": "CapabilityCertification",
+    "cross-provider-reconciliation-v1": "CapabilityCertification",
+    "preferred-reviewed-distribution-v1": "CapabilityCertification",
+    "fixed-income-independent-oracle-v1": "CapabilityCertification",
+    "edgar-admission-known-defects-v1": "NegativeControl",
+    "alpaca-contract-known-defects-v1": "NegativeControl",
+    "native-transports-v1": "TransportAssessment",
+}
 
 
 def marked_lines(source: str, marker: str) -> int:
@@ -259,9 +281,30 @@ def packet_summary(path: Path, revision: str) -> dict:
             "scope": scope, "execution": packet.get("Execution")}
 
 
+def validate_packet_roster(packets: list[dict]) -> None:
+    retained, duplicates = {}, set()
+    for packet in packets:
+        capability = packet["capability"]
+        if capability in retained:
+            duplicates.add(capability)
+        retained[capability] = packet["purpose"]
+    issues = []
+    for label, names in (("missing", EXPECTED_PACKET_ROSTER.keys() - retained.keys()),
+                         ("unexpected", retained.keys() - EXPECTED_PACKET_ROSTER.keys()),
+                         ("duplicate", duplicates)):
+        if names:
+            issues.append(label + ": " + ", ".join(sorted(names)))
+    for capability in sorted(retained.keys() & EXPECTED_PACKET_ROSTER.keys()):
+        if retained[capability] != EXPECTED_PACKET_ROSTER[capability]:
+            issues.append(f"wrong purpose: {capability} expected {EXPECTED_PACKET_ROSTER[capability]}, got {retained[capability]}")
+    if issues:
+        raise ValueError("Certification packet roster mismatch; " + "; ".join(issues))
+
+
 def summarize_run(directory: Path, revision: str, code: int, seconds: float) -> dict:
     packets = [packet_summary(path, revision) for path in sorted(directory.glob("*.json"))
                if path.name != "paired-transport-metrics.json"]
+    validate_packet_roster(packets)
     metrics_path = directory / "paired-transport-metrics.json"
     metrics = json.loads(metrics_path.read_text()) if metrics_path.is_file() else None
     if metrics and metrics["sourceRevision"] != revision:

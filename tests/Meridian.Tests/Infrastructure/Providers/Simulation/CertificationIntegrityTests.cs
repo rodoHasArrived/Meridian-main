@@ -114,6 +114,42 @@ public sealed class CertificationIntegrityTests
         current.IsCurrentFor(current, Scope.SimulationClock.AddDays(2)).Should().BeFalse();
     }
 
+    [Fact]
+    public void AggregateScope_UsesLatestScenarioAnchorAndCommonSeedWithoutChangingTheReferences()
+    {
+        var earlier = new CertificationScenarioReference("earlier", 1, Fixture, 421,
+            new DateTimeOffset(2026, 3, 3, 15, 30, 0, TimeSpan.Zero));
+        var later = new CertificationScenarioReference("later", 1, new string('b', 64), 421,
+            new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero));
+        CertificationEvidence Group(params CertificationScenarioReference[] references) => new("group",
+            CertificationOutcome.Passed, "verified", CertificationReportStore.ScenarioGroupDigest(references), Scenarios: references);
+        var evidence = new[] { Pass("single") with { Scenario = earlier }, Group(earlier, later) };
+        var scope = AggregateProviderCertificationTests.WithScenarioContext(Scope, evidence);
+        scope.SimulationClock.Should().Be(new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero));
+        scope.Seed.Should().Be(421UL);
+        evidence[0].Scenario!.ClockUtc.Should().Be(new DateTimeOffset(2026, 3, 3, 15, 30, 0, TimeSpan.Zero));
+
+        var mixed = AggregateProviderCertificationTests.WithScenarioContext(Scope, [Group(earlier, later with { Seed = 7 })]);
+        mixed.Seed.Should().Be(0UL, "mixed worlds retain their individual seeds instead of inventing a common one");
+        AggregateProviderCertificationTests.WithScenarioContext(Scope, [Pass("independent")]).Should().Be(Scope);
+    }
+
+    [Fact]
+    public void Scope_RecordsThePinnedLoadedFrameworkAndItsBuildIdentity()
+    {
+        // Independent identity from the pinned package's metadata; stale restored assets must
+        // not inherit the configured package version merely because the checkout is clean.
+        var versions = Scope.DependencyVersions!;
+        versions["WireMock.Net.Minimal"].Should().Be("2.36.0");
+        versions["WireMock.Net.Minimal.BuildMetadata"].Should().Be("1b7d8c6893d2b9be42c4215dffb704e8fe0b9bc5");
+        var different = Scope with
+        {
+            DependencyVersions = new Dictionary<string, string>(versions)
+            { ["WireMock.Net.Minimal"] = "2.35.0" }
+        };
+        Scope.IsCurrentFor(different, Scope.SimulationClock).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("schema")]
     [InlineData("enum")]
