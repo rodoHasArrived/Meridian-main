@@ -577,7 +577,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             }
 
             await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
-            if (!TryRegisterOrder(orderId, orderState))
+            if (!TryRegisterOrder(orderId, orderState, out var incarnation))
             {
                 // Lost a race with a concurrent submission that claimed the same client order id
                 // after the guard above ran; the winner's state must survive untouched.
@@ -604,11 +604,10 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 {
                     sessionId = await _sessionPersistence!.ReserveNativeOrderAsync(safeRequest,
                         prepared.Authority, prepared.SessionId, orderId, ct).ConfigureAwait(false);
-                    var boundOrder = orderState with { PaperSessionId = sessionId };
-                    // Binding is internal bookkeeping and does not change the order lifecycle.
-                    if (!_orders.TryUpdate(orderId, boundOrder, orderState, publish: false))
+                    var boundOrder = _orders.TryBindPaperSession(orderId, incarnation, sessionId);
+                    if (boundOrder is null)
                     {
-                        await RecordSessionOrderUpdateAsync(sessionId, boundOrder with { Status = OrderStatus.Rejected },
+                        await RecordSessionOrderUpdateAsync(sessionId, orderState with { Status = OrderStatus.Rejected },
                             CancellationToken.None).ConfigureAwait(false);
                         throw new InvalidOperationException("The tracked order changed before its paper session could be bound.");
                     }
@@ -616,7 +615,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
                 catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or InvalidDataException or IOException)
                 {
-                    _orders.TryRemove(new KeyValuePair<string, OrderState>(orderId, orderState));
+                    _orders.RemovePendingIncarnation(orderId, incarnation);
                     SettleRiskReservations(riskDecision, commit: false, orderId);
                     RestoreConsumedApprovals(consumedApprovalId, "paper journal scope was unavailable", orderId);
                     return await RejectOrderAsync(orderId, safeRequest, actor, brokerName, runId, correlationId,
@@ -626,7 +625,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
                 catch
                 {
-                    _orders.TryRemove(new KeyValuePair<string, OrderState>(orderId, orderState));
+                    _orders.RemovePendingIncarnation(orderId, incarnation);
                     RestoreConsumedApprovals(consumedApprovalId, "paper journal binding was interrupted", orderId);
                     throw;
                 }
@@ -1053,16 +1052,20 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         => _executionFailureState.Mark(failure, message);
 
 
+    private bool TryRegisterOrder(string orderId, OrderState orderState)
+        => TryRegisterOrder(orderId, orderState, out _);
+
     /// <summary>
     /// Atomically claims <paramref name="orderId"/> in the order table. A terminal entry may be
     /// reclaimed (retention trimming already makes terminal ids reusable once evicted, so
     /// reuse-after-terminal keeps the same semantics); an active entry may not.
     /// </summary>
-    private bool TryRegisterOrder(string orderId, OrderState orderState)
+    private bool TryRegisterOrder(string orderId, OrderState orderState, out long incarnation)
     {
+        incarnation = 0;
         if (_recoveryJournal.IsDispatched(orderId))
             return false;
-        while (!_orders.TryAdd(orderId, orderState))
+        while (!_orders.TryAdd(orderId, orderState, out incarnation))
         {
             if (!_orders.TryGetValue(orderId, out var existing))
             {
@@ -1074,7 +1077,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 return false;
             }
 
-            if (_orders.TryUpdate(orderId, orderState, existing))
+            if (_orders.TryUpdate(orderId, orderState, existing, out incarnation))
             {
                 break;
             }

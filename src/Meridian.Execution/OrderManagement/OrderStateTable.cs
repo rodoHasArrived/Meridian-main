@@ -40,28 +40,68 @@ internal sealed class OrderStateTable : IReadOnlyDictionary<string, OrderState>
         }
     }
 
-    public bool TryAdd(string key, OrderState value)
+    public bool TryAdd(string key, OrderState value) => TryAdd(key, value, out _);
+
+    public bool TryAdd(string key, OrderState value, out long incarnation)
     {
         lock (_writeLock)
         {
+            incarnation = 0;
             if (!_inner.TryAdd(key, value))
                 return false;
-            Publish(key, previous: null, value);
+            incarnation = Publish(key, previous: null, value);
             return true;
         }
     }
 
-    public bool TryUpdate(string key, OrderState newValue, OrderState comparisonValue, bool publish = true)
+    public bool TryUpdate(string key, OrderState newValue, OrderState comparisonValue)
+        => TryUpdate(key, newValue, comparisonValue, out _);
+
+    public bool TryUpdate(string key, OrderState newValue, OrderState comparisonValue, out long incarnation)
     {
         lock (_writeLock)
         {
+            incarnation = 0;
             if (!_inner.TryUpdate(key, newValue, comparisonValue))
                 return false;
-            if (publish)
-                Publish(key, comparisonValue, newValue);
+            incarnation = Publish(key, comparisonValue, newValue);
             return true;
         }
     }
+
+    // Bind the latest state of this undispatched incarnation without broadcasting a
+    // lifecycle transition. A cancellation refusal may have advanced its timestamp.
+    public OrderState? TryBindPaperSession(string orderId, long incarnation, string sessionId)
+    {
+        lock (_writeLock)
+        {
+            var pending = FindPendingIncarnation(orderId, incarnation);
+            if (pending is null)
+                return null;
+
+            var bound = pending with { PaperSessionId = sessionId };
+            _inner[orderId] = bound;
+            return bound;
+        }
+    }
+
+    public void RemovePendingIncarnation(string orderId, long incarnation)
+    {
+        lock (_writeLock)
+        {
+            if (FindPendingIncarnation(orderId, incarnation) is null)
+                return;
+
+            _inner.TryRemove(orderId, out _);
+            _incarnations.Remove(orderId);
+        }
+    }
+
+    // Called under _writeLock.
+    private OrderState? FindPendingIncarnation(string orderId, long incarnation) =>
+        _incarnations.TryGetValue(orderId, out var trackedIncarnation) && trackedIncarnation == incarnation
+            && _inner.TryGetValue(orderId, out var current) && current.Status == OrderStatus.PendingNew
+            ? current : null;
 
     public OrderState AddOrUpdate(
         string key,
@@ -90,14 +130,16 @@ internal sealed class OrderStateTable : IReadOnlyDictionary<string, OrderState>
     }
 
     // Called under _writeLock.
-    private void Publish(string key, OrderState? previous, OrderState current)
+    private long Publish(string key, OrderState? previous, OrderState current)
     {
         var newIncarnation = previous is null
             || !_incarnations.ContainsKey(key)
             || (OrderStatusFacts.IsTerminal(previous.Status) && !OrderStatusFacts.IsTerminal(current.Status));
         if (newIncarnation)
             _incarnations[key] = ++_nextIncarnation;
-        Broadcast.Publish(current, _incarnations[key]);
+        var incarnation = _incarnations[key];
+        Broadcast.Publish(current, incarnation);
+        return incarnation;
     }
 
     public bool TryGetValue(string key, [MaybeNullWhen(false)] out OrderState value) => _inner.TryGetValue(key, out value);
