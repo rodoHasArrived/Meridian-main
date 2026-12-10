@@ -403,4 +403,3 @@ function toneClass(tone: QualityTone): string {
 
   return tone === "success" ? "text-success" : "text-foreground";
 }
-

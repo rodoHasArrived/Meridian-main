@@ -139,8 +139,8 @@ def replacement_chain(retired, present):
         replacement, version, source = item["replacement"], item["removedIn"], item["source"]
         if name in present or replacement not in present or not nonblank(version):
             raise ValueError(f"Invalid retired export or successor: {name} → {replacement}")
-        if present[replacement]["lifecycle"] == "deprecated":
-            raise ValueError(f"Retired export {name} must point to a current successor")
+        if present[replacement]["lifecycle"] != "supported":
+            raise ValueError(f"Retired export {name} must point to a supported successor")
         rows.append({"id": f"meridian.{name}", "name": name, "lifecycle": "retired",
                      "retainedSource": source, "removedIn": version, "replacement": f"meridian.{replacement}",
                      "guide": "docs/UPGRADING.md"})

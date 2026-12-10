@@ -38,6 +38,7 @@ provide the detail needed to check each relationship.
 | Public component, card, and template membership | Reviewed `_ds_manifest.json` from the design source/export process | Bundle entry imports, published gallery and census |
 | Component behavior and contract | `components/` implementation, `.d.ts`, and `.prompt.md` | Browser bundle, type checks, source regressions and specimens |
 | Public family assignment and maturity | `api/<family>.js` and the maturity register in `scripts/generate_families.py` | `api/families.json` and marked `api/README.md` tables |
+| Component lifecycle and native projections | [Component contracts](../api/component-contracts.json), reviewed platform source and retired identities | [Component registry](../api/README.md#find-a-canonical-component) and [governance guide](COMPONENT_GOVERNANCE.md) |
 | Token values and registered card metadata | Supported token stylesheets, existing card markers, and manifest theme scopes | `scripts/sync_manifest_metadata.py` updates those fields in the manifest |
 | Source-marker card catalog | `@dsCard` markers | `guidelines/CARD_INDEX.md` |
 | Retained template entry points and adoption eligibility | `api/template-eligibility.json` | Eligibility checks and the marked adoption view in Metrics |
