@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Meridian.Wpf.Contracts;
 using Meridian.Wpf.ViewModels;
 
 namespace Meridian.Wpf.Views;
@@ -14,12 +15,23 @@ public partial class BacktestPage : Page
     private readonly BacktestViewModel _viewModel;
     private readonly NotifyCollectionChangedEventHandler _equityCurvePointsChangedHandler;
 
-    public BacktestPage(BacktestViewModel viewModel)
+    private readonly IRemoteWorkstationClient? _economicClient;
+
+    public BacktestPage(BacktestViewModel viewModel, IRemoteWorkstationClient? economicClient = null)
     {
         _viewModel = viewModel;
+        _economicClient = economicClient;
         _equityCurvePointsChangedHandler = (_, _) => RenderEquityCurve();
         InitializeComponent();
         DataContext = _viewModel;
+        EconomicResearchButton.IsEnabled = _economicClient is not null;
+    }
+
+    private void OpenEconomicResearch(object sender, RoutedEventArgs e)
+    {
+        if (_economicClient is null) return;
+        var dialog = new FredEconomicResearchDialog(_economicClient) { Owner = Window.GetWindow(this) };
+        dialog.ShowDialog();
     }
 
     private async void OnPageLoaded(object sender, RoutedEventArgs e)

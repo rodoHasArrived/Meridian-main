@@ -221,6 +221,89 @@ Primary wire-format references (checked 2026-12-09):
 [contract references](https://massive.com/docs/rest/options/contracts/all-contracts), and
 [contract overview](https://massive.com/docs/rest/options/contracts/contract-overview).
 
+
+### FRED point-in-time economic research (Batch N)
+
+FRED observation dates, ALFRED real-time dates, acquisition time and actual publication
+timestamps are different clocks. The new typed research lane does not manufacture bars or
+publication timestamps. The older historical price interface remains a compatibility lane;
+it is not admissible as point-in-time economic evidence.
+
+Use `FredHistoricalDataProvider.GetEconomicDatasetAsync` with a
+`FredEconomicDatasetRequest`. Modes:
+
+| Mode | Acquisition |
+| --- | --- |
+| LatestAvailable | Explicit current UTC real-time date; comparison only |
+| HistoricalAsOf | One completed historical real-time date |
+| InitialRelease | FRED output type 4 through completed cutoff; comparison only |
+| AllVintages | Output type 1 over available real-time history through completed cutoff |
+| RevisionHistory | Output type 1 over explicit real-time start and completed cutoff |
+| SelectedVintageDates | Independently acquired, complete output type 1 snapshots for each selected date |
+
+Historical metadata is retained for each requested real-time window. A change in native
+units, frequency or seasonal adjustment within a window is refused; split the window.
+Only native levels (`units=lin`) and native frequency are admitted. FRED's transformed
+and aggregated historical requests are not silently emulated. Bounds: 32 selected dates,
+100 pages per window, 250,000 total rows and an 8-million-character raw response budget.
+No partial dataset is returned after a failed page, incompatible metadata or conflicting revision.
+Missing values are null; observed zero is a real value. Source response JSON is retained
+with individual hashes. API credentials do not appear in receipts.
+
+The scope-bound file receipt records actor, acquisition time, request identity, native
+units, policy IDs, and exact response content. The immutable receipt SHA-256 is the
+lookup and strategy-binding identity; there is no mutable series/latest alias or
+fallback to an ordinary bar cache. Connector revision is nullable until the configured
+credential authority exposes an immutable connection revision to this lane.
+Existing legacy FRED bars and old receipts without sufficient vintage evidence are not migrated
+or promoted into this research lane; reacquire them with explicit history.
+
+Strategy Builder offers a scoped acquire/retain POST and scoped receipt GET:
+`/api/workstation/strategy/builder/economic-datasets` and
+`/api/workstation/strategy/builder/economic-datasets/{receiptSha256}`.
+The response contains metadata and up to 100 preview revisions; raw source evidence
+stays in the retained file. Example request:
+
+```json
+{"seriesId":"DFF","from":"2020-01-01","through":"2020-12-31","mode":"RevisionHistory","vintageStart":"2020-01-01","asOf":"2021-01-01","units":"lin"}
+```
+
+A saved composed strategy binds a named non-instrument series to a receipt digest,
+exact native units and maximum age in calendar days:
+
+```json
+{"name":"macro","expression":"","economicInput":{"receiptSha256":"<64 lowercase hexadecimal characters>","nativeUnits":"Percent","maxObservationAgeDays":90}}
+```
+
+Expressions may consume `macro` after that series is defined; no economic observation
+can create a tradable instrument. The daily research engine admits only information
+already eligible at UTC session start under `fred-date-only-conservative-v1`: the
+completed information date is the UTC decision time less 12 hours, then less one date.
+A midnight UTC evaluation therefore admits at most the vintage two calendar days earlier.
+Uncovered dates, conflicting revisions, explicit missing observations and stale inputs
+remain unavailable. Latest-only and initial-release-only datasets cannot be used as
+revised historical snapshots. The receipt is fixed in the strategy definition; reruns
+read it from the same tenant/company scope and never substitute later values.
+This does not fix look-ahead risks from other datasets, market session conventions or
+strategy expressions. Do not use this research evidence for live promotion or as a
+contractual fixing. FRED is an indicative distributor; the governed loan and observed
+bond fixing write paths refuse FRED as a direct contractual publisher. Separately
+reviewed bond economic intake still requires its explicit series-to-index binding and
+source evidence; a missing vintage is not inferred from the requested date.
+
+The browser offers acquire, preview, reopen and bind controls in Strategy Builder.
+Desktop Backtest offers the same server-scoped acquisition and receipt preview, with a
+copyable series-binding JSON for composed strategies. The desktop's existing standalone
+Buy & Hold runner is not a native composed strategy editor or execution path.
+
+**Validation state:** implementation candidate; synthetic regression fixtures authored.
+Live FRED/ALFRED response conformance, test execution, Windows/browser build and
+generated registry regeneration must be confirmed before readiness or merge.
+
+Official references: [series observations](https://fred.stlouisfed.org/docs/api/fred/series_observations.html),
+[real-time periods](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html),
+[series metadata](https://fred.stlouisfed.org/docs/api/fred/series.html).
+
 ## 3. Symbol Search Providers (`ISymbolSearchProvider`)
 
 Implement the search contract consumed by the shared search service. Keep exact identifiers,
