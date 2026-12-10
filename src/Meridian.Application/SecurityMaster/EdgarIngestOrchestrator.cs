@@ -93,7 +93,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 
         if (normalizedRequest.IncludeXbrl)
         {
-            var factResult = await FetchAndStoreFactsAsync(normalizedRequest, selectedCiks, errors, ct)
+            var factResult = await FetchAndStoreFactsAsync(normalizedRequest, selectedCiks, filers, errors, ct)
                 .ConfigureAwait(false);
             factsStored = factResult.StoredPartitions;
             factSnapshots = factResult.Snapshots;
@@ -236,6 +236,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     private async Task<FactStoreResult> FetchAndStoreFactsAsync(
         EdgarIngestRequest request,
         IReadOnlySet<string> selectedCiks,
+        IReadOnlyList<EdgarFilerRecord> filers,
         List<string> errors,
         CancellationToken ct)
     {
@@ -266,14 +267,19 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                 snapshots[group.Key] = snapshot;
                 if (!request.DryRun)
                 {
-                    await _store.SaveFactsAsync(
-                            new EdgarFactsRecord(
-                                Cik: group.Key,
-                                Facts: factList,
-                                Snapshot: snapshot,
-                                RetrievedAtUtc: DateTimeOffset.UtcNow),
-                            ct)
-                        .ConfigureAwait(false);
+                    var record = new EdgarFactsRecord(
+                        Cik: group.Key,
+                        Facts: factList,
+                        Snapshot: snapshot,
+                        RetrievedAtUtc: DateTimeOffset.UtcNow);
+                    var filer = filers.SingleOrDefault(f => f.Cik == group.Key);
+                    if (filer?.HistoricalFilesComplete == true)
+                    {
+                        var datasetId = await _store.SaveResearchDatasetAsync(filer, record, ct).ConfigureAwait(false);
+                        record = record with { ResearchDatasetId = datasetId };
+                    }
+
+                    await _store.SaveFactsAsync(record, ct).ConfigureAwait(false);
                 }
 
                 storedPartitions++;

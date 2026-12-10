@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Http;
@@ -147,7 +147,12 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         await using var stream = await SpoolArchiveAsync(response.Content, ct).ConfigureAwait(false);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
 
-        // Stream ZIP entries one at a time so bulk ingest does not buffer every filer JSON payload.
+        // Index only historical filenames, not their contents. Duplicate names cannot be resolved safely.
+        var historicalEntries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+        foreach (var historical in zip.Entries.Where(e => e.Name.Contains("-submissions-", StringComparison.Ordinal)))
+            if (!historicalEntries.TryAdd(historical.Name, historical))
+                throw new InvalidDataException("Duplicate EDGAR historical archive entry.");
+
         foreach (var entry in zip.Entries)
         {
             ct.ThrowIfCancellationRequested();
@@ -163,11 +168,30 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
             if (entryCik.Length == 0 || !seen.Add(entryCik))
                 throw new InvalidDataException("Malformed or duplicate EDGAR submissions archive entry identity.");
 
-            await using var entryStream = entry.Open();
-            var json = await ReadBoundedTextAsync(entryStream, ct).ConfigureAwait(false);
+            string json;
+            await using (var entryStream = entry.Open())
+                json = await ReadBoundedTextAsync(entryStream, ct).ConfigureAwait(false);
             var record = ParseSubmission(json, fallbackCik: entryCik)
                 ?? throw new InvalidDataException("EDGAR submissions archive entry identity or payload mismatch.");
+            record = record with
+            {
+                RecentFilings = record.RecentFilings.Select(row => row with { SourceLocation = $"{SubmissionsBulkUrl}#{entry.FullName}" }).ToArray()
+            };
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.GetProperty("filings").TryGetProperty("files", out var historicalFiles))
+            {
+                record = await CompleteHistoricalFilesAsync(record, historicalFiles, async (name, token) =>
+                {
+                    if (!historicalEntries.TryGetValue(name, out var historical))
+                        throw new InvalidDataException("EDGAR archive omitted a referenced historical filing file.");
+                    await using var historyStream = historical.Open();
+                    var text = await ReadBoundedTextAsync(historyStream, token).ConfigureAwait(false);
+                    return (text, $"{SubmissionsBulkUrl}#{historical.FullName}");
+                }, ct).ConfigureAwait(false);
+            }
 
+            if (records.Count >= 250_000)
+                throw new InvalidDataException("EDGAR bulk filer population exceeds the bounded acquisition budget.");
             records.Add(record);
             if (maxFilers is > 0 && records.Count >= maxFilers.Value)
                 break;
@@ -253,6 +277,21 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         if (files.ValueKind != JsonValueKind.Array || files.GetArrayLength() > MaxHistoricalFiles)
             throw new InvalidDataException("EDGAR historical file index is malformed or exceeds the bounded acquisition budget.");
 
+        return await CompleteHistoricalFilesAsync(filer, files, async (name, token) =>
+        {
+            var source = $"https://data.sec.gov/submissions/{name}";
+            return (await FetchRequiredTextAsync(_dataClient, source, token).ConfigureAwait(false), source);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<EdgarFilerRecord> CompleteHistoricalFilesAsync(
+        EdgarFilerRecord filer, JsonElement files,
+        Func<string, CancellationToken, Task<(string Json, string Source)>> fetch, CancellationToken ct)
+    {
+        if (files.ValueKind != JsonValueKind.Array || files.GetArrayLength() > MaxHistoricalFiles)
+            throw new InvalidDataException("EDGAR historical file index is malformed or exceeds the bounded acquisition budget.");
+
+        var normalized = filer.Cik;
         var all = new List<EdgarFilingSummary>(filer.RecentFilings);
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files.EnumerateArray())
@@ -277,8 +316,7 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
             if (from is null || to is null || from > to)
                 throw new InvalidDataException("Invalid EDGAR historical coverage dates.");
 
-            var source = $"https://data.sec.gov/submissions/{name}";
-            var history = await FetchRequiredTextAsync(_dataClient, source, ct).ConfigureAwait(false);
+            var (history, source) = await fetch(name, ct).ConfigureAwait(false);
             using var historyDocument = JsonDocument.Parse(history);
             var rows = ParseFilingArray(historyDocument.RootElement, normalized, HashText(history), source);
             if (rows.Count != expectedCount ||
@@ -587,7 +625,7 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
     }
 
     private static string HashText(string text)
-        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+        => Sha256Digest.ComputeUtf8(text);
 
     private async Task<string> FetchRequiredTextAsync(HttpClient client, string url, CancellationToken ct)
     {

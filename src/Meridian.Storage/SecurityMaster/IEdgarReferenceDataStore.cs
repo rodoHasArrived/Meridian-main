@@ -19,6 +19,13 @@ public interface IEdgarReferenceDataStore
 
     Task<EdgarFactsRecord?> LoadFactsAsync(string cik, CancellationToken ct = default);
 
+    /// <summary>Retain immutable research inputs and return their content identity.</summary>
+    Task<string> SaveResearchDatasetAsync(EdgarFilerRecord filer, EdgarFactsRecord facts, CancellationToken ct = default)
+        => throw new NotSupportedException("Immutable EDGAR research persistence is unavailable.");
+
+    Task<EdgarResearchDataset?> LoadResearchDatasetAsync(string cik, string datasetId, CancellationToken ct = default)
+        => Task.FromResult<EdgarResearchDataset?>(null);
+
     Task SaveSecurityDataAsync(EdgarSecurityDataRecord record, CancellationToken ct = default);
 
     Task<EdgarSecurityDataRecord?> LoadSecurityDataAsync(string cik, CancellationToken ct = default);

@@ -233,7 +233,11 @@ public sealed record EdgarFactsRecord(
     string Cik,
     IReadOnlyList<EdgarXbrlFact> Facts,
     IssuerFactSnapshot? Snapshot,
-    DateTimeOffset RetrievedAtUtc);
+    DateTimeOffset RetrievedAtUtc)
+{
+    /// <summary>Content-addressed historical research dataset, when coverage was checked and retained.</summary>
+    public string? ResearchDatasetId { get; init; }
+}
 
 public sealed record EdgarReferenceDataManifest(
     DateTimeOffset UpdatedAtUtc,
