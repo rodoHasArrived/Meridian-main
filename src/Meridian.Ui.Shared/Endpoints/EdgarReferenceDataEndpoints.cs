@@ -48,10 +48,13 @@ public static class EdgarReferenceDataEndpoints
 
         group.MapGet(UiApiRoutes.ReferenceDataEdgarFiler, async (
             string cik,
+            [FromQuery] string? datasetId,
             [FromServices] IEdgarReferenceDataStore store,
             CancellationToken ct) =>
         {
-            var record = await store.LoadFilerAsync(cik, ct).ConfigureAwait(false);
+            var record = datasetId is null
+                ? await store.LoadFilerAsync(cik, ct).ConfigureAwait(false)
+                : (await store.LoadResearchDatasetAsync(cik, datasetId, ct).ConfigureAwait(false))?.Filer;
             return record is null
                 ? Results.NotFound()
                 : Results.Json(record, jsonOptions);
@@ -62,10 +65,22 @@ public static class EdgarReferenceDataEndpoints
 
         group.MapGet(UiApiRoutes.ReferenceDataEdgarFacts, async (
             string cik,
+            [FromQuery] string? datasetId,
             [FromServices] IEdgarReferenceDataStore store,
             CancellationToken ct) =>
         {
-            var record = await store.LoadFactsAsync(cik, ct).ConfigureAwait(false);
+            EdgarFactsRecord? record;
+            if (datasetId is null)
+                record = await store.LoadFactsAsync(cik, ct).ConfigureAwait(false);
+            else
+            {
+                var dataset = await store.LoadResearchDatasetAsync(cik, datasetId, ct).ConfigureAwait(false);
+                record = dataset is null ? null : new EdgarFactsRecord(
+                    dataset.Filer.Cik, dataset.Facts, null, dataset.FirstRetainedUtc)
+                {
+                    ResearchDatasetId = dataset.DatasetId
+                };
+            }
             return record is null
                 ? Results.NotFound()
                 : Results.Json(record, jsonOptions);

@@ -366,7 +366,9 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             .Where(candidate => !existing.Identifiers.Any(existingId => SameIdentifier(existingId, candidate)))
             .ToArray();
 
-        var commonTerms = BuildCommonTerms(association, filer, snapshot, existing);
+        // Issuer-level XBRL and ticker observations are evidence, not authority to overwrite
+        // governed contractual terms (or silently drop fields unknown to the EDGAR adapter).
+        var commonTerms = existing.CommonTerms;
         if (dryRun)
             return (identifiersToAdd.Length > 0 ? SecurityWriteResult.Amended : SecurityWriteResult.Skipped, null);
 
