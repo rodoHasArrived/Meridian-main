@@ -196,6 +196,35 @@ public sealed class SecurityMasterExchangeTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InvalidPackageEntries_RefuseImportAndCompleteStatus(bool emptyEntry)
+    {
+        var exported = await new SecurityMasterExchangeExporter(SourceStore()).ExportAsync("ops.exporter", asOfUtc: AsOf);
+        var malformed = emptyEntry
+            ? exported with { Securities = [null!] }
+            : exported with
+            {
+                ControlTotals =
+                [
+                    new("Equity", "USD", nameof(SecurityStatusDto.Active), int.MaxValue),
+                    new("Equity", "EUR", nameof(SecurityStatusDto.Active), 1)
+                ]
+            };
+        malformed = malformed with { ContentSha256 = SecurityMasterExchangeExporter.ComputeContentHash(malformed) };
+        var json = SecurityMasterExchangePackageReader.Serialize(malformed);
+        var service = Substitute.For<ISecurityMasterService>();
+        var importer = new SecurityMasterImportService(service, new SecurityMasterCsvParser(), NullLogger<SecurityMasterImportService>.Instance);
+
+        var result = await importer.ImportAsync(json, ".json", "ops.importer");
+
+        result.FileError.Should().NotBeNullOrEmpty();
+        result.Errors.Should().ContainSingle().Which.Should().Contain(emptyEntry ? "empty entry" : "2147483648");
+        importer.GetSnapshot().LastCompleted!.ErrorCount.Should().Be(1);
+        await service.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Theory]
     [InlineData(2, "newer Meridian")]
     [InlineData(0, "not supported")]
     public async Task UnsupportedSchemaVersion_IsRefusedWithoutInterpretation(int version, string expected)

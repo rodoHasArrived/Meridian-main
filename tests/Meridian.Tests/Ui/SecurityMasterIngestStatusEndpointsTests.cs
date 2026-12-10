@@ -363,7 +363,11 @@ public sealed class SecurityMasterIngestStatusEndpointsTests
         var status = await client.GetFromJsonAsync<SecurityMasterIngestStatusResponse>(
             UiApiRoutes.SecurityMasterIngestStatus, timeout.Token);
         var completed = status!.LastCompleted!;
-        completed.FileError.Should().Be(result.FileError);
+        completed.FileError.Should().Be(refused ? "Import file refused. See the import result for details." : null);
+        if (refused)
+        {
+            completed.FileError.Should().NotBe(result.FileError);
+        }
         completed.Total.Should().Be(0);
         completed.Processed.Should().Be(0);
         completed.Failed.Should().Be(0);

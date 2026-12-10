@@ -44,7 +44,9 @@ public sealed record SecurityMasterCompletedImportStatus(
         return new SecurityMasterCompletedImportStatus(
             fileExtension, countedRows, countedRows, result.Imported, result.Skipped, result.Failed,
             result.ConflictsDetected, result.Errors.Count, startedAtUtc, DateTimeOffset.UtcNow)
-        { FileError = result.FileError };
+        {
+            FileError = result.FileError is null ? null : "Import file refused. See the import result for details."
+        };
     }
 }
 
