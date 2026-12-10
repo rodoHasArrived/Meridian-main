@@ -22,6 +22,29 @@ internal sealed record CertificationReport(string Capability, IReadOnlyList<Cert
 
 internal static class OfflineProviderCertification
 {
+    private static readonly AsyncLocal<Action<CertificationEvidence>?> Capture = new();
+
+    // Adapt an existing real-adapter xUnit test without duplicating its fixture. When it calls
+    // Check, carry the actual digest and receipt link into the durable aggregate report.
+    public static async Task<CertificationEvidence> RunTestAsync(string name, Func<Task> execute, CancellationToken ct)
+    {
+        var observed = new List<CertificationEvidence>();
+        var previous = Capture.Value;
+        Capture.Value = observed.Add;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            await execute().ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (observed.Count == 1)
+                return observed[0] with { Probe = name };
+            if (observed.Count > 1)
+                return new(name, CertificationOutcome.Incomplete, "ambiguous-scenario-evidence");
+            return new(name, CertificationOutcome.Passed, "contract-assertions-satisfied");
+        }
+        finally { Capture.Value = previous; }
+    }
+
     // A missing probe cannot pass. A contractual assertion fails; an infrastructure error
     // or interruption is incomplete. Do not export exception messages or response bodies.
     public static async Task<CertificationReport> RunAsync(string capability,
@@ -64,7 +87,9 @@ internal static class OfflineProviderCertification
     public static CertificationEvidence Check(string name, ProviderSimulation simulation, bool observationMatches, string? receiptId = null)
     {
         var passed = observationMatches && simulation.Complete;
-        return new(name, passed ? CertificationOutcome.Passed : CertificationOutcome.Failed,
+        var evidence = new CertificationEvidence(name, passed ? CertificationOutcome.Passed : CertificationOutcome.Failed,
             passed ? "contract-satisfied" : "observation-or-transcript-mismatch", simulation.ScenarioDigest, receiptId);
+        Capture.Value?.Invoke(evidence);
+        return evidence;
     }
 }
