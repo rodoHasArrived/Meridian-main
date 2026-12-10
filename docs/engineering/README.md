@@ -30,6 +30,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **CI/CD ownership and rollout:** [CI/CD validation ownership](ci-cd-optimization.md)
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
+- **Runtime performance review.** [Native backtest finalization and the opportunity portfolio](runtime-performance-review-2026-12-10.md).
 - **Open-source financial technology acquisition (2026-12-07):** [Candidate register, ranked opportunities, and the governed HiGHS optimization batch](open-source-fintech-acquisition-assessment-2026-12-07.md) *(dated assessment; roadmap registries remain authoritative)*
 - **Seeded synthetic financial test scenarios:** [Generator, independent oracle and reproduction](synthetic-financial-scenarios.md)
 - **Open-source financial technology acquisition:** [2026-12-07 assessment, candidate register and QLNet verification batch](open-source-financial-technology-assessment-2026-12-07.md), [2026-12-08 addendum: licence evidence and the opt-in runtime pricing check](open-source-financial-technology-assessment-2026-12-08.md) *(dated; third-party provenance in [Third-Party Component Records](../reference/third-party-components.md))*
