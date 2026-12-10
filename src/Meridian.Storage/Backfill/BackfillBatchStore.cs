@@ -32,12 +32,21 @@ public sealed class BackfillBatchStore(string directory)
         return batch.Receipt;
     }
 
-    public async Task<BackfillBatchRevision?> ReadAsync(string revisionId, CancellationToken ct = default)
+    public Task<BackfillBatchRevision?> ReadAsync(string revisionId, CancellationToken ct = default) =>
+        ReadAsync(revisionId, null, ct);
+
+    /// <summary>Caps one interactive verification, including the retained per-row digests.</summary>
+    public async Task<BackfillBatchRevision?> ReadAsync(string revisionId, long? maximumBytes, CancellationToken ct)
     {
         try
         {
-            var json = await File.ReadAllTextAsync(PathFor(revisionId), ct).ConfigureAwait(false);
-            var batch = JsonSerializer.Deserialize(json, BackfillStatusStoreJsonContext.Default.BackfillBatchRevision)
+            await using var stream = new FileStream(PathFor(revisionId), FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (maximumBytes.HasValue && stream.Length > maximumBytes.Value)
+                throw new BackfillBatchReadLimitException();
+
+            var batch = await JsonSerializer.DeserializeAsync(stream,
+                BackfillStatusStoreJsonContext.Default.BackfillBatchRevision, ct).ConfigureAwait(false)
                 ?? throw new InvalidDataException("The backfill batch receipt is empty.");
             batch.Validate();
             if (!Sha256Digest.FixedEquals(batch.Receipt.RevisionId, revisionId))
@@ -58,6 +67,9 @@ public sealed class BackfillBatchStore(string directory)
         ? Path.Combine(_directory, revisionId + ".json")
         : throw new ArgumentException("A canonical SHA-256 backfill revision is required.", nameof(revisionId));
 }
+
+/// <summary>The revision exceeds the caller's read budget and has not been verified.</summary>
+public sealed class BackfillBatchReadLimitException() : IOException("The retained batch exceeds the interactive verification limit.");
 
 /// <summary>Retained row digests establish that the replayed bar belongs to the pinned revision.</summary>
 public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchReceipt Receipt, IReadOnlyList<string> RowHashes)
