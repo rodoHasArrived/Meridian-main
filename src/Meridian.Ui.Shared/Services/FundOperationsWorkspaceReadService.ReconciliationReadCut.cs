@@ -1,4 +1,5 @@
 using Meridian.Contracts.FundStructure;
+using Meridian.PortfolioRecords.FundAccounts;
 
 namespace Meridian.Ui.Shared.Services;
 

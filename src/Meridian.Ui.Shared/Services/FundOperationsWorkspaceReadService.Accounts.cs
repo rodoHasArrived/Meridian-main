@@ -177,7 +177,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         {
             ct.ThrowIfCancellationRequested();
 
-            var latestSnapshot = await _fundAccountService
+            var latestSnapshot = await fundAccountService
                 .GetLatestBalanceSnapshotAsync(account.AccountId, ct)
                 .ConfigureAwait(false);
             var bankLines = await fundAccountService
