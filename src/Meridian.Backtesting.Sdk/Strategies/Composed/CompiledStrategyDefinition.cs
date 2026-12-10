@@ -1,3 +1,6 @@
+using Meridian.Contracts.Integrity;
+using Meridian.Contracts.ReferenceRates;
+
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 
 /// <summary>
@@ -162,7 +165,19 @@ internal sealed class CompiledStrategyDefinition
                 && ClaimName(series.Name, $"{path}.name");
 
             var scope = Scope(stateful: true, tradeVariables: false);
-            var expression = StrategyExpression.TryCompile(series.Expression, scope, $"{path}.expression", _diagnostics);
+            StrategyExpression? expression = null;
+            if (series.EconomicInput is { } economic)
+            {
+                Check(string.IsNullOrWhiteSpace(series.Expression), $"{path}.expression", "An economic input cannot also define an expression.");
+                Check(Sha256Digest.IsCanonical(economic.ReceiptSha256), $"{path}.economicInput.receiptSha256",
+                    "Select an immutable retained economic dataset receipt.");
+                Check(!string.IsNullOrWhiteSpace(economic.NativeUnits) && economic.NativeUnits.Length <= 256,
+                    $"{path}.economicInput.nativeUnits", "Declare the exact native units from the retained dataset.");
+                Check(economic.MaxObservationAgeDays is >= 0 and <= 36500,
+                    $"{path}.economicInput.maxObservationAgeDays", "Declare a nonnegative maximum economic observation age.");
+            }
+            else
+                expression = StrategyExpression.TryCompile(series.Expression, scope, $"{path}.expression", _diagnostics);
             if (!named)
                 continue;
 
@@ -170,7 +185,7 @@ internal sealed class CompiledStrategyDefinition
             // it is not reported as a second, misleading "unknown name".
             _undeclaredSeries.Remove(series.Name);
             _seriesIndex[series.Name] = compiled.Count;
-            compiled.Add(new CompiledSeries(series.Name, expression, [.. scope.StatefulCalls]));
+            compiled.Add(new CompiledSeries(series.Name, expression, [.. scope.StatefulCalls], series.EconomicInput));
         }
 
         Series = [.. compiled];
@@ -401,7 +416,8 @@ internal sealed class CompiledStrategyDefinition
         _diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Warning, path, message));
 }
 
-internal sealed record CompiledSeries(string Name, StrategyExpression? Expression, StrategyExpression.StatefulCall[] Stateful);
+internal sealed record CompiledSeries(string Name, StrategyExpression? Expression, StrategyExpression.StatefulCall[] Stateful,
+    FredEconomicSeriesBinding? EconomicInput = null);
 
 internal sealed record CompiledLeg(int Instrument, TradeLegSide Side, decimal Weight);
 

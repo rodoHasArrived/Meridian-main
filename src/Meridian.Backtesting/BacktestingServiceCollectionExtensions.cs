@@ -4,6 +4,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Instruments.AssetOperations;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -119,11 +120,13 @@ public static class BacktestingServiceCollectionExtensions
     /// are used when the host registers them and left out otherwise.
     /// </remarks>
     public static IServiceCollection AddMeridianStrategyBuilder(
-        this IServiceCollection services, Func<IServiceProvider, string> resolveDataRoot)
+        this IServiceCollection services, Func<IServiceProvider, string> resolveDataRoot,
+        Func<IServiceProvider, (string TenantId, string CompanyId)?>? resolveEconomicScope = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(resolveDataRoot);
 
+        services.TryAddSingleton(sp => new FileFredEconomicDatasetStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyDefinitionStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDividendStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderReferenceService(sp.GetService<ISecurityMasterQueryService>()));
@@ -131,7 +134,9 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
             resolveDataRoot(sp),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
-            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDividendStore>()));
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDividendStore>(),
+            sp.GetRequiredService<FileFredEconomicDatasetStore>(),
+            resolveEconomicScope is null ? null : () => resolveEconomicScope(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderResearchService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSavedScanStore(resolveDataRoot(sp)));
