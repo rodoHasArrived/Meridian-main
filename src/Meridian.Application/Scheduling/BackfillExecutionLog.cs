@@ -370,7 +370,7 @@ public sealed class BackfillExecutionHistory
     }
 
     /// <summary>
-    /// Get recent executions across all schedules.
+    /// Get an execution using the same visibility rules as the workstation history.
     /// </summary>
     public BackfillExecutionLog? GetVisibleExecution(string executionId, string? workstationTenant)
     {
@@ -380,9 +380,9 @@ public sealed class BackfillExecutionHistory
 
     private static bool IsVisibleTo(BackfillExecutionLog execution, string? workstationTenant) =>
         execution.WorkstationSubmission is null ||
-        string.Equals(execution.WorkstationSubmission.TenantId, workstationTenant, StringComparison.Ordinal)
-        && workstationTenant is not null;
+        workstationTenant is not null && string.Equals(execution.WorkstationSubmission.TenantId, workstationTenant, StringComparison.Ordinal);
 
+    /// <summary>Get recent executions across all visible schedules and submissions.</summary>
     public IReadOnlyList<BackfillExecutionLog> GetRecentExecutions(int limit = 50, string? workstationTenant = null)
     {
         return _executions.Values

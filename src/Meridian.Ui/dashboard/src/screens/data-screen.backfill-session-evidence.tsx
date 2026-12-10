@@ -30,6 +30,10 @@ function SessionDates({ receipt }: { receipt: BackfillBatchReceipt }) {
         ? "Expected sessions were unavailable for this batch. Only observed dates can be identified."
         : "Missing dates were expected but absent from this batch. Additional dates were observed outside its expected sessions."}
     </p>
+    <p className="text-xs text-muted-foreground">
+      An observed date has at least one retained row. Other batches may cover missing dates.
+      {receipt.granularity.toLowerCase() !== "daily" && " Session presence alone cannot establish intraday bar coverage."}
+    </p>
     <label className="flex flex-wrap items-center gap-2 text-sm">
       Session dates
       <select className="rounded border border-border bg-background px-2 py-1 focus-visible:outline-primary"
