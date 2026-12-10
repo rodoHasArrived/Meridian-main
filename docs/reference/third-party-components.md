@@ -38,3 +38,11 @@ for the manifest map. The selection rationale lives in the
 | `BondPriceMeasures.Dv01` = modified duration × dirty price × 1 bp (first order, positive) | `CashFlows.basisPointValue` is signed and adds `0.5 · (convexity / 100) · P · (1bp)²` | Different measures; DV01 is compared with QLNet's first-order product, and the test pins the upstream formula so a consumer cannot mistake one for the other. |
 | Macaulay duration for any convention | QLNet requires compounded rates for Macaulay | Macaulay is compared for compounded conventions only. |
 | `BlackScholesCalculator.Ncdf` (Abramowitz & Stegun 26.2.17, max error 7.5e-8) | `CumulativeNormalDistribution` (near machine precision) | Price/delta tolerances are the 7.5e-8 budget propagated through the formula; the measured maximum error is asserted. |
+
+
+## WireMock.Net (OSS-01 candidate)
+
+- Version: `2.36.0`, test-only private reference in `Meridian.Tests`.
+- License: Apache-2.0; upstream https://github.com/wiremock/WireMock.Net; package https://www.nuget.org/packages/WireMock.Net/2.36.0 (2026-12-06).
+- Mechanism: bounded offline HTTP simulation and stateful regression fixtures, not production financial authority. No vendor data rights are granted by the library license.
+- Acceptance: restore and inspect transitive dependencies, license/advisory evidence and reviewed lock profiles; execute targeted tests. See [provider simulation and certification](../development/provider-simulation-certification.md).
