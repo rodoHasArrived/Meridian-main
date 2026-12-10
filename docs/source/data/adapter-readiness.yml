@@ -506,6 +506,10 @@ adapters:
   - Local historical/search pacing is 120 requests/minute.
   - Economic series are not exchange-traded price bars; release timing, revisions and missing observations require
     downstream interpretation.
+  - Batch N introduces a separate native-level vintage research lane and immutable scoped receipts. Legacy synthetic
+    bars are not point-in-time evidence; vintage dates are not publication timestamps or contractual fixing authority.
+  - Historical metadata changes and unsupported transformations are refused. Live conformance and regression execution
+    for the Batch N candidate remain outstanding.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
   degradation: Absent opt-in or credentials prevents factory activation; direct history calls reject missing keys.
@@ -523,9 +527,18 @@ adapters:
   - path: tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs
     symbol: FredSymbolSearchProviderTests
     kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/FredEconomicDatasetTests.cs
+    symbol: FredEconomicDatasetTests
+    kind: test
+  - path: tests/Meridian.Tests/Storage/FredEconomicDatasetStoreTests.cs
+    symbol: FredEconomicDatasetStoreTests
+    kind: test
+  - path: tests/Meridian.Backtesting.Tests/ComposedStrategyEconomicInputsTests.cs
+    symbol: ComposedStrategyEconomicInputsTests
+    kind: test
   owner: Data Confidence and Validation
-  next_action: Retain configured-series evidence including observation gaps and revision interpretation before operational
-    use.
+  next_action: Validate Batch N fixtures, actual vintage response semantics, connector-revision binding and generated
+    readiness outputs before operational use.
 - folder: InteractiveBrokers
   provider_id: ibkr
   aliases:
