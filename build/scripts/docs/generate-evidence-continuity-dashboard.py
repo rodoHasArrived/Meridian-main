@@ -27,7 +27,7 @@ from dashboard_rendering import (
 DATA_SOURCES = [
     "docs/status/evidence/dk1-pilot-parity-runbook.md",
     "docs/status/kernel-readiness-dashboard.md",
-    "docs/status/contract-compatibility-matrix.md",
+    "docs/reference/contract-compatibility-matrix.md",
     "scripts/dev/generate-dk1-pilot-parity-packet.ps1",
     "scripts/generate_contract_review_packet.py",
 ]
@@ -83,7 +83,7 @@ CHECKS = [
         "category": "Shared Contracts",
         "label": "Shared-contract review packet has a repeatable generator and owner-decision trail",
         "paths": [
-            "docs/status/contract-compatibility-matrix.md",
+            "docs/reference/contract-compatibility-matrix.md",
             "scripts/generate_contract_review_packet.py",
         ],
         "terms": ["contract-review-packet", "readyForCadenceReview", "Owner decision"],

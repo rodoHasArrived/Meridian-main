@@ -27,7 +27,7 @@ from dashboard_rendering import (
 
 
 DATA_SOURCES = [
-    "docs/status/provider-validation-matrix.md",
+    "docs/reference/provider-validation-matrix.md",
     "docs/status/evidence/dk1-pilot-parity-runbook.md",
     "docs/status/kernel-readiness-dashboard.md",
     "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
@@ -89,11 +89,11 @@ CHECKS = [
     {
         "id": "provider-matrix",
         "category": "Provider Evidence",
-        "label": "Pilot provider matrix covers Alpaca, Robinhood, Yahoo, and Wave 1 status",
-        "paths": ["docs/status/provider-validation-matrix.md"],
+        "label": "Wave 1 matrix documents Alpaca, Robinhood, and Yahoo evidence requirements",
+        "paths": ["docs/reference/provider-validation-matrix.md"],
         "terms": ["Alpaca", "Robinhood", "Yahoo", "Wave 1"],
         "weight": 2,
-        "remediation": "Refresh the provider validation matrix before claiming DK1 pilot readiness.",
+        "remediation": "Keep Wave 1 provider evidence requirements current in the reference matrix.",
     },
     {
         "id": "parity-runbook",

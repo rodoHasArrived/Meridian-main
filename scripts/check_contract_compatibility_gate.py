@@ -49,6 +49,7 @@ BREAKING_CONTRACT_SHAPE_PATTERNS = (
 )
 
 GIT_EXECUTABLE = shutil.which("git") or shutil.which("git.cmd") or "git"
+DEFAULT_MATRIX_DOC = "docs/reference/contract-compatibility-matrix.md"
 
 GOVERNANCE_DTO_PATH_HINTS = ("workstation", "fundstructure", "governance", "accounting", "reporting")
 INSTRUMENT_FIELD_HINTS = (
@@ -206,7 +207,7 @@ def main() -> int:
     parser.add_argument("--head", required=True, help="Head git ref for comparison.")
     parser.add_argument(
         "--matrix-doc",
-        default="docs/status/contract-compatibility-matrix.md",
+        default=DEFAULT_MATRIX_DOC,
         help="Compatibility matrix documentation path.",
     )
     parser.add_argument("--pr-body-file", default=None, help="Optional pull request body text file.")

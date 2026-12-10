@@ -37,12 +37,24 @@ paper_replay_dashboard = load_module(
     "generate-paper-replay-reliability-dashboard.py",
 )
 
+governance_dashboard = load_module(
+    "generate_governance_readiness_dashboard_under_test",
+    "generate-governance-readiness-dashboard.py",
+)
+evidence_continuity_dashboard = load_module(
+    "generate_evidence_continuity_dashboard_under_test",
+    "generate-evidence-continuity-dashboard.py",
+)
+
 REPO_ROOT = DOCS_SCRIPT_DIR.parents[2]
 WAVE2_RUNBOOK = "docs/testing/wave2-cockpit-reliability-evidence-runbook.md"
 TRADING_READINESS_SERVICE = "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs"
 WORKSTATION_ENDPOINTS = "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs"
 DK1_RUNBOOK = "docs/status/evidence/dk1-pilot-parity-runbook.md"
 DK1_READINESS_SERVICE = "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs"
+
+PROVIDER_MATRIX = "docs/reference/provider-validation-matrix.md"
+CONTRACT_MATRIX = "docs/reference/contract-compatibility-matrix.md"
 
 
 class ReadinessDashboardEvidenceTests(unittest.TestCase):
@@ -59,6 +71,20 @@ class ReadinessDashboardEvidenceTests(unittest.TestCase):
             pilot_dashboard,
             "readiness-handoff",
             [DK1_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS, DK1_READINESS_SERVICE],
+        )
+
+    def test_reference_matrices_supply_readiness_signals(self) -> None:
+        self.assert_evidence_required(pilot_dashboard, "provider-matrix", [PROVIDER_MATRIX])
+        self.assert_evidence_required(governance_dashboard, "contract-governance", [CONTRACT_MATRIX])
+        self.assert_evidence_required(
+            governance_dashboard,
+            "status-docs",
+            [PROVIDER_MATRIX, CONTRACT_MATRIX, "docs/status/kernel-readiness-dashboard.md"],
+        )
+        self.assert_evidence_required(
+            evidence_continuity_dashboard,
+            "contract-packet",
+            [CONTRACT_MATRIX, "scripts/generate_contract_review_packet.py"],
         )
 
     def test_handoff_wiring_does_not_supply_pilot_acceptance_evidence(self) -> None:

@@ -26,7 +26,8 @@ from dashboard_rendering import (
 
 DATA_SOURCES = [
     "docs/status/kernel-readiness-dashboard.md",
-    "docs/status/contract-compatibility-matrix.md",
+    "docs/reference/contract-compatibility-matrix.md",
+    "docs/reference/provider-validation-matrix.md",
     "docs/status/FEATURE_INVENTORY.md",
     "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
     "tests/Meridian.Tests/Ui/WorkstationEndpointsTests*.cs",
@@ -46,7 +47,7 @@ CHECKS = [
         "id": "contract-governance",
         "category": "Shared Contracts",
         "label": "Contract compatibility matrix requires review packets and owner decisions",
-        "paths": ["docs/status/contract-compatibility-matrix.md"],
+        "paths": ["docs/reference/contract-compatibility-matrix.md"],
         "terms": ["Contract review packet", "Owner decision", "migration notes"],
         "weight": 3,
         "remediation": "Record contract-review packet evidence and owner decisions in the matrix.",
@@ -90,14 +91,14 @@ CHECKS = [
     {
         "id": "status-docs",
         "category": "Status",
-        "label": "Provider and contract status dashboards remain present for governance reviews",
+        "label": "Provider and contract reference matrices and kernel readiness index are available",
         "paths": [
-            "docs/status/provider-validation-matrix.md",
-            "docs/status/contract-compatibility-matrix.md",
+            "docs/reference/provider-validation-matrix.md",
+            "docs/reference/contract-compatibility-matrix.md",
             "docs/status/kernel-readiness-dashboard.md",
         ],
         "weight": 2,
-        "remediation": "Restore the status docs used for governance readiness reviews.",
+        "remediation": "Restore the reference matrices and kernel readiness index used by governance reviews.",
     },
 ]
 

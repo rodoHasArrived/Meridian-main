@@ -2,7 +2,7 @@
 
 _Auto-generated from canonical JSON payload._
 _Generated: 1970-01-01T00:00:00+00:00_
-Data sources: `docs/status/provider-validation-matrix.md`, `docs/status/evidence/dk1-pilot-parity-runbook.md`, `docs/status/kernel-readiness-dashboard.md`, `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs`, `src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs`, `src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs`, `artifacts/pilot-acceptance/latest/pilot-readiness.json`, `scripts/dev/*dk1*`, `tests/scripts/test_*dk1*`
+Data sources: `docs/reference/provider-validation-matrix.md`, `docs/status/evidence/dk1-pilot-parity-runbook.md`, `docs/status/kernel-readiness-dashboard.md`, `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs`, `src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs`, `src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs`, `artifacts/pilot-acceptance/latest/pilot-readiness.json`, `scripts/dev/*dk1*`, `tests/scripts/test_*dk1*`
 
 
 Tracks whether DK1 pilot evidence, packet-bound operator sign-off, the trading readiness handoff, and local golden-path acceptance artifact remain present and synchronized.
@@ -11,18 +11,18 @@ Tracks whether DK1 pilot evidence, packet-bound operator sign-off, the trading r
 
 | Metric | Value |
 | --- | ---: |
-| Score | 47.1% |
-| Passed checks | 4 |
-| Gap checks | 3 |
+| Score | 58.8% |
+| Passed checks | 5 |
+| Gap checks | 2 |
 | Missing evidence sources | 1 |
-| Missing expected terms | 12 |
+| Missing expected terms | 8 |
 
 ## Evidence Checks
 
 | Category | Check | Status | Score | Evidence | Missing |
 | --- | --- | --- | ---: | --- | --- |
 | Golden Path Evidence | Pilot acceptance artifact proves all eight golden-path stage gates | Gap | 0/4 | - | sources: `artifacts/pilot-acceptance/latest/pilot-readiness.json`; terms: `"allStagesReady": true`, `"readyStageCount": 8`, `"stageGates"`, `"evidenceGraph"`, `"GovernedReportPack"` |
-| Provider Evidence | Pilot provider matrix covers Alpaca, Robinhood, Yahoo, and Wave 1 status | Gap | 0/2 | `docs/status/provider-validation-matrix.md` | terms: `Alpaca`, `Robinhood`, `Yahoo`, `Wave 1` |
+| Provider Evidence | Wave 1 matrix documents Alpaca, Robinhood, and Yahoo evidence requirements | Pass | 2/2 | `docs/reference/provider-validation-matrix.md` | - |
 | Provider Evidence | DK1 parity runbook names generated packet and run-date artifact requirements | Pass | 2/2 | `docs/status/evidence/dk1-pilot-parity-runbook.md` | - |
 | Operator Sign-off | Kernel dashboard records signed packet-bound DK1 operator sign-off | Gap | 0/3 | `docs/status/kernel-readiness-dashboard.md` | terms: `operatorSignoff.status=signed`, `operatorSignoff.validForDk1Exit=true`, `ready-for-operator-review` |
 | Automation | Provider validation, packet generation, and sign-off scripts are present | Pass | 2/2 | `scripts/dev/run-wave1-provider-validation.ps1`, `scripts/dev/generate-dk1-pilot-parity-packet.ps1`, `scripts/dev/prepare-dk1-operator-signoff.ps1` | - |
@@ -32,7 +32,6 @@ Tracks whether DK1 pilot evidence, packet-bound operator sign-off, the trading r
 ## Follow-up Queue
 
 - **Pilot acceptance artifact proves all eight golden-path stage gates**: Run PilotAcceptanceHarnessTests to regenerate the pilot readiness artifact before claiming golden-path readiness.
-- **Pilot provider matrix covers Alpaca, Robinhood, Yahoo, and Wave 1 status**: Refresh the provider validation matrix before claiming DK1 pilot readiness.
 - **Kernel dashboard records signed packet-bound DK1 operator sign-off**: Update the kernel dashboard with the current signed, packet-bound DK1 evidence.
 
 ## Pilot Acceptance Artifact

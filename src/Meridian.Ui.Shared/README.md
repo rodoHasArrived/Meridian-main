@@ -4627,7 +4627,7 @@ make a request type `internal` or wider if you want its endpoint generated.
 ## Related docs
 
 - `src/Meridian.Ui.Services/README.md`
-- `docs/status/contract-compatibility-matrix.md`
+- [Contract compatibility matrix](../../docs/reference/contract-compatibility-matrix.md)
 - `docs/source/generated/source-module-index.md`
 - `docs/reference/accounting-report-packs.md`
 - `docs/operators/governed-reporting-operations.md`
