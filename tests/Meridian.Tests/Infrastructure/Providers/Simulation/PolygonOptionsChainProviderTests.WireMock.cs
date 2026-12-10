@@ -53,6 +53,6 @@ public sealed partial class PolygonOptionsChainProviderTests
             Func<Task> fetch = () => provider.GetChainSnapshotAsync("ACME", Expiry, ct: timeout.Token);
             (await fetch.Should().ThrowAsync<OptionsDataUnavailableException>()).Which.Outcome.Should().Be(OptionsDataOutcome.Incomplete);
         }
-        sim.Complete.Should().BeTrue();
+        OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
     }
 }
