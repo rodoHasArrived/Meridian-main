@@ -830,12 +830,52 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
 
         if (request.SourceFormat.Equals("json", StringComparison.OrdinalIgnoreCase))
         {
-            var parsed = JsonSerializer.Deserialize<IReadOnlyList<ServicerStatementRowDto>>(request.RawPayload, JsonOptions) ?? [];
-            return parsed.Select((row, index) => NormalizeRow(request, row, index + 1)).ToList();
+            return ParseJson(request, request.RawPayload);
         }
 
         await Task.Yield();
         return ParseCsv(request);
+    }
+
+    private static List<ServicerStatementRowDto> ParseJson(ServicerStatementImportRequestDto request, string payload)
+    {
+        using var document = JsonDocument.Parse(payload);
+        var parsed = document.RootElement.Deserialize<IReadOnlyList<ServicerStatementRowDto>>(JsonOptions) ?? [];
+        var rows = new List<ServicerStatementRowDto>(parsed.Count);
+        for (var index = 0; index < parsed.Count; index++)
+        {
+            var rawRow = document.RootElement[index];
+            var row = NormalizeRow(request, parsed[index], index + 1);
+            var identifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in rawRow.EnumerateObject())
+            {
+                var field = property.Name.Equals("loanId", StringComparison.OrdinalIgnoreCase) ? "loanId"
+                    : property.Name.Equals("securityId", StringComparison.OrdinalIgnoreCase) ? "securityId"
+                    : null;
+                if (field is not null && !identifiers.Add(field))
+                {
+                    duplicates.Add(field);
+                }
+            }
+
+            if (duplicates.Count > 0)
+            {
+                row = row with
+                {
+                    LoanId = duplicates.Contains("loanId") ? null : row.LoanId,
+                    SecurityId = duplicates.Contains("securityId") ? null : row.SecurityId,
+                    RawPayloadJson = rawRow.GetRawText(),
+                    Issues = duplicates.Select(field => Issue(
+                        "servicer-statement.identifier-property-repeated", "Error",
+                        $"The JSON row repeats {field}. Supply one property per identifier.", row.RowId, field)).ToArray()
+                };
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
     }
 
     private static List<ServicerStatementRowDto> ParseCsv(ServicerStatementImportRequestDto request)

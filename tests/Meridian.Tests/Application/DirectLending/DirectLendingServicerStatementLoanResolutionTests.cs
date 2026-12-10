@@ -226,6 +226,33 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
     [Theory]
     [InlineData("loanId", "LOANID")]
     [InlineData("securityId", "SecurityID")]
+    public async Task ImportAsync_RepeatedJsonIdentity_RefusesAttribution(string field, string repeatedField)
+    {
+        var (directLending, termLoan, revolver) = await CreateTwoFundedLoansAsync();
+        var service = new DirectLendingServicerStatementService(directLending);
+        var contract = await directLending.GetLoanAsync(termLoan);
+        var knownId = field == "loanId" ? termLoan : contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
+        var request = Remittance($$"""
+            [{"rowId":"REM-1","{{field}}":"00000000-0000-0000-0000-000000000001",
+              "{{repeatedField}}":"{{knownId:D}}","grossAmount":5000,"principalAmount":5000,"currency":"USD"}]
+            """) with { SourceFormat = "json" };
+
+        var result = await service.ImportAsync(request);
+
+        result.Status.Should().Be("Rejected");
+        result.BatchId.Should().Be(Guid.Empty);
+        result.Preview.Rows.Should().ContainSingle(row => row.LoanId == null && row.SecurityId == null
+            && row.Status == ServicerStatementRowStatus.Rejected);
+        result.Preview.Issues.Should().ContainSingle(issue => issue.IssueCode == "servicer-statement.identifier-property-repeated"
+            && issue.RowId == "REM-1" && issue.Field == field && issue.Severity == "Error");
+        (await service.ListBatchesAsync()).Should().BeEmpty();
+        (await directLending.GetServicingStateAsync(termLoan))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+        (await directLending.GetServicingStateAsync(revolver))!.Balances.PrincipalOutstanding.Should().Be(40_000m);
+    }
+
+    [Theory]
+    [InlineData("loanId", "LOANID")]
+    [InlineData("securityId", "SecurityID")]
     public async Task ImportAsync_RepeatedIdentityColumn_RefusesTheFileBeforeMapping(string firstHeader, string lastHeader)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
