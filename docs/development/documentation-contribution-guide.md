@@ -65,7 +65,7 @@ owns the topic; extend it when that keeps the reader's task coherent.
 | Generated report | The generator's registered output path; edit its inputs or generator |
 | Superseded or historical record | Keep it in place with a status note and replacement link, or delete it with explicit approval (git history retains it). There is no in-tree `archive/` folder; historical ADRs still cited by source live in `docs/adr/historical/` |
 
-Do not add durable guidance to the transitional `docs/operations/` or `docs/plans/` paths.
+Do not add durable guidance to the transitional `docs/operations/` path.
 Do not move existing paths until their links, tests, and tooling consumers have been checked.
 
 ## Lifecycle Tags
