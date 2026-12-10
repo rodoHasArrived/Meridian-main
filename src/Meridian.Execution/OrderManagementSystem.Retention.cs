@@ -39,11 +39,7 @@ public sealed partial class OrderManagementSystem
     private void TrimRetainedOrdersCore()
     {
 
-        // A fill that has left the order book but not yet reached the portfolio still needs
-        // its tracked state and its sidecars. OrderFillProcessor.ProcessAsync reads the contract
-        // multiplier from _orderContractMultipliers, so evicting an option order in that
-        // window makes the fill fall back to 1 and books a standard contract at a hundredth
-        // of its exposure; losing the order entirely can also leave the report untracked.
+        // Keep the accepted order and its ownership available through incomplete fill handoffs.
         var pendingFillOrderIds = _fillProcessor.GetIncompleteOrderIds();
 
         var removableOrderIds = _orders.Values
@@ -81,10 +77,6 @@ public sealed partial class OrderManagementSystem
             }
             _brokerIdentities.ForgetActiveId(removableOrderId);
             _orderSessionIds.TryRemove(removableOrderId, out _);
-            _orderFinancialAccountIds.TryRemove(removableOrderId, out _);
-            _orderContractMultipliers.TryRemove(removableOrderId, out _);
-            _orderSecurityIds.TryRemove(removableOrderId, out _);
-            _orderFaceValueSizing.TryRemove(removableOrderId, out _);
             _adoptedFillGaps.TryRemove(removableOrderId, out _);
         }
     }

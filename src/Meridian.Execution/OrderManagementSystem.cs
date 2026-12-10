@@ -58,15 +58,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     // Canonical immediate fills reserve cash and units until the portfolio has actually applied
     // the gateway acknowledgement, rather than merely until the order becomes visible.
     private readonly SemaphoreSlim _canonicalSubmissionGate = new(1, 1);
-    private readonly ConcurrentDictionary<string, string> _orderFinancialAccountIds = new(StringComparer.OrdinalIgnoreCase);
-    // Contract multiplier per order id, for derivative fills.
-    private readonly ConcurrentDictionary<string, decimal> _orderContractMultipliers = new(StringComparer.OrdinalIgnoreCase);
-    // Security Master identity resolved at admission, stamped onto fills that do not echo it.
-    private readonly ConcurrentDictionary<string, Guid> _orderSecurityIds = new(StringComparer.OrdinalIgnoreCase);
-    // Order ids the active gateway routes as face value priced as a percentage of par, so the
-    // fill booking path scales the clean price exactly as the pre-trade rails valued the order.
-    private readonly ConcurrentDictionary<string, bool> _orderFaceValueSizing = new(StringComparer.OrdinalIgnoreCase);
-
     private static readonly TimeSpan InitialReportStreamRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxReportStreamRetryDelay = TimeSpan.FromSeconds(60);
 
@@ -158,7 +149,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         _brokerOrderSweep = new BrokerOrderSweep(gateway, _brokerIdentities, _executionAudit, logger);
         _amendmentBook = new OrderAmendmentBook(_orders);
         _fillProcessor = new OrderFillProcessor(
-            new OrderFillContext(_orders, _orderFinancialAccountIds, _orderContractMultipliers, _orderFaceValueSizing, _orderSecurityIds,
+            new OrderFillContext(_orders,
                 tradeEventPublisher is IScopedTradeEventPublisher scopedPublisher && scopedPublisher.ScopeIdentity.AccountingProtocolVersion == 2,
                 gateway is PaperTradingGateway),
             portfolioState, sessionPersistence, _accountingHandoff, _executionReportHub, _executionAudit, logger, _intentJournal);
@@ -523,6 +514,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 // identity travels too, so the reserve and any amendment are valued exactly
                 // as the pre-trade gate valued the order.
                 ContractMultiplier = orderMultiplier,
+                UseLegacyNewOrderMultiplierFloor = orderMultiplier < 1m,
                 SecurityId = safeRequest.SecurityId,
                 OptionContract = safeRequest.OptionContract,
                 PositionIntent = PositionIntentMetadata.Resolve(safeRequest),
@@ -629,46 +621,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     RestoreConsumedApprovals(consumedApprovalId, "paper journal binding was interrupted", orderId);
                     throw;
                 }
-            }
-
-            if (safeRequest.SecurityId is { } admittedSecurityId)
-            {
-                _orderSecurityIds[orderId] = admittedSecurityId;
-            }
-            else
-            {
-                _orderSecurityIds.TryRemove(orderId, out _);
-            }
-
-            if (orderMultiplier > 1m)
-            {
-                _orderContractMultipliers[orderId] = orderMultiplier;
-            }
-            else
-            {
-                _orderContractMultipliers.TryRemove(orderId, out _);
-            }
-
-            if (usesFaceValuePercentageOfPar)
-            {
-                _orderFaceValueSizing[orderId] = true;
-            }
-            else
-            {
-                // A terminal client-order id may be reused. Do not let a prior bond order's
-                // price scaling leak into fills for an equity replacement order.
-                _orderFaceValueSizing.TryRemove(orderId, out _);
-            }
-
-            if (safeRequest.FundAccountId is { } fundAccountId)
-            {
-                _orderFinancialAccountIds[orderId] = fundAccountId.ToString("D");
-            }
-            else
-            {
-                // A terminal client-order id may be reused. Do not let the prior order's
-                // accounting scope leak into fills for an unscoped replacement order.
-                _orderFinancialAccountIds.TryRemove(orderId, out _);
             }
 
             TrimRetainedOrdersIfNeeded();
@@ -783,7 +735,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 await _fillProcessor.ProcessAsync(
                         sessionId,
                         report,
-                        previousFilledQuantity)
+                        previousFilledQuantity,
+                        string.Equals(report.ClientOrderId ?? report.OrderId, orderId, StringComparison.Ordinal)
+                            ? updatedState : null)
                     .ConfigureAwait(false);
             }
 
@@ -1338,7 +1292,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     await _fillProcessor.ProcessAsync(
                             sessionId,
                             report,
-                            previousFilledQuantity)
+                            previousFilledQuantity,
+                            updatedState)
                         .ConfigureAwait(false);
                 }
                 catch (Exception handoffFailure) when (adoptedUntrackedFill)

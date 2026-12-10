@@ -68,7 +68,9 @@ public sealed partial class OrderManagementSystem
                 // The parent's scope, deliberately: a bracket's exit legs settle into the same
                 // fund account and derivative identity the entry was admitted under.
                 FundAccountId = parent.FundAccountId,
+                IsUnadmittedOrder = parent.IsUnadmittedOrder,
                 ContractMultiplier = parent.ContractMultiplier,
+                UseLegacyNewOrderMultiplierFloor = parent.UseLegacyNewOrderMultiplierFloor,
                 SecurityId = parent.SecurityId,
                 OptionContract = parent.OptionContract
             };
@@ -83,26 +85,10 @@ public sealed partial class OrderManagementSystem
                 _brokerIdentities.Confirm(childOrderId, child.OrderId);
             }
 
-            // The same per-order side tables the parent got at registration, so child fills book
-            // into the right session, fund account, and contract scale.
+            // Session association remains separate from the child's retained economic context.
             if (_orderSessionIds.TryGetValue(parentOrderId, out var parentSessionId))
             {
                 _orderSessionIds[childOrderId] = parentSessionId;
-            }
-
-            if (_orderFinancialAccountIds.TryGetValue(parentOrderId, out var parentFinancialAccountId))
-            {
-                _orderFinancialAccountIds[childOrderId] = parentFinancialAccountId;
-            }
-
-            if (_orderSecurityIds.TryGetValue(parentOrderId, out var parentSecurityId))
-            {
-                _orderSecurityIds[childOrderId] = parentSecurityId;
-            }
-
-            if (_orderContractMultipliers.TryGetValue(parentOrderId, out var parentMultiplier))
-            {
-                _orderContractMultipliers[childOrderId] = parentMultiplier;
             }
 
             if (_recoveryJournal.IsDispatched(parentOrderId))

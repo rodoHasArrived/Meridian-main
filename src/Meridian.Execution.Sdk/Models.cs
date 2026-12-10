@@ -492,6 +492,14 @@ public sealed record OrderState
     /// </summary>
     public decimal ContractMultiplier { get; init; } = 1m;
 
+    // Newly submitted orders historically booked multipliers below one at 1x. Restored
+    // orders used the retained multiplier. Keep that distinction without changing the wire format.
+    internal bool UseLegacyNewOrderMultiplierFloor { get; init; }
+
+    // A locally refused or withdrawn request is visible in the order table for audit,
+    // but its requested account and sizing were never admitted for fill booking.
+    internal bool IsUnadmittedOrder { get; init; }
+
     /// <summary>
     /// Security Master identity resolved at order admission. Retained with the order so fills that
     /// arrive after a restart are still stamped with it and post to SecurityId-keyed ledger accounts
