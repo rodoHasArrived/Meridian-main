@@ -125,7 +125,7 @@ public sealed class SecurityMasterImportPlanner
         catch (Exception ex) when (ex is FormatException or JsonException)
         {
             ct.ThrowIfCancellationRequested();
-            return new SecurityMasterImportPlan([], [ex.Message]) { FileError = ex.Message };
+            return new SecurityMasterImportPlan([], ex is SecurityMasterPackageRefusal package ? package.Errors : [ex.Message]) { FileError = ex.Message };
         }
 
         var rows = new List<SecurityMasterImportPlanRow>(sourceRows.Count);

@@ -1,10 +1,15 @@
-using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster;
 
 /// <summary>One physical CSV data line or JSON array item, numbered from one in the supplied file.</summary>
 internal sealed record SecurityMasterImportSourceRow(int SourceRowNumber, CreateSecurityRequest? Request, string? Error);
+
+internal sealed class SecurityMasterPackageRefusal(IReadOnlyList<string> errors)
+    : FormatException(string.Join(Environment.NewLine, errors))
+{
+    internal IReadOnlyList<string> Errors { get; } = errors;
+}
 
 internal static class SecurityMasterImportFileReader
 {
@@ -41,7 +46,7 @@ internal static class SecurityMasterImportFileReader
     private static IEnumerable<SecurityMasterImportSourceRow> ReadJsonItems(string content)
     {
         if (!SecurityMasterExchangePackageReader.TryReadImportRequests(content, out var requests, out var errors))
-            throw new FormatException(string.Join(Environment.NewLine, errors));
+            throw new SecurityMasterPackageRefusal(errors);
         for (var i = 0; i < requests.Count; i++)
         {
             var request = requests[i];

@@ -171,6 +171,30 @@ public sealed class SecurityMasterExchangeTests
         review.Reconciliation.Should().BeNull();
     }
 
+    [Fact]
+    public async Task ContradictoryPackage_PreservesEachFileDiagnosticWithoutCountingFailedRows()
+    {
+        var exported = await new SecurityMasterExchangeExporter(SourceStore()).ExportAsync("ops.exporter", asOfUtc: AsOf);
+        var inconsistent = exported with { Securities = [] };
+        inconsistent = inconsistent with { ContentSha256 = SecurityMasterExchangeExporter.ComputeContentHash(inconsistent) };
+        var json = SecurityMasterExchangePackageReader.Serialize(inconsistent);
+        var errors = SecurityMasterExchangePackageReader.Read(json).Errors;
+        errors.Count.Should().BeGreaterThan(1);
+
+        var plan = await new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), new ExchangeFakeStore([]))
+            .PlanAsync(json, "json", "ops.importer");
+        plan.ParseErrors.Should().Equal(errors);
+        plan.Rows.Should().BeEmpty();
+        var service = Substitute.For<ISecurityMasterService>();
+        var importer = new SecurityMasterImportService(service, new SecurityMasterCsvParser(), NullLogger<SecurityMasterImportService>.Instance);
+        var result = await importer.ImportAsync(json, "json", "ops.importer");
+        result.Errors.Should().Equal(errors);
+        result.FileError.Should().NotBeNullOrEmpty();
+        result.Failed.Should().Be(0);
+        importer.GetSnapshot().LastCompleted!.ErrorCount.Should().Be(errors.Count);
+        await service.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
     [Theory]
     [InlineData(2, "newer Meridian")]
     [InlineData(0, "not supported")]

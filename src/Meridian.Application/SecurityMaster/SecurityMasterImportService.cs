@@ -19,8 +19,8 @@ public sealed record SecurityMasterImportResult(
 
     public bool HasFailures => FileError is not null || Failed > 0;
 
-    internal static SecurityMasterImportResult RefusedFile(string error)
-        => new(0, 0, 0, 0, [error]) { FileError = error };
+    internal static SecurityMasterImportResult RefusedFile(string error, IReadOnlyList<string>? diagnostics = null)
+        => new(0, 0, 0, 0, diagnostics ?? [error]) { FileError = error };
 }
 
 /// <summary>
@@ -126,7 +126,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
             ct.ThrowIfCancellationRequested();
             _logger.LogWarning(ex, "Failed to read Security Master import file");
             return RecordCompleted(null, normalizedFileExtension, startedAtUtc,
-                SecurityMasterImportResult.RefusedFile(ex.Message));
+                SecurityMasterImportResult.RefusedFile(ex.Message, (ex as SecurityMasterPackageRefusal)?.Errors));
         }
 
         // Snapshot open conflict count before import so we can report the delta.
