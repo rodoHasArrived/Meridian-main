@@ -72,10 +72,11 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
                         candidate.Label!, candidate.Symbols,
                         StrategyBuilderResearchService.Score(none, response, summary, request.Objective),
                         Coverage(response.DataQuality),
-                        response.DataQuality?.Warnings.Count ?? 0)
+                        response.DataQuality?.Warnings.Count ?? 0, response.EconomicInputs)
                     : new StrategyBuilderUniverseScanRow(
                         candidate.Label!, candidate.Symbols,
-                        new StrategyBuilderResearchRun(none, Error: economicGap ?? StrategyBuilderResearchService.Failure(response)));
+                        new StrategyBuilderResearchRun(none, Error: economicGap ?? StrategyBuilderResearchService.Failure(response)),
+                        EconomicInputs: response.EconomicInputs);
             }).ConfigureAwait(false);
 
         var ranked = rows
@@ -125,7 +126,8 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
                     .ConfigureAwait(false);
                 var economicGap = StrategyBuilderEconomicEvidence.QualificationGap(assigned, response.EconomicInputs);
                 rows[index] = economicGap is not null || response.Summary is null || response.Daily is not { Dates.Count: > 0 } daily
-                    ? new StrategyBuilderSignalScanRow(candidate.Label!, candidate.Symbols, Error: economicGap ?? StrategyBuilderResearchService.Failure(response))
+                    ? new StrategyBuilderSignalScanRow(candidate.Label!, candidate.Symbols,
+                        Error: economicGap ?? StrategyBuilderResearchService.Failure(response), EconomicInputs: response.EconomicInputs)
                     : Standing(candidate, assigned, response, daily);
             }).ConfigureAwait(false);
 
@@ -293,7 +295,7 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
         return new StrategyBuilderSignalScanRow(
             candidate.Label!, candidate.Symbols, lastDay,
             daily.Series.ToDictionary(pair => pair.Key, pair => pair.Value[^1], StringComparer.OrdinalIgnoreCase),
-            rules);
+            rules, EconomicInputs: response.EconomicInputs);
     }
 
     /// <summary>The definition with each instrument's symbol replaced by the candidate's.</summary>

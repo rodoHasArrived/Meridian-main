@@ -9,11 +9,14 @@ using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Backtesting.Tests;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Integrity;
+using Meridian.Contracts.ReferenceRates;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -350,7 +353,8 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
         var economicDefinition = StrategyDefinitionExamples.MeanReversionDip("RISE");
         economicDefinition.Series = [.. economicDefinition.Series, new()
         {
-            Name = "macro", EconomicInput = new(new string('a', 64), "Percent", 90)
+            Name = "macro",
+            EconomicInput = new(new string('a', 64), "Percent", 90)
         }];
         using var refused = await client.PostAsJsonAsync($"{Base}/discovery/populations/{population.PopulationId}/scan",
             new StrategyBuilderPopulationScanRequest(
@@ -370,6 +374,64 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
         scanned.Excluded[0].Reason.Should().Contain("names a different security");
         scanned.Scan.Rows!.Select(row => row.Label).Should().BeEquivalentTo("RISE", "FLAT");
         scanned.Scan.Warnings.Should().Contain(warning => warning.Contains("retrospective comparison"));
+    }
+
+    [Fact]
+    public async Task PopulationScan_BindsRetainedEconomicReceiptAndExcludesStaleInputs()
+    {
+        await WriteUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, UsdMaster("RISE", "FLAT"));
+        var client = app.GetTestClient();
+        var screen = TrendScreen(asOf: _sessions[40]) with { Symbols = ["RISE", "FLAT"] };
+        using var create = await client.PostAsJsonAsync($"{Base}/discovery/populations",
+            new StrategyBuilderPopulationCreateRequest("Economic population", screen), Json);
+        create.StatusCode.Should().Be(HttpStatusCode.OK);
+        var population = (await create.Content.ReadFromJsonAsync<StrategyBuilderResearchPopulation>(Json))!;
+
+        // Synthetic source evidence exercises the receipt/research handoff, not live FRED.
+        var raw = new FredEconomicEvidence("{}", Sha256Digest.ComputeUtf8("{}"));
+        var start = _sessions[0];
+        var end = _sessions[^1];
+        var dataset = new FredEconomicDataset(
+            new("DFF", start, end, FredEconomicAcquisitionMode.RevisionHistory, end, start),
+            new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
+            [new(start, end, 1, "Percent", "Daily", "Not Seasonally Adjusted",
+                [new(start, start, end, "5", 5m)], raw, [raw])]);
+        var retained = await new FileFredEconomicDatasetStore(_dataRoot).RetainAsync(
+            "discovery-test-tenant", "discovery-test-company", "research-analyst", dataset,
+            new FredEconomicConnectorBinding("connection-" + new string('a', 24), "runtime-" + new string('b', 24), "Test"));
+
+        var definition = StrategyDefinitionExamples.MeanReversionDip("RISE");
+        definition.Series = [.. definition.Series, new()
+        {
+            Name = "macro",
+            EconomicInput = new(retained.ReceiptSha256, "Percent", 365)
+        }];
+        var request = new StrategyBuilderPopulationScanRequest(
+            new StrategyBuilderBacktestRequest(definition, _sessions[41], end, InitialCash: 25_000m),
+            StrategyBuilderObjective.TotalReturn);
+        var route = $"{Base}/discovery/populations/{population.PopulationId}/scan";
+        using var admitted = await client.PostAsJsonAsync(route, request, Json);
+        admitted.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = (await admitted.Content.ReadFromJsonAsync<StrategyBuilderPopulationScanResponse>(Json))!;
+        result.ContentHash.Should().Be(population.ContentHash);
+        result.Scan.Rows.Should().NotBeNullOrEmpty().And.OnlyContain(row => row.Run.Summary != null);
+        foreach (var row in result.Scan.Rows!)
+        {
+            var evidence = row.EconomicInputs.Should().ContainSingle().Which;
+            evidence.ReceiptSha256.Should().Be(retained.ReceiptSha256);
+            evidence.UnavailableDays.Should().Be(0);
+            evidence.TradingDays.Should().BeGreaterThan(0);
+            Sha256Digest.IsCanonical(evidence.AdmissionSha256).Should().BeTrue();
+        }
+
+        definition.Series[^1].EconomicInput = new(retained.ReceiptSha256, "Percent", 0);
+        using var stale = await client.PostAsJsonAsync(route, request, Json);
+        stale.StatusCode.Should().Be(HttpStatusCode.OK);
+        var refused = (await stale.Content.ReadFromJsonAsync<StrategyBuilderPopulationScanResponse>(Json))!;
+        refused.Scan.Rows.Should().NotBeNullOrEmpty().And.OnlyContain(row => row.Run.Summary == null && row.Run.Error != null);
+        refused.Scan.Rows!.Should().OnlyContain(row => row.EconomicInputs != null
+            && row.EconomicInputs.Count == 1 && row.EconomicInputs[0].UnavailableDays > 0);
     }
 
     [Fact]
@@ -447,7 +509,8 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
                 (ISecurityTradingParametersQueryService)securityMaster,
                 securityIdentityQueryService: securityMaster,
                 assetEventSource: new SecurityMasterBacktestAssetEventSource(securityMaster, securityMaster, securityMaster)),
-            _dataRoot, references, new StrategyBuilderDividendStore(_dataRoot));
+            _dataRoot, references, new StrategyBuilderDividendStore(_dataRoot),
+            new FileFredEconomicDatasetStore(_dataRoot), () => (tenant, "discovery-test-company"));
         builder.Services.AddSingleton(backtests);
         builder.Services.AddSingleton(new StrategyBuilderScanService(backtests, _dataRoot));
         builder.Services.AddSingleton(new StrategyBuilderDiscoveryService(_dataRoot, references));
