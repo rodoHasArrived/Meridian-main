@@ -19,7 +19,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
         using var canceled = BuildOrderResponse(order, "canceled", symbol, client, qty: "10", filledQty: "4", filledAvgPrice: "100");
         using var sim = new ProviderSimulation(new("alpaca-brokerage-lifecycle", 1, "paper-api.alpaca.markets", [
             new("GET", "/v2/account", 200, await account.ReadAsStringAsync(), HeaderName: "APCA-API-KEY-ID", HeaderValue: "test-key"),
-            new("POST", "/v2/orders", 200, await accepted.ReadAsStringAsync()),
+            new("POST", "/v2/orders", 200, await accepted.ReadAsStringAsync(), RequestJsonSubset: """{"symbol":"ZZSYN1","qty":"10","side":"buy","client_order_id":"synthetic-client-001"}"""),
             new("GET", "/v2/orders:by_client_order_id", 200, await partial.ReadAsStringAsync(), "client_order_id", client),
             new("DELETE", "/v2/orders/" + order, 204, ""),
             new("GET", "/v2/orders/" + order, 200, await canceled.ReadAsStringAsync()),
@@ -31,7 +31,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
         await gateway.ConnectAsync(deadline.Token);
         var submitted = await gateway.SubmitOrderAsync(new OrderRequest
         {
-            Symbol = symbol, Side = OrderSide.Buy, Type = OrderType.Market, Quantity = 10m,
+            Symbol = symbol, Side = OrderSide.Buy, Type = OrderType.Market, Quantity = 10m, ClientOrderId = client,
         }, deadline.Token);
         submitted.OrderStatus.Should().Be(OrderStatus.Accepted);
         var report = await ((IExplicitOrderCancellationGateway)gateway).CancelOrderAsync(
@@ -43,6 +43,6 @@ public sealed partial class AlpacaBrokerageGatewayTests
         position.AssetClass.Should().Be("us_treasury");
         position.MarketValue.Should().Be(992.50m);
         position.AccruedInterest.Should().Be(1.25m);
-        sim.Complete.Should().BeTrue();
+        OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
     }
 }
