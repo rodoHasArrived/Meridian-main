@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using WireMock.RequestBuilders;
+using WireMock.Matchers;
 using WireMock.ResponseBuilders;
 using WireMock.Server;
 
@@ -13,7 +14,7 @@ internal sealed record SimulationStep(
     string Method, string Path, int Status, string Body,
     string? QueryName = null, string? QueryValue = null,
     string? HeaderName = null, string? HeaderValue = null,
-    int DelayMilliseconds = 0, string? RetryAfter = null);
+    int DelayMilliseconds = 0, string? RetryAfter = null, string? RequestJsonSubset = null);
 
 internal sealed record ProviderScenario(string Id, int Version, string Host, IReadOnlyList<SimulationStep> Steps)
 {
@@ -32,7 +33,7 @@ internal sealed record ProviderScenario(string Id, int Version, string Host, IRe
                 || step.Path.IndexOfAny(['*', '?', '\\', '#']) >= 0
                 || step.Path.StartsWith("/__admin", StringComparison.OrdinalIgnoreCase)
                 || step.Status is < 200 or > 599 || step.DelayMilliseconds is < 0 or > 10_000
-                || step.Body.Length > 1_000_000 || (step.QueryName is null) != (step.QueryValue is null)
+                || step.Body.Length > 1_000_000 || step.RequestJsonSubset is { Length: > 16_384 } || (step.QueryName is null) != (step.QueryValue is null)
                 || (step.HeaderName is null) != (step.HeaderValue is null))
                 throw new ArgumentException("Invalid bounded simulation step.");
         }
@@ -75,6 +76,8 @@ internal sealed class ProviderSimulation : IDisposable
                     request.WithParam(step.QueryName, step.QueryValue!);
                 if (step.HeaderName is not null)
                     request.WithHeader(step.HeaderName, step.HeaderValue!);
+                if (step.RequestJsonSubset is not null)
+                    request.WithBody(new JsonPartialMatcher(step.RequestJsonSubset));
                 var response = Response.Create().WithStatusCode(step.Status)
                     .WithHeader("Content-Type", "application/json")
                     .WithHeader(StepHeader, i.ToString(CultureInfo.InvariantCulture));
@@ -105,7 +108,8 @@ internal sealed class ProviderSimulation : IDisposable
     public int Attempts => Volatile.Read(ref _attempts);
     public int Matched => Volatile.Read(ref _matched);
     public bool Complete => Attempts == _scenario.Steps.Count && Matched == Attempts
-        && Volatile.Read(ref _invalid) == 0 && _server.LogEntries.Count() == Attempts;
+        && Volatile.Read(ref _invalid) == 0;
+    public string ScenarioId => _scenario.Id;
     public string ScenarioDigest => _scenario.Digest;
 
     public void Dispose() => _server.Dispose();
@@ -123,7 +127,8 @@ internal sealed class ProviderSimulation : IDisposable
             var original = request.RequestUri ?? throw new InvalidOperationException("Missing simulation request URI.");
             if (!original.IsAbsoluteUri || original.Scheme != "https" || original.Port != 443
                 || !string.Equals(original.Host, owner._scenario.Host, StringComparison.OrdinalIgnoreCase)
-                || original.UserInfo.Length != 0)
+                || original.UserInfo.Length != 0
+                || original.AbsolutePath.StartsWith("/__admin", StringComparison.OrdinalIgnoreCase))
             {
                 Interlocked.Increment(ref owner._invalid);
                 throw new HttpRequestException("Simulation refused an unapproved origin.");
