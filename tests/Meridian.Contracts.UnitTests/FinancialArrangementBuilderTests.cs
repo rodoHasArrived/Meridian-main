@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.CashFlows.Arrangements;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Xunit;
 
@@ -466,6 +467,23 @@ public sealed class FinancialArrangementBuilderTests
         var alternative = comparison.Rows[1];
         alternative.PresentValue.Should().Be(90_000m, "the first-year coupon reverses 5,000 and the final payment nets to 95,000");
         alternative.EffectiveAnnualCost.Should().BeNull("an interim net receipt is outside the monotonic cost methodology");
+    }
+
+    [Theory]
+    [InlineData("""{"arrangementDefinition":{"repayment":{"unexpectedFee":100}}}""", "unexpectedFee")]
+    [InlineData("""{"arrangementDefinition":{"fixedRate":7,"fixedRate":6}}""", "fixedRate")]
+    public void Scenario_UnsupportedFundingTerms_RefusesAmbiguousJson(string json, string property)
+    {
+        var deserialize = () => JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        deserialize.Should().Throw<JsonException>().WithMessage($"*{property}*");
+    }
+
+    [Fact]
+    public void Scenario_PortableFundingTerms_ReadsExactPrincipal()
+    {
+        const string json = """{"arrangementDefinition":{"principal":100000.0000000000123456789}}""";
+        var request = JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        request!.ArrangementDefinition!.Principal.Should().Be(100000.0000000000123456789m);
     }
 
     [Fact]
