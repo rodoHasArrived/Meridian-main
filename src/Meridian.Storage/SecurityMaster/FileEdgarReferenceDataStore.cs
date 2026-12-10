@@ -67,8 +67,8 @@ public sealed class FileEdgarReferenceDataStore : IEdgarReferenceDataStore
     public async Task SaveFilerAsync(EdgarFilerRecord record, CancellationToken ct = default)
     {
         var normalized = NormalizeCik(record.Cik);
-        if (normalized.Length == 0)
-            throw new ArgumentException("EDGAR filer record must include a CIK.", nameof(record));
+        if (normalized.Length == 0 || record.RecentFilings.Any(f => NormalizeCik(f.Cik) != normalized))
+            throw new ArgumentException("EDGAR filer partition contains an invalid or conflicting CIK.", nameof(record));
 
         var json = JsonSerializer.Serialize(
             record with { Cik = normalized },
@@ -102,8 +102,9 @@ public sealed class FileEdgarReferenceDataStore : IEdgarReferenceDataStore
     public async Task SaveFactsAsync(EdgarFactsRecord record, CancellationToken ct = default)
     {
         var normalized = NormalizeCik(record.Cik);
-        if (normalized.Length == 0)
-            throw new ArgumentException("EDGAR facts record must include a CIK.", nameof(record));
+        if (normalized.Length == 0 || record.Facts.Any(f => NormalizeCik(f.Cik) != normalized) ||
+            (record.Snapshot is not null && NormalizeCik(record.Snapshot.Cik) != normalized))
+            throw new ArgumentException("EDGAR facts partition contains an invalid or conflicting CIK.", nameof(record));
 
         var json = JsonSerializer.Serialize(
             record with { Cik = normalized },
@@ -251,16 +252,5 @@ public sealed class FileEdgarReferenceDataStore : IEdgarReferenceDataStore
     }
 
     private static string NormalizeCik(string? cik)
-    {
-        if (string.IsNullOrWhiteSpace(cik))
-            return string.Empty;
-
-        var digits = new string(cik.Where(char.IsDigit).ToArray());
-        if (digits.Length == 0)
-            return string.Empty;
-
-        return digits.Length >= 10
-            ? digits[^10..]
-            : digits.PadLeft(10, '0');
-    }
+        => EdgarIdentity.NormalizeCik(cik);
 }

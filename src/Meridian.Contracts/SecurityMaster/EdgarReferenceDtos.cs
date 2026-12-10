@@ -57,7 +57,12 @@ public sealed record EdgarFilerRecord(
     IReadOnlyList<string> Exchanges,
     IReadOnlyList<EdgarFormerName> FormerNames,
     IReadOnlyList<EdgarFilingSummary> RecentFilings,
-    DateTimeOffset RetrievedAtUtc);
+    DateTimeOffset RetrievedAtUtc)
+{
+    /// <summary>True only when all explicitly referenced historical submission files were retrieved and checked.</summary>
+    public bool HistoricalFilesComplete { get; init; }
+    public string? SourceSha256 { get; init; }
+}
 
 public sealed record EdgarAddress(
     string? Street1,
@@ -99,7 +104,14 @@ public sealed record EdgarFilingSummary(
     long? Size,
     bool? IsXbrl,
     bool? IsInlineXbrl,
-    IReadOnlyList<string> SecurityDataTags);
+    IReadOnlyList<string> SecurityDataTags)
+{
+    // Acceptance is SEC filing-system time, not proof of public dissemination.
+    public DateTimeOffset? AcceptedAtUtc { get; init; }
+    public string? SourceSha256 { get; init; }
+    public string? SourceLocation { get; init; }
+    public bool IsAmendment => Form.EndsWith("/A", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>
 /// Security-specific data parsed from EDGAR filing documents and retained outside Security Master.
@@ -185,7 +197,11 @@ public sealed record EdgarXbrlFact(
     string? Form,
     string? AccessionNumber,
     DateOnly? FiledDate,
-    string? Frame);
+    string? Frame)
+{
+    public string? SourceSha256 { get; init; }
+    public string? SourceLocation { get; init; }
+}
 
 /// <summary>
 /// Common issuer-level facts selected from the full XBRL fact history for fast lookup.

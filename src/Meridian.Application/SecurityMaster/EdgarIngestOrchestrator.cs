@@ -724,6 +724,11 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     private static EdgarIngestRequest NormalizeRequest(EdgarIngestRequest request)
     {
         var normalizedCik = NormalizeCik(request.Cik);
+        if (request.Cik is not null && normalizedCik.Length == 0)
+            throw new ArgumentException("Invalid SEC CIK; refusing to widen the acquisition scope.", nameof(request));
+        if (request.MaxFilers is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "MaxFilers must be positive.");
+
         return request with
         {
             Scope = string.IsNullOrWhiteSpace(request.Scope) ? "all-filers" : request.Scope,
@@ -787,18 +792,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     }
 
     internal static string NormalizeCik(string? cik)
-    {
-        if (string.IsNullOrWhiteSpace(cik))
-            return string.Empty;
-
-        var digits = new string(cik.Where(char.IsDigit).ToArray());
-        if (digits.Length == 0)
-            return string.Empty;
-
-        return digits.Length >= 10
-            ? digits[^10..]
-            : digits.PadLeft(10, '0');
-    }
+        => EdgarIdentity.NormalizeCik(cik);
 
     private static string? GetString(JsonElement? json, string propertyName)
     {

@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +26,10 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
     internal const string CompanyFactsBaseUrl = "https://data.sec.gov/api/xbrl/companyfacts/CIK{0}.json";
 
     private const string EdgarUserAgent = "Meridian/1.0 contact@meridian.io";
+    private const int MaxJsonCharacters = 32 * 1024 * 1024;
+    private const int MaxHistoricalFiles = 128;
+    private const int MaxHistoricalRows = 250_000;
+    private const long MaxArchiveBytes = 8L * 1024 * 1024 * 1024;
 
     private static readonly string[] AssetsConcepts = ["Assets"];
     private static readonly string[] LiabilitiesConcepts = ["Liabilities"];
@@ -102,14 +108,14 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
     {
         var associations = new Dictionary<string, EdgarTickerAssociation>(StringComparer.OrdinalIgnoreCase);
 
-        var companyTickerJson = await FetchTextAsync(_webClient, CompanyTickersUrl, ct).ConfigureAwait(false);
-        AddAssociations(ParseCompanyTickers(companyTickerJson), associations);
+        var companyTickerJson = await FetchRequiredTextAsync(_webClient, CompanyTickersUrl, ct).ConfigureAwait(false);
+        AddRequiredAssociations(ParseCompanyTickers(companyTickerJson), associations);
 
-        var exchangeJson = await FetchTextAsync(_webClient, CompanyTickersExchangeUrl, ct).ConfigureAwait(false);
-        AddAssociations(ParseCompanyTickersExchange(exchangeJson), associations);
+        var exchangeJson = await FetchRequiredTextAsync(_webClient, CompanyTickersExchangeUrl, ct).ConfigureAwait(false);
+        AddRequiredAssociations(ParseCompanyTickersExchange(exchangeJson), associations);
 
-        var mutualFundJson = await FetchTextAsync(_webClient, CompanyTickersMutualFundsUrl, ct).ConfigureAwait(false);
-        AddAssociations(ParseMutualFundTickers(mutualFundJson), associations);
+        var mutualFundJson = await FetchRequiredTextAsync(_webClient, CompanyTickersMutualFundsUrl, ct).ConfigureAwait(false);
+        AddRequiredAssociations(ParseMutualFundTickers(mutualFundJson), associations);
 
         return associations.Values
             .OrderBy(a => a.Cik, StringComparer.Ordinal)
@@ -123,7 +129,10 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         int? maxFilers = null,
         CancellationToken ct = default)
     {
+        if (maxFilers is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxFilers));
         var records = new List<EdgarFilerRecord>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         await _rateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
         using var response = await _archiveClient.GetAsync(
@@ -132,13 +141,10 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                 ct)
             .ConfigureAwait(false);
 
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("EDGAR submissions bulk ZIP returned {Status}", response.StatusCode);
-            return records;
-        }
+        if (response.StatusCode != System.Net.HttpStatusCode.OK)
+            throw new HttpRequestException($"EDGAR submissions archive unavailable: {response.StatusCode}.", null, response.StatusCode);
 
-        await using var stream = await OpenDecodedStreamAsync(response.Content, ct).ConfigureAwait(false);
+        await using var stream = await SpoolArchiveAsync(response.Content, ct).ConfigureAwait(false);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
 
         // Stream ZIP entries one at a time so bulk ingest does not buffer every filer JSON payload.
@@ -149,12 +155,18 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
             if (IsDirectory(entry) || !entry.FullName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            await using var entryStream = entry.Open();
-            using var reader = new StreamReader(entryStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var json = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-            var record = ParseSubmission(json, fallbackCik: ExtractCikFromEntryName(entry.FullName));
-            if (record is null)
+            // Historical sidecars are not independent issuers; single-issuer acquisition checks their index.
+            if (entry.Name.Contains("-submissions-", StringComparison.Ordinal))
                 continue;
+
+            var entryCik = ExtractCikFromEntryName(entry.FullName);
+            if (entryCik.Length == 0 || !seen.Add(entryCik))
+                throw new InvalidDataException("Malformed or duplicate EDGAR submissions archive entry identity.");
+
+            await using var entryStream = entry.Open();
+            var json = await ReadBoundedTextAsync(entryStream, ct).ConfigureAwait(false);
+            var record = ParseSubmission(json, fallbackCik: entryCik)
+                ?? throw new InvalidDataException("EDGAR submissions archive entry identity or payload mismatch.");
 
             records.Add(record);
             if (maxFilers is > 0 && records.Count >= maxFilers.Value)
@@ -169,12 +181,11 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         int? maxFilers = null,
         CancellationToken ct = default)
     {
+        if (maxFilers is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxFilers));
         var facts = new List<EdgarXbrlFact>();
-        var normalizedFilter = ciks?
-            .Select(NormalizeCik)
-            .Where(c => c.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
-
+        var normalizedFilter = ciks?.Select(RequireCik).ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         var matchedFilers = 0;
 
         await _rateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
@@ -184,13 +195,10 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                 ct)
             .ConfigureAwait(false);
 
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("EDGAR companyfacts bulk ZIP returned {Status}", response.StatusCode);
-            return facts;
-        }
+        if (response.StatusCode != System.Net.HttpStatusCode.OK)
+            throw new HttpRequestException($"EDGAR companyfacts archive unavailable: {response.StatusCode}.", null, response.StatusCode);
 
-        await using var stream = await OpenDecodedStreamAsync(response.Content, ct).ConfigureAwait(false);
+        await using var stream = await SpoolArchiveAsync(response.Content, ct).ConfigureAwait(false);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
 
         // Stream ZIP entries one at a time; companyfacts.zip is large enough that all-entry buffering is unsafe.
@@ -202,15 +210,16 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                 continue;
 
             var entryCik = ExtractCikFromEntryName(entry.FullName);
+            if (entryCik.Length == 0 || !seen.Add(entryCik))
+                throw new InvalidDataException("Malformed or duplicate EDGAR companyfacts archive entry identity.");
             if (normalizedFilter is not null && !normalizedFilter.Contains(entryCik))
                 continue;
 
             await using var entryStream = entry.Open();
-            using var reader = new StreamReader(entryStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var json = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-            var parsed = ParseCompanyFacts(json);
-            if (parsed.Count == 0)
-                continue;
+            var json = await ReadBoundedTextAsync(entryStream, ct).ConfigureAwait(false);
+            var parsed = ParseCompanyFacts(json, entryCik, strict: true, sourceLocation: $"{CompanyFactsBulkUrl}#{entry.FullName}");
+            if (parsed.Count > 2_000_000 - facts.Count)
+                throw new InvalidDataException("EDGAR bulk fact population exceeds the bounded acquisition budget.");
 
             facts.AddRange(parsed);
             matchedFilers++;
@@ -219,29 +228,78 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                 break;
         }
 
+        if (normalizedFilter is not null &&
+            matchedFilers != Math.Min(normalizedFilter.Count, maxFilers ?? int.MaxValue))
+            throw new InvalidDataException("EDGAR bulk archive did not contain the requested issuer population.");
+
         return facts;
     }
 
     public async Task<EdgarFilerRecord?> FetchSubmissionAsync(string cik, CancellationToken ct = default)
     {
-        var normalized = NormalizeCik(cik);
-        if (normalized.Length == 0)
-            return null;
-
+        var normalized = RequireCik(cik);
         var url = string.Format(SubmissionsBaseUrl, normalized);
-        var json = await FetchTextAsync(_dataClient, url, ct).ConfigureAwait(false);
-        return ParseSubmission(json, normalized);
+        var json = await FetchRequiredTextAsync(_dataClient, url, ct).ConfigureAwait(false);
+        var filer = ParseSubmission(json, normalized)
+            ?? throw new InvalidDataException("Invalid EDGAR submission or issuer identity.");
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("filings", out var filings) || filings.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("EDGAR submission lacks a filing population.");
+
+        // A missing file index is not proof of complete history.
+        if (!filings.TryGetProperty("files", out var files))
+            return filer;
+        if (files.ValueKind != JsonValueKind.Array || files.GetArrayLength() > MaxHistoricalFiles)
+            throw new InvalidDataException("EDGAR historical file index is malformed or exceeds the bounded acquisition budget.");
+
+        var all = new List<EdgarFilingSummary>(filer.RecentFilings);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in files.EnumerateArray())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (file.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Malformed EDGAR historical file descriptor.");
+            var name = GetString(file, "name");
+            var prefix = $"CIK{normalized}-submissions-";
+            if (name is null || !name.StartsWith(prefix, StringComparison.Ordinal) ||
+                !name.EndsWith(".json", StringComparison.Ordinal) ||
+                name.Length != prefix.Length + 3 + 5 ||
+                !name.AsSpan(prefix.Length, 3).ToString().All(c => c is >= '0' and <= '9') ||
+                !names.Add(name))
+                throw new InvalidDataException("Invalid, repeated or foreign EDGAR historical file identity.");
+
+            var expectedCount = GetInt(file, "filingCount");
+            if (expectedCount is null or < 0 || expectedCount > MaxHistoricalRows - all.Count)
+                throw new InvalidDataException("EDGAR historical filing count is missing or exceeds the acquisition budget.");
+            var from = GetDateOnly(file, "filingFrom");
+            var to = GetDateOnly(file, "filingTo");
+            if (from is null || to is null || from > to)
+                throw new InvalidDataException("Invalid EDGAR historical coverage dates.");
+
+            var source = $"https://data.sec.gov/submissions/{name}";
+            var history = await FetchRequiredTextAsync(_dataClient, source, ct).ConfigureAwait(false);
+            using var historyDocument = JsonDocument.Parse(history);
+            var rows = ParseFilingArray(historyDocument.RootElement, normalized, HashText(history), source);
+            if (rows.Count != expectedCount ||
+                rows.Any(row => row.FilingDate is null || row.FilingDate < from || row.FilingDate > to))
+                throw new InvalidDataException("EDGAR historical file does not match its declared coverage.");
+            all.AddRange(rows);
+        }
+
+        return filer with
+        {
+            RecentFilings = DeduplicateFilings(all),
+            HistoricalFilesComplete = true
+        };
     }
 
     public async Task<IReadOnlyList<EdgarXbrlFact>> FetchCompanyFactsAsync(string cik, CancellationToken ct = default)
     {
-        var normalized = NormalizeCik(cik);
-        if (normalized.Length == 0)
-            return Array.Empty<EdgarXbrlFact>();
-
+        var normalized = RequireCik(cik);
         var url = string.Format(CompanyFactsBaseUrl, normalized);
-        var json = await FetchTextAsync(_dataClient, url, ct).ConfigureAwait(false);
-        return ParseCompanyFacts(json);
+        var json = await FetchRequiredTextAsync(_dataClient, url, ct).ConfigureAwait(false);
+        return ParseCompanyFacts(json, normalized, strict: true, sourceLocation: url);
     }
 
     public async Task<EdgarSecurityDataRecord> FetchSecurityDataAsync(
@@ -357,8 +415,8 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
             if (root.ValueKind != JsonValueKind.Object)
                 return null;
 
-            var cik = NormalizeCik(GetString(root, "cik") ?? fallbackCik);
-            if (cik.Length == 0)
+            var cik = ReadCik(root);
+            if (cik.Length == 0 || (fallbackCik is not null && NormalizeCik(fallbackCik) != cik))
                 return null;
 
             var name = GetString(root, "name")
@@ -388,8 +446,11 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                 Tickers: GetStringArray(root, "tickers"),
                 Exchanges: GetStringArray(root, "exchanges"),
                 FormerNames: ParseFormerNames(root),
-                RecentFilings: ParseRecentFilings(root, cik),
-                RetrievedAtUtc: DateTimeOffset.UtcNow);
+                RecentFilings: ParseRecentFilings(root, cik, HashText(json)),
+                RetrievedAtUtc: DateTimeOffset.UtcNow)
+            {
+                SourceSha256 = HashText(json)
+            };
         }
         catch (JsonException)
         {
@@ -397,44 +458,63 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         }
     }
 
-    internal static IReadOnlyList<EdgarXbrlFact> ParseCompanyFacts(string? json)
+    internal static IReadOnlyList<EdgarXbrlFact> ParseCompanyFacts(
+        string? json, string? expectedCik = null, bool strict = false, string? sourceLocation = null)
     {
-        if (string.IsNullOrWhiteSpace(json))
+        IReadOnlyList<EdgarXbrlFact> Invalid()
+        {
+            if (strict)
+                throw new InvalidDataException("EDGAR companyfacts payload is malformed or has conflicting identity.");
             return Array.Empty<EdgarXbrlFact>();
+        }
+
+        if (string.IsNullOrWhiteSpace(json))
+            return Invalid();
 
         try
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("facts", out var factsNode))
-                return Array.Empty<EdgarXbrlFact>();
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("facts", out var factsNode) ||
+                factsNode.ValueKind != JsonValueKind.Object)
+                return Invalid();
 
-            var cik = NormalizeCik(GetString(root, "cik"));
-            if (cik.Length == 0)
-                return Array.Empty<EdgarXbrlFact>();
+            var cik = ReadCik(root);
+            if (cik.Length == 0 || (expectedCik is not null && NormalizeCik(expectedCik) != cik))
+                return Invalid();
+
+            var sourceHash = HashText(json);
 
             var facts = new List<EdgarXbrlFact>();
             foreach (var taxonomy in factsNode.EnumerateObject())
             {
-                if (taxonomy.Value.ValueKind != JsonValueKind.Object)
-                    continue;
+                if (taxonomy.Value.ValueKind != JsonValueKind.Object || string.IsNullOrWhiteSpace(taxonomy.Name))
+                    return Invalid();
 
                 foreach (var concept in taxonomy.Value.EnumerateObject())
                 {
                     if (concept.Value.ValueKind != JsonValueKind.Object ||
                         !concept.Value.TryGetProperty("units", out var units) ||
-                        units.ValueKind != JsonValueKind.Object)
-                        continue;
+                        units.ValueKind != JsonValueKind.Object || string.IsNullOrWhiteSpace(concept.Name))
+                        return Invalid();
 
                     foreach (var unit in units.EnumerateObject())
                     {
-                        if (unit.Value.ValueKind != JsonValueKind.Array)
-                            continue;
+                        if (unit.Value.ValueKind != JsonValueKind.Array || string.IsNullOrWhiteSpace(unit.Name))
+                            return Invalid();
 
                         foreach (var factNode in unit.Value.EnumerateArray())
                         {
                             if (factNode.ValueKind != JsonValueKind.Object)
-                                continue;
+                                return Invalid();
+                            var accession = GetString(factNode, "accn");
+                            var start = GetDateOnly(factNode, "start");
+                            var end = GetDateOnly(factNode, "end");
+                            var filed = GetDateOnly(factNode, "filed");
+                            if (strict && (!EdgarIdentity.IsAccession(accession) || end is null || filed is null ||
+                                (start.HasValue && start > end) || !factNode.TryGetProperty("val", out var value) ||
+                                value.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.True or JsonValueKind.False))
+                                return Invalid();
 
                             facts.Add(new EdgarXbrlFact(
                                 Cik: cik,
@@ -450,7 +530,11 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
                                 Form: GetString(factNode, "form"),
                                 AccessionNumber: GetString(factNode, "accn"),
                                 FiledDate: GetDateOnly(factNode, "filed"),
-                                Frame: GetString(factNode, "frame")));
+                                Frame: GetString(factNode, "frame"))
+                            {
+                                SourceSha256 = sourceHash,
+                                SourceLocation = sourceLocation
+                            });
                         }
                     }
                 }
@@ -460,7 +544,7 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         }
         catch (JsonException)
         {
-            return Array.Empty<EdgarXbrlFact>();
+            return Invalid();
         }
     }
 
@@ -488,17 +572,75 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
             PickFact(facts, PublicFloatConcepts));
 
     internal static string NormalizeCik(string? cik)
+        => EdgarIdentity.NormalizeCik(cik);
+
+    private static string RequireCik(string cik)
     {
-        if (string.IsNullOrWhiteSpace(cik))
-            return string.Empty;
+        var normalized = NormalizeCik(cik);
+        return normalized.Length > 0 ? normalized : throw new ArgumentException("Invalid SEC CIK.", nameof(cik));
+    }
 
-        var digits = new string(cik.Where(char.IsDigit).ToArray());
-        if (digits.Length == 0)
-            return string.Empty;
+    private static string ReadCik(JsonElement root)
+    {
+        var properties = root.EnumerateObject().Where(p => p.Name.Equals("cik", StringComparison.OrdinalIgnoreCase)).ToArray();
+        return properties.Length == 1 ? NormalizeCik(properties[0].Value.GetScalarStringOrNull()) : string.Empty;
+    }
 
-        return digits.Length >= 10
-            ? digits[^10..]
-            : digits.PadLeft(10, '0');
+    private static string HashText(string text)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+
+    private async Task<string> FetchRequiredTextAsync(HttpClient client, string url, CancellationToken ct)
+    {
+        await _rateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (response.StatusCode != System.Net.HttpStatusCode.OK)
+            throw new HttpRequestException($"EDGAR source did not return a complete HTTP 200 response: {response.StatusCode}.", null, response.StatusCode);
+
+        await using var stream = await OpenDecodedStreamAsync(response.Content, ct).ConfigureAwait(false);
+        return await ReadBoundedTextAsync(stream, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<string> ReadBoundedTextAsync(Stream stream, CancellationToken ct)
+    {
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        var buffer = new char[8192];
+        var text = new StringBuilder();
+        int count;
+        while ((count = await reader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
+        {
+            if (count > MaxJsonCharacters - text.Length)
+                throw new InvalidDataException("EDGAR text exceeds the bounded acquisition budget.");
+            text.Append(buffer, 0, count);
+        }
+
+        return text.ToString();
+    }
+
+    private static async Task<FileStream> SpoolArchiveAsync(HttpContent content, CancellationToken ct)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meridian-edgar-{Guid.NewGuid():N}.zip");
+        var target = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+            65536, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        try
+        {
+            await using var source = await OpenDecodedStreamAsync(content, ct).ConfigureAwait(false);
+            var buffer = new byte[65536];
+            int count;
+            while ((count = await source.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
+            {
+                if (count > MaxArchiveBytes - target.Length)
+                    throw new InvalidDataException("EDGAR bulk archive exceeds the bounded acquisition budget.");
+                await target.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+            }
+
+            target.Position = 0;
+            return target;
+        }
+        catch
+        {
+            await target.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     private async Task<string?> FetchTextAsync(HttpClient client, string url, CancellationToken ct)
@@ -516,8 +658,7 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
             }
 
             await using var stream = await OpenDecodedStreamAsync(response.Content, ct).ConfigureAwait(false);
-            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            return await ReadBoundedTextAsync(stream, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -550,6 +691,14 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         client.DefaultRequestHeaders.Accept.Clear();
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Encoding", "gzip, deflate, br");
+    }
+
+    private static void AddRequiredAssociations(
+        IReadOnlyList<EdgarTickerAssociation> source, IDictionary<string, EdgarTickerAssociation> target)
+    {
+        if (source.Count == 0)
+            throw new InvalidDataException("EDGAR ticker population was empty or malformed.");
+        AddAssociations(source, target);
     }
 
     private static void AddAssociations(
@@ -712,71 +861,105 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
         return results;
     }
 
-    private static IReadOnlyList<EdgarFilingSummary> ParseRecentFilings(JsonElement root, string cik)
+    private static IReadOnlyList<EdgarFilingSummary> ParseRecentFilings(JsonElement root, string cik, string sourceHash)
     {
         if (!root.TryGetProperty("filings", out var filings) ||
             filings.ValueKind != JsonValueKind.Object ||
-            !filings.TryGetProperty("recent", out var recent) ||
-            recent.ValueKind != JsonValueKind.Object)
-            return Array.Empty<EdgarFilingSummary>();
+            !filings.TryGetProperty("recent", out var recent))
+            throw new InvalidDataException("Missing EDGAR recent filing population.");
 
-        var accessions = GetStringArray(recent, "accessionNumber");
-        var forms = GetStringArray(recent, "form");
-        var filingDates = GetStringArray(recent, "filingDate");
-        var reportDates = GetStringArray(recent, "reportDate");
-        var primaryDocuments = GetStringArray(recent, "primaryDocument");
-        var primaryDocDescriptions = GetStringArray(recent, "primaryDocDescription");
-        var fileNumbers = GetStringArray(recent, "fileNumber");
-        var filmNumbers = GetStringArray(recent, "filmNumber");
-        var items = GetStringArray(recent, "items");
+        return DeduplicateFilings(ParseFilingArray(recent, cik, sourceHash, string.Format(SubmissionsBaseUrl, cik)));
+    }
+
+    private static IReadOnlyList<EdgarFilingSummary> ParseFilingArray(
+        JsonElement recent, string cik, string sourceHash, string sourceLocation)
+    {
+        if (recent.ValueKind != JsonValueKind.Object ||
+            !recent.TryGetProperty("accessionNumber", out var accessions) ||
+            accessions.ValueKind != JsonValueKind.Array ||
+            accessions.GetArrayLength() > MaxHistoricalRows)
+            throw new InvalidDataException("Malformed or oversized EDGAR filing population.");
+
+        var count = accessions.GetArrayLength();
+        foreach (var property in recent.EnumerateObject())
+        {
+            if (property.Value.ValueKind != JsonValueKind.Array || property.Value.GetArrayLength() != count)
+                throw new InvalidDataException($"Misaligned EDGAR filing column: {property.Name}.");
+        }
+
+        foreach (var required in new[] { "form", "filingDate" })
+            if (!recent.TryGetProperty(required, out _))
+                throw new InvalidDataException($"Missing EDGAR filing column: {required}.");
+
+        string? Value(string name, int i)
+            => recent.TryGetProperty(name, out var column) ? column[i].GetScalarStringOrNull() : null;
+
         var sizes = GetLongArray(recent, "size");
         var xbrlFlags = GetBoolArray(recent, "isXBRL");
         var inlineXbrlFlags = GetBoolArray(recent, "isInlineXBRL");
-
-        var count = new[]
-            {
-                accessions.Count,
-                forms.Count,
-                filingDates.Count,
-                reportDates.Count,
-                primaryDocuments.Count,
-                primaryDocDescriptions.Count,
-                fileNumbers.Count,
-                filmNumbers.Count,
-                items.Count,
-                sizes.Count,
-                xbrlFlags.Count,
-                inlineXbrlFlags.Count
-            }
-            .DefaultIfEmpty(0)
-            .Max();
-
         var results = new List<EdgarFilingSummary>(count);
         for (var i = 0; i < count; i++)
         {
-            var accession = At(accessions, i);
-            var form = At(forms, i);
-            if (string.IsNullOrWhiteSpace(accession) || string.IsNullOrWhiteSpace(form))
-                continue;
+            var accession = Value("accessionNumber", i);
+            var form = Value("form", i);
+            var filed = ParseDateOnly(Value("filingDate", i));
+            if (!EdgarIdentity.IsAccession(accession) || string.IsNullOrWhiteSpace(form) || filed is null)
+                throw new InvalidDataException("Invalid required EDGAR filing identity, form or date.");
 
+            var acceptance = Value("acceptanceDateTime", i);
+            DateTimeOffset? accepted = null;
+            if (!string.IsNullOrWhiteSpace(acceptance))
+            {
+                if ((!acceptance.EndsWith("Z", StringComparison.OrdinalIgnoreCase) &&
+                     !(acceptance.Length >= 6 && acceptance[^6] is '+' or '-' && acceptance[^3] == ':')) ||
+                    !DateTimeOffset.TryParse(acceptance, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                    throw new InvalidDataException("EDGAR acceptance timestamp has no valid explicit offset.");
+                accepted = parsed.ToUniversalTime();
+            }
+
+            var description = Value("primaryDocDescription", i);
+            var items = Value("items", i);
             results.Add(new EdgarFilingSummary(
                 Cik: cik,
-                AccessionNumber: accession,
+                AccessionNumber: accession!,
                 Form: form,
-                FilingDate: ParseDateOnly(At(filingDates, i)),
-                ReportDate: ParseDateOnly(At(reportDates, i)),
-                PrimaryDocument: At(primaryDocuments, i),
-                PrimaryDocDescription: At(primaryDocDescriptions, i),
-                FileNumber: At(fileNumbers, i),
-                FilmNumber: At(filmNumbers, i),
-                Items: At(items, i),
+                FilingDate: filed,
+                ReportDate: ParseDateOnly(Value("reportDate", i)),
+                PrimaryDocument: Value("primaryDocument", i),
+                PrimaryDocDescription: description,
+                FileNumber: Value("fileNumber", i),
+                FilmNumber: Value("filmNumber", i),
+                Items: items,
                 Size: At(sizes, i),
                 IsXbrl: At(xbrlFlags, i),
                 IsInlineXbrl: At(inlineXbrlFlags, i),
-                SecurityDataTags: BuildSecurityDataTags(form, At(primaryDocDescriptions, i), At(items, i))));
+                SecurityDataTags: BuildSecurityDataTags(form, description, items))
+            {
+                AcceptedAtUtc = accepted,
+                SourceSha256 = sourceHash,
+                SourceLocation = sourceLocation
+            });
         }
 
         return results;
+    }
+
+    private static IReadOnlyList<EdgarFilingSummary> DeduplicateFilings(IEnumerable<EdgarFilingSummary> rows)
+    {
+        var result = new Dictionary<string, EdgarFilingSummary>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (!result.TryAdd(row.AccessionNumber, row))
+            {
+                var old = result[row.AccessionNumber];
+                if ((old with { SecurityDataTags = Array.Empty<string>(), SourceSha256 = null, SourceLocation = null }) !=
+                    (row with { SecurityDataTags = Array.Empty<string>(), SourceSha256 = null, SourceLocation = null }))
+                    throw new InvalidDataException("Conflicting EDGAR accession records.");
+            }
+        }
+
+        return result.Values.OrderByDescending(r => r.FilingDate)
+            .ThenBy(r => r.AccessionNumber, StringComparer.Ordinal).ToArray();
     }
 
     private async Task<IReadOnlyList<EdgarArchiveDocument>> FetchCandidateFilingDocumentsAsync(
@@ -1092,7 +1275,9 @@ public sealed class EdgarReferenceDataProvider : IEdgarReferenceDataProvider, ID
     private static string ExtractCikFromEntryName(string entryName)
     {
         var fileName = Path.GetFileNameWithoutExtension(entryName);
-        return NormalizeCik(fileName);
+        return fileName.StartsWith("CIK", StringComparison.OrdinalIgnoreCase) && fileName.Length == 13
+            ? NormalizeCik(fileName[3..])
+            : string.Empty;
     }
 
     internal sealed record EdgarArchiveDocument(
