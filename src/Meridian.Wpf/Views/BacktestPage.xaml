@@ -210,9 +210,12 @@
                     </StackPanel>
                 </Border>
 
-                <Button x:Name="EconomicResearchButton" Grid.Column="7" HorizontalAlignment="Right"
-                        Style="{StaticResource GhostButtonStyle}" VerticalAlignment="Center" Padding="8,7"
-                        Content="Economic research" Click="OpenEconomicResearch" />
+                <StackPanel Grid.Column="7" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="EconomicResearchButton" Style="{StaticResource GhostButtonStyle}"
+                            Padding="8,7" Content="Economic research" Click="OpenEconomicResearch" />
+                    <Button x:Name="ComposedResearchButton" Style="{StaticResource GhostButtonStyle}"
+                            Padding="8,7" Content="Composed strategies" Click="OpenComposedResearch" />
+                </StackPanel>
 
                 <!-- Export -->
                 <Button Grid.Column="8"

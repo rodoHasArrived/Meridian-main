@@ -36,7 +36,7 @@
                     <DataGridTextColumn Header="Original value" Binding="{Binding OriginalValue}" />
                 </DataGrid.Columns>
             </DataGrid>
-            <TextBlock TextWrapping="Wrap" Text="For composed strategies, copy the immutable economic-series binding. The standalone desktop Buy &amp; Hold runner does not consume this series."/>
+            <TextBlock TextWrapping="Wrap" Text="Bind this immutable receipt in the native Composed strategies editor, or copy the binding JSON. The standalone Buy &amp; Hold runner does not consume economic inputs."/>
             <UniformGrid Columns="2" Margin="0,8,0,8">
                 <StackPanel Margin="0,0,8,0"><Label Content="Series name" Target="{Binding ElementName=NameInput}"/><TextBox x:Name="NameInput" Text="macro"/></StackPanel>
                 <StackPanel><Label Content="Maximum observation age (days)" Target="{Binding ElementName=AgeInput}"/><TextBox x:Name="AgeInput" Text="90"/></StackPanel>

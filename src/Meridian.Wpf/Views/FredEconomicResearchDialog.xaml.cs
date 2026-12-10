@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.ReferenceRates;
 using Meridian.Wpf.Contracts;
@@ -15,10 +16,15 @@ public partial class FredEconomicResearchDialog : Window
     private readonly CancellationTokenSource _lifetime = new();
     private FredEconomicDatasetPreview? _preview;
 
-    public FredEconomicResearchDialog(IRemoteWorkstationClient client)
+    public SeriesDefinition? SelectedSeries { get; private set; }
+    private readonly bool _selectForStrategy;
+
+    public FredEconomicResearchDialog(IRemoteWorkstationClient client, bool selectForStrategy = false)
     {
         _client = client;
+        _selectForStrategy = selectForStrategy;
         InitializeComponent();
+        CopyButton.Content = selectForStrategy ? "Bind selected series" : "Copy strategy series JSON";
         ModeInput.ItemsSource = Enum.GetValues<FredEconomicAcquisitionMode>();
         ModeInput.SelectedItem = FredEconomicAcquisitionMode.HistoricalAsOf;
         Closed += (_, _) => _lifetime.Cancel();
@@ -70,7 +76,8 @@ public partial class FredEconomicResearchDialog : Window
             MetadataText.Text = $"{data.SeriesId} | {data.Mode} | {data.RetrievedAt:O}\nPolicy: {data.AdmissionPolicy} | Connector revision: {data.ConnectorRevision ?? "not captured"}\n"
                 + string.Join("\n", data.Windows.Select(window => $"{window.VintageStart:yyyy-MM-dd} through {window.VintageEnd:yyyy-MM-dd}: {window.NativeUnits}, {window.NativeFrequency}, {window.SeasonalAdjustment} ({window.Count} rows)"));
             Rows.ItemsSource = data.Observations;
-            CopyButton.IsEnabled = data.Mode is not (FredEconomicAcquisitionMode.LatestAvailable or FredEconomicAcquisitionMode.InitialRelease)
+            if (!data.ConnectorBound) StatusText.Text += " Receipt is inspection-only: reacquire through an owned FRED connection.";
+            CopyButton.IsEnabled = data.ConnectorBound && data.Mode is not (FredEconomicAcquisitionMode.LatestAvailable or FredEconomicAcquisitionMode.InitialRelease)
                 && data.NativeUnits.Count == 1 && data.ObservationCount > 0;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -92,6 +99,17 @@ public partial class FredEconomicResearchDialog : Window
         if (_preview is not { } preview || !CopyButton.IsEnabled || !Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$")
             || !int.TryParse(AgeInput.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var age) || age > 36500)
         { StatusText.Text = "Use a valid series name and an age from 0 to 36500 days."; return; }
+        var selected = new SeriesDefinition
+        {
+            Name = name, Expression = "",
+            EconomicInput = new(preview.ReceiptSha256, preview.NativeUnits[0], age)
+        };
+        if (_selectForStrategy)
+        {
+            SelectedSeries = selected;
+            DialogResult = true;
+            return;
+        }
         try
         {
             Clipboard.SetText(JsonSerializer.Serialize(new { name, expression = "", economicInput = new

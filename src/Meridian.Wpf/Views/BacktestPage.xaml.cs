@@ -24,7 +24,7 @@ public partial class BacktestPage : Page
         _equityCurvePointsChangedHandler = (_, _) => RenderEquityCurve();
         InitializeComponent();
         DataContext = _viewModel;
-        EconomicResearchButton.IsEnabled = _economicClient is not null;
+        EconomicResearchButton.IsEnabled = ComposedResearchButton.IsEnabled = _economicClient is not null;
     }
 
     private void OpenEconomicResearch(object sender, RoutedEventArgs e)
@@ -32,6 +32,12 @@ public partial class BacktestPage : Page
         if (_economicClient is null) return;
         var dialog = new FredEconomicResearchDialog(_economicClient) { Owner = Window.GetWindow(this) };
         dialog.ShowDialog();
+    }
+
+    private void OpenComposedResearch(object sender, RoutedEventArgs e)
+    {
+        if (_economicClient is null) return;
+        new ComposedStrategyResearchDialog(_economicClient) { Owner = Window.GetWindow(this) }.ShowDialog();
     }
 
     private async void OnPageLoaded(object sender, RoutedEventArgs e)
