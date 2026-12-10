@@ -11,6 +11,10 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui/dashboard
 
+In Data → Storage assurance, Quality Watch shows declarative connector health from retained
+acquisition receipts. Operators with provider configuration access can inspect the receipt and
+revision associated with a signal. These reads do not consume vendor quota.
+
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
 arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;
