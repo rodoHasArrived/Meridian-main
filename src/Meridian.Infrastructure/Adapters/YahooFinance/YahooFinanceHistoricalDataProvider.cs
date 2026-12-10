@@ -59,6 +59,10 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
     public IReadOnlyList<DataGranularity> SupportedGranularities => IntradayGranularities;
 
+    /// <inheritdoc />
+    public bool UsesRegularSessionIntervals(DataGranularity granularity)
+        => granularity != DataGranularity.Hour4 && SupportedGranularities.Contains(granularity);
+
     public YahooFinanceHistoricalDataProvider(HttpClient? httpClient = null, ILogger? log = null, BackfillProviderRuntimeOptions? runtimeOptions = null)
         : base(httpClient, log, runtimeOptions: runtimeOptions)
     {

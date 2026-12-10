@@ -23,9 +23,15 @@ const receiptColumns: DenseDataTableColumn<BackfillBatchReceipt | BackfillBatchR
       const [received, expected] = "receivedSessionCount" in receipt
         ? [receipt.receivedSessionCount, receipt.expectedSessionCount]
         : [receipt.receivedSessions.length, receipt.expectedSessions?.length];
+      const intervalStatus = "receivedSessionCount" in receipt
+        ? receipt.intradayCoverageStatus
+        : receipt.intradayCoverage?.status;
+      const granularity = receipt.granularity.toLowerCase();
+      const showIntervalStatus = intervalStatus || /^(minute|hour|[0-9]+(?:min|hour|m|h)$)/.test(granularity);
       return <>{receipt.status}<div className="text-xs">
         {expected == null ? `${received} observed` : `${received} / ${expected}`} sessions
-      </div></>;
+      </div>
+      {showIntervalStatus && <div className="text-xs">Intraday intervals: {intervalStatus?.toLowerCase() ?? "unknown"}</div>}</>;
     }
   },
   {

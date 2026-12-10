@@ -282,6 +282,13 @@ mode:
 - Coverage is recorded per symbol, granularity, provider and feed (for Alpaca, the feed and price
   adjustment). Changing the provider or feed fetches the range again. Coverage ends at the newest
   bar written, so later sessions are still requested.
+- Intraday resume requires coverage of every expected interval in a closed regular session.
+  The batch receipt retains observed dates and interval coverage separately. A missing interval
+  keeps its session eligible for repair. Without known session hours or a feed that declares its
+  interval alignment, Meridian retains the bars with unknown interval coverage. Older date-based
+  intraday receipts remain readable and their checkpoints cannot satisfy interval-based resume.
+  The same serving provider must supply all intervals in one retained acquisition. A set of partial
+  acquisitions keeps the date eligible for another run.
 - Date-only checkpoints (`_status/backfill-symbol-checkpoints.json`) are still written for status
   surfaces, but they are never used to skip or advance. After upgrading, the first resume of a
   range that only has such a checkpoint fetches the range again once.
