@@ -20,7 +20,7 @@ A family describes reusable adapter capabilities. A configured connection identi
 
 The prior reviews on 5–7 December cover connection capability reporting, transfer cases, servicer recovery, statement selection, brokerage terms and reference fixings. The existing resolver already intersects borrower, facility, symbol, loan and learned servicer numbers. This change adds explicit Security Master identity to that intersection and rejects malformed or repeated CSV ID columns. Financial-field validation beyond identifiers remains a follow-up. The existing API exposes preview, import and separately governed apply. No storage migration is required.
 
-For structured rows, the existing duplicate hash omits the internal loan and security IDs. Otherwise identical rows assigned to different facilities can therefore require duplicate investigation. Changing retained identity hashes needs a separate compatibility design. Repeated-column checks apply to CSV. JSON object member uniqueness depends on the deserializer at ingress.
+For structured rows, the existing duplicate hash omits the internal loan and security IDs. Otherwise identical rows assigned to different facilities can therefore require duplicate investigation. Changing retained identity hashes needs a separate compatibility design. Raw CSV and raw JSON statements reject repeated loan and security ID fields. For pre-bound row DTOs, JSON object member uniqueness depends on the deserializer at ingress.
 
 ## Opportunity portfolio
 
