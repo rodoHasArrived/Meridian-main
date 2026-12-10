@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { Select } from "@/components/ui/select";
 import { getBackfillExecutionReceipt } from "@/lib/api/provider-management.api";
 import type { BackfillBatchReceipt, BackfillBatchReceiptSummary } from "@/types";
 
@@ -22,6 +23,7 @@ function SessionDates({ receipt }: { receipt: BackfillBatchReceipt }) {
   }, [receipt]);
   const [group, setGroup] = useState<DateGroup>(groups.missing?.length ? "missing" : "observed");
   const [page, setPage] = useState(0);
+  const groupSelectId = useId();
   const dates = groups[group] ?? [];
   const start = page * pageSize;
   return <div className="space-y-2">
@@ -34,15 +36,15 @@ function SessionDates({ receipt }: { receipt: BackfillBatchReceipt }) {
       An observed date has at least one retained row. Other batches may cover missing dates.
       {receipt.granularity.toLowerCase() !== "daily" && " Session presence alone cannot establish intraday bar coverage."}
     </p>
-    <label className="flex flex-wrap items-center gap-2 text-sm">
-      Session dates
-      <select className="rounded border border-border bg-background px-2 py-1 focus-visible:outline-primary"
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor={groupSelectId}>Session dates</label>
+      <Select id={groupSelectId}
         value={group} onChange={event => { setGroup(event.target.value as DateGroup); setPage(0); }}>
         {groups.missing !== null && <option value="missing">Missing ({groups.missing.length})</option>}
         <option value="observed">Observed ({groups.observed.length})</option>
         {groups.additional !== null && <option value="additional">Additional ({groups.additional.length})</option>}
-      </select>
-    </label>
+      </Select>
+    </div>
     <p role="status" className="text-xs">
       {dates.length ? `Showing ${start + 1}–${Math.min(start + pageSize, dates.length)} of ${dates.length} ${group} dates.` : `No ${group} dates in this batch.`}
     </p>
