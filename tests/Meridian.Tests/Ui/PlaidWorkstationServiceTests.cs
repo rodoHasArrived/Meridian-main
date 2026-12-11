@@ -27,7 +27,7 @@ using Xunit;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class PlaidWorkstationServiceTests
+public sealed partial class PlaidWorkstationServiceTests
 {
     [Fact]
     public async Task ExchangePublicToken_StoresAccessTokenOnlyInEncryptedCredentialStore()
@@ -926,8 +926,10 @@ public sealed class PlaidWorkstationServiceTests
         public Task<(string ItemId, string AccessToken, string? RequestId)> ExchangePublicTokenAsync(PlaidClientCredentials credentials, string publicToken, CancellationToken ct = default)
             => Task.FromResult<(string ItemId, string AccessToken, string? RequestId)>(("item-1", "access-token-1", "req-exchange"));
 
+        public IReadOnlyList<PlaidBalanceDto>? NextBalances { get; set; }
+
         public Task<IReadOnlyList<PlaidBalanceDto>> GetBalancesAsync(PlaidClientCredentials credentials, string accessToken, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<PlaidBalanceDto>>([
+            => Task.FromResult<IReadOnlyList<PlaidBalanceDto>>(NextBalances ?? [
                 new PlaidBalanceDto("plaid-account-1", 1200m, 1250.25m, "USD", DateTimeOffset.UtcNow, true)
             ]);
 

@@ -96,6 +96,12 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Targeted evidence:**
 
+- Test: [ProviderStreamingCertificationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderStreamingCertificationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderStreamingCertificationTests.cs`)
+- Test: [AlpacaOptionsSimulationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaOptionsSimulationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaOptionsSimulationTests.cs`)
+- Test: [ProviderSimulationRecoveryTests](../../../tests/Meridian.Execution.Tests/ProviderSimulationRecoveryTests.cs) (`tests/Meridian.Execution.Tests/ProviderSimulationRecoveryTests.cs`)
+- Test: [AlpacaBrokerageGatewayTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaBrokerageGatewayTests.WireMock.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaBrokerageGatewayTests.WireMock.cs`)
+- Test: [AlpacaCorporateActionProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaCorporateActionProviderTests.WireMock.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaCorporateActionProviderTests.WireMock.cs`)
+- Test: [ProviderAdmissionCertificationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs`)
 - Test: [AlpacaConnectionReadinessTests](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaConnectionReadinessTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/AlpacaConnectionReadinessTests.cs`)
 - Test: [AlpacaCredentialAndReconnectTests](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaCredentialAndReconnectTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/AlpacaCredentialAndReconnectTests.cs`)
 - Test: [AlpacaAssetStreamRoutingTests](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaAssetStreamRoutingTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/AlpacaAssetStreamRoutingTests.cs`)
@@ -281,6 +287,7 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Targeted evidence:**
 
+- Test: [AggregateProviderCertificationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/AggregateProviderCertificationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/AggregateProviderCertificationTests.cs`)
 - Test: [EdgarSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/EdgarSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/EdgarSymbolSearchProviderTests.cs`)
 - Test: [EdgarReferenceDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/EdgarReferenceDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/EdgarReferenceDataProviderTests.cs`)
 - Source: [EdgarSecurityMasterIngestProvider](../../../src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityMasterIngestProvider.cs) (`src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityMasterIngestProvider.cs`)
@@ -386,6 +393,7 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Targeted evidence:**
 
+- Test: [ProviderAdmissionCertificationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs`)
 - Test: [FredHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs`)
 - Test: [FredSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs`)
 
@@ -601,6 +609,7 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Targeted evidence:**
 
+- Test: [FinancialConnectivitySimulationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs`)
 - Test: [OpenFigiClientTests](../../../tests/Meridian.Tests/SymbolSearch/OpenFigiClientTests.cs) (`tests/Meridian.Tests/SymbolSearch/OpenFigiClientTests.cs`)
 - Test: [OpenFigiClientAmbiguityTests](../../../tests/Meridian.Tests/SymbolSearch/OpenFigiClientAmbiguityTests.cs) (`tests/Meridian.Tests/SymbolSearch/OpenFigiClientAmbiguityTests.cs`)
 - Source: [OpenFigiSymbolResolver](../../../src/Meridian.Infrastructure/Adapters/OpenFigi/OpenFigiSymbolResolver.cs) (`src/Meridian.Infrastructure/Adapters/OpenFigi/OpenFigiSymbolResolver.cs`)
@@ -623,7 +632,7 @@ The six capability columns mean implementations of the shared streaming, histori
 - Transfers require explicit enablement; financial connectivity and investment snapshots do not implement IBrokerageGateway or market-data capability contracts.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
-**Degradation / fail-closed behavior:** Transport rejects unsuccessful HTTP responses and empty response bodies. Workstation services resolve required credentials and keep access tokens out of connection metadata; transfers remain governed by environment and enablement checks.
+**Degradation / fail-closed behavior:** Transport rejects unsuccessful HTTP responses and empty response bodies. Workstation services resolve required credentials and keep access tokens out of connection metadata; transfers remain governed by environment and enablement checks. Balance refresh requires one current-balance observation per linked account, with retained account/entity identity and matching currency; unavailable values are not zero or USD.
 
 **Implementation types:**
 
@@ -635,6 +644,7 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Targeted evidence:**
 
+- Test: [FinancialConnectivitySimulationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs`)
 - Test: [PlaidWorkstationServiceTests](../../../tests/Meridian.Tests/Ui/PlaidWorkstationServiceTests.cs) (`tests/Meridian.Tests/Ui/PlaidWorkstationServiceTests.cs`)
 - Test: [PlaidWebhookVerifierTests](../../../tests/Meridian.Tests/Ui/PlaidWebhookVerifierTests.cs) (`tests/Meridian.Tests/Ui/PlaidWebhookVerifierTests.cs`)
 - Source: [PlaidHttpClient](../../../src/Meridian.Infrastructure/Adapters/Plaid/PlaidHttpClient.cs) (`src/Meridian.Infrastructure/Adapters/Plaid/PlaidHttpClient.cs`)
@@ -675,6 +685,9 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Targeted evidence:**
 
+- Test: [CrossProviderSimulationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/CrossProviderSimulationTests.Closure.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/CrossProviderSimulationTests.Closure.cs`)
+- Test: [PolygonOptionsChainProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs`)
+- Test: [ProviderSimulationContractTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderSimulationContractTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderSimulationContractTests.cs`)
 - Test: [PolygonTimestampIntegrityTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PolygonTimestampIntegrityTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PolygonTimestampIntegrityTests.cs`)
 - Test: [PolygonHistoricalPaginationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PolygonHistoricalPaginationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PolygonHistoricalPaginationTests.cs`)
 - Test: [PolygonMarketDataClientTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PolygonMarketDataClientTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PolygonMarketDataClientTests.cs`)

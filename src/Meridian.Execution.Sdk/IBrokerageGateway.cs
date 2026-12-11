@@ -155,6 +155,9 @@ public sealed record AccountInfo
     /// <summary>Whether the provider reported valid equity evidence, rather than a legacy numeric fallback.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? EquityEvidenceComplete { get; init; }
+    /// <summary>Whether the provider supplied valid cash evidence; a legacy numeric fallback does not establish a zero balance.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CashEvidenceComplete { get; init; }
     /// <summary>Account identifier at the broker.</summary>
     public required string AccountId { get; init; }
 

@@ -6,10 +6,19 @@ module_id: SRC-INFRASTRUCTURE
 path: src/Meridian.Infrastructure
 status: active
 owner_lane: Data Confidence and Validation
-last_reviewed: 2026-11-23
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Infrastructure
+
+Alpaca account snapshots derive margin debit only from valid reported cash. Missing or malformed
+cash leaves `MarginBalance` and `MarginLoan` unavailable and the snapshot incomplete; explicitly
+reported zero cash still establishes zero debit. Offline WireMock scenarios exercise the real
+gateway and retained-order recovery with synthetic accounts; these do not establish live certification.
+
+Plaid balance parsing preserves absent currency as unavailable instead of supplying USD. The
+workstation admission path requires current balance evidence and the retained account currency
+before recording a cash snapshot; available funds are not substituted for current balances.
 
 `PolygonOptionsChainProvider` traverses bounded reference and snapshot pages through
 `PolygonPagination`, rejects malformed/incomplete populations, and validates nested native identity

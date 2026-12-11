@@ -129,7 +129,7 @@ public sealed class PlaidHttpClient : IPlaidClient
             account.AccountId,
             account.Balances.Available,
             account.Balances.Current,
-            account.Balances.IsoCurrencyCode ?? account.Balances.UnofficialCurrencyCode ?? "USD",
+            account.Balances.IsoCurrencyCode ?? account.Balances.UnofficialCurrencyCode ?? string.Empty,
             asOf,
             IsFresh: true)).ToArray();
     }

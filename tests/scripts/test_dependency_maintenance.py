@@ -77,6 +77,157 @@ class LockCandidatesTests(unittest.TestCase):
             locks.adopt(self.root, self.candidate)
         self.assertFalse((self.root / locks.LOCK_ROOT).exists())
 
+    def test_fresh_git_checkouts_keep_every_restore_input_byte_identical(self):
+        # Copy only actual restore inputs and applicable attributes, not the full
+        # repository or its build outputs. No restore is needed to verify bytes.
+        source = Path(self.temp.name) / "eol-source"
+        source.mkdir()
+        current = locks.restore_inputs(ROOT)
+        attributes = {Path(".gitattributes")}
+        for name in current:
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / name).read_bytes())
+            attributes.update(parent / ".gitattributes" for parent in Path(name).parents
+                              if (ROOT / parent / ".gitattributes").is_file())
+        for name in attributes:
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / name).read_bytes())
+
+        # Cover recognized families absent from the current tree and casing that
+        # the input classifier accepts even on a case-sensitive filesystem.
+        variants = [f"attribute-fixtures/{suffix[1:]}/Example{suffix.upper()}"
+                    for suffix in sorted(locks.INPUT_SUFFIXES)]
+        variants += [f"attribute-fixtures/{name}/{name.upper()}"
+                     for name in sorted(locks.INPUT_NAMES)]
+        for name in variants:
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"first\nsecond\n")
+        control = b"unrelated text\nsecond line\n"
+        (source / "checkout-control.txt").write_bytes(control)
+        locks.run(["git", "init", "--quiet", "--template="], source)
+        locks.run(["git", "config", "core.autocrlf", "false"], source)
+        locks.run(["git", "add", "."], source)
+        locks.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                   "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "restore-input fixture"], source)
+        commit = locks.run(["git", "rev-parse", "HEAD"], source)
+        expected = locks.restore_inputs(source)
+        self.assertEqual({name: expected[name] for name in current}, current)
+
+        for setting in ("false", "true"):
+            with self.subTest(autocrlf=setting):
+                work = Path(self.temp.name) / ("checkout-" + setting)
+                locks.run(["git", "clone", "--quiet", "--no-checkout", str(source), str(work)], source)
+                locks.run(["git", "config", "core.autocrlf", setting], work)
+                locks.run(["git", "config", "core.eol", "lf"], work)
+                locks.run(["git", "checkout", "--quiet", "--detach", commit], work)
+                self.assertEqual(locks.restore_inputs(work), expected)
+                for name in expected:
+                    data = (work / name).read_bytes()
+                    self.assertEqual(data, (source / name).read_bytes(), name)
+                    self.assertNotIn(b"\r\n", data, name)
+                expected_control = control.replace(b"\n", b"\r\n") if setting == "true" else control
+                self.assertEqual((work / "checkout-control.txt").read_bytes(), expected_control)
+
+    def test_published_lock_bytes_survive_git_add_and_fresh_checkouts(self):
+        lf = b'{\n  "version": 1,\n  "dependencies": {"net10.0": {}}\n}\n'
+        files = {
+            (locks.LOCK_ROOT / "linux-portable" / self.name).as_posix(): lf,
+            (locks.LOCK_ROOT / "windows-portable" / self.name).as_posix(): lf.replace(b"\n", b"\r\n"),
+        }
+        control = b"unrelated text\nsecond line\n"
+        for add_setting in ("false", "true"):
+            with self.subTest(add_autocrlf=add_setting):
+                source = Path(self.temp.name) / ("lock-byte-source-" + add_setting)
+                source.mkdir()
+                attributes = {Path(".gitattributes")}
+                for name, data in files.items():
+                    target = source / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+                    attributes.update(parent / ".gitattributes" for parent in Path(name).parents
+                                      if (ROOT / parent / ".gitattributes").is_file())
+                for name in attributes:
+                    target = source / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes((ROOT / name).read_bytes())
+                (source / "checkout-control.txt").write_bytes(control)
+                locks.run(["git", "init", "--quiet", "--template="], source)
+                locks.run(["git", "config", "core.autocrlf", add_setting], source)
+                locks.run(["git", "config", "core.safecrlf", "false"], source)
+                locks.run(["git", "add", "."], source)
+                locks.run(["git", "diff", "--cached", "--check"], source)
+                locks.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                           "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "raw lock-byte fixture"], source)
+                commit = locks.run(["git", "rev-parse", "HEAD"], source)
+                for name, expected in files.items():
+                    # Read raw stdout: text=True would itself normalize CRLF and hide the defect.
+                    blob = subprocess.check_output(["git", "show", f"{commit}:{name}"], cwd=source, timeout=30)
+                    self.assertEqual(blob, expected, name)
+
+                for checkout_setting in ("false", "true"):
+                    with self.subTest(add_autocrlf=add_setting, checkout_autocrlf=checkout_setting):
+                        work = Path(self.temp.name) / f"lock-byte-checkout-{add_setting}-{checkout_setting}"
+                        locks.run(["git", "clone", "--quiet", "--no-checkout", str(source), str(work)], source)
+                        locks.run(["git", "config", "core.autocrlf", checkout_setting], work)
+                        locks.run(["git", "config", "core.eol", "lf"], work)
+                        locks.run(["git", "checkout", "--quiet", "--detach", commit], work)
+                        for name, expected in files.items():
+                            self.assertEqual((work / name).read_bytes(), expected, name)
+                        expected_control = control.replace(b"\n", b"\r\n") if checkout_setting == "true" else control
+                        self.assertEqual((work / "checkout-control.txt").read_bytes(), expected_control)
+
+    def test_lock_crlf_endings_keep_other_staged_whitespace_checks(self):
+        relative = locks.LOCK_ROOT / "windows-portable" / self.name
+        target = self.root / relative
+        target.parent.mkdir(parents=True)
+        attributes = {Path(".gitattributes")}
+        attributes.update(parent / ".gitattributes" for parent in relative.parents
+                          if (ROOT / parent / ".gitattributes").is_file())
+        for name in attributes:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / name).read_bytes())
+        locks.run(["git", "config", "core.autocrlf", "false"], self.root)
+        cases = (
+            ("valid", b'{\r\n  "version": 1,\r\n  "dependencies": {}\r\n}\r\n', None),
+            ("trailing-space", b'{\r\n  "version": 1, \r\n  "dependencies": {}\r\n}\r\n', "trailing whitespace"),
+            ("blank-at-eof", b'{"version":1,"dependencies":{}}\r\n\r\n', "new blank line at EOF"),
+            ("space-before-tab", b'{\r\n \t"version": 1,\r\n  "dependencies": {}\r\n}\r\n', "space before tab in indent"),
+        )
+        for name, data, diagnostic in cases:
+            with self.subTest(case=name):
+                target.write_bytes(data)
+                locks.run(["git", "add", "."], self.root)
+                result = subprocess.run(["git", "diff", "--cached", "--check"], cwd=self.root,
+                                        capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0 if diagnostic is None else 2)
+                if diagnostic is not None:
+                    self.assertIn(diagnostic, result.stdout.decode("utf-8"))
+
+    def test_old_crlf_candidate_inputs_are_refused_without_rewriting_the_manifest(self):
+        # Model a pre-fix Windows artifact. Adoption must compare raw bytes;
+        # normalizing either side would incorrectly accept this candidate.
+        for name in self.manifest["inputs"]:
+            path = self.root / name
+            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+        current = locks.restore_inputs(self.root)
+        self.manifest["profile"] = "win-x64"
+        self.manifest["context"] = locks.PROFILES["win-x64"]
+        self.manifest["inputs"] = {
+            name: locks.digest((self.root / name).read_bytes().replace(b"\n", b"\r\n"))
+            for name in current
+        }
+        self.assertNotEqual(self.manifest["inputs"], current)
+        self.write_manifest()
+        original = (self.candidate / "manifest.json").read_bytes()
+        with self.assertRaisesRegex(ValueError, "inputs differ"):
+            locks.adopt(self.root, self.candidate)
+        self.assertFalse((self.root / locks.LOCK_ROOT).exists())
+        self.assertEqual((self.candidate / "manifest.json").read_bytes(), original)
+
     def test_untracked_restore_inputs_cannot_escape_the_fingerprint(self):
         (self.root / "src/Example/Directory.Build.props").write_text("<Project />")
         with self.assertRaisesRegex(ValueError, "Untracked restore inputs"):
@@ -339,7 +490,7 @@ class MaintenanceWorkflowTests(unittest.TestCase):
     def test_lock_candidates_require_native_profiles_and_read_only_dispatch(self):
         workflow = self.workflow("dependency-locks.yml")
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch", "pull_request"})
-        self.assertTrue({"**/*.csproj", "**/*.fsproj", "**/*.targets", "**/*.props"}
+        self.assertTrue({".gitattributes", "**/.gitattributes", "**/*.csproj", "**/*.fsproj", "**/*.targets", "**/*.props"}
                         .issubset(workflow["on"]["pull_request"]["paths"]))
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         rows = workflow["jobs"]["validate"]["strategy"]["matrix"]["include"]

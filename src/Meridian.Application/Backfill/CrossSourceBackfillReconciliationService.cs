@@ -494,6 +494,18 @@ public sealed class CrossSourceBackfillReconciliationService
                 continue;
             }
 
+            var missingBasis = baselineBar.PriceBasis == HistoricalPriceBasis.Unknown || comparisonBar.PriceBasis == HistoricalPriceBasis.Unknown
+                || !Enum.IsDefined(baselineBar.PriceBasis) || !Enum.IsDefined(comparisonBar.PriceBasis);
+            if (missingBasis || baselineBar.PriceBasis != comparisonBar.PriceBasis)
+            {
+                yield return new CrossSourceBackfillDiscrepancy(
+                    sessionDate, baselineProvider, comparisonProvider,
+                    missingBasis ? "PriceBasisMissingEvidence" : "PriceBasisMismatch",
+                    baselineBar.Close, comparisonBar.Close, baselineBar.Volume, comparisonBar.Volume, null, null,
+                    $"A known common price basis is required to compare {baselineProvider} ({baselineBar.PriceBasis}) and {comparisonProvider} ({comparisonBar.PriceBasis}) for {sessionDate}.");
+                continue;
+            }
+
             var closeDifferenceRatio = RelativeDifference(baselineBar.Close, comparisonBar.Close);
             var volumeDifferenceRatio = RelativeDifference(baselineBar.Volume, comparisonBar.Volume);
             var hasCloseDrift = closeDifferenceRatio > closeToleranceRatio;
@@ -723,6 +735,7 @@ public sealed record CrossSourceBackfillClosureDecision(
         => string.Equals(kind, "BaselineMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "ComparisonMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "SessionCalendarMissingEvidence", StringComparison.Ordinal) ||
+           string.Equals(kind, "PriceBasisMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "SharedMissingSession", StringComparison.Ordinal);
 }
 

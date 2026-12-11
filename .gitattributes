@@ -4,6 +4,25 @@
 # C# formatting is enforced with LF by .editorconfig and dotnet format.
 *.cs text eol=lf
 
+# Native dependency-lock candidates hash the raw checked-out restore inputs.
+# Match dependency-locks.py's case-insensitive input names and suffixes without
+# changing unrelated text files or archived evidence's nested byte policies.
+*.[cC][sS][pP][rR][oO][jJ] text eol=lf
+*.[fF][sS][pP][rR][oO][jJ] text eol=lf
+*.[pP][rR][oO][pP][sS] text eol=lf
+*.[tT][aA][rR][gG][eE][tT][sS] text eol=lf
+*.[sS][lL][nN] text eol=lf
+*.[sS][lL][nN][fF] text eol=lf
+*.[sS][lL][nN][xX] text eol=lf
+[gG][lL][oO][bB][aA][lL].[jJ][sS][oO][nN] text eol=lf
+[nN][uU][gG][eE][tT].[cC][oO][nN][fF][iI][gG] text eol=lf
+[nN][uU][gG][eE][tT].[cC][oO][nN][fF][iI][gG].[jJ][sS][oO][nN] text eol=lf
+[pP][aA][cC][kK][aA][gG][eE][sS].[cC][oO][nN][fF][iI][gG] text eol=lf
+
+# Validated lock manifests hash raw bytes; preserve native LF or CRLF through Git.
+# A retained CR is part of the line ending; other whitespace checks still apply.
+/build/nuget-locks/*/*.packages.lock.json -text whitespace=cr-at-eol
+
 # Vite embeds SVG bytes and transforms HTML; keep generated bundles identical on Windows.
 *.svg text eol=lf
 src/Meridian.Ui/dashboard/index.html text eol=lf

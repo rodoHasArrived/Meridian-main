@@ -24,6 +24,10 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <QuantConnectLeanVersion>2.5.17414</QuantConnectLeanVersion>
+    <!-- WireMock.Net.Minimal 2.36.0 requires IdentityModel 8.23.0. Keep the upgrade
+         confined to the test host; preserve production pins and transitive pinning. -->
+    <MeridianIdentityModelVersion>6.36.0</MeridianIdentityModelVersion>
+    <MeridianIdentityModelVersion Condition="'$(MSBuildProjectName)' == 'Meridian.Tests' or '$(MSBuildProjectName)' == 'Meridian.Execution.Tests'">8.23.0</MeridianIdentityModelVersion>
   </PropertyGroup>
 
   <ItemGroup Label="Microsoft.Extensions">
@@ -147,6 +151,10 @@
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="Bogus" Version="35.6.5" />
+    <!-- OSS-01: test-only HTTP simulation, Apache-2.0. -->
+    <PackageVersion Include="WireMock.Net.Minimal" Version="2.36.0" />
+    <!-- Patch the OSS-01 test-only IdentityModel cryptography dependency. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(MSBuildProjectName)' == 'Meridian.Tests' or '$(MSBuildProjectName)' == 'Meridian.Execution.Tests'" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
@@ -155,11 +163,6 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="FluentAssertions" Version="8.11.0" />
     <PackageVersion Include="FsCheck.Xunit" Version="3.6.0" />
-    <!-- QLNet (BSD-3-Clause, https://github.com/amaggiulli/QLNet, commit 571d01e9) is a test-only
-         independent verification engine: Meridian's decimal fixed-income kernels, day counts,
-         XIRR and Black-Scholes are differentially checked against it. It is never referenced by a
-         src/ project; see docs/reference/third-party-components.md before changing this pin. -->
-    <PackageVersion Include="QLNet" Version="1.13.2" />
     <!-- NSubstitute is the only mocking library. Moq was removed (ci-health-021): Moq 4.21 pulls
          Castle.Core 5.2.1, whose proxies cannot invoke interface default members
          (castleproject/Core#684), and every NSubstitute substitute shares that proxy graph.
@@ -245,11 +248,11 @@
     <!-- Microsoft.IdentityModel.JsonWebTokens / System.IdentityModel.Tokens.Jwt:
          Fix GHSA-59j7-ghrg-fj52 (Moderate) - DoS from transitive Microsoft.Data.SqlClient 4.0.5.
          Fixed in 6.34.0+ on the 6.x line. Pin the related IdentityModel family together. -->
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="6.36.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Logging" Version="6.36.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="6.36.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="6.36.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="6.36.0" />
-    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="6.36.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="$(MeridianIdentityModelVersion)" />
+    <PackageVersion Include="Microsoft.IdentityModel.Logging" Version="$(MeridianIdentityModelVersion)" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="$(MeridianIdentityModelVersion)" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="$(MeridianIdentityModelVersion)" />
+    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="$(MeridianIdentityModelVersion)" />
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="$(MeridianIdentityModelVersion)" />
   </ItemGroup>
 </Project>

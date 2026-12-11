@@ -532,21 +532,40 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             return 0;
         }
 
-        var accountLookup = accounts.ToDictionary(static account => account.PlaidAccountId, StringComparer.OrdinalIgnoreCase);
-        var count = 0;
-        foreach (var balance in balances)
-        {
-            if (!accountLookup.TryGetValue(balance.PlaidAccountId, out var account) || account.MeridianAccountId is not Guid meridianAccountId)
-            {
-                continue;
-            }
+        var retainedAccountIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (accounts.Any(account => !retainedAccountIds.Add(account.PlaidAccountId)))
+            throw new InvalidDataException("Plaid account identities are ambiguous; no balance snapshots were retained.");
 
+        var linkedAccounts = accounts.Where(static account => account.MeridianAccountId.HasValue).ToArray();
+        var balanceLookup = balances.GroupBy(static balance => balance.PlaidAccountId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(static group => group.Key, static group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+        var validated = new List<(Guid AccountId, PlaidBalanceDto Balance)>();
+        // Admission completes before writes: each linked account needs one current balance in
+        // its retained currency. Available funds can differ from book cash and cannot replace it.
+        foreach (var account in linkedAccounts)
+        {
+            if (!balanceLookup.TryGetValue(account.PlaidAccountId, out var matches) || matches.Length != 1
+                || matches[0].Current is null || string.IsNullOrWhiteSpace(matches[0].Currency))
+                throw new InvalidDataException("Plaid balance data is incomplete; no balance snapshots were retained.");
+
+            var meridianAccountId = account.MeridianAccountId!.Value;
+            var retained = await _fundAccountService.GetAccountAsync(meridianAccountId, ct).ConfigureAwait(false);
+            if (retained is null || (account.EntityId.HasValue && retained.EntityId != account.EntityId)
+                || !string.Equals(retained.BaseCurrency, matches[0].Currency, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Plaid balance account identity or currency is inconsistent; no balance snapshots were retained.");
+
+            validated.Add((meridianAccountId, matches[0]));
+        }
+
+        var count = 0;
+        foreach (var (meridianAccountId, balance) in validated)
+        {
             await _fundAccountService.RecordBalanceSnapshotAsync(
                     new RecordAccountBalanceSnapshotRequest(
                         meridianAccountId,
                         DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
                         balance.Currency,
-                        balance.Current ?? balance.Available ?? 0m,
+                        balance.Current!.Value,
                         balance.IsFresh ? "PlaidBalance" : "PlaidCachedBalance",
                         actor,
                         ExternalReference: balance.PlaidAccountId),

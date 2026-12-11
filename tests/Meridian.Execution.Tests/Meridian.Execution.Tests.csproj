@@ -52,4 +52,5 @@
     <Compile Include="../Meridian.Tests/GlobalUsings*.cs" Link="Support/%(Filename)%(Extension)" />
     <Compile Include="../Meridian.Tests/TestCollections.cs" Link="Support/TestCollections.cs" />
   </ItemGroup>
+  <Import Project="../Shared/ProviderSimulation/ProviderSimulation.props" />
 </Project>

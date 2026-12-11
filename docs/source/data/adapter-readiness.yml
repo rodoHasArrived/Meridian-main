@@ -72,6 +72,24 @@ adapters:
   - path: src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaProviderModule.cs
     symbol: AlpacaProviderModule
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderStreamingCertificationTests.cs
+    symbol: ProviderStreamingCertificationTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaOptionsSimulationTests.cs
+    symbol: AlpacaOptionsSimulationTests
+    kind: test
+  - path: tests/Meridian.Execution.Tests/ProviderSimulationRecoveryTests.cs
+    symbol: ProviderSimulationRecoveryTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaBrokerageGatewayTests.WireMock.cs
+    symbol: AlpacaBrokerageGatewayTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AlpacaCorporateActionProviderTests.WireMock.cs
+    symbol: AlpacaCorporateActionProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs
+    symbol: ProviderAdmissionCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/AlpacaConnectionReadinessTests.cs
     symbol: AlpacaConnectionReadinessTests
     kind: test
@@ -313,6 +331,9 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs
     symbol: StorageFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/AggregateProviderCertificationTests.cs
+    symbol: AggregateProviderCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/EdgarSymbolSearchProviderTests.cs
     symbol: EdgarSymbolSearchProviderTests
     kind: test
@@ -517,6 +538,9 @@ adapters:
   - path: src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs
     symbol: ProviderFactory
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderAdmissionCertificationTests.cs
+    symbol: ProviderAdmissionCertificationTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs
     symbol: FredHistoricalDataProviderTests
     kind: test
@@ -842,6 +866,9 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/SymbolManagementFeatureRegistration.cs
     symbol: SymbolManagementFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs
+    symbol: FinancialConnectivitySimulationTests
+    kind: test
   - path: tests/Meridian.Tests/SymbolSearch/OpenFigiClientTests.cs
     symbol: OpenFigiClientTests
     kind: test
@@ -888,11 +915,15 @@ adapters:
     before operation.
   degradation: Transport rejects unsuccessful HTTP responses and empty response bodies. Workstation services resolve
     required credentials and keep access tokens out of connection metadata; transfers remain governed by environment
-    and enablement checks.
+    and enablement checks. Balance refresh requires one current-balance observation per linked account,
+    with retained account/entity identity and matching currency; unavailable values are not zero or USD.
   registration:
   - path: src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs
     symbol: WorkstationServiceCollectionExtensions
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/FinancialConnectivitySimulationTests.cs
+    symbol: FinancialConnectivitySimulationTests
+    kind: test
   - path: tests/Meridian.Tests/Ui/PlaidWorkstationServiceTests.cs
     symbol: PlaidWorkstationServiceTests
     kind: test
@@ -955,6 +986,15 @@ adapters:
   - path: src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs
     symbol: StorageFeatureRegistration
   evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/CrossProviderSimulationTests.Closure.cs
+    symbol: CrossProviderSimulationTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs
+    symbol: PolygonOptionsChainProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderSimulationContractTests.cs
+    symbol: ProviderSimulationContractTests
+    kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/PolygonTimestampIntegrityTests.cs
     symbol: PolygonTimestampIntegrityTests
     kind: test

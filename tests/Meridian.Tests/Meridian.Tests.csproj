@@ -15,7 +15,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -106,4 +105,8 @@
 
   <Import Project="..\..\src\Meridian.QuantScript.Worker\QuantScriptWorker.Sidecar.targets" />
 
+  <ItemGroup>
+    <None Include="../fixtures/provider-simulation/*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures/provider-simulation/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="../Shared/ProviderSimulation/ProviderSimulation.props" />
 </Project>
