@@ -107,7 +107,9 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   stop-market and stop-limit orders are supported; each run declares its bar-level
   `LimitFillConventions` / `StopFillConventions` values, which include LEAN's `EquityFillModel`
   limit and stop rules ported in `LeanEquityLimitFillRule.cs` and `LeanEquityStopFillRule.cs`
-  (Apache-2.0, modified).
+  (Apache-2.0, modified). `BarLiquidityConventions` names how much of a market order a bar absorbs
+  (native participation cap, NautilusTrader's last-print rule) so volume effects are declared and
+  attributed rather than unexplained.
   Results are simulation observations and never post to the ledger. See
   `docs/integrations/external-engine-interop.md`.
 
@@ -648,7 +650,8 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   placement order. Four resting buys under a 2% cap on a 1,000-share bar therefore fill at most
   20 shares together. Before this, each order was capped on its own, so several resting orders
   could each take the whole cap; runs with more than one capped order in a symbol now report
-  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model.
+  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model. A capped
+  market (day) order's remainder expires at the session end (see the interop assessment §5c).
 - `OrderRequest.TargetLotId` nominates the open lot a closing sell may relieve; the engine stamps
   it on every fill of the order. With `LotSelectionMethod.SpecificId` the nominated lot is
   relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the

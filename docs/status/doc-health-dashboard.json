@@ -1,11 +1,11 @@
 {
-  "total_files": 1117,
+  "total_files": 1121,
   "orphaned_count": 343,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:a3048f51ef5d6222fb85be87bb28f66c957669edfacbb8ede07e11b4038b085e",
+  "signal_digest": "sha256:9014e4cb68f68cde5a8877889deaa71c3175421293e10e805dc2dbd5bd7752fd",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2694,6 +2694,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3625,6 +3632,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/bond-position-valuation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/bond-workflows.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4010,13 +4024,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/investment-discovery-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
       "todo_count": 6,
@@ -4136,6 +4143,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/bond-opportunity-origination-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-05-statement-selection.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4186,6 +4200,20 @@
     },
     {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -5237,7 +5265,7 @@
     {
       "path": "docs/start/README.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -7897,7 +7925,7 @@
     {
       "path": "README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
