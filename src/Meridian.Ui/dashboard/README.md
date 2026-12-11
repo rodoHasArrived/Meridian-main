@@ -11,6 +11,10 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui/dashboard
 
+The arrangement builder exports the previewed terms as portable JSON. Account asset-liability
+analysis accepts the source definition with decimal precision intact, displays projected borrower
+payments by component and reopens the retained analysis. See [the methodology](../../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 In Data → Storage assurance, Quality Watch shows declarative connector health from retained
 acquisition receipts. Operators with provider configuration access can inspect the receipt and
 revision associated with a signal. These reads do not consume vendor quota.

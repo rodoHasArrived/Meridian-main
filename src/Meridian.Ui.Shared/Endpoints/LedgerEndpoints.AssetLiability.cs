@@ -23,20 +23,34 @@ public static partial class LedgerEndpoints
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
             {
                 var request = await BondWorkflowEndpoints.BodyAsync<AssetLiabilityAnalysisRequest>(context).ConfigureAwait(false);
-                if (request.Liabilities is null || request.OpeningLiquidity is null)
-                    return Results.BadRequest(new { error = "A liability profile and opening liquidity rows are required." });
+                if (request.OpeningLiquidity is null || (request.Liabilities is null) == (request.ArrangementDefinition is null))
+                    return Results.BadRequest(new { error = "Supply opening liquidity and exactly one liability source: a manual profile or a hypothetical arrangement." });
                 var store = context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>();
                 request = request with { RunId = string.IsNullOrWhiteSpace(request.RunId) ? Guid.NewGuid().ToString("D") : request.RunId.Trim() };
-                var retained = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(scope.ForecastScope, AssetLiabilitySnapshotKind,
-                    request.RunId!, context.RequestAborted).ConfigureAwait(false);
-                if (retained is not null)
-                    return System.Text.Json.JsonSerializer.Serialize(retained.Request) == System.Text.Json.JsonSerializer.Serialize(request)
-                        ? Results.Json(retained.Result, BondWorkflowEndpoints.Json)
+                var ct = context.RequestAborted;
+                Task<AssetLiabilityAnalysisSnapshotDto?> ReadRunAsync() => store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(
+                    scope.ForecastScope, AssetLiabilitySnapshotKind, request.RunId!, ct);
+                IResult Retried(AssetLiabilityAnalysisSnapshotDto existing) =>
+                    System.Text.Json.JsonSerializer.Serialize(existing.Request) == System.Text.Json.JsonSerializer.Serialize(request)
+                        ? Results.Json(existing.Result, BondWorkflowEndpoints.Json)
                         : Results.Conflict(new { error = "This analysis run identity already names different inputs. Start a new run to change inputs." });
+
+                if (await ReadRunAsync().ConfigureAwait(false) is { } retained)
+                    return Retried(retained);
                 var result = await context.RequestServices.GetRequiredService<IAssetLiabilityAnalysisService>()
-                    .AnalyzeAsync(scope.ForecastScope, request, context.RequestAborted).ConfigureAwait(false);
-                await store.RetainAsync(scope.ForecastScope, AssetLiabilitySnapshotKind, result.RunId,
-                    new AssetLiabilityAnalysisSnapshotDto(request, result), context.RequestAborted).ConfigureAwait(false);
+                    .AnalyzeAsync(scope.ForecastScope, request, ct).ConfigureAwait(false);
+                try
+                {
+                    await store.RetainAsync(scope.ForecastScope, AssetLiabilitySnapshotKind, result.RunId,
+                        new AssetLiabilityAnalysisSnapshotDto(request, result), ct).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException)
+                {
+                    // A concurrent request can publish first. Return that exact analysis on a matching retry.
+                    if (await ReadRunAsync().ConfigureAwait(false) is { } winner)
+                        return Retried(winner);
+                    throw;
+                }
                 return Results.Json(result, BondWorkflowEndpoints.Json);
             }).ConfigureAwait(false)).WithName("AnalyzeAccountAssetLiability"));
 

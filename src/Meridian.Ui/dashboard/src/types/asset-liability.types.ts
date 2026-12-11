@@ -1,4 +1,5 @@
 import type { BondCalculationContext, BondDecimal } from "./bond-analytics.types";
+import type { FinancialArrangementDefinition } from "./financial-arrangement.types";
 
 /** Account asset-liability analysis contracts for current and retained runs. Economic measures only; nothing here is an accounting or regulatory amount. */
 export type AlmLiabilityBasis = "Contractual" | "Projected";
@@ -11,7 +12,7 @@ export interface AlmOpeningLiquidity { currency: string; amount: BondDecimal; so
 export interface AlmLiabilityDiscount { curveId?: string | null; curveVersionId?: string | null; flatAnnualEffectiveRate?: BondDecimal | null; currency?: string | null; assumptionLabel?: string | null }
 
 export interface AssetLiabilityAnalysisRequest {
-  context: BondCalculationContext; liabilities: AlmLiabilityProfile; openingLiquidity: AlmOpeningLiquidity[]; liabilityDiscount: AlmLiabilityDiscount | null;
+  context: BondCalculationContext; liabilities: AlmLiabilityProfile | null; arrangementDefinition?: FinancialArrangementDefinition; openingLiquidity: AlmOpeningLiquidity[]; liabilityDiscount: AlmLiabilityDiscount | null;
   horizonEnd: string; buckets: AlmBucketFrequency; parallelShiftBps: BondDecimal; steepeningPillars?: Array<{ date: string; shiftBps: BondDecimal }>;
   dv01MatchTolerancePercent: BondDecimal; runId?: string;
 }
@@ -34,6 +35,7 @@ export interface AssetLiabilityAnalysisResult {
   liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; liabilityDiscount: AlmDiscountBasis | null;
   assets: Array<{ securityId: string; currency: string; presentValue: BondDecimal | null; dv01: BondDecimal | null; hasEmbeddedOptionality: boolean; cashFlowsUnavailable?: boolean; isCurveDiscounted: boolean; issues: string[] }>;
   liabilities: AlmLiabilityValuationFlow[]; ladders: AlmCurrencyLadder[]; economicPositions: AlmEconomicPosition[]; immunization: AlmImmunizationCheck[];
+  arrangementLiability?: { definitionHash: string; profile: AlmLiabilityProfile };
   limitations: string[]; issues: string[]; isComplete: boolean; generatedAt: string;
 }
 

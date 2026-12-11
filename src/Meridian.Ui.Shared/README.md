@@ -11,6 +11,11 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui.Shared
 
+Account asset-liability analysis accepts an authored arrangement or a manual liability profile.
+The existing tenant, company, book and account checks protect the retained request and complete
+derived scenario. Matching submissions reopen one retained result even when they overlap.
+See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal
 population. It preserves authenticated ownership, basis, currency, dimensions and knowledge

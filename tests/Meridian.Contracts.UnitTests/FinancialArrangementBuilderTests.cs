@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.CashFlows.Arrangements;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Xunit;
 
@@ -383,7 +384,7 @@ public sealed class FinancialArrangementBuilderTests
 
         var borrower = FinancialArrangementBuilder.Preview(new(Floating(4m) with { Perspective = ArrangementPerspective.Borrower }));
         borrower.CashFlows.Should().OnlyContain(l => l.Amount < 0);
-        borrower.Totals!.Interest.Should().Be(3_000m, "totals are unsigned for the stated perspective");
+        borrower.Totals!.Interest.Should().Be(3_000m, "outbound payments use a positive presentation for the borrower");
     }
 
     [Fact]
@@ -436,6 +437,53 @@ public sealed class FinancialArrangementBuilderTests
         alternative.TotalPaymentsDelta.Should().Be(0m, "5,500 + 105,500 + 1,000 = 112,000 = 6,000 + 106,000");
         alternative.InterestDelta.Should().Be(-1_000m);
         alternative.FeesDelta.Should().Be(1_000m);
+    }
+
+    [Theory]
+    [InlineData(ArrangementPerspective.Lender, -5_000)]
+    [InlineData(ArrangementPerspective.Borrower, 5_000)]
+    public void Scenario_AnnualNegativeCoupon_ReducesNetPaymentsAndEffectiveCost(ArrangementPerspective perspective, int signedInterest)
+    {
+        var negative = Bullet(-5m, Y1) with { Perspective = perspective };
+        var zero = Bullet(0m, Y1) with { Perspective = perspective };
+        var preview = FinancialArrangementBuilder.Preview(new(negative));
+        At(preview, Y1, ArrangementCashFlowComponent.Interest).Should().Be(signedInterest);
+        preview.Totals!.Interest.Should().Be(-5_000m);
+        preview.Totals.TotalPayments.Should().Be(95_000m);
+
+        var comparison = FinancialArrangementAnalysis.Compare(new([zero, negative], DiscountRate: 0m, DiscountRateUnit: ArrangementRateUnit.Fraction));
+        var alternative = comparison.Rows[1];
+        // One exact 365-day year: 100,000 principal - 5,000 coupon credit = 95,000.
+        alternative.PresentValue.Should().Be(95_000m);
+        alternative.EffectiveAnnualCost.Should().Be(-0.05m);
+        alternative.TotalPaymentsDelta.Should().Be(-5_000m);
+    }
+
+    [Fact]
+    public void Scenario_InterimCouponReceipt_ComparesNetPaymentsButLeavesAnnualCostUnavailable()
+    {
+        var comparison = FinancialArrangementAnalysis.Compare(new([Bullet(0m), Bullet(-5m)],
+            DiscountRate: 0m, DiscountRateUnit: ArrangementRateUnit.Fraction));
+        var alternative = comparison.Rows[1];
+        alternative.PresentValue.Should().Be(90_000m, "the first-year coupon reverses 5,000 and the final payment nets to 95,000");
+        alternative.EffectiveAnnualCost.Should().BeNull("an interim net receipt is outside the monotonic cost methodology");
+    }
+
+    [Theory]
+    [InlineData("""{"arrangementDefinition":{"repayment":{"unexpectedFee":100}}}""", "unexpectedFee")]
+    [InlineData("""{"arrangementDefinition":{"fixedRate":7,"fixedRate":6}}""", "fixedRate")]
+    public void Scenario_UnsupportedFundingTerms_RefusesAmbiguousJson(string json, string property)
+    {
+        var deserialize = () => JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        deserialize.Should().Throw<JsonException>().WithMessage($"*{property}*");
+    }
+
+    [Fact]
+    public void Scenario_PortableFundingTerms_ReadsExactPrincipal()
+    {
+        const string json = """{"arrangementDefinition":{"principal":100000.0000000000123456789}}""";
+        var request = JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        request!.ArrangementDefinition!.Principal.Should().Be(100000.0000000000123456789m);
     }
 
     [Fact]

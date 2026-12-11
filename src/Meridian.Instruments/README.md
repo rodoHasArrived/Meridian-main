@@ -11,6 +11,10 @@ last_reviewed: 2026-11-12
 
 # src/Meridian.Instruments
 
+Account asset-liability analysis projects fixed-rate borrower arrangements through the shared
+builder. Outbound principal, interest and fees feed the existing funding ladder and explicit
+discounting workflow as projected liabilities. See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
 errors follow the existing fallback order, and only a successful winner reaches the collector.

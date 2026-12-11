@@ -11,6 +11,11 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Contracts
 
+Account asset-liability requests can carry a versioned hypothetical arrangement definition as an
+alternative to a manual profile. Derived evidence retains the definition hash, projection
+dependencies and full projected profile. Arrangement previews and comparisons account for signed
+interest, including coupon reversals. See [the methodology](../../docs/domain/financial-arrangement-builder.md).
+
 `Ledger/PostedBalanceExplanationDtos.cs` adds a selected-account explanation to the existing
 posted-period comparison. Exact decimal operands, recorded driver labels, journal/line identity,
 retained source references, canonical `SecurityId`, source fingerprints and unresolved counts

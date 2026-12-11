@@ -65,6 +65,7 @@ export * from "./types/factor-paydown";
 export * from "./types/asset-accounting-workflow";
 export type * from "./types/asset-market-valuation";
 export type * from "./types/security-instrument-terms";
+export type * from "./types/security-master-schedule";
 export * from "./types/bond-analytics.types";
 export * from "./types/bond-settlement.types";
 export * from "./types/security-curves.types";

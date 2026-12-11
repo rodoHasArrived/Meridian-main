@@ -1,5 +1,8 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.CashFlows;
+using Meridian.Contracts.CashFlows.Arrangements;
 
 namespace Meridian.Contracts.FixedIncome;
 
@@ -49,12 +52,33 @@ public sealed record AlmLiabilityDiscountDto(Guid? CurveId = null, Guid? CurveVe
 /// An account-scoped asset-liability analysis request. The asset population is the account's
 /// accepted bond holdings at <see cref="BondCalculationContext.AsOf"/>; nothing is executed or posted.
 /// </summary>
-public sealed record AssetLiabilityAnalysisRequest(BondCalculationContext Context, AlmLiabilityProfileDto Liabilities,
+public sealed record AssetLiabilityAnalysisRequest(BondCalculationContext Context, AlmLiabilityProfileDto? Liabilities,
     IReadOnlyList<AlmOpeningLiquidityDto> OpeningLiquidity, AlmLiabilityDiscountDto? LiabilityDiscount, DateOnly HorizonEnd,
     AlmBucketFrequency Buckets = AlmBucketFrequency.Monthly, decimal ParallelShiftBps = 100m,
     IReadOnlyList<BondWorkflowRatePillar>? SteepeningPillars = null, decimal Dv01MatchTolerancePercent = 10m)
 {
     public string? RunId { get; init; }
+
+    /// <summary>Optional hypothetical borrower terms, supplied instead of a manual liability profile.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(AlmArrangementDefinitionConverter))]
+    public FinancialArrangementDefinition? ArrangementDefinition { get; init; }
+}
+
+/// <summary>Rejects undeclared terms in funding inputs while retaining existing manual profile compatibility.</summary>
+internal sealed class AlmArrangementDefinitionConverter : JsonConverter<FinancialArrangementDefinition>
+{
+    public AlmArrangementDefinitionConverter() { }
+
+    public override FinancialArrangementDefinition? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => JsonSerializer.Deserialize<FinancialArrangementDefinition>(ref reader, new JsonSerializerOptions(options)
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            AllowDuplicateProperties = false
+        });
+
+    public override void Write(Utf8JsonWriter writer, FinancialArrangementDefinition value, JsonSerializerOptions options)
+        => JsonSerializer.Serialize(writer, value, options);
 }
 
 /// <summary>One asset receipt (negative for a short holding) scaled to the held face.</summary>
@@ -124,7 +148,15 @@ public sealed record AssetLiabilityAnalysisResult(string RunId, string Methodolo
     IReadOnlyList<AlmAssetPositionDto> Assets, IReadOnlyList<AlmLiabilityValuationFlowDto> Liabilities,
     IReadOnlyList<AlmCurrencyLadderDto> Ladders, IReadOnlyList<AlmEconomicPositionDto> EconomicPositions,
     IReadOnlyList<AlmImmunizationCheckDto> Immunization, IReadOnlyList<string> Limitations, IReadOnlyList<string> Issues,
-    bool IsComplete, DateTimeOffset GeneratedAt);
+    bool IsComplete, DateTimeOffset GeneratedAt)
+{
+    /// <summary>The server-derived, projected liability profile and its calculation evidence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AlmArrangementLiabilityEvidenceDto? ArrangementLiability { get; init; }
+}
+
+public sealed record AlmArrangementLiabilityEvidenceDto(string DefinitionHash, ContractualCashFlowEvidence ProjectionEvidence,
+    AlmLiabilityProfileDto Profile);
 
 public sealed record AssetLiabilityAnalysisSnapshotDto(AssetLiabilityAnalysisRequest Request, AssetLiabilityAnalysisResult Result);
 

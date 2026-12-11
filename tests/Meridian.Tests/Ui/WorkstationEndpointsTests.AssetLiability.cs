@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.FixedIncome;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.TestHost;
 
@@ -59,6 +61,106 @@ public sealed partial class WorkstationEndpointsTests
         comparison.RootElement.GetProperty("holdingsChanged").GetBoolean().Should().BeFalse();
         using var missing = await client.GetAsync(fixture.Route + "/asset-liability/unknown-run");
         missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Scenario_BorrowerArrangement_ModelsFeesAndDebtServiceAndReopensExactInputs()
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        using var client = app.GetTestClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var date = fixture.Date;
+        var definition = new FinancialArrangementDefinition(FinancialArrangementTemplates.FixedRateBullet, "Synthetic borrower",
+            "USD", date, date.AddYears(2), 100_000m, 12, DayCountConvention.Thirty360, ArrangementRateUnit.Percent,
+            new(ArrangementRepaymentKind.Bullet), FixedRate: 6m,
+            Fees: [new("origination", ArrangementFeeKind.Upfront, ArrangementFeeBasis.PercentOfOriginalPrincipal, 1m)],
+            Perspective: ArrangementPerspective.Borrower);
+        var request = new AssetLiabilityAnalysisRequest(fixture.Context, null, [new("USD", 10_000m, "synthetic settled statement")],
+            new AlmLiabilityDiscountDto(FlatAnnualEffectiveRate: 0m, Currency: "USD", AssumptionLabel: "Synthetic zero-rate comparison"),
+            definition.MaturityDate, AlmBucketFrequency.Annual)
+        { RunId = "alm-borrower-v1", ArrangementDefinition = definition };
+        var path = fixture.Route + "/asset-liability";
+
+        var simultaneous = await Task.WhenAll(
+            client.PostAsJsonAsync(path, request, BondWorkflowEndpointsTests.Transport, ct),
+            client.PostAsJsonAsync(path, request, BondWorkflowEndpointsTests.Transport, ct));
+        using var response = simultaneous[0];
+        using var retry = simultaneous[1];
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        retry.StatusCode.Should().Be(HttpStatusCode.OK, await retry.Content.ReadAsStringAsync(ct));
+        (await retry.Content.ReadAsStringAsync(ct)).Should().Be(await response.Content.ReadAsStringAsync(ct));
+        var result = (await response.Content.ReadFromJsonAsync<AssetLiabilityAnalysisResult>(BondWorkflowEndpointsTests.Transport, ct))!;
+        var evidence = result.ArrangementLiability!;
+        evidence.Profile.Flows.Select(f => (f.PaymentDate, f.Category, f.Amount)).Should().Equal(
+            (date, "Fee", (decimal?)1_000m),
+            (date.AddYears(1), "Interest", (decimal?)6_000m),
+            (date.AddYears(2), "Interest", (decimal?)6_000m),
+            (date.AddYears(2), "Principal", (decimal?)100_000m));
+        result.Liabilities.Should().OnlyContain(f => f.Currency == "USD" && f.Basis == AlmLiabilityBasis.Projected);
+        result.Ladders.Single(l => l.Currency == "USD").Buckets.Select(b => b.KnownLiabilityPayments)
+            .Should().Equal(1_000m, 6_000m, 106_000m);
+        result.EconomicPositions.Single(p => p.Currency == "USD").LiabilityValue.Should().Be(113_000m);
+        evidence.ProjectionEvidence.SourceTermsHash.Should().Be(evidence.DefinitionHash);
+
+        var original = await client.GetStringAsync(path + "/" + request.RunId, ct);
+        var retained = JsonSerializer.Deserialize<AssetLiabilityAnalysisSnapshotDto>(original, BondWorkflowEndpointsTests.Transport)!;
+        retained.Request.ArrangementDefinition.Should().BeEquivalentTo(definition);
+        retained.Request.Liabilities.Should().BeNull();
+        retained.Result.ArrangementLiability.Should().BeEquivalentTo(evidence);
+
+        var changed = request with { ArrangementDefinition = definition with { FixedRate = 7m } };
+        using var conflict = await client.PostAsJsonAsync(path, changed, BondWorkflowEndpointsTests.Transport, ct);
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var changedResponse = await client.PostAsJsonAsync(path, changed with { RunId = "alm-borrower-v2" }, BondWorkflowEndpointsTests.Transport, ct);
+        changedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var changedResult = (await changedResponse.Content.ReadFromJsonAsync<AssetLiabilityAnalysisResult>(BondWorkflowEndpointsTests.Transport, ct))!;
+        changedResult.EconomicPositions.Single(p => p.Currency == "USD").LiabilityValue.Should().Be(115_000m);
+        (await client.GetStringAsync(path + "/" + request.RunId, ct)).Should().Be(original);
+    }
+
+    [Theory]
+    [InlineData("call", HttpStatusCode.UnprocessableEntity, "without call provisions")]
+    [InlineData("lender", HttpStatusCode.UnprocessableEntity, "fixed-rate borrower terms")]
+    [InlineData("floating", HttpStatusCode.UnprocessableEntity, "fixed-rate borrower terms")]
+    [InlineData("negative", HttpStatusCode.UnprocessableEntity, "Borrower receipts")]
+    [InlineData("adjusted", HttpStatusCode.UnprocessableEntity, "unadjusted dates")]
+    [InlineData("future", HttpStatusCode.UnprocessableEntity, "on or before the analysis date")]
+    [InlineData("both", HttpStatusCode.BadRequest, "exactly one liability source")]
+    public async Task Scenario_UnsupportedBorrowerArrangement_RefusesBeforeRetention(string variant, HttpStatusCode status, string reason)
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        using var client = app.GetTestClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var date = fixture.Date;
+        var definition = new FinancialArrangementDefinition(FinancialArrangementTemplates.FixedRateBullet, "Synthetic borrower",
+            "USD", date, date.AddYears(2), 100_000m, 12, DayCountConvention.Thirty360, ArrangementRateUnit.Percent,
+            new(ArrangementRepaymentKind.Bullet), FixedRate: 6m, Perspective: ArrangementPerspective.Borrower);
+        definition = variant switch
+        {
+            "call" => definition with { Calls = [new(date.AddYears(1), 100m)] },
+            "lender" => definition with { Perspective = ArrangementPerspective.Lender },
+            "floating" => definition with { Floating = new("Synthetic index", 2m), FixedRate = null },
+            "negative" => definition with { FixedRate = -6m },
+            "adjusted" => definition with { Conventions = ScheduleConventionTerms.Empty with { BusinessDayConvention = "Preceding" } },
+            "future" => definition with { StartDate = date.AddDays(1) },
+            _ => definition
+        };
+        var manual = variant == "both" ? new AlmLiabilityProfileDto("manual", "Manual", "v1", "Synthetic", [], []) : null;
+        var request = new AssetLiabilityAnalysisRequest(fixture.Context, manual, [], null, definition.MaturityDate)
+        { RunId = "blocked-arrangement", ArrangementDefinition = definition };
+
+        var path = fixture.Route + "/asset-liability";
+        using var response = await client.PostAsJsonAsync(path, request, BondWorkflowEndpointsTests.Transport, ct);
+        response.StatusCode.Should().Be(status);
+        (await response.Content.ReadAsStringAsync(ct)).Should().Contain(reason);
+        using var retained = await client.GetAsync(path + "/" + request.RunId, ct);
+        retained.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]

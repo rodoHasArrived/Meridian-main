@@ -7426,6 +7426,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmAssetCashFlowDto"
     },
     {
@@ -46515,6 +46521,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityProfileDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmAssetPositionDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmAssetCashFlowDto"
     },
@@ -46564,6 +46582,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmBucketFrequency"
     },
     {
@@ -46601,6 +46625,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisResult",
       "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto"
     },
     {
       "kind": "contract-reference",
@@ -80139,7 +80169,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "b14837f177d1e868dad02d65e00116dd1227230fa3b4a742a85af1ccaac740c6",
+  "fingerprint": "bbbf50aedefe054ee674703084f3946661544671976b86bcdee423e63829c2fb",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -87613,6 +87643,12 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AccountBondIncomePlanningRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AccountBondIncomePlanningRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmArrangementLiabilityEvidenceDto"
     },
     {
       "classification": "dto",
@@ -117801,11 +117837,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4921,
-    "contract_set_memberships": 6563,
-    "edges": 13316,
+    "contract_references": 4925,
+    "contract_set_memberships": 6564,
+    "edges": 13321,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6537
+    "nodes": 6538
   }
 }

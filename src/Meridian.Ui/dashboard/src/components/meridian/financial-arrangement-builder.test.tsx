@@ -50,7 +50,10 @@ describe("FinancialArrangementBuilder", () => {
     await screen.findByLabelText("Arrangement totals");
     const request = api.previewFinancialArrangement.mock.calls[0][0];
     expect(request.definition).toMatchObject({ templateId: "fixed-rate-bullet", rateUnit: "Percent", fixedRate: "6", principal: "100000", floating: null, repayment: { kind: "Bullet" } });
-    expect(screen.getByLabelText("Arrangement totals")).toHaveTextContent("total payments 112,000");
+    expect(screen.getByLabelText("Arrangement totals")).toHaveTextContent("net payments 112,000");
+    const download = screen.getByRole("link", { name: "Download arrangement definition" });
+    expect(download).toHaveAttribute("download", "financial-arrangement.json");
+    expect(JSON.parse(decodeURIComponent(download.getAttribute("href")!.split(",")[1]))).toEqual(request.definition);
     expect(screen.getByLabelText("Capability assessment")).toHaveTextContent("Unsupported Accounting");
     expect(screen.getByLabelText("Arrangement evidence")).toHaveTextContent("not postable");
     expect((await axe(document.body)).violations).toEqual([]);

@@ -1,4 +1,5 @@
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 
@@ -31,7 +32,13 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             || request.Dv01MatchTolerancePercent is < 0m or > 100m || request.OpeningLiquidity is null
             || request.OpeningLiquidity.Any(o => o is null || o.Currency is not { Length: 3 } || string.IsNullOrWhiteSpace(o.Source) || o.MinimumReserve < 0m))
             throw new ArgumentException("Bucket frequency, a 0–1000bp parallel shock, a 0–100% DV01 tolerance and sourced opening liquidity rows are required.", nameof(request));
-        var profileErrors = AssetLiabilityEngine.ValidateProfile(request.Liabilities);
+        if ((request.Liabilities is null) == (request.ArrangementDefinition is null))
+            throw new ArgumentException("Supply exactly one liability source: a manual profile or a hypothetical arrangement.", nameof(request));
+        var arrangement = request.ArrangementDefinition is { } definition
+            ? ProjectBorrowerLiabilities(definition, start, knownAt)
+            : null;
+        var profile = arrangement?.Profile ?? request.Liabilities!;
+        var profileErrors = AssetLiabilityEngine.ValidateProfile(profile);
         if (profileErrors.Count > 0)
             throw new ArgumentException(string.Join(" ", profileErrors), nameof(request));
         var asOfDate = DateOnly.FromDateTime(request.Context.AsOf.UtcDateTime);
@@ -86,14 +93,58 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         }
 
         var runId = string.IsNullOrWhiteSpace(request.RunId) ? Guid.NewGuid().ToString("D") : request.RunId.Trim();
-        return AssetLiabilityEngine.Build(new(runId, scope, request.Context, start, request.HorizonEnd, portfolio.HoldingsBatchId,
-            portfolio.HoldingsContentHash, request.Liabilities, discount, assets, request.OpeningLiquidity, request.Buckets,
+        var result = AssetLiabilityEngine.Build(new(runId, scope, request.Context, start, request.HorizonEnd, portfolio.HoldingsBatchId,
+            portfolio.HoldingsContentHash, profile, discount, assets, request.OpeningLiquidity, request.Buckets,
             request.ParallelShiftBps, pillars, request.Dv01MatchTolerancePercent, issues, now)
         {
             // Portfolio-level issues identify excluded or unreconciled holdings; position-level
             // pricing and scenario warnings alone do not invalidate an otherwise known schedule.
             HoldingsPopulationIncomplete = portfolio.HoldingsBatchId is null || portfolio.Issues.Count > 0
         });
+        return result with { ArrangementLiability = arrangement };
+    }
+
+    private static AlmArrangementLiabilityEvidenceDto ProjectBorrowerLiabilities(
+        FinancialArrangementDefinition definition, DateOnly start, DateTimeOffset knownAt)
+    {
+        if (definition.Perspective != ArrangementPerspective.Borrower || definition.Floating is not null
+            || definition.Calls is { Count: > 0 })
+            throw new ArgumentException("Arrangement liabilities require fixed-rate borrower terms without call provisions.");
+        if (definition.Conventions is { } conventions &&
+            (conventions.BusinessDayConvention is not (null or "Unadjusted") || conventions.AccrualAdjusted == true
+                || conventions.PaymentLagBusinessDays is not (null or 0) || conventions.PaymentCalendars is { Count: > 0 }))
+            throw new ArgumentException("Arrangement liabilities require unadjusted dates with no payment lag or payment calendar.");
+        if (definition.StartDate > start)
+            throw new ArgumentException("The arrangement must start on or before the analysis date. Opening liquidity is supplied separately.");
+
+        FinancialArrangementPreview preview;
+        try
+        {
+            preview = FinancialArrangementBuilder.Preview(new(definition, start, knownAt));
+        }
+        catch (OverflowException ex)
+        {
+            throw new ArgumentException("Arrangement payments exceed the supported decimal range.", nameof(definition), ex);
+        }
+        if (!preview.IsCalculated || preview.EngineResult is not { ResolvedContract: { } contract } projection)
+            throw new ArgumentException("Arrangement liabilities could not be calculated. "
+                + string.Join(" ", preview.Diagnostics
+                    .Where(issue => issue.Severity is ArrangementDiagnosticSeverity.Error or ArrangementDiagnosticSeverity.Unsupported)
+                    .Select(issue => issue.Message)));
+        if (preview.CashFlows.Any(line => line.Amount > 0m || line.Component is not
+                (ArrangementCashFlowComponent.Principal or ArrangementCashFlowComponent.Interest or ArrangementCashFlowComponent.Fee)))
+            throw new ArgumentException("Arrangement liabilities support outbound principal, interest and fees only. Borrower receipts cannot be treated as payments.");
+
+        var flows = preview.CashFlows.Select((line, index) => new AlmLiabilityCashFlowDto(
+            FormattableString.Invariant($"arrangement-{index + 1}"), line.Date, contract.Currency,
+            -line.Amount, AlmLiabilityBasis.Projected, line.Component.ToString(), $"Component {line.ComponentId} ({line.RateBasis})")).ToArray();
+        var profile = new AlmLiabilityProfileDto($"arrangement:{preview.DefinitionHash}", definition.Name,
+            projection.Evidence.SourceVersion, "Hypothetical borrower arrangement",
+            [.. preview.Assumptions,
+                "Payments on or after the analysis start are included. Earlier payments are assumed to follow the authored schedule.",
+                "Loan proceeds are outside the liability profile. Supply sourced opening cash before any fee the scenario still deducts.",
+                "The rate sensitivity shifts discount rates only. It does not change the contractual fixed rates."], flows);
+        return new(preview.DefinitionHash, projection.Evidence, profile);
     }
 
     private async Task<AlmResolvedDiscount?> ResolveDiscountAsync(AlmLiabilityDiscountDto? selection, DateOnly start,
