@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 663. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AccountingReportPackageBundleDto["AccountingReportPackageBundleDto"] {
+        +ReportCertificationDto Certification
+        +IReadOnlyList~AccountingCloseReadinessItemDto~ CloseReadinessItems
+        +Guid? CloseWorkflowId
+        +string? CompanyId
+        +ReportDimensionScopeDto? DimensionScope
+        +IReadOnlyList~ReportExportArtifactDto~ ExportArtifacts
+        +FinancialStatementPackageDto FinancialStatements
+        +IReadOnlyList~InvestorCapitalStatementDto~ InvestorCapitalStatements
+        +NavPackageDto NavPackage
+        +RealizedGainLossReportDto RealizedGainLoss
+        +string? TenantId
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
+    }
     class Meridian_Contracts_Ledger_AccountingReportPackageRequestDto["AccountingReportPackageRequestDto"] {
         +string Actor
         +decimal? BeginningCapital
@@ -173,6 +187,7 @@ classDiagram
         +int RulesMissingCurrentVersionRegressionTests
     }
     class Meridian_Contracts_Ledger_AccountingScenarioImpactDto["AccountingScenarioImpactDto"] {
+        +IReadOnlyList~AccountingChartAccountChangeDto~ AffectedAccountMappings
         +IReadOnlyList~string~ BaselineBlockingIssueCodes
         +bool BaselinePostable
         +string? BaselineSelectedRuleId
@@ -184,7 +199,6 @@ classDiagram
         +string Currency
         +string DisplayName
         +DateOnly EffectiveDate
-        +decimal EventAmount
     }
     class Meridian_Contracts_Ledger_AccountingScenarioImpactKindDto["AccountingScenarioImpactKindDto"] {
     }
@@ -291,13 +305,13 @@ classDiagram
         +string? AuthenticatedActor
         +bool CanApprove
         +string CandidateFingerprint
+        +string? CandidateResultFingerprint
         +bool CanPost
         +int DraftVersion
         +string FundProfileId
         +bool HasPendingPost
         +Guid JournalEntryId
         +Guid LedgerBookId
-        +JournalEntryLifecycleActionRequestDto? PendingPostCommand
     }
     class Meridian_Contracts_Ledger_AssetAccountingPostIntentDto["AssetAccountingPostIntentDto"] {
         +PostPostingRuleJournalCandidateRequestDto CanonicalRequest
@@ -655,20 +669,6 @@ classDiagram
         +Guid TargetPeriodId
         +Guid TemplateId
         +int TemplateVersion
-    }
-    class Meridian_Contracts_Ledger_ClosePlanTemplateDto["ClosePlanTemplateDto"] {
-        +ClosePreparationCalendarDto Calendar
-        +DateTimeOffset CapturedAtUtc
-        +string CapturedBy
-        +Guid FundAccountId
-        +string FundProfileId
-        +IReadOnlyList~ClosePreparationHistoryDto~ History
-        +MaterialityPolicyDto MaterialityPolicy
-        +string Name
-        +string SourceAccountingPolicyId
-        +string SourceAccountingPolicyVersion
-        +Guid SourceLedgerBookId
-        +string SourcePeriodId
     }
     Meridian_Contracts_Ledger_AccountingRuleConditionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionOperatorDto
     Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto --> Meridian_Contracts_Ledger_AccountingRuleConditionDto

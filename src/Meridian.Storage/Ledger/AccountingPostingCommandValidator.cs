@@ -708,18 +708,18 @@ public static class AccountingPostingCommandValidator
             Tags = tags
         };
 
-        var lines = NormalizeLineDimensions(
-            entry.Lines,
-            normalizedMetadata.Tags,
-            typedSecurityId,
-            command.BookPositionId ?? command.EconomicEvent?.BookPositionId,
-            command.LotCorporateAction);
-        return new JournalEntry(
-            entry.JournalEntryId,
-            entry.Timestamp,
-            entry.Description,
-            lines,
-            normalizedMetadata);
+        return NormalizePostingLines(new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description,
+            entry.Lines, normalizedMetadata), command);
+    }
+
+    /// <summary>Resolves typed journal dimensions for a pending preview or an approved append, without granting posting authority.</summary>
+    public static JournalEntry NormalizePostingLines(JournalEntry entry, AccountingPostingCommandDto command)
+    {
+        var lines = NormalizeLineDimensions(entry.Lines, entry.Metadata.Tags, command.EconomicEvent?.SecurityId,
+            command.BookPositionId ?? command.EconomicEvent?.BookPositionId, command.LotCorporateAction);
+        return ReferenceEquals(lines, entry.Lines)
+            ? entry
+            : new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, lines, entry.Metadata);
     }
 
     private static IReadOnlyDictionary<string, string> BuildCommandTags(AccountingPostingCommandDto command)

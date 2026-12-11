@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 663. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
+    }
     class Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto["PaymentIntentExpectedCashMovementDto"] {
         +string? AccountScope
         +decimal Amount
@@ -56,6 +58,7 @@ classDiagram
         +string? CompanyId
         +string? CorrelationId
         +IReadOnlyList~string~ EvidenceLinks
+        +IReadOnlyList~PostingLineAccountBindingDto~? ExpectedResolvedAccounts
         +string? TenantId
     }
     class Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto["PostedBalanceExplanationDriverDto"] {
@@ -171,6 +174,20 @@ classDiagram
         +PostedLedgerJournalEntryResultDto PostedJournal
         +Guid? TaxLotMutationBatchId
         +bool WasReplay
+    }
+    class Meridian_Contracts_Ledger_PostingLineAccountBindingDto["PostingLineAccountBindingDto"] {
+        +string AccountName
+        +string AccountPath
+        +string AccountType
+        +string ChartAccountNodeId
+        +string? ConfiguredFinancialAccountId
+        +string? ConfiguredSymbol
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +LedgerDimensionSetDto? Dimensions
+        +string? FinancialAccountId
+        +string LineId
     }
     class Meridian_Contracts_Ledger_PostingRuleDefinitionDigestDto["PostingRuleDefinitionDigestDto"] {
         +string DefinitionDigest
@@ -807,31 +824,11 @@ classDiagram
         +AccountingCertificationStateDto State
         +string Summary
     }
-    class Meridian_Contracts_Ledger_ReportDimensionScopeDto["ReportDimensionScopeDto"] {
-        +string CertificationEvidenceToken
-        +LedgerDimensionSetDto Dimensions
-        +bool HasExplicitScope
-        +Guid? LedgerBookId
-        +IReadOnlyList~string~ ScopedDimensionKeys
-        +string ScopeHash
-    }
-    class Meridian_Contracts_Ledger_ReportExportArtifactDto["ReportExportArtifactDto"] {
-        +string ArtifactId
-        +string ArtifactKind
-        +AccountingCertificationStateDto CertificationState
-        +string ContentHash
-        +LedgerDimensionSetDto Dimensions
-        +ReportDimensionScopeDto? DimensionScope
-        +string DisplayName
-        +IReadOnlyList~string~ EvidenceLinks
-        +string Format
-        +DateTimeOffset GeneratedAtUtc
-        +Guid? LedgerBookId
-        +string Route
-    }
+    Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto
+    Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto --> Meridian_Contracts_Ledger_PostingLineAccountBindingDto
     Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateRequestDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto
@@ -843,6 +840,7 @@ classDiagram
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonRangeDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto
+    Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingLineAccountBindingDto
     Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateIssueDto
     Meridian_Contracts_Ledger_PriorPeriodAdjustmentSourceDto --> Meridian_Contracts_Ledger_PriorPeriodAdjustmentCorrectionDto
     Meridian_Contracts_Ledger_PrivateCapitalActivityProjectionDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowDto
@@ -879,6 +877,7 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto
     Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalReportOutputDto
     Meridian_Contracts_Ledger_PrivateCapitalLedgerImpactDto --> Meridian_Contracts_Ledger_PrivateCapitalLedgerLineImpactDto
+    Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
     Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceStatusDto
     Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto
     Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto
@@ -893,5 +892,4 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalNoticeSummaryDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
-    Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
 ```

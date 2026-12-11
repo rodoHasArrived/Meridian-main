@@ -550,6 +550,11 @@ public sealed class AccountingConfigureViewModelTests : IDisposable
             && row.Status == AccountingTemplateLineSideDto.Debit.ToString()
             && row.Detail.Contains("alpha-fund", StringComparison.OrdinalIgnoreCase)
             && row.Detail.Contains("entity-alpha", StringComparison.OrdinalIgnoreCase));
+        harness.ViewModel.PostingCandidateRows.Should().ContainSingle(row =>
+            row.Name == "candidate-debit-cash" && row.Status == "Asset"
+            && row.Detail.StartsWith("Assets:Cash → Cash | Debit ", StringComparison.Ordinal)
+            && row.Evidence.StartsWith("Chart node chart-cash | Account custody-alpha", StringComparison.Ordinal)
+            && row.Evidence.Contains("alpha-fund", StringComparison.Ordinal));
         harness.ViewModel.PostingCandidateRows.Should().Contain(row =>
             row.Name == "JOURNAL_DRAFT_APPROVAL_REQUIRED"
             && row.Status == AccountingConfigurationValidationSeverityDto.Info.ToString());
@@ -2833,7 +2838,16 @@ public sealed class AccountingConfigureViewModelTests : IDisposable
                         BlocksCandidate: false,
                         TargetId: selectedRuleId,
                         SuggestedAction: "Submit through the journal entry lifecycle service.")
-                ]);
+                ])
+            {
+                ResolvedAccounts =
+                [
+                    new("candidate-debit-cash", "Assets:Cash", "chart-cash", "Cash", "Asset",
+                        null, "custody-alpha", null, null, null, request.EventAmount, 0m, request.Currency, request.Dimensions),
+                    new("candidate-credit-capital", "Equity:Capital Contributions", "chart-capital", "Capital Contributions", "Equity",
+                        null, null, null, null, null, 0m, request.EventAmount, request.Currency, request.Dimensions)
+                ]
+            };
 
             return Task.FromResult(result);
         }

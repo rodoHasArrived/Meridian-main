@@ -2162,7 +2162,22 @@ the approved generated-candidate append contract behind
 `UiApiRoutes.LedgerAccountingConfigurationPostingRuleCandidatePosts`; that route requires the
 candidate aggregate to be the target `LedgerBookId` while `SourceEventId` remains the economic event
 identity, allowing one event to post separately into GAAP, cash, tax, statutory, or primary books.
-posting and allocation formula references are fail-closed contract concerns: duplicate formula ids,
+
+A successful draft preview returns ordered `resolvedAccounts`. Each item identifies the generated
+line, resolved chart node, final ledger account, debit and credit, currency and dimensions. For a
+new ordinary candidate, preserve the reviewed list and send it as `expectedResolvedAccounts` on the
+approved post request. Keep the binding debit and credit as decimal strings when round-tripping
+JSON through a browser. If rebuilding the candidate resolves different accounts or line values,
+obtain a new preview and review. A canonical asset candidate uses its retained Drafted result for
+this comparison. The list is concurrency and intent evidence. Posting authorization still comes
+from the existing certification, approval and ledger controls.
+
+For the canonical asset workbench, new protocol 2 approval decision bytes bind both the source
+request fingerprint and the fingerprint of the reviewed Drafted result. The capability response
+exposes the latter as `candidateResultFingerprint` for bound drafts. Previously retained protocol
+1 decision bytes can verify historical posting recovery for their original unbound drafts.
+
+Posting and allocation formula references are fail-closed contract concerns: duplicate formula ids,
 missing formula references, and formula-backed allocation weights that resolve non-positive surface
 as critical validation issues in workspace validation and dry-run previews. Rules sharing source
 event, priority, effective-date window, and overlapping dimensions are reported as

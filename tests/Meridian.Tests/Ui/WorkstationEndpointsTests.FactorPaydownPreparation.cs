@@ -358,8 +358,13 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton(Periods);
             services.AddSingleton(Service);
             var configuration = Substitute.For<IAccountingConfigurationService>();
-            var chart = new[] { "Assets:Cash", "Assets:Investment", "Income:Realized Gain", "Expense:Realized Loss" }
-                .Select(path => new ChartOfAccountsNodeDto(path, path, path, "Asset")).ToArray();
+            ChartOfAccountsNodeDto[] chart =
+            [
+                new("Assets:Cash", "Assets:Cash", "Assets:Cash", "Asset"),
+                new("Assets:Investment", "Assets:Investment", "Assets:Investment", "Asset"),
+                new("Income:Realized Gain", "Income:Realized Gain", "Income:Realized Gain", "Revenue"),
+                new("Expense:Realized Loss", "Expense:Realized Loss", "Expense:Realized Loss", "Expense")
+            ];
             configuration.GetWorkspaceAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>(), Arg.Any<string?>(), Arg.Any<string?>())
                 .Returns(new AccountingConfigurationWorkspaceDto(Request.FundProfileId, Request.LedgerBookId,
                     AccountingConfigurationStatusDto.Draft, "test", DateTimeOffset.UtcNow, [], chart, [], [], [], []));

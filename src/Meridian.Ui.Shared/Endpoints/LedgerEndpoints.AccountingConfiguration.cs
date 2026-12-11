@@ -537,6 +537,7 @@ public static partial class LedgerEndpoints
                         CompanyId: tenantContext.CompanyId)
                     {
                         ApprovalEvidence = request.ApprovalEvidence,
+                        ExpectedResolvedAccounts = request.ExpectedResolvedAccounts,
                         AcquisitionTermsCompletion = request.AcquisitionTermsCompletion
                     }, context.RequestAborted)
                     .ConfigureAwait(false);

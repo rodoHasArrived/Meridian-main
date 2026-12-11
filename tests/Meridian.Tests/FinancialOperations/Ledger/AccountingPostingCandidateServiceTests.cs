@@ -23,7 +23,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
     public async Task Scenario_AccountingRulesStudio_SourceEventBuildsApprovalGatedJournalCandidate()
     {
         var ledgerBookId = Guid.NewGuid();
-        var service = await CreateSeededCandidateServiceAsync(ledgerBookId: ledgerBookId);
+        var service = await CreateSeededCandidateServiceAsync(incomeAccountType: " rEvEnUe ", ledgerBookId: ledgerBookId);
         var instrumentId = Guid.NewGuid();
         var sourceEventId = Guid.NewGuid();
         var aggregateId = ledgerBookId;
@@ -76,7 +76,12 @@ public sealed partial class AccountingPostingCandidateServiceTests
 
         result.SelectedRuleId.Should().Be("posting.interest-accrual");
         result.SelectedRuleVersion.Should().Be("v1");
-        result.GeneratedPostingLines.Should().HaveCount(2);
+        result.GeneratedPostingLines.Select(line => (line.AccountPath, line.Side, line.Amount, line.Currency))
+            .Should().BeEquivalentTo(new[]
+            {
+                ("assets/accrued-interest", AccountingTemplateLineSideDto.Debit, 125.44m, "USD"),
+                ("income/interest", AccountingTemplateLineSideDto.Credit, 125.44m, "USD"),
+            });
         result.GeneratedPostingLines.Should().OnlyContain(line => line.Dimensions != null);
         result.GeneratedPostingLines.Should().OnlyContain(line => line.Dimensions!.FundId == "fund-alpha");
         result.GeneratedPostingLines.Should().OnlyContain(line => line.Dimensions!.EntityId == "entity-master");
@@ -146,12 +151,15 @@ public sealed partial class AccountingPostingCandidateServiceTests
             issue.BlocksCandidate);
     }
 
-    [Fact]
-    public async Task BuildCandidateAsync_UnsupportedChartAccountType_BlocksCandidate()
+    [Theory]
+    [InlineData("Memo")]
+    [InlineData("3")]
+    [InlineData("Asset, Revenue")]
+    public async Task BuildCandidateAsync_UnsupportedChartAccountType_BlocksCandidate(string accountType)
     {
         var ledgerBookId = Guid.NewGuid();
         var service = await CreateSeededCandidateServiceAsync(
-            incomeAccountType: "Memo",
+            incomeAccountType: accountType,
             ledgerBookId: ledgerBookId);
 
         var result = await service.BuildCandidateAsync(new PostingRuleJournalCandidateRequestDto(
@@ -173,10 +181,10 @@ public sealed partial class AccountingPostingCandidateServiceTests
             TreatmentKind: AccountingTreatmentKindDto.Accrual,
             EvidenceLinks: ["provider://custodian/interest-accruals/2026-05"]));
 
-        result.GeneratedPostingLines.Should().HaveCount(2);
         result.PostingCommand.Should().BeNull();
         result.CanSubmitForApproval.Should().BeFalse();
         result.HasBlockingIssues.Should().BeTrue();
+        result.GeneratedPostingLines.Should().HaveCount(2);
         result.Issues.Should().Contain(issue =>
             issue.Code == "posting-candidate.account-type-unsupported" &&
             issue.BlocksCandidate &&
@@ -695,7 +703,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
             BuildPeriod(periodId, ledgerBookId));
         var service = new AccountingPostingCandidatePostService(candidateService, store);
 
-        var result = await service.PostCandidateAsync(new PostPostingRuleJournalCandidateRequestDto(
+        var result = await service.PostCandidateAsync(await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             BuildCandidateRequest(
                 ledgerBookId,
                 periodId,
@@ -705,7 +713,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
             "reviewer@meridian.local",
             "approval-generated-interest-202605",
             "Reviewed retained custodian source event.",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]));
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)])));
 
         result.WasReplay.Should().BeFalse();
         result.Candidate.PostingCommand.Should().NotBeNull();
@@ -727,6 +735,12 @@ public sealed partial class AccountingPostingCandidateServiceTests
         appended.PostingCommand.Evidence.Should().Contain(evidence =>
             evidence.Kind == AccountingPostingEvidenceKindDto.Approval &&
             evidence.EvidenceId == "approval-generated-interest-202605");
+        appended.Entry.Lines.Select(line => (line.Account.Name, line.Account.AccountType, line.Debit, line.Credit))
+            .Should().BeEquivalentTo(new[]
+            {
+                ("Accrued Interest Receivable", LedgerAccountType.Asset, 125.44m, 0m),
+                ("Interest Income", LedgerAccountType.Revenue, 0m, 125.44m),
+            });
         appended.Entry.Lines.Should().OnlyContain(line => line.Dimensions != null);
         appended.Entry.Lines.Should().OnlyContain(line =>
             line.Dimensions!.FundId == "fund-alpha" &&
@@ -738,6 +752,131 @@ public sealed partial class AccountingPostingCandidateServiceTests
             line.Dimensions.CustomerId == "customer-custodian" &&
             line.Dimensions.VendorId == "vendor-bny" &&
             line.Dimensions.ProjectId == "project-interest-accrual");
+    }
+
+    [Fact]
+    public async Task PostCandidateAsync_Reviewed_accrual_is_blocked_when_its_income_mapping_becomes_invalid()
+    {
+        var book = Guid.NewGuid();
+        var period = Guid.NewGuid();
+        var source = Guid.NewGuid();
+        var config = await CreateSeededConfigurationServiceAsync(ledgerBookId: book);
+        var policy = await CreatePolicyServiceAsync([AccountingBasisKindDto.Gaap]);
+        var candidates = new AccountingPostingCandidateService(config,
+            new AccountingJournalDraftService(policy, new AccountingBasisProjectionService(policy)));
+        var store = new RecordingLedgerJournalStore(BuildLedgerBook(book, AccountingBasisKindDto.Gaap), BuildPeriod(period, book));
+        var posting = new AccountingPostingCandidatePostService(candidates, store);
+        var request = BuildCandidateRequest(book, period, source, AccountingBasisKindDto.Gaap, "gaap-accrual-v1");
+
+        var preview = await candidates.BuildCandidateAsync(request);
+        preview.CanSubmitForApproval.Should().BeTrue();
+        preview.PostingCommand!.ApprovalState.Should().Be(AccountingPostingApprovalStateDto.Pending);
+        store.Appended.Should().BeEmpty();
+
+        await config.UpsertChartNodeAsync(new("fund-alpha",
+            new ChartOfAccountsNodeDto("interest-income", "income/interest", "Interest Income", "3"),
+            "maker", LedgerBookId: book));
+        var accept = async () => await posting.PostCandidateAsync(new(request, "reviewer@meridian.local",
+            "approval-generated-interest-202605", EvidenceLinks: [ApprovalEvidence("fund-alpha", book, source)])
+        { ExpectedResolvedAccounts = preview.ResolvedAccounts });
+
+        await accept.Should().ThrowAsync<InvalidOperationException>().WithMessage("*candidate is blocked*");
+        store.Appended.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PostCandidateAsync_Same_path_income_remap_requires_fresh_review_and_preserves_the_prior_journal()
+    {
+        var book = Guid.NewGuid();
+        var period = Guid.NewGuid();
+        var config = await CreateSeededConfigurationServiceAsync(ledgerBookId: book);
+        var policy = await CreatePolicyServiceAsync([AccountingBasisKindDto.Gaap]);
+        var candidates = new AccountingPostingCandidateService(config,
+            new AccountingJournalDraftService(policy, new AccountingBasisProjectionService(policy)));
+        var store = new RecordingLedgerJournalStore(BuildLedgerBook(book, AccountingBasisKindDto.Gaap), BuildPeriod(period, book));
+        var posting = new AccountingPostingCandidatePostService(candidates, store);
+
+        PostPostingRuleJournalCandidateRequestDto Request(Guid source) => new(
+            BuildCandidateRequest(book, period, source, AccountingBasisKindDto.Gaap, "gaap-accrual-v1"),
+            "reviewer@meridian.local", $"approval-{source:D}",
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", book, source)]);
+
+        var first = await ReviewAsync(candidates, Request(Guid.NewGuid()));
+        await posting.PostCandidateAsync(first);
+        var stale = await ReviewAsync(candidates, Request(Guid.NewGuid()));
+        await config.UpsertChartNodeAsync(new("fund-alpha", new ChartOfAccountsNodeDto(
+            "interest-income", "income/interest", "Custodian Interest Revenue", "Revenue"), "maker", LedgerBookId: book));
+
+        stale.ExpectedResolvedAccounts.Should().ContainSingle(line =>
+            line.AccountPath == "income/interest" && line.ChartAccountNodeId == "interest-income" &&
+            line.AccountName == "Interest Income" && line.AccountType == "Revenue" &&
+            line.Debit == 0m && line.Credit == 125.44m && line.Currency == "USD");
+        var acceptStale = () => posting.PostCandidateAsync(stale);
+        await acceptStale.Should().ThrowAsync<InvalidOperationException>().WithMessage("*account binding*");
+        var acceptWithoutReview = () => posting.PostCandidateAsync(stale with { ExpectedResolvedAccounts = null });
+        await acceptWithoutReview.Should().ThrowAsync<InvalidOperationException>().WithMessage("*account binding*");
+        store.Appended.Should().ContainSingle();
+
+        var retryPrior = () => posting.PostCandidateAsync(first);
+        await retryPrior.Should().ThrowAsync<InvalidOperationException>();
+        store.Appended.Should().ContainSingle();
+
+        var fresh = await ReviewAsync(candidates, stale with { ApprovalId = "fresh-account-review" });
+        var alteredOrder = () => posting.PostCandidateAsync(fresh with
+        {
+            ExpectedResolvedAccounts = fresh.ExpectedResolvedAccounts!.Reverse().ToArray(),
+        });
+        await alteredOrder.Should().ThrowAsync<InvalidOperationException>().WithMessage("*account binding*");
+        var changedAmount = () => posting.PostCandidateAsync(fresh with
+        {
+            Candidate = fresh.Candidate with { EventAmount = 250m },
+        });
+        await changedAmount.Should().ThrowAsync<InvalidOperationException>().WithMessage("*account binding*");
+        store.Appended.Should().ContainSingle();
+        var posted = await posting.PostCandidateAsync(fresh);
+        var replay = await posting.PostCandidateAsync(fresh);
+        replay.WasReplay.Should().BeTrue();
+        replay.PostedJournal.JournalEntryId.Should().Be(posted.PostedJournal.JournalEntryId);
+        store.Appended.Should().HaveCount(2);
+        store.Appended[0].Entry.Lines.Single(line => line.Credit > 0m).Account.Name.Should().Be("Interest Income");
+        var originalEvidence = store.Appended[0].Entry.Metadata.Tags!["posting.resolvedAccounts.v1"];
+        var originalBindings = System.Text.Json.JsonSerializer.Deserialize<PostingLineAccountBindingDto[]>(originalEvidence,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        originalBindings.Should().BeEquivalentTo(first.ExpectedResolvedAccounts!, options => options.WithStrictOrdering());
+        replay.Candidate.ResolvedAccounts.Should().BeEquivalentTo(fresh.ExpectedResolvedAccounts!, options => options.WithStrictOrdering());
+        store.Appended[1].Entry.Lines.Select(line => (line.Account.Name, line.Account.AccountType, line.Debit, line.Credit))
+            .Should().BeEquivalentTo(new[]
+            {
+                ("Accrued Interest Receivable", LedgerAccountType.Asset, 125.44m, 0m),
+                ("Custodian Interest Revenue", LedgerAccountType.Revenue, 0m, 125.44m),
+            });
+    }
+
+    [Fact]
+    public async Task PostCandidateAsync_Untranslated_euro_accrual_cannot_append_in_a_dollar_book()
+    {
+        var book = Guid.NewGuid();
+        var period = Guid.NewGuid();
+        var source = Guid.NewGuid();
+        var config = new AccountingConfigurationService(new InMemoryAccountingConfigurationStore(),
+            new InMemoryAccountingActionAuditStore());
+        await SeedCandidateConfigurationAsync(config, book, postingCurrency: "EUR");
+        var policy = await CreatePolicyServiceAsync([AccountingBasisKindDto.Gaap]);
+        var candidates = new AccountingPostingCandidateService(config,
+            new AccountingJournalDraftService(policy, new AccountingBasisProjectionService(policy)));
+        var store = new RecordingLedgerJournalStore(BuildLedgerBook(book, AccountingBasisKindDto.Gaap), BuildPeriod(period, book));
+        var posting = new AccountingPostingCandidatePostService(candidates, store);
+        var candidate = BuildCandidateRequest(book, period, source, AccountingBasisKindDto.Gaap, "gaap-accrual-v1") with
+        {
+            Currency = "EUR",
+        };
+        var request = await ReviewAsync(candidates, new(candidate, "reviewer@meridian.local", "euro-accrual-review",
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", book, source)]));
+        request.ExpectedResolvedAccounts.Should().OnlyContain(line => line.Currency == "EUR");
+
+        var accept = () => posting.PostCandidateAsync(request);
+        await accept.Should().ThrowAsync<InvalidOperationException>().WithMessage("*currency*");
+        store.Appended.Should().BeEmpty();
     }
 
     [Fact]
@@ -918,7 +1057,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
             ]);
         var service = new AccountingPostingCandidatePostService(candidateService, store);
 
-        var gaap = await service.PostCandidateAsync(new PostPostingRuleJournalCandidateRequestDto(
+        var gaap = await service.PostCandidateAsync(await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             BuildCandidateRequest(
                 gaapLedgerBookId,
                 gaapPeriodId,
@@ -927,8 +1066,8 @@ public sealed partial class AccountingPostingCandidateServiceTests
                 "gaap-accrual-v1"),
             "reviewer@meridian.local",
             "approval-gaap-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", gaapLedgerBookId, sourceEventId)]));
-        var cash = await service.PostCandidateAsync(new PostPostingRuleJournalCandidateRequestDto(
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", gaapLedgerBookId, sourceEventId)])));
+        var cash = await service.PostCandidateAsync(await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             BuildCandidateRequest(
                 cashLedgerBookId,
                 cashPeriodId,
@@ -937,7 +1076,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
                 "cash-accrual-v1"),
             "reviewer@meridian.local",
             "approval-cash-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", cashLedgerBookId, sourceEventId)]));
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", cashLedgerBookId, sourceEventId)])));
 
         gaap.PostedJournal.SourceEventId.Should().Be(sourceEventId);
         cash.PostedJournal.SourceEventId.Should().Be(sourceEventId);
@@ -961,7 +1100,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
             BuildLedgerBook(ledgerBookId, AccountingBasisKindDto.Gaap),
             BuildPeriod(periodId, ledgerBookId));
         var service = new AccountingPostingCandidatePostService(candidateService, store);
-        var request = new PostPostingRuleJournalCandidateRequestDto(
+        var request = await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             BuildCandidateRequest(
                 ledgerBookId,
                 periodId,
@@ -970,7 +1109,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
                 "gaap-accrual-v1"),
             "reviewer@meridian.local",
             "approval-generated-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]);
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]));
 
         var first = await service.PostCandidateAsync(request);
         var second = await service.PostCandidateAsync(request);
@@ -999,15 +1138,15 @@ public sealed partial class AccountingPostingCandidateServiceTests
             sourceEventId,
             AccountingBasisKindDto.Gaap,
             "gaap-accrual-v1");
-        var first = await service.PostCandidateAsync(new PostPostingRuleJournalCandidateRequestDto(
+        var first = await service.PostCandidateAsync(await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             firstCandidate,
             "reviewer@meridian.local",
             "approval-generated-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]));
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)])));
 
         // Same (book, source event); materially different economics. The pair is uniquely
         // indexed, so this posting can never be appended — it must not be reported as posted.
-        var act = () => service.PostCandidateAsync(new PostPostingRuleJournalCandidateRequestDto(
+        var act = async () => await service.PostCandidateAsync(await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             firstCandidate with
             {
                 EventAmount = 999_999.00m,
@@ -1015,10 +1154,10 @@ public sealed partial class AccountingPostingCandidateServiceTests
             },
             "reviewer@meridian.local",
             "approval-generated-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]));
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)])));
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*already retains journal*different accounting content*");
+            .WithMessage("*account binding*");
         store.Appended.Should().ContainSingle();
         store.Appended[0].Entry.Lines.Sum(line => line.Debit).Should().Be(125.44m);
         first.WasReplay.Should().BeFalse();
@@ -1038,7 +1177,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
             BuildLedgerBook(ledgerBookId, AccountingBasisKindDto.Gaap),
             BuildPeriod(periodId, ledgerBookId));
         var service = new AccountingPostingCandidatePostService(candidateService, store);
-        var request = new PostPostingRuleJournalCandidateRequestDto(
+        var request = await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             BuildCandidateRequest(
                 ledgerBookId,
                 periodId,
@@ -1050,7 +1189,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
             },
             "reviewer@meridian.local",
             "approval-generated-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]);
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]));
 
         var first = await service.PostCandidateAsync(request);
         var second = await service.PostCandidateAsync(request);
@@ -1207,7 +1346,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
             BuildPeriod(periodId, ledgerBookId, "HardClosed"));
         var service = new AccountingPostingCandidatePostService(candidateService, store);
 
-        var act = () => service.PostCandidateAsync(new PostPostingRuleJournalCandidateRequestDto(
+        var act = async () => await service.PostCandidateAsync(await ReviewAsync(candidateService, new PostPostingRuleJournalCandidateRequestDto(
             BuildCandidateRequest(
                 ledgerBookId,
                 periodId,
@@ -1216,7 +1355,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
                 "gaap-accrual-v1"),
             "reviewer@meridian.local",
             "approval-generated-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)]));
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", ledgerBookId, sourceEventId)])));
 
         await act.Should().ThrowAsync<LedgerValidationException>()
             .WithMessage("*hard-closed; no postings are permitted*");
@@ -1580,6 +1719,14 @@ public sealed partial class AccountingPostingCandidateServiceTests
             CurrentFactor: currentFactor);
     }
 
+    private static async Task<PostPostingRuleJournalCandidateRequestDto> ReviewAsync(
+        AccountingPostingCandidateService candidates, PostPostingRuleJournalCandidateRequestDto request)
+    {
+        var preview = await candidates.BuildCandidateAsync(request.Candidate);
+        preview.CanSubmitForApproval.Should().BeTrue();
+        return request with { ExpectedResolvedAccounts = preview.ResolvedAccounts };
+    }
+
     private static async Task<AccountingPostingCandidateService> CreateSeededCandidateServiceAsync(
         string incomeAccountType = "Revenue",
         decimal? creditAmount = null,
@@ -1692,7 +1839,8 @@ public sealed partial class AccountingPostingCandidateServiceTests
         string costCenterId = "income-review",
         LedgerDimensionSetDto? generatedLineDimensions = null,
         string sourceEventType = "CustodianInterestAccrual",
-        string? entityId = null)
+        string? entityId = null,
+        string postingCurrency = "USD")
     {
         await configurationService.UpsertChartNodeAsync(new UpsertChartOfAccountsNodeRequest(
             "fund-alpha",
@@ -1754,7 +1902,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
                         AccountingTemplateLineSideDto.Debit,
                         "source-amount",
                         0m,
-                        "USD",
+                        postingCurrency,
                         Description: "Debit accrued interest receivable"),
                     new GeneratedPostingLineDto(
                         creditNodeId,
@@ -1762,7 +1910,7 @@ public sealed partial class AccountingPostingCandidateServiceTests
                         AccountingTemplateLineSideDto.Credit,
                         creditAmount is null ? "source-amount" : "fixed-credit",
                         creditAmount ?? 0m,
-                        "USD",
+                        postingCurrency,
                         generatedLineDimensions ?? new LedgerDimensionSetDto(CostCenterId: costCenterId),
                         "Credit interest income")
                 ]),

@@ -29,13 +29,25 @@ public sealed partial class AccountingPostingCandidateServiceTests
         // Reproduce the pre-actor serialized command shape and normalized metadata. Existing
         // approval evidence remains present; it must never be borrowed as posting identity.
         var legacyTags = original.Entry.Metadata.Tags!
-            .Where(pair => pair.Key is not ("postingActor" or "postingActorAttribution" or "postingCommandFingerprint"))
+            .Where(pair => pair.Key is not ("postingActor" or "postingActorAttribution" or "postingCommandFingerprint" or "posting.resolvedAccounts.v1"))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        var legacyCommand = original.PostingCommand! with
+        {
+            Actor = null,
+            Evidence = original.PostingCommand!.Evidence.Select(item => item.SubjectType == "PostingAccountBinding"
+                ? item with { SubjectType = null, ContentHash = null } : item).ToArray(),
+        };
+        var legacyMetadata = original.Entry.Metadata with
+        {
+            Tags = legacyTags,
+            EvidenceReferences = original.Entry.Metadata.EvidenceReferences.Select(item => item.SubjectType == "PostingAccountBinding"
+                ? item with { SubjectType = null, ContentHash = null } : item).ToArray(),
+        };
         var legacyWrite = original with
         {
-            PostingCommand = original.PostingCommand! with { Actor = null },
+            PostingCommand = legacyCommand,
             Entry = new JournalEntry(original.Entry.JournalEntryId, original.Entry.Timestamp,
-                original.Entry.Description, original.Entry.Lines, original.Entry.Metadata with { Tags = legacyTags })
+                original.Entry.Description, original.Entry.Lines, legacyMetadata)
         };
         var legacyStore = new RecordingLedgerJournalStore(
             (await store.GetLedgerBookAsync(original.LedgerBookId!.Value))!,
@@ -43,10 +55,17 @@ public sealed partial class AccountingPostingCandidateServiceTests
         await legacyStore.AppendAsync(legacyWrite);
         var legacyService = new AccountingPostingCandidatePostService(candidates, legacyStore);
 
-        var replay = await legacyService.PostCandidateAsync(request with { Actor = "later-posting-controller" });
+        var attachCurrentReview = () => legacyService.PostCandidateAsync(request);
+        await attachCurrentReview.Should().ThrowAsync<InvalidOperationException>().WithMessage("*binding*");
+        var replay = await legacyService.PostCandidateAsync(request with
+        {
+            Actor = "later-posting-controller",
+            ExpectedResolvedAccounts = null,
+        });
 
         replay.WasReplay.Should().BeTrue();
         replay.Candidate.PostingCommand!.Actor.Should().BeNull();
+        replay.Candidate.ResolvedAccounts.Should().BeNull();
         legacyStore.Appended.Should().ContainSingle();
         legacyStore.Appended[0].Entry.Metadata.Tags.Should().NotContainKey("postingActor");
         legacyStore.Appended[0].Entry.Metadata.Tags.Should().NotContainKey("postingActorAttribution");
@@ -60,10 +79,10 @@ public sealed partial class AccountingPostingCandidateServiceTests
         var sourceEventId = Guid.NewGuid();
         var candidates = await CreateSeededCandidateServiceAsync(ledgerBookId: bookId);
         var store = new RecordingLedgerJournalStore(BuildLedgerBook(bookId, AccountingBasisKindDto.Gaap), BuildPeriod(periodId, bookId));
-        var request = new PostPostingRuleJournalCandidateRequestDto(
+        var request = await ReviewAsync(candidates, new PostPostingRuleJournalCandidateRequestDto(
             BuildCandidateRequest(bookId, periodId, sourceEventId, AccountingBasisKindDto.Gaap, "gaap-accrual-v1"),
             "reviewer@meridian.local", "approval-generated-interest-202605",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", bookId, sourceEventId)]);
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", bookId, sourceEventId)]));
         return (candidates, store, new AccountingPostingCandidatePostService(candidates, store), request);
     }
 }

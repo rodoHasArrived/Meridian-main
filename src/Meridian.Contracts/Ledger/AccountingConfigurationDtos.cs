@@ -1062,6 +1062,23 @@ public sealed record PostingRuleJournalCandidateIssueDto(
     string? TargetId = null,
     string? SuggestedAction = null);
 
+/// <summary>A chart selection and the resulting ledger account on one ordered, measured journal line.</summary>
+public sealed record PostingLineAccountBindingDto(
+    string LineId,
+    string AccountPath,
+    string ChartAccountNodeId,
+    string AccountName,
+    string AccountType,
+    string? Symbol,
+    string? FinancialAccountId,
+    Guid? SecurityId,
+    string? ConfiguredSymbol,
+    string? ConfiguredFinancialAccountId,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Debit,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Credit,
+    string Currency,
+    LedgerDimensionSetDto? Dimensions);
+
 public sealed record PostingRuleJournalCandidateResultDto(
     RuleDryRunResultDto DryRunResult,
     string? SelectedRuleId,
@@ -1088,6 +1105,10 @@ public sealed record PostingRuleJournalCandidateResultDto(
     public IReadOnlyList<PostingRuleJournalCandidateIssueDto> Issues { get; init; } =
         Issues ?? [];
 
+    /// <summary>Bindings from the actual proposed write. Absent on legacy and blocked candidates.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PostingLineAccountBindingDto>? ResolvedAccounts { get; init; }
+
     public AccountingBookContextDto? BookContext { get; init; }
 
     public Guid? BookPositionId { get; init; }
@@ -1112,6 +1133,10 @@ public sealed record PostPostingRuleJournalCandidateRequestDto(
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    /// <summary>Ordered bindings accepted from a generic posting preview. Asset spines retain their own reviewed result.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PostingLineAccountBindingDto>? ExpectedResolvedAccounts { get; init; }
 
     /// <summary>
     /// Verified retained approval evidence. Navigation links cannot substitute for this envelope.

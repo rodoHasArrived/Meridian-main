@@ -331,6 +331,7 @@ export interface AccountingRulesStudioDryRunViewModel {
 }
 
 export interface AccountingRulesStudioJournalCandidateViewModel {
+  resolvedAccountRows: string[];
   title: string;
   selectedRuleLabel: string;
   balanceLabel: string;

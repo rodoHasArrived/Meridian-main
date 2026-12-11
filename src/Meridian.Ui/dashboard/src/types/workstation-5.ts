@@ -1640,7 +1640,25 @@ export interface PostingRuleJournalCandidateIssue {
   suggestedAction?: string | null;
 }
 
+export interface PostingLineAccountBinding {
+  lineId: string;
+  accountPath: string;
+  chartAccountNodeId: string;
+  accountName: string;
+  accountType: string;
+  symbol?: string | null;
+  financialAccountId?: string | null;
+  securityId?: string | null;
+  configuredSymbol?: string | null;
+  configuredFinancialAccountId?: string | null;
+  debit: string | number;
+  credit: string | number;
+  currency: string;
+  dimensions?: LedgerDimensionSet | null;
+}
+
 export interface PostingRuleJournalCandidateResult {
+  resolvedAccounts?: PostingLineAccountBinding[] | null;
   dryRunResult: RuleDryRunResult;
   selectedRuleId?: string | null;
   selectedRuleVersion?: string | null;

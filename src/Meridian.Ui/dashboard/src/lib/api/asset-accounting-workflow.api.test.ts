@@ -33,6 +33,19 @@ describe("Authenticated asset workflow API", () => {
     vi.mocked(apiGetJson).mockResolvedValue({ ...value, approval: { ...value.approval, candidateFingerprint: "b".repeat(64) } });
     await expect(getAssetAccountingDraftCapabilities(scope)).rejects.toThrow("another candidate");
   });
+  it("binds a v2 approval to the retained result fingerprint and refuses a legacy receipt for that result", async () => {
+    const fixture = createAssetApprovalFixture(scope);
+    const candidateResultFingerprint = "c".repeat(64);
+    const bytes = Buffer.from(JSON.stringify({ ...fixture.decision, protocolVersion: 2, candidateResultFingerprint }));
+    const digest = Buffer.from(await webcrypto.subtle.digest("SHA-256", bytes)).toString("hex");
+    const approval = { ...fixture.approval, canonicalContentBase64: bytes.toString("base64"), contentHashSha256: digest };
+    vi.mocked(apiGetJson).mockResolvedValue(capability({ approval, candidateResultFingerprint }));
+    expect((await getAssetAccountingDraftCapabilities(scope)).approvalDecision?.candidateResultFingerprint).toBe(candidateResultFingerprint);
+    vi.mocked(apiGetJson).mockResolvedValue(capability({ approval, candidateResultFingerprint: "d".repeat(64) }));
+    await expect(getAssetAccountingDraftCapabilities(scope)).rejects.toThrow("declared identity, candidate or scope");
+    vi.mocked(apiGetJson).mockResolvedValue(capability({ approval: fixture.approval, candidateResultFingerprint }));
+    await expect(getAssetAccountingDraftCapabilities(scope)).rejects.toThrow("declared identity, candidate or scope");
+  });
   it("refuses validly hashed receipt bytes for a different declared decision scope", async () => {
     const value = await withApproval();
     const body = { ...createAssetApprovalFixture(scope).decision, fundProfileId: "foreign-fund" };
