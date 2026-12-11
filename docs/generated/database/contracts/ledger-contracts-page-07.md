@@ -2,11 +2,70 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 654. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 663. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerAgreementDimensions["LedgerAgreementDimensions"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto["LedgerBasisDifferenceAttributionDto"] {
+        +decimal ComparisonAmount
+        +IReadOnlyList~Guid~ ComparisonJournalEntryIds
+        +decimal Difference
+        +string? EventKey
+        +LedgerEconomicEventKeyKindDto? EventKeyKind
+        +LedgerBasisDifferenceKindDto Kind
+        +decimal PrimaryAmount
+        +IReadOnlyList~Guid~ PrimaryJournalEntryIds
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto["LedgerBasisDifferenceKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisPolicyAttributionDto["LedgerBasisPolicyAttributionDto"] {
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +int JournalCount
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto["LedgerBasisReconciliationBookDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string BaseCurrency
+        +string DisplayName
+        +int JournalCount
+        +Guid LedgerBookId
+        +IReadOnlyList~LedgerBasisPolicyAttributionDto~ PostedPolicies
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisReconciliationDto["LedgerBasisReconciliationDto"] {
+        +DateTimeOffset AsOf
+        +LedgerBasisReconciliationBookDto Comparison
+        +string? ContentHash
+        +IReadOnlyList~LedgerEconomicEventLineageDto~ EconomicEvents
+        +string? FunctionalCurrency
+        +IReadOnlyList~LedgerBasisReconciliationLineDto~ Lines
+        +string Methodology
+        +LedgerBasisReconciliationBookDto Primary
+        +string? Reason
+        +LedgerBasisReconciliationStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto["LedgerBasisReconciliationLineDto"] {
+        +string AccountName
+        +string AccountType
+        +IReadOnlyList~LedgerBasisDifferenceAttributionDto~ Attributions
+        +decimal ComparisonBalance
+        +decimal Difference
+        +decimal Explained
+        +string? FinancialAccountId
+        +bool PostedInComparison
+        +bool PostedInPrimary
+        +decimal PrimaryBalance
+        +Guid? SecurityId
+        +string? Symbol
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisReconciliationStatusDto["LedgerBasisReconciliationStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerBookControlModeDto["LedgerBookControlModeDto"] {
+    }
     class Meridian_Contracts_Ledger_LedgerBookControlPreflightDto["LedgerBookControlPreflightDto"] {
         +IReadOnlyList~LedgerControlDecisionDto~ Decisions
         +string Digest
@@ -598,100 +657,16 @@ classDiagram
         +string? InvestorId
         +string? Payee
     }
-    class Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto["PaymentIntentReconciliationLinkDto"] {
-        +string? EvidenceRoute
-        +string LinkId
-        +string? ReconciliationCaseId
-        +string? ReconciliationRunId
-        +string Status
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentWorkflowDto["PaymentIntentWorkflowDto"] {
-        +IReadOnlyList~PaymentIntentApprovalStepDto~ ApprovalChain
-        +IReadOnlyList~PaymentIntentAuditEventDto~ AuditHistory
-        +IReadOnlyList~PaymentIntentBankEvidenceDto~ BankEvidence
-        +string EvidenceRoute
-        +string ExecutionDeferredReason
-        +PaymentIntentExpectedCashMovementDto ExpectedCashMovement
-        +string FundEventId
-        +string FundProfileId
-        +Guid JournalEntryId
-        +Guid? LedgerBookId
-        +string PaymentIntentId
-        +string ReadinessReason
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto["PaymentIntentWorkflowStatusDto"] {
-    }
-    class Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto["PostPostingRuleJournalCandidateRequestDto"] {
-        +AssetAcquisitionTermsCompletionDto? AcquisitionTermsCompletion
-        +OperationsActionOriginDto ActionOrigin
-        +string Actor
-        +IReadOnlyList~RetainedEvidenceIdentityDto~ ApprovalEvidence
-        +string ApprovalId
-        +string? ApprovalNotes
-        +PostingRuleJournalCandidateRequestDto Candidate
-        +string? CompanyId
-        +string? CorrelationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +IReadOnlyList~PostingLineAccountBindingDto~? ExpectedResolvedAccounts
-        +string? TenantId
-    }
-    class Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto["PostedBalanceExplanationDriverDto"] {
-        +string? ActivityType
-        +decimal Change
-        +decimal CurrentAmount
-        +int EntryCount
-        +bool IsClassified
-        +string Key
-        +string Label
-        +int MissingEvidenceCount
-        +decimal PriorAmount
-    }
-    class Meridian_Contracts_Ledger_PostedBalanceExplanationDto["PostedBalanceExplanationDto"] {
-        +string AccountKey
-        +bool ArithmeticReconciled
-        +int CancelledInheritedEntryCount
-        +decimal? Change
-        +decimal? ClassifiedChange
-        +decimal? CurrentBalance
-        +IReadOnlyList~PostedBalanceExplanationDriverDto~ Drivers
-        +string EngineVersion
-        +IReadOnlyList~PostedBalanceExplanationEntryDto~ Entries
-        +string EvidenceVerification
-        +string? ExplanationHash
-        +IReadOnlyList~string~ Limitations
-    }
-    class Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto["PostedBalanceExplanationEntryDto"] {
-        +string? ActivityType
-        +decimal Change
-        +decimal CurrentAmount
-        +string Description
-        +string DriverKey
-        +DateOnly EffectiveDate
-        +Guid EntryId
-        +IReadOnlyList~PostedBalanceExplanationEvidenceDto~ EvidenceReferences
-        +string? FinancialAccountId
-        +long GlobalSequence
-        +Guid JournalEntryId
-        +Guid PeriodId
-    }
-    class Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto["PostedBalanceExplanationEvidenceDto"] {
-        +string? ContentHash
-        +DateOnly? EffectiveDate
-        +string EvidenceId
-        +long? EvidenceVersion
-        +string Kind
-        +DateTimeOffset RetainedAtUtc
-        +string RetainedBy
-        +DateTimeOffset? ReviewedAtUtc
-        +string? ReviewedBy
-        +string? ReviewStatus
-        +string? SourceReference
-        +string SourceSystem
-    }
-    class Meridian_Contracts_Ledger_PostedComparisonMeasureDto["PostedComparisonMeasureDto"] {
-    }
+    Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
+    Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
+    Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto --> Meridian_Contracts_Ledger_LedgerBasisPolicyAttributionDto
+    Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto
+    Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto
+    Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationStatusDto
+    Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto
+    Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto
     Meridian_Contracts_Ledger_LedgerBookControlPreflightDto --> Meridian_Contracts_Ledger_LedgerControlDecisionDto
+    Meridian_Contracts_Ledger_LedgerBookControlProfileDto --> Meridian_Contracts_Ledger_LedgerBookControlModeDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest --> Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto
@@ -744,15 +719,4 @@ classDiagram
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_OperationalFinanceTraceStageDto
     Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentApprovalStepDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentAuditEventDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentBankEvidenceDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto
 ```
