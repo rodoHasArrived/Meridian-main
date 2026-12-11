@@ -5,10 +5,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
+using Meridian.Application.SecurityMaster;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Identity.Auth;
@@ -22,6 +25,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -57,6 +61,84 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
     {
         if (Directory.Exists(_dataRoot))
             Directory.Delete(_dataRoot, recursive: true);
+    }
+
+    [Fact]
+    public async Task ImpactReceipt_TracesOnlyResearchThatEvaluatedTheCorrectedTerm()
+    {
+        var dates = Weekdays(new DateOnly(2016, 1, 4), 24);
+        await ImportAsync("DIP", dates, OneDip);
+        var securityId = Guid.NewGuid();
+        var scope = new SecurityMasterImpactScope("builder-test-tenant", "builder-test-company");
+        var before = new SecurityDetailDto(securityId, "Equity", SecurityStatusDto.Active, "Synthetic preferred", "USD",
+            JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { preferredTerms = new { dividendRate = 0.05m, liquidationPreference = new { kind = "Pari" } } }),
+            [], [], 7, DateTimeOffset.UnixEpoch, null);
+        var revision = new SecurityMasterRevisionRecord(Guid.NewGuid(), securityId, SecurityMasterRevisionStateDto.Draft,
+            "research-operator", _clock.GetUtcNow(), _clock.GetUtcNow(), FieldPath: "assetSpecificTerms.preferredTerms",
+            FieldValue: """{"dividendRate":0.06,"liquidationPreference":{"kind":"Pari"}}""", FieldValueRecorded: true);
+        var projection = new SecurityProjectionRecord(securityId, before.AssetClass, before.Status, before.DisplayName, before.Currency,
+            "Ticker", "DIP", before.CommonTerms, before.AssetSpecificTerms, JsonSerializer.SerializeToElement(new { }),
+            before.Version, before.EffectiveFrom, null, [], []);
+        var after = before with { AssetSpecificTerms = new SecurityMasterProposedTermsBuilder().Build(projection, revision) };
+        var receipt = new SecurityMasterImpactPreviewReceipt("security-master-impact-v1", scope, securityId, revision.RevisionId, 7,
+            "revision-fingerprint", "canonical-terms-hash", before, after, _clock.GetUtcNow(), _clock.GetUtcNow(),
+            new(SecurityImpactCompleteness.Unavailable, [], "fixture", []), [],
+            new(SecurityImpactCompleteness.Unavailable, [], "fixture", []), null, null, [], "dependencies", new string('a', 64));
+        var security = Substitute.For<ISecurityMasterQueryService>();
+        security.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "DIP", null, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
+            .Returns(before);
+        security.GetPreferredEquityTermsAsync(securityId, Arg.Any<CancellationToken>()).Returns(
+            new PreferredEquityTermsDto(securityId, "Preferred", 0.05m, null, null, null, null, null, null, null, null, null, 7));
+        security.GetCorporateActionsAsync(securityId, Arg.Any<CancellationToken>()).Returns(Array.Empty<CorporateActionDto>());
+        var previews = Substitute.For<ISecurityMasterImpactPreviewService>();
+        previews.GetAsync(scope, receipt.ContentSha256, Arg.Any<CancellationToken>()).Returns(receipt);
+        var revisions = Substitute.For<ISecurityMasterRevisionStore>();
+        var published = revision with { State = SecurityMasterRevisionStateDto.Published,
+            ReviewedImpactReceiptId = receipt.ContentSha256, ReviewedCanonicalVersion = 7 };
+        var denied = published with { RevisionId = Guid.NewGuid(), ReviewedImpactReceiptId = new string('b', 64) };
+        var mismatch = published with { RevisionId = Guid.NewGuid() };
+        revisions.GetAsync(published.RevisionId, Arg.Any<CancellationToken>()).Returns(published);
+        revisions.ListBySecurityAsync(securityId, Arg.Any<CancellationToken>()).Returns([published, denied, mismatch]);
+        previews.GetAsync(scope, denied.ReviewedImpactReceiptId!, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<SecurityMasterImpactPreviewReceipt?>(new SecurityMasterImpactPreviewException("ImpactEvidenceAccessDenied", "Denied")));
+        var scopes = Substitute.For<ISecurityMasterImpactScopeAccessor>();
+        scopes.GetRequired().Returns(scope);
+
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies | UserPermission.ViewSecurityMaster,
+            configure: services =>
+            {
+                services.AddSingleton(security);
+                services.AddSingleton(revisions);
+                services.AddSingleton(scopes);
+                services.AddSingleton(previews);
+            });
+        using var client = app.GetTestClient();
+        var template = BuyTheDip();
+        var definition = template with { Rules = [template.Rules[0] with { Entry = "X.dividend_rate > 0 && X.close < dip_below" }] };
+        var saved = await SaveAsync(client, definition);
+        var recorded = await RecordAsync(client, saved, new(StrategyBuilderEvidenceKind.Backtest, saved.Revision, DipWindow(dates)));
+        var shadowed = await SaveAsync(client, definition with
+        {
+            Name = "Explicit override",
+            Instruments = [definition.Instruments[0] with { Constants = new Dictionary<string, double> { ["dividend_rate"] = 0.05d } }]
+        });
+        await RecordAsync(client, shadowed, new(StrategyBuilderEvidenceKind.Backtest, shadowed.Revision, DipWindow(dates)));
+
+        var history = await client.GetFromJsonAsync<JsonElement>($"/api/security-master/{securityId}/published-impacts");
+        var correction = history.EnumerateArray().Should().ContainSingle().Which;
+        correction.GetProperty("revisionId").GetGuid().Should().Be(receipt.RevisionId);
+        var receiptId = correction.GetProperty("receiptId").GetString();
+        var earlier = await client.GetFromJsonAsync<JsonElement>($"/api/security-master/{securityId}/published-impacts?beforeReceiptId={receiptId}");
+        earlier.GetArrayLength().Should().Be(0);
+        (await client.GetAsync($"/api/security-master/{securityId}/published-impacts?beforeReceiptId={denied.ReviewedImpactReceiptId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var trace = await client.GetFromJsonAsync<JsonElement>($"/api/security-master/impact-previews/{receiptId}/research-lineage");
+        var match = trace.GetProperty("matches").EnumerateArray().Should().ContainSingle().Which;
+        match.GetProperty("definitionId").GetString().Should().Be(saved.DefinitionId);
+        match.GetProperty("evidenceId").GetString().Should().Be(recorded.Evidence!.EvidenceId);
+        var retained = await client.GetFromJsonAsync<StrategyBuilderEvidenceRecord>(
+            $"{Base}/definitions/{saved.DefinitionId}/research/evidence/{recorded.Evidence.EvidenceId}", Json);
+        retained!.DefinitionRevision.Should().Be(saved.Revision);
     }
 
     [Fact]
@@ -635,7 +717,8 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
         return new StrategyBuilderBacktestRequest(null, sessions[0], sessions[^1], InitialCash: 25_000m);
     }
 
-    private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string tenant = "builder-test-tenant")
+    private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string tenant = "builder-test-tenant",
+        Action<IServiceCollection>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -644,7 +727,7 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
         builder.Services.AddSingleton(sp => new StrategyBuilderBacktestService(
             _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions())),
             _dataRoot,
-            new StrategyBuilderReferenceService(null),
+            new StrategyBuilderReferenceService(sp.GetService<ISecurityMasterQueryService>()),
             sp.GetRequiredService<StrategyBuilderDividendStore>()));
         builder.Services.AddSingleton(sp => new StrategyBuilderResearchService(sp.GetRequiredService<StrategyBuilderBacktestService>()));
         builder.Services.AddSingleton(new StrategyBuilderEvidenceStore(_dataRoot));
@@ -655,6 +738,7 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
             sp.GetRequiredService<StrategyBuilderResearchService>(),
             _clock));
 
+        configure?.Invoke(builder.Services);
         var app = builder.Build();
         app.Use(async (context, next) =>
         {

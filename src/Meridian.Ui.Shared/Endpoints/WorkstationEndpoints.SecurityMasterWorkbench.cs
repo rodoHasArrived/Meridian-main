@@ -33,6 +33,7 @@ public static partial class WorkstationEndpoints
     internal static void MapSecurityMasterWorkbenchEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
         MapSecurityMasterImpactEndpoints(app, jsonOptions);
+        MapPublishedSecurityImpacts(app, jsonOptions);
         var group = app.MapGroup(SecurityMasterApiRoutePrefix)
             .WithTags("SecurityMasterWorkbench")
             .RequireWorkstationTenantScope();
