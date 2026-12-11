@@ -43,6 +43,12 @@ for the manifest map. The selection rationale lives in the
 | Macaulay duration | `Duration.Type.Simple` is the PV-weighted mean time; `Macaulay` requires compounding | The schedule check compares Meridian's Macaulay with QLNet's `Simple` duration, which is the same definition for every convention. |
 | `BlackScholesCalculator.Ncdf` (Abramowitz & Stegun 26.2.17, max error 7.5e-8) | `CumulativeNormalDistribution` (near machine precision) | Price/delta tolerances are the 7.5e-8 budget propagated through the formula; the measured maximum error is asserted. |
 
+## LEAN crypto fee schedules
+
+Meridian carries modified portions of QuantConnect Corporation's 2014 Apache-2.0 source. Both ports target commit `58c3d0e53eae4e39b51afab36c58bba6a5fdd680`. PublicCryptoFeeSchedule retains the regular-member USD notional tiers. BinanceSpotFeeSchedule adapts the default maker/taker and received-asset calculations to an explicit spot currency pair. Each retains the upstream header and identifies Meridian's modifications. The LEAN runtime and transitive dependencies are absent from these ports. [Public source](https://github.com/QuantConnect/Lean/blob/58c3d0e53eae4e39b51afab36c58bba6a5fdd680/Common/Orders/Fees/PublicFeeModel.cs) · [Binance source](https://github.com/QuantConnect/Lean/blob/58c3d0e53eae4e39b51afab36c58bba6a5fdd680/Common/Orders/Fees/BinanceFeeModel.cs)
+
+Retain the attribution, modification notices and license in source and distributed packages. Apache-2.0 includes a patent grant and termination conditions. Review the pinned upstream license, NOTICE if present, schedule terms and the changes to upstream fee tests at each upgrade. Update the component pin and rerun PublicCryptoFeeTests and BinanceSpotFeeTests, including boundary, precision, refusal and denomination checks. An independent reviewer should verify the published artifacts carry the notice and the operator-facing model assumptions still match the source. [Distributed license](../../src/Meridian.Backtesting/THIRD-PARTY-NOTICES.LEAN.txt)
+
 ## Math.NET Numerics
 
 Reviewed 2026-12-10. The full component record, package integrity evidence, exact
