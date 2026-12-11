@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "profile": "linux-portable",
-  "sourceCommit": "79eed5dce2a36b6765bf96fd320ce3ff1d17921e",
+  "sourceCommit": "11b3816a16317072ce82e5422c1e52dfe7de2f49",
   "context": {
     "system": "Linux",
     "runtime": null
@@ -92,7 +92,7 @@
     "tests/Shared/ProviderSimulation/ProviderSimulation.props": "c41c6eac48e30dbfd5f1673865704e61716b7c45bc2e591a2b3637b0967da21e"
   },
   "status": "verified",
-  "sdk": "10.0.100",
+  "sdk": "10.0.405",
   "locks": {
     "Meridian.Application.packages.lock.json": "7bffb676d45ace6460ce22d0d9e64a942ac71abea3a6b569afa9bf4b28741a84",
     "Meridian.Audit.packages.lock.json": "9ab07ff18893af3be1103c32e4fccf1c1a9ab56c2ff8dd04ea58f5dc063b415e",
@@ -125,11 +125,11 @@
     "Meridian.Identity.packages.lock.json": "4976930f656b787a765bbc254735284037cc2b95985255543bc751c5d9433a74",
     "Meridian.Infrastructure.packages.lock.json": "e9798ad85cc65e625fcafe3be92012a2052841d950255bf7508ee710041b2ace",
     "Meridian.Instruments.packages.lock.json": "1218685aab9b1326acb803073a9670215989a32e210bb706e30e8d9e40506cae",
-    "Meridian.Launcher.packages.lock.json": "eb44a29d78b7911e6bf8a822821fcb837b1396f98a25f9aaf0fe224622611e9d",
+    "Meridian.Launcher.packages.lock.json": "5061ef9598a8242c0cad77682e162b854ced94d9c53c0fc7edf8af613e455432",
     "Meridian.Ledger.packages.lock.json": "6aa6ea3b3548268f579521fc9332080348e47abace94e7b0b164390699a2da17",
     "Meridian.Lifecycle.Tests.packages.lock.json": "1a756ab718684af832eec0b7ad3cfdc372c8c0011d8ca9dca2b7b46b2d0fcf34",
     "Meridian.LifecycleSupervisor.Tests.packages.lock.json": "2b42685c42dbab10230f7b8b0b7d8ba4563eb6303a4d6ecf4966fedb54ae43be",
-    "Meridian.LifecycleSupervisor.packages.lock.json": "200e15ba9762d6b9326917f38f1bb917331a9836eb76981573dba0150d425b48",
+    "Meridian.LifecycleSupervisor.packages.lock.json": "b15149f2452868f3f898c247589899bd59df0e782a28efae74cf6627a2f3de6a",
     "Meridian.Mcp.packages.lock.json": "212f3a28305567d6807de1d304b3f230a015e7651b3f185a42cbacc20d49a1f9",
     "Meridian.Optimization.packages.lock.json": "2bf9255323faf7c855053fc09ca9edbd98dbf0f0bfd1f2d63493fdcfb7ede0df",
     "Meridian.Platform.packages.lock.json": "16776f37da21656c5455d2b271187ba3ceae803f2fd1c8f2dcb21c3c0d15e92e",
@@ -146,7 +146,7 @@
     "Meridian.Reporting.packages.lock.json": "67f72a48fee194ecc74fadbf2778847a565b95157e2c6cb92e2196babe003ab4",
     "Meridian.Risk.packages.lock.json": "a7fa2efb7f40b45075167ace82b757b5e4987adc5e0965a882e45203e8b2c795",
     "Meridian.Setup.Tests.packages.lock.json": "1805674da7c13812548fc4a6dc5deca4c73802ac1b5b8e8d75363b8247b95404",
-    "Meridian.Setup.packages.lock.json": "7f66a65c9cd30ce371a5728ce61e75962ac44c3e8938f425dfaa86292255b41a",
+    "Meridian.Setup.packages.lock.json": "0d245e2ad0551aa16f42ed48f0613781b2cc90d2439e982f34b60a5404d308cd",
     "Meridian.Storage.Accounting.packages.lock.json": "5d1d3e99ac0aab65a7e8d6bbe0ac5d6f40c78aea818029ec25c98ee5515139c3",
     "Meridian.Storage.Tests.packages.lock.json": "e8c44d9c117085287233aec46b3c4cb8835f58f3c8bb909731c4f00e4ee7023c",
     "Meridian.Storage.packages.lock.json": "d5e95ca67cb982937ce7d807fc2a884675812106a3eaf5678af0a1c7508e4286",
@@ -163,7 +163,7 @@
     "Meridian.packages.lock.json": "4829b1049ee2f475a540085288025e874351b46108b734b0e518c142978e5bf0"
   },
   "invocation": [
-    "/tmp/oss01-dotnet",
+    "dotnet",
     "restore",
     "Meridian.sln",
     "--force",

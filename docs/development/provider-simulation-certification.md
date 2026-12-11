@@ -3,7 +3,9 @@
 **Status:** implemented offline foundation. Exact-commit certification evidence is recorded in PR #4108 and its retained packets.
 **Owner:** core-team. **Reviewed:** 2026-12-10.
 **Inspected main baseline:** `f5ced7d68c2996014969b8a9883275ee6a0b4914`.
-**Integrated main update:** `23a5c7cde3b3d4f1c4a7e3b79fd70e0a5e04f6c0` (#4109, design-system documentation).
+**Integrated main updates:** `23a5c7cde3b3d4f1c4a7e3b79fd70e0a5e04f6c0` (#4109, design-system documentation),
+`0d325bf1b9d5a7d75c4b9ab5c01a2b5c74369435` (#4117, hook setup), and
+`e6a5f794be583abea1ecffafd88c94f31b9f84e2` (#4128, setup continuity).
 **Initial PR #4108 head:** `79eed5dce2a36b6765bf96fd320ce3ff1d17921e`.
 These are inspection references; retained packets identify the exact revision they certify.
 
@@ -48,11 +50,14 @@ remains 6.36.0. See [central versions](../../Directory.Packages.props) and
 [pinned package](https://www.nuget.org/packages/WireMock.Net.Minimal/2.36.0).
 WireMock.NET's Apache-2.0 license grants no rights to provider data.
 
-Restore-input checkout attributes keep raw SHA-256 fingerprints identical under Linux and Windows
-Git line-ending settings. Existing archived evidence retains its byte-preservation policy. This
-does not normalize hashes or relax candidate adoption: an older CRLF-input candidate still fails
-the exact-byte comparison. Generate fresh candidates on each native OS/RID after publishing the
-checkout policy; do not rewrite candidate manifests to make them match another checkout.
+Restore-input checkout attributes pin LF so raw SHA-256 fingerprints match under Linux and Windows
+Git line-ending settings. Validated `build/nuget-locks/*/*.packages.lock.json` files preserve their
+generated LF or CRLF bytes through staging and checkout, keeping retained manifest digests valid.
+For these files, Git recognizes CRLF as a line ending while continuing to reject trailing spaces,
+blank lines at EOF and spaces before tabs. Existing archived evidence retains its byte policy.
+This does not normalize hashes or relax candidate adoption: an older CRLF-input candidate still
+fails the exact-byte comparison. Generate fresh candidates on each native OS/RID after publishing
+the checkout policy; do not rewrite candidate manifests to make them match another checkout.
 
 `ProviderScenario` states an ID, version, exact host, seed, UTC clock and ordered `SimulationStep`
 list. Steps carry HTTP method/path, status/body, exact query and header expectations, an optional
@@ -296,11 +301,22 @@ capabilities, two deliberately failing known-defect reports and one unsupported 
 The final scope-metadata regressions are included. Exact-commit repeat/reproduction outcomes and
 current hosted CI status are recorded in PR #4108 rather than inferred from an earlier working tree.
 
+The clean `6f292cb73f008536b5c86924e3a071d588076e81` checkout completed two certification runs
+with **144 passing filtered tests, 19 packets and 61 probes per run**. Stable result digests and
+paired outcomes matched. A second invocation explicitly reproduced its retained failed EDGAR
+packet across two more runs. The six expected defect probes remain failed and FIX unsupported;
+`allAssessedCapabilitiesPassed` is false. Later commits require their own source-bound evidence.
+
 Python runner validation passed **15 tests**. NuGet signature verification passed for the pinned
 WireMock package, and both restored test projects reported no vulnerable dependencies in their
-transitive package audits. All **67 Linux portable** lockfiles were freshly generated, verified and
-adopted. Native Windows profile adoption is pending the updated PR workflow. Checks interrupted by
-the earlier environment replacement are excluded from these counts.
+transitive package audits. Dependency Lock Candidates run **48677518850** generated and verified
+67 projects each for `linux-portable` on Linux and `windows-portable`, `win-x64` and `win-arm64`
+on Windows with SDK 10.0.405. All four candidates were adopted after their **83 raw input hashes**
+matched exactly. Three Linux launcher/setup locks differ from the earlier local SDK 10.0.100
+candidate; the other 64, including both provider test hosts, are byte-identical. The retained
+profiles record their actual generating SDK. Native Windows restore checks for the stated RIDs
+do not establish Windows ARM runtime behavior. The byte-preservation and
+cleanup-policy suite passed **31 tests**. Earlier interrupted checks are excluded from these counts.
 
 PR #4108 declares overlap with #4107 (EDGAR), #4106 (FRED), #4105 (Alpaca options), and the adjacent
 work recorded under #4101, #4094, #4093, #4083, #4058 and #4082. Those branches are not merged into
