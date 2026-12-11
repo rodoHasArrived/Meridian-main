@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/financial-arrangement.api";
 import {
   ARRANGEMENT_DAY_COUNTS,
+  type ArrangementFee,
   type ArrangementPerspective,
   type ArrangementRateUnit,
   type ArrangementRepaymentKind,
@@ -43,13 +44,17 @@ export interface ArrangementDraft {
   repayment: ArrangementRepaymentKind;
   interestOnlyPeriods: string;
   upfrontFee: string;
+  chargeOpeningBalanceFee: boolean;
+  openingBalanceFeeId: string;
+  openingBalanceFeeRate: string;
   perspective: ArrangementPerspective;
 }
 
 const initialDraft: ArrangementDraft = {
   templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", principal: "",
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
-  fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", perspective: "Lender"
+  fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "",
+  chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "", perspective: "Lender"
 };
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
@@ -57,6 +62,18 @@ const optional = (value: string) => (value.trim() === "" ? null : value.trim());
 /** Builds the portable definition exactly as entered; the server validates every component. */
 export function toArrangementDefinition(draft: ArrangementDraft, template: FinancialArrangementTemplate | undefined): FinancialArrangementDefinition {
   const floating = template?.floatingRate ?? false;
+  const fees: ArrangementFee[] = [];
+  if (optional(draft.upfrontFee)) {
+    fees.push({ feeId: "upfront", kind: "Upfront", basis: "PercentOfOriginalPrincipal", amount: draft.upfrontFee.trim() });
+  }
+  if (draft.chargeOpeningBalanceFee && template?.calculableFees.includes("AnnualOpeningBalance")) {
+    fees.push({
+      feeId: draft.openingBalanceFeeId.trim(),
+      kind: "AnnualOpeningBalance",
+      basis: "AnnualRateOnLoanAccrualPeriods",
+      amount: draft.openingBalanceFeeRate.trim()
+    });
+  }
   return {
     templateId: draft.templateId,
     name: draft.name.trim(),
@@ -84,9 +101,7 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
           : null
       }
       : null,
-    fees: optional(draft.upfrontFee)
-      ? [{ feeId: "upfront", kind: "Upfront", basis: "PercentOfOriginalPrincipal", amount: draft.upfrontFee.trim() }]
-      : null,
+    fees: fees.length ? fees : null,
     perspective: draft.perspective,
     schemaVersion: 1
   };
@@ -126,7 +141,8 @@ export function FinancialArrangementBuilder() {
 
   const template = useMemo(() => templates.find((t) => t.templateId === draft.templateId), [templates, draft.templateId]);
   const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setPreview(null); setDraft((current) => ({ ...current, ...change })); };
-  const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee]
+  const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee,
+    draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : ""]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
 
   async function submit(event: FormEvent) {
@@ -162,9 +178,9 @@ export function FinancialArrangementBuilder() {
     }
   }
 
-  const text = (label: string, key: keyof ArrangementDraft, props: { type?: string; placeholder?: string } = {}) => (
+  const text = (label: string, key: keyof ArrangementDraft, props: { type?: string; placeholder?: string; required?: boolean } = {}) => (
     <label className="grid gap-1 font-medium text-muted-foreground">{label}
-      <Input aria-label={label} type={props.type} placeholder={props.placeholder} value={draft[key] as string} onChange={(e) => update({ [key]: e.target.value } as Partial<ArrangementDraft>)} />
+      <Input aria-label={label} type={props.type} required={props.required} placeholder={props.placeholder} value={draft[key] as string} onChange={(e) => update({ [key]: e.target.value } as Partial<ArrangementDraft>)} />
     </label>
   );
 
@@ -182,7 +198,7 @@ export function FinancialArrangementBuilder() {
         <label className="grid gap-1 font-medium text-muted-foreground md:col-span-2">Template
           <Select aria-label="Template" value={draft.templateId} onChange={(e) => {
             const next = templates.find((t) => t.templateId === e.target.value);
-            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet" });
+            update({ templateId: e.target.value, repayment: next?.repayments[0] ?? "Bullet", chargeOpeningBalanceFee: false });
           }}>
             {templates.map((t) => <option key={t.templateId} value={t.templateId}>{t.title}</option>)}
           </Select>
@@ -231,6 +247,20 @@ export function FinancialArrangementBuilder() {
             <option value="Lender">Lender (receive)</option><option value="Borrower">Borrower (pay)</option>
           </Select>
         </label>
+        {template?.calculableFees.includes("AnnualOpeningBalance") && (
+          <fieldset className="grid gap-2 rounded border border-border/60 p-2 md:col-span-4 md:grid-cols-2">
+            <legend>Recurring fee</legend>
+            <label className="flex items-center gap-2 md:col-span-2">
+              <input type="checkbox" checked={draft.chargeOpeningBalanceFee}
+                onChange={(e) => update({ chargeOpeningBalanceFee: e.target.checked })} />
+              Charge an annual rate on opening principal using the loan’s accrual periods, day count and payment dates
+            </label>
+            {draft.chargeOpeningBalanceFee && <>
+              {text("Fee identifier", "openingBalanceFeeId", { required: true })}
+              {text(`Annual fee rate (${draft.rateUnit})`, "openingBalanceFeeRate", { required: true })}
+            </>}
+          </fieldset>
+        )}
         <div className="flex flex-wrap gap-2 md:col-span-4">
           <Button type="submit" size="sm" disabled={busy !== null || !template} aria-busy={busy === "preview"}>{busy === "preview" ? "Calculating…" : "Preview cash flows"}</Button>
           <Button type="button" size="sm" variant="outline" disabled={!preview?.isCalculated || alternatives.length >= 10}
@@ -264,14 +294,19 @@ export function FinancialArrangementBuilder() {
               total payments {bondDecimalText(preview.totals.totalPayments)} · WAL {bondDecimalText(preview.totals.weightedAverageLifeYears, "n/a")} years
             </p>
           ) : null}
-          <DenseDataTable rows={preview.cashFlows} getRowId={(row) => `${row.date}:${row.component}:${row.componentId}`} caption={null}
+          <DenseDataTable rows={preview.cashFlows} getRowId={(row) => `${row.date}:${row.component}:${row.componentId}:${row.feeAccrual?.periodId ?? row.accrualStart ?? ""}`} caption={null}
             ariaLabel="Arrangement contractual cash flows" emptyText="No contractual cash flows: see the diagnostics."
             columns={[
               { id: "date", label: "Date", render: (row) => row.date },
               { id: "component", label: "Component", render: (row) => (row.component === "Fee" ? `Fee · ${row.componentId}` : row.component) },
-              { id: "amount", label: "Amount", align: "right", render: (row) => bondDecimalText(row.amount) },
+              { id: "amount", label: `Amount (${preview.definition.currency})`, align: "right", render: (row) => bondDecimalText(row.amount) },
               { id: "balance", label: "Closing balance", align: "right", render: (row) => bondDecimalText(row.closingBalance, "") },
-              { id: "basis", label: "Basis", render: (row) => row.rateBasis }
+              { id: "basis", label: "Basis", render: (row) => row.feeAccrual ? (
+                <div>
+                  <div>Opening principal {bondDecimalText(row.openingBalance)} · annual rate {bondDecimalText(row.feeAccrual.annualRate)} ({row.feeAccrual.rateUnit})</div>
+                  <div>{row.accrualStart} to {row.accrualEnd} · {row.feeAccrual.dayCount} · year fraction {bondDecimalText(row.feeAccrual.yearFraction)}</div>
+                </div>
+              ) : row.rateBasis }
             ]} />
           <ul className="grid gap-1" aria-label="Capability assessment">
             {preview.capabilities.map((c) => (
@@ -280,7 +315,7 @@ export function FinancialArrangementBuilder() {
           </ul>
           <p className="break-all font-mono text-muted-foreground" aria-label="Arrangement evidence">
             Hypothetical · not postable · no transaction authority · definition {preview.definitionHash}
-            {preview.engineResult ? ` · output ${preview.engineResult.evidence.outputHash}` : ""}
+            {preview.engineResult ? ` · engine output (principal and interest) ${preview.engineResult.evidence.outputHash}` : ""}
           </p>
         </div>
       ) : null}
@@ -303,10 +338,14 @@ export function FinancialArrangementBuilder() {
               <DenseDataTable rows={comparison.rows} getRowId={(row) => `${row.definitionHash}:${row.name}`} caption={null}
                 ariaLabel="Arrangement comparison rows" emptyText="Nothing comparable."
                 columns={[
-                  { id: "name", label: "Arrangement", render: (row) => row.name },
+                  { id: "name", label: "Arrangement", render: (row) => (
+                    <div>{row.name}{!row.calculated && row.diagnostics.map((issue) => (
+                      <p key={`${issue.code}:${issue.field}:${issue.message}`}>{issue.message}</p>
+                    ))}</div>
+                  ) },
                   { id: "total", label: "Total payments", align: "right", render: (row) => bondDecimalText(row.totals?.totalPayments) },
-                  { id: "interest", label: "Interest Δ", align: "right", render: (row) => bondDecimalText(row.interestDelta, "baseline") },
-                  { id: "fees", label: "Fees Δ", align: "right", render: (row) => bondDecimalText(row.feesDelta, "baseline") },
+                  { id: "interest", label: "Interest Δ", align: "right", render: (row) => bondDecimalText(row.interestDelta, row === comparison.rows[0] && row.calculated ? "baseline" : "Unavailable") },
+                  { id: "fees", label: "Fees Δ", align: "right", render: (row) => bondDecimalText(row.feesDelta, row === comparison.rows[0] && row.calculated ? "baseline" : "Unavailable") },
                   { id: "pv", label: "Discounted value", align: "right", render: (row) => bondDecimalText(row.presentValue, "n/a") },
                   { id: "cost", label: "Effective annual cost", align: "right", render: (row) => bondDecimalText(row.effectiveAnnualCost, "n/a") }
                 ]} />

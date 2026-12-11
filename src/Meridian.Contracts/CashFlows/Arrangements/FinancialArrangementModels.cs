@@ -24,11 +24,13 @@ public enum ArrangementFeeKind
     /// <summary>Charged once on the final payment date.</summary>
     Exit,
     /// <summary>Charged on undrawn commitment. Representable but not calculable: the builder has no drawdown model.</summary>
-    Commitment
+    Commitment,
+    /// <summary>Annual charge on the contractual balance at the start of each loan accrual period.</summary>
+    AnnualOpeningBalance
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementFeeBasis>))]
-public enum ArrangementFeeBasis { FixedAmount, PercentOfOriginalPrincipal }
+public enum ArrangementFeeBasis { FixedAmount, PercentOfOriginalPrincipal, AnnualRateOnLoanAccrualPeriods }
 
 /// <summary>Lender receives contractual cash; borrower pays it. Signs on every line follow this.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementPerspective>))]
@@ -107,9 +109,9 @@ public sealed record ArrangementRepaymentTerms(
     IReadOnlyList<StructuredPrincipalScheduleEntry>? Schedule = null);
 
 /// <remarks>
-/// <para><c>Amount</c>: A currency amount for <see cref="ArrangementFeeBasis.FixedAmount"/>; a rate in the definition's unit for <see cref="ArrangementFeeBasis.PercentOfOriginalPrincipal"/>.</para>
+/// <para><c>Amount</c>: A currency amount for <see cref="ArrangementFeeBasis.FixedAmount"/>; a rate in the definition's unit for either percentage basis. <see cref="ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods"/> explicitly elects the loan's accrual periods, day count and payment dates.</para>
 /// </remarks>
-public sealed record ArrangementFee(string FeeId, ArrangementFeeKind Kind, ArrangementFeeBasis Basis, decimal Amount);
+public sealed record ArrangementFee(string FeeId, ArrangementFeeKind Kind, ArrangementFeeBasis Basis, [property: JsonRequired] decimal Amount);
 
 /// <summary>
 /// An issuer call exercisable on each coupon payment date from <paramref name="FirstCallDate"/>
@@ -149,7 +151,16 @@ public sealed record ArrangementCashFlowLine(
     DateOnly? AccrualEnd,
     decimal? OpeningBalance,
     decimal? ClosingBalance,
-    string RateBasis);
+    string RateBasis)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementFeeAccrual? FeeAccrual { get; init; }
+}
+
+public sealed record ArrangementFeeAccrual(
+    string PeriodId, decimal AnnualRate, ArrangementRateUnit RateUnit,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<DayCountConvention>))] DayCountConvention DayCount,
+    decimal YearFraction);
 
 /// <summary>Unsigned totals for the perspective's contractual cash from the as-of date.</summary>
 public sealed record ArrangementCashFlowTotals(
@@ -282,5 +293,6 @@ public sealed record FinancialArrangementAmendmentPreview(
 public static class FinancialArrangementVersions
 {
     public const int Schema = 1;
+    public const string OpeningBalanceFee = "financial-arrangement-opening-balance-fee-v1";
     public const string Builder = "financial-arrangement-builder-v1";
 }
