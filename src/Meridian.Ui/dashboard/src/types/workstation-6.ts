@@ -1,3 +1,5 @@
+import type { PrivateCapitalCapitalAccountActivity } from "./private-capital";
+export type { PrivateCapitalCapitalAccountActivity } from "./private-capital";
 import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
@@ -108,22 +110,6 @@ export interface PrivateCapitalFundEvent {
   updatedAtUtc: string;
   isPosted?: boolean;
   approvalId?: string | null;
-}
-
-export interface PrivateCapitalCapitalAccountActivity {
-  capitalAccountId: string;
-  investorId?: string | null;
-  currency: string;
-  contributions: number;
-  distributions: number;
-  subscriptions: number;
-  redemptions: number;
-  managementFees: number;
-  netActivity: number;
-  fundEventCount: number;
-  lastEffectiveDate?: string | null;
-  lastFundEventType?: string | null;
-  fundEventIds: string[];
 }
 
 export interface PrivateCapitalCapitalAccountSubledgerEntry {
