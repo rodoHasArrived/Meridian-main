@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
@@ -132,6 +133,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
                 "Save rule test cases for the source events this configuration posts, or supply additional scenarios."));
         }
 
+        var accountChanges = CompareAccounts(baseline?.ChartOfAccounts ?? [], workspace.ChartOfAccounts);
         var scenarioImpacts = new List<AccountingScenarioImpactDto>(scenarios.Count);
         foreach (var scenario in scenarios)
         {
@@ -148,7 +150,8 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             scenarioImpacts.Add(CompareScenario(
                 scenario,
                 DryRunAgainst(baselineWorkspace, dryRunRequest),
-                DryRunAgainst(workspace, dryRunRequest)));
+                DryRunAgainst(workspace, dryRunRequest),
+                accountChanges));
         }
 
         var candidateDigest = AccountingConfigurationRevisions.ComputeContentDigest(workspace);
@@ -163,7 +166,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             candidateDigest,
             baseline is not null && string.Equals(baseline.ContentDigest, candidateDigest, StringComparison.Ordinal),
             CompareRules(baseline?.PostingRules ?? [], workspace.PostingRules),
-            CompareAccounts(baseline?.ChartOfAccounts ?? [], workspace.ChartOfAccounts),
+            accountChanges,
             scenarioImpacts,
             issues);
     }
@@ -295,7 +298,8 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
     private static AccountingScenarioImpactDto CompareScenario(
         ImpactScenario scenario,
         RuleDryRunResultDto baseline,
-        RuleDryRunResultDto candidate)
+        RuleDryRunResultDto candidate,
+        IReadOnlyList<AccountingChartAccountChangeDto> accountChanges)
     {
         var baselineLines = AggregateLines(baseline.GeneratedPostingLines);
         var candidateLines = AggregateLines(candidate.GeneratedPostingLines);
@@ -311,6 +315,13 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
                 item.key.AccountPath, item.key.Side, item.key.Currency, item.baselineAmount, item.candidateAmount))
             .ToArray();
 
+        var usedPaths = baselineLines.Keys.Concat(candidateLines.Keys)
+            .Select(static key => key.AccountPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var affectedMappings = accountChanges.Where(change =>
+            change.Change is (AccountingChartAccountChangeKindDto.AccountTypeChanged or AccountingChartAccountChangeKindDto.BindingChanged)
+            && usedPaths.Contains(change.AccountPath)).ToArray();
+
         var baselineVersion = SelectedVersion(baseline);
         var candidateVersion = SelectedVersion(candidate);
         var impact = (baseline.IsPostingBalanced, candidate.IsPostingBalanced) switch
@@ -319,6 +330,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             (false, true) => AccountingScenarioImpactKindDto.NewlyPostable,
             (false, false) => AccountingScenarioImpactKindDto.BlockedInBoth,
             _ when differences.Length > 0 => AccountingScenarioImpactKindDto.JournalChanged,
+            _ when affectedMappings.Length > 0 => AccountingScenarioImpactKindDto.AccountMappingChanged,
             _ when !string.Equals(baseline.SelectedRuleId, candidate.SelectedRuleId, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(baselineVersion, candidateVersion, StringComparison.OrdinalIgnoreCase)
                 => AccountingScenarioImpactKindDto.RuleSelectionChanged,
@@ -342,7 +354,10 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             candidateVersion,
             candidate.IsPostingBalanced,
             BlockingCodes(candidate),
-            differences);
+            differences)
+        {
+            AffectedAccountMappings = affectedMappings,
+        };
     }
 
     private static Dictionary<(string AccountPath, AccountingTemplateLineSideDto Side, string Currency), decimal> AggregateLines(
@@ -351,6 +366,8 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         var totals = new Dictionary<(string, AccountingTemplateLineSideDto, string), decimal>();
         foreach (var line in lines)
         {
+            if (string.IsNullOrWhiteSpace(line.AccountPath))
+                continue;
             var key = (line.AccountPath.Trim(), line.Side, (line.Currency ?? "USD").Trim().ToUpperInvariant());
             totals[key] = totals.GetValueOrDefault(key) + line.Amount;
         }
@@ -411,33 +428,38 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         IReadOnlyList<ChartOfAccountsNodeDto> baseline,
         IReadOnlyList<ChartOfAccountsNodeDto> candidate)
     {
-        static Dictionary<string, ChartOfAccountsNodeDto> ByPath(IReadOnlyList<ChartOfAccountsNodeDto> chart)
-            => chart.Where(static node => !string.IsNullOrWhiteSpace(node.Path))
-                .GroupBy(static node => node.Path.Trim(), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.OrdinalIgnoreCase);
-
-        var before = ByPath(baseline);
-        var after = ByPath(candidate);
+        var before = PostingChartAccounts.IndexByPath(baseline);
+        var after = PostingChartAccounts.IndexByPath(candidate);
         var changes = new List<AccountingChartAccountChangeDto>();
         foreach (var path in before.Keys.Union(after.Keys, StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
         {
-            before.TryGetValue(path, out var b);
-            after.TryGetValue(path, out var a);
+            var hadPath = before.TryGetValue(path, out var b);
+            var hasPath = after.TryGetValue(path, out var a);
+            // A duplicate selector has no single account to describe on that side of the comparison.
+            if ((hadPath && b is null) || (hasPath && a is null))
+                continue;
             AccountingChartAccountChangeKindDto? change = (b, a) switch
             {
                 (null, not null) => AccountingChartAccountChangeKindDto.Added,
                 (not null, null) => AccountingChartAccountChangeKindDto.Removed,
                 ({ IsArchived: false }, { IsArchived: true }) => AccountingChartAccountChangeKindDto.Archived,
                 ({ IsArchived: true }, { IsArchived: false }) => AccountingChartAccountChangeKindDto.Restored,
-                _ when !string.Equals(b!.AccountType, a!.AccountType, StringComparison.OrdinalIgnoreCase)
+                _ when !string.Equals(NormalizeOptional(b!.AccountType), NormalizeOptional(a!.AccountType), StringComparison.OrdinalIgnoreCase)
                     => AccountingChartAccountChangeKindDto.AccountTypeChanged,
-                _ when !string.Equals(NormalizeOptional(b!.Symbol), NormalizeOptional(a!.Symbol), StringComparison.OrdinalIgnoreCase)
+                _ when b!.AccountName != a!.AccountName
+                    || !string.Equals(NormalizeOptional(b.Symbol), NormalizeOptional(a.Symbol), StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(NormalizeOptional(b.FinancialAccountId), NormalizeOptional(a.FinancialAccountId), StringComparison.OrdinalIgnoreCase)
                     => AccountingChartAccountChangeKindDto.BindingChanged,
                 _ => null,
             };
             if (change is { } kind)
-                changes.Add(new AccountingChartAccountChangeDto(path, kind, b?.AccountType, a?.AccountType));
+            {
+                changes.Add(new AccountingChartAccountChangeDto(path, kind, b?.AccountType, a?.AccountType)
+                {
+                    BaselineBinding = b is null ? null : new(b.AccountName, b.Symbol, b.FinancialAccountId),
+                    CandidateBinding = a is null ? null : new(a.AccountName, a.Symbol, a.FinancialAccountId),
+                });
+            }
         }
 
         return changes;

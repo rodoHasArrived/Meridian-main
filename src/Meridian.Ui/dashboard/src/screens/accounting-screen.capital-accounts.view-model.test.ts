@@ -186,6 +186,35 @@ function deferred<T>() {
 }
 
 describe("accounting capital account view model", () => {
+  it("presents mixed-currency activity and offsetting account differences without a combined monetary total", async () => {
+    const workbench = createCapitalAccountWorkbench([]);
+    const eur = { currency: "EUR", investorAccountCount: 2, openingNetActivity: 200,
+      netCapitalActivity: -10, endingNetActivity: 190, rollForwardDifference: 0,
+      unreconciledAccountCount: 2, workbenchRoute: "/api/ledger/private-capital/capital-account-workbench?fundProfileId=fund-alpha&currency=EUR" };
+    const usd = { ...eur, currency: "USD", investorAccountCount: 1, openingNetActivity: 75,
+      netCapitalActivity: 125, endingNetActivity: 200, unreconciledAccountCount: 0,
+      workbenchRoute: "/api/ledger/private-capital/capital-account-workbench?fundProfileId=fund-alpha&currency=USD" };
+    const [account] = workbench.investorAccounts;
+    const request = Promise.resolve({ ...workbench, currency: null, netCapitalActivity: null,
+      investorAccountCount: 3,
+      investorAccounts: [
+        { ...account, openingNetActivity: 75, endingNetActivity: 200 },
+        { ...account, currency: "EUR", accountKey: "lp-2|EUR", investorId: "lp-2",
+          openingNetActivity: 100, netCapitalActivity: -5, endingNetActivity: 94 },
+        { ...account, currency: "EUR", accountKey: "lp-3|EUR", investorId: "lp-3",
+          openingNetActivity: 100, netCapitalActivity: -5, endingNetActivity: 96 }
+      ],
+      currencySummaries: [eur, usd] });
+    const services = { getWorkbench: vi.fn().mockReturnValue(request) };
+    const { result } = renderHook(() => useCapitalAccountWorkbenchViewModel(true, "", services));
+    await settleWorkbenchRequest(request);
+    expect(result.current.currencyRows).toMatchObject([
+      { currency: "EUR", activity: "-€10.00 EUR", difference: "0", unreconciledAccountCount: 2, workbenchRoute: eur.workbenchRoute },
+      { currency: "USD", activity: "+$125.00 USD", difference: "0", unreconciledAccountCount: 0, workbenchRoute: usd.workbenchRoute }
+    ]);
+    expect(result.current.summaryCards[0].detail).toBe("See subledger currency roll-forward");
+  });
+
   it("applies only the latest scope's workbench when an earlier request resolves last", async () => {
     const alpha = deferred<CapitalAccountWorkbench>();
     const beta = deferred<CapitalAccountWorkbench>();

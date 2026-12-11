@@ -20,17 +20,7 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
     public async Task<BondScreeningPageDto> ScreenAsync(string tenantId, BondScreeningQuery query, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        ArgumentNullException.ThrowIfNull(query);
-        query = Normalize(query);
-        var now = _clock.GetUtcNow();
-        if (query.AsOf == default || query.AsOf > DateOnly.FromDateTime(now.UtcDateTime)
-            || query.KnownAtUtc == default || query.KnownAtUtc.Offset != TimeSpan.Zero || query.KnownAtUtc > now
-            || query.MaturityFrom == default || query.MaturityTo < query.MaturityFrom
-            || query.MaturityTo.DayNumber - query.MaturityFrom.DayNumber > 18366
-            || query.PageSize is < 1 or > 100 || query.CallProtectedThrough < query.AsOf
-            || query.Currency is { } currency && (currency.Length != 3 || currency.Any(ch => ch is < 'A' or > 'Z'))
-            || query.AcceptedRatings is { Count: > 0 } && query.RatingAgency is null)
-            throw new ArgumentException("Screening requires explicit bounded dates, a retained UTC cutoff, page size 1–100 and an agency for exact rating filters.", nameof(query));
+        query = ValidateCriteria(query, _clock.GetUtcNow());
         var binding = Sha256Digest.ComputeUtf8(tenantId.Trim() + "\n" + JsonSerializer.Serialize(query with { Cursor = null }, BondScreeningJsonContext.Default.BondScreeningQuery));
         var cursor = ReadCursor(query.Cursor, binding);
         var rows = new List<BondScreeningRow>();
@@ -211,6 +201,21 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
             date = parsed;
         }
         return true;
+    }
+
+    internal static BondScreeningQuery ValidateCriteria(BondScreeningQuery query, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query = Normalize(query);
+        if (query.AsOf == default || query.AsOf > DateOnly.FromDateTime(now.UtcDateTime)
+            || query.KnownAtUtc == default || query.KnownAtUtc.Offset != TimeSpan.Zero || query.KnownAtUtc > now
+            || query.MaturityFrom == default || query.MaturityTo < query.MaturityFrom
+            || query.MaturityTo.DayNumber - query.MaturityFrom.DayNumber > 18366
+            || query.PageSize is < 1 or > 100 || query.CallProtectedThrough < query.AsOf
+            || query.Currency is { } currency && (currency.Length != 3 || currency.Any(ch => ch is < 'A' or > 'Z'))
+            || query.AcceptedRatings is { Count: > 0 } && query.RatingAgency is null)
+            throw new ArgumentException("Screening requires explicit bounded dates, a retained UTC cutoff, page size 1–100 and an agency for exact rating filters.", nameof(query));
+        return query;
     }
 
     private static BondScreeningQuery Normalize(BondScreeningQuery query)
