@@ -19,7 +19,7 @@ SPEC.loader.exec_module(packet_module)
 
 class ContractReviewMatrixCliTests(unittest.TestCase):
     def test_gate_and_packet_use_canonical_matrix_and_keep_custom_override(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
             root = Path(temp)
 
             def git(*arguments: str) -> str:

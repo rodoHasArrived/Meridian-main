@@ -270,7 +270,10 @@ public sealed class DemoTenantProvisioner(
                     .OpenSessionAsync(ct).ConfigureAwait(false);
                 if ((await session.ListPendingAsync(ct).ConfigureAwait(false)).Any(intent =>
                     intent.JournalEntryId == draft.JournalEntryId || intent.After.Any(after => after.JournalEntryId == draft.JournalEntryId)))
-                    throw new InvalidOperationException("The sample journal draft has an unresolved accounting mutation.");
+                {
+                    warnings.Add($"Sample journal draft {draft.Memo} has an unresolved accounting mutation.");
+                    continue;
+                }
                 var existing = await journalDrafts
                     .GetAsync(DemoTenantBlueprint.FundProfileId, draft.JournalEntryId, ct)
                     .ConfigureAwait(false);
