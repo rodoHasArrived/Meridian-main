@@ -9,6 +9,11 @@ namespace Meridian.Infrastructure.Adapters.Core;
 /// Implementations supply option chain snapshots, contract discovery,
 /// and available expirations for underlying symbols.
 /// </summary>
+/// <remarks>
+/// Providers may throw <see cref="OptionsDataUnavailableException"/> to distinguish unavailable
+/// or incomplete acquisition from a successful empty result. Caller cancellation is propagated.
+/// Optional quote/chain observation metadata retains independently timed source feed evidence.
+/// </remarks>
 [ImplementsAdr("ADR-001", "Options chain data provider contract")]
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 public interface IOptionsChainProvider : IProviderMetadata

@@ -15,6 +15,10 @@ This guide replaces the former `Adapters/Streaming`, `Adapters/Backfill`, `Adapt
 and `Adapters/SymbolSearch` recipes. Concrete implementations live in direct provider-family
 folders under `src/Meridian.Infrastructure/Adapters/`; shared adapter machinery lives in `Core/`.
 
+A REST/JSON daily-bar source that needs no custom logic can be added without C# as a
+[declarative connector](declarative-connectors.md). Write an adapter when the provider needs
+streaming, non-daily data, custom authentication or behavior a definition cannot express.
+
 ## Provider SDK (`Meridian.ProviderSdk`)
 
 The runtime inventory is declared by
@@ -153,6 +157,69 @@ Do not assume that adding a service to DI makes the composite discover it. Add t
 historical descriptor and its typed factory, or use the established module-owned factory path;
 verify the configured host actually supplies the intended provider to historical orchestration.
 Test enabled, disabled, missing-credential, and fallback behavior at that composition boundary.
+
+### Polygon option observation integrity
+
+The Polygon options adapter reads reference contracts and chain snapshots with the existing secure
+`PolygonPagination` helper. Reference pages request at most 1,000 rows, snapshot pages at most 250,
+and each walk stops at 20 pages. Each buffered HTTP response is limited to 8 MiB. Continuations
+must stay on the trusted HTTPS origin and exact requested endpoint path; credentials are replaced
+with the configured key and normalized cursor identities detect loops. The dedicated named client
+refuses HTTP redirects and disables automatic request logging because Polygon uses query-string
+credentials. An injected test client must likewise not follow redirects.
+
+A complete empty array is a legitimate empty result. Missing arrays, body-level errors, invalid JSON
+(including duplicate keys), partial HTTP responses, invalid/looping cursors and page/size exhaustion
+produce `OptionsDataUnavailableException`. `Outcome=Unavailable` means no usable population was
+established; `Incomplete` means already-read pages/rows cannot establish the requested result.
+Partial results are withheld. Existing options routing records unavailable evidence and tries its
+next configured provider; caller cancellation always propagates. Single quotes use the documented
+contract-overview endpoint, not the deprecated listing ticker filter.
+
+Native identity comes from snapshot `details.ticker`. The adapter checks the native OCC date,
+right and strike, requested expiration, reference identity, returned underlying, exercise style,
+integer representable multiplier and equity/index classification. Reference and snapshot universes
+must agree before strike filtering. Identical duplicates collapse; contradictory payloads or page
+posture fail. Additional deliverables, adjusted numeric roots, binary/other payoffs, Bermudan style,
+fractional/out-of-range multipliers and conflicting Security Master terms remain unsupported.
+The adapter does not present Polygon as a listing exchange.
+
+Optional current Security Master queries resolve Polygon/OCC identity, require consistent revisions,
+validate current identity/term windows and bind the underlying before complementing missing terms.
+Explicit equity, ETF and index classifications are supported. An omitted provider `type` does not
+prove a vanilla payoff: it requires a complete governed Option definition with explicit
+`isAdjusted=false`, or the read is unavailable. A CFI code can supply an explicitly classified style
+or underlying; its standardization flag cannot prove a vanilla payoff. This intentionally leaves
+older/incompletely classified references unavailable when no governed definition exists. These
+current reads are not historical transaction-visibility evidence.
+
+Quotes require an observed positive underlying price and actual bid/ask values and sizes, including
+legitimate zeros. Optional volume, open interest, IV, greeks and last trade remain nullable. Session
+`day.close` is not used as a last-trade price. Quote, trade, underlying and session-bar nanoseconds and
+reported timeframes are retained independently from receipt time. Missing component times/feed
+labels remain unknown; response-level `DELAYED` remains explicit even when a component says
+`REAL-TIME`. A quote's timestamp comes from its source quote; a chain uses the oldest retained quote
+and declares that the collection is not atomic. Future timestamps beyond five minutes of receipt
+refuse as malformed; no prior-session observation is refreshed to retrieval time.
+
+The chain selects its latest explicitly timed underlying observation and retains that observation
+and its native source symbol even if strike filtering removes its option row. Conflicting prices
+at the same underlying timestamp, or incomparable undated prices, fail rather than silently setting
+ATM. The optional metadata survives source-generated JSON and existing operator API projections,
+and feeds the existing provenance receipt. Nanoseconds serialize as strings to preserve exact
+values for JavaScript consumers.
+
+**Evidence:** deterministic fixtures are `synthetic-verified`; live Polygon compatibility is
+`live-untested`. Tests cover multi-page acquisition, malformed/adjusted/missing terms, absent prices,
+independent delayed feeds, cancellation, routing and retained JSON/API evidence. The existing
+collector's legacy single-quote cache key remains an underlying/expiry/right/two-decimal-strike key;
+this batch does not certify distinct native roots or fractional-mill strikes through that cache.
+The full chain retains the native contract identity on every quote.
+
+Primary wire-format references (checked 2026-12-09):
+[option chain snapshots](https://massive.com/docs/rest/options/snapshots/option-chain-snapshot),
+[contract references](https://massive.com/docs/rest/options/contracts/all-contracts), and
+[contract overview](https://massive.com/docs/rest/options/contracts/contract-overview).
 
 ## 3. Symbol Search Providers (`ISymbolSearchProvider`)
 

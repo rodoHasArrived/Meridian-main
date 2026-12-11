@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 1 of 9
 
-Objects 1-80 of 655. References crossing pages remain available in the dependency manifest.
+Objects 1-80 of 656. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -51,6 +51,8 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_AmendPreferredEquityTermsRequest["AmendPreferredEquityTermsRequest"] {
         +decimal? AdditionalDividendThreshold
         +DateOnly? CallableDate
+        +string? DividendAccumulation
+        +string? DividendCalculation
         +decimal? DividendRate
         +string? DividendType
         +DateTimeOffset EffectiveFrom
@@ -59,8 +61,6 @@ classDiagram
         +decimal? LiquidationPreferenceMultiple
         +bool? ParticipatesInCommonDividends
         +string? Reason
-        +DateOnly? RedemptionDate
-        +decimal? RedemptionPrice
     }
     class Meridian_Contracts_SecurityMaster_AmendSecurityTermBlockRequest["AmendSecurityTermBlockRequest"] {
         +JsonElement Block

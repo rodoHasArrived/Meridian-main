@@ -68,11 +68,18 @@ public static class ReferenceScenarioCalculator
         var fills = new List<NormalizedFill>();
         var warnings = new List<string>();
 
-        foreach (var order in scenario.Orders.OrderBy(o => o.BarIndex))
+        // Under the participation cap every market order filling on a bar draws on one budget for that
+        // bar, buys before sells and then in placement order, as Meridian's native engine visits them.
+        // The sort is stable, so other conventions keep the scenario's order (and their evidence hashes).
+        var participationCap = liquidity == BarLiquidityConventions.NextBarParticipationCapRemainderExpires;
+        var remainingBudget = new Dictionary<int, long>();
+        foreach (var order in scenario.Orders.OrderBy(o => o.BarIndex)
+                     .ThenBy(o => participationCap && o.Side != ScenarioOrderSide.Buy ? 1 : 0))
         {
             if (order.Type == ScenarioOrderType.Market && liquidity != BarLiquidityConventions.Unlimited)
             {
-                AddLiquidityLimitedMarketFills(scenario, order, liquidity, participationRate, lastPrintSizes, currency, fills, warnings);
+                AddLiquidityLimitedMarketFills(scenario, order, liquidity, participationRate, lastPrintSizes, remainingBudget,
+                    currency, fills, warnings);
                 continue;
             }
 
@@ -187,7 +194,8 @@ public static class ReferenceScenarioCalculator
     }
 
     private static void AddLiquidityLimitedMarketFills(EngineScenario scenario, ScheduledOrder order, string liquidity, decimal? participationRate,
-        IReadOnlyList<long>? lastPrintSizes, string currency, List<NormalizedFill> fills, List<string> warnings)
+        IReadOnlyList<long>? lastPrintSizes, Dictionary<int, long> remainingBudget, string currency, List<NormalizedFill> fills,
+        List<string> warnings)
     {
         var bars = scenario.Bars;
         var side = order.Side.ToString().ToLowerInvariant();
@@ -215,9 +223,12 @@ public static class ReferenceScenarioCalculator
             return;
         }
 
-        var fillBar = bars[order.BarIndex + 1];
+        var fillBarIndex = order.BarIndex + 1;
+        var fillBar = bars[fillBarIndex];
         var cap = BarLiquidityConventions.ParticipationCap(fillBar.Volume, participationRate!.Value);
-        var filled = Math.Min(order.Quantity, cap);
+        var available = remainingBudget.TryGetValue(fillBarIndex, out var remaining) ? remaining : cap;
+        var filled = Math.Min(order.Quantity, available);
+        remainingBudget[fillBarIndex] = available - (long)filled;
         if (filled > 0)
         {
             fills.Add(new NormalizedFill(order.BarIndex, order.Side, filled, (fillBar.Open + fillBar.Close) / 2m,
@@ -228,7 +239,8 @@ public static class ReferenceScenarioCalculator
         if (filled < order.Quantity)
         {
             warnings.Add($"Market {side} at bar {order.BarIndex} filled {CanonicalDecimal.Format(filled)} of {CanonicalDecimal.Format(order.Quantity)}: "
-                + $"the cap allows {cap} of bar {order.BarIndex + 1}'s {fillBar.Volume} volume and the remainder expires at that session's end.");
+                + $"the cap allows {cap} of bar {fillBarIndex}'s {fillBar.Volume} volume across all orders on it, {available} of it was left for this order, "
+                + "and the remainder expires at that session's end.");
         }
     }
 

@@ -2,11 +2,78 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 648. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 663. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AccountingReportPackageRequestDto["AccountingReportPackageRequestDto"] {
+        +string Actor
+        +decimal? BeginningCapital
+        +string? CapitalAccountId
+        +Guid? CloseWorkflowId
+        +string? CompanyId
+        +decimal? Contributions
+        +string? CorrelationId
+        +string? Currency
+        +LedgerDimensionSetDto? Dimensions
+        +decimal? Distributions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundProfileId
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleConditionDto["AccountingRuleConditionDto"] {
+        +string ConditionId
+        +string? Description
+        +string Field
+        +bool IsRequired
+        +AccountingRuleConditionOperatorDto Operator
+        +string? SecondValue
+        +string? Value
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto["AccountingRuleConditionGroupDto"] {
+        +IReadOnlyList~AccountingRuleConditionDto~ Conditions
+        +string? Description
+        +string GroupId
+        +bool IsRequired
+        +AccountingRuleConditionGroupOperatorDto Operator
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleConditionGroupOperatorDto["AccountingRuleConditionGroupOperatorDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleConditionOperatorDto["AccountingRuleConditionOperatorDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleDefinitionChangeDto["AccountingRuleDefinitionChangeDto"] {
+        +string? BaselineDefinitionDigest
+        +string? BaselineRuleVersion
+        +string? CandidateDefinitionDigest
+        +string? CandidateRuleVersion
+        +AccountingRuleDefinitionChangeKindDto Change
+        +string RuleId
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleDefinitionChangeKindDto["AccountingRuleDefinitionChangeKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleDefinitionDto["AccountingRuleDefinitionDto"] {
+        +IReadOnlyList~AllocationRuleDto~ Allocations
+        +IReadOnlyList~AccountingRuleConditionGroupDto~ ConditionGroups
+        +IReadOnlyList~AccountingRuleConditionDto~ Conditions
+        +string? Description
+        +string DisplayName
+        +DateOnly? EffectiveFrom
+        +DateOnly? EffectiveTo
+        +IReadOnlyList~AccountingRuleFormulaDto~ Formulas
+        +IReadOnlyList~GeneratedPostingLineDto~ GeneratedPostings
+        +int Priority
+        +RulePromotionApprovalDto? PromotionApproval
+        +bool RequiresPromotionApproval
+    }
+    class Meridian_Contracts_Ledger_AccountingRuleDryRunMatchDto["AccountingRuleDryRunMatchDto"] {
+        +string DisplayName
+        +IReadOnlyList~string~ Explanations
+        +bool IsMatched
+        +int Priority
+        +string RuleId
+        +string RuleVersion
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
+    }
     class Meridian_Contracts_Ledger_AccountingRuleFormulaDto["AccountingRuleFormulaDto"] {
         +string Currency
         +string? Description
@@ -603,71 +670,15 @@ classDiagram
         +Guid SourceLedgerBookId
         +string SourcePeriodId
     }
-    class Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto["ClosePlanTemplateTaskDto"] {
-        +CloseTaskConfigurationDto Configuration
-        +CloseDeadlineRuleDto DeadlineRule
-        +DateOnly SourceDueDate
-    }
-    class Meridian_Contracts_Ledger_ClosePostingBalanceDto["ClosePostingBalanceDto"] {
-        +string AccountName
-        +string AccountType
-        +decimal Balance
-        +LedgerDimensionSetDto? Dimensions
-        +string? FinancialAccountId
-        +string? Symbol
-    }
-    class Meridian_Contracts_Ledger_ClosePostingGateDto["ClosePostingGateDto"] {
-        +IReadOnlyList~ClosePostingBalanceDto~ Balances
-        +IReadOnlyList~Guid~ ClosingBatchJournalEntryIds
-        +string Detail
-        +Guid? DraftJournalEntryId
-        +ManualJournalEntryStatusDto? DraftStatus
-        +IReadOnlyList~string~ EvidenceLinks
-        +string GateId
-        +string? IdempotencyKey
-        +bool IsReadyForLock
-        +string Label
-        +decimal NetIncomeRoll
-        +IReadOnlyList~Guid~ ReversalDraftJournalEntryIds
-    }
-    class Meridian_Contracts_Ledger_ClosePostingGateStateDto["ClosePostingGateStateDto"] {
-    }
-    class Meridian_Contracts_Ledger_ClosePreparationCalendarDto["ClosePreparationCalendarDto"] {
-        +string CalendarId
-        +IReadOnlyList~DateOnly~ Holidays
-        +string Version
-        +IReadOnlyList~int~ WeekendDays
-    }
-    class Meridian_Contracts_Ledger_ClosePreparationHistoryDto["ClosePreparationHistoryDto"] {
-        +string Actor
-        +string Description
-        +string EventType
-        +DateTimeOffset OccurredAtUtc
-    }
-    class Meridian_Contracts_Ledger_ClosePreparationIssueDto["ClosePreparationIssueDto"] {
-        +string Code
-        +bool IsBlocking
-        +string Message
-        +string? TaskId
-    }
-    class Meridian_Contracts_Ledger_ClosePreparationOwnerMappingDto["ClosePreparationOwnerMappingDto"] {
-        +string SourceOwner
-        +string TargetOwner
-    }
-    class Meridian_Contracts_Ledger_ClosePreparationPreviewDto["ClosePreparationPreviewDto"] {
-        +ClosePreparationCalendarDto Calendar
-        +bool CanCreate
-        +DateTimeOffset CreatedAtUtc
-        +DateTimeOffset ExpiresAtUtc
-        +IReadOnlyList~ClosePreparationIssueDto~ Issues
-        +bool PolicyChanged
-        +Guid PreviewId
-        +Guid SourceWorkflowId
-        +LedgerBookDto TargetBook
-        +LedgerPeriodDto TargetPeriod
-        +IReadOnlyList~ClosePreparationTaskDto~ Tasks
-        +Guid TemplateId
-    }
+    Meridian_Contracts_Ledger_AccountingRuleConditionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionOperatorDto
+    Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto --> Meridian_Contracts_Ledger_AccountingRuleConditionDto
+    Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto --> Meridian_Contracts_Ledger_AccountingRuleConditionGroupOperatorDto
+    Meridian_Contracts_Ledger_AccountingRuleDefinitionChangeDto --> Meridian_Contracts_Ledger_AccountingRuleDefinitionChangeKindDto
+    Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionDto
+    Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto
+    Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleFormulaDto
+    Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleVersionDto
+    Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AllocationRuleDto
     Meridian_Contracts_Ledger_AccountingRuleFormulaDto --> Meridian_Contracts_Ledger_AccountingRuleFormulaKindDto
     Meridian_Contracts_Ledger_AccountingRuleTestSuiteResultDto --> Meridian_Contracts_Ledger_AccountingRuleTestCaseResultDto
     Meridian_Contracts_Ledger_AccountingRulesStudioDto --> Meridian_Contracts_Ledger_AccountingRulesStudioPromotionQueueItemDto
@@ -694,7 +705,6 @@ classDiagram
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchRestatementChangedLineDto
     Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto --> Meridian_Contracts_Ledger_BookFxSettlementLegDto
     Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
-    Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAdjustmentDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAnchorDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineDayCountDto
@@ -704,16 +714,5 @@ classDiagram
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseEvidenceReviewDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseOperatingCoverageItemDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto
-    Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_ClosePostingGateDto
     Meridian_Contracts_Ledger_ClosePeriodReopenResultDto --> Meridian_Contracts_Ledger_ClosePeriodPlanDto
-    Meridian_Contracts_Ledger_ClosePeriodReopenResultDto --> Meridian_Contracts_Ledger_ClosePostingGateDto
-    Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto --> Meridian_Contracts_Ledger_ClosePreparationHistoryDto
-    Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto
-    Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
-    Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationHistoryDto
-    Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
-    Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingBalanceDto
-    Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingGateStateDto
-    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
-    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationIssueDto
 ```

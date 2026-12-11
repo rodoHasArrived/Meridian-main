@@ -22,7 +22,7 @@ namespace Meridian.Backtesting.Engine;
 /// Core backtesting engine. Drives a multi-symbol chronological merge over locally-stored
 /// JSONL data, dispatches events to the strategy, processes fills, and records cash flows.
 /// </summary>
-public sealed class BacktestEngine(
+public sealed partial class BacktestEngine(
     ILogger<BacktestEngine> logger,
     StorageCatalogService catalogService,
     ISecurityTradingParametersQueryService? securityMasterQueryService,
@@ -357,7 +357,7 @@ public sealed class BacktestEngine(
             pendingOrders.AddRange(newOrders);
 
             // Try to fill pending orders against current event
-            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, request.DefaultExecutionModel, request.FillTiming);
+            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate);
 
             // A cancellation requested while this event was being dispatched was decided on
             // seeing the event, so it cannot pre-empt the fills the event itself produced: an
@@ -768,6 +768,7 @@ public sealed class BacktestEngine(
         BacktestContext ctx,
         List<Order>? pendingOrders = null)
     {
+        portfolio.SettleProceeds(date);
         portfolio.ApplyCanonicalActions(date, pendingOrders);
         if (!assetEventsByDate.TryGetValue(date, out var assetEvents))
             return;
@@ -924,10 +925,18 @@ public sealed class BacktestEngine(
         ILogger<BacktestEngine> logger,
         RollingMetricsState rollingState,
         ExecutionModel requestDefault = ExecutionModel.Auto,
-        FillTiming fillTiming = FillTiming.NextBar)
+        FillTiming fillTiming = FillTiming.NextBar,
+        decimal maxParticipationRate = 0m)
     {
         var filled = new List<Guid>();
-        for (var i = pendingOrders.Count - 1; i >= 0; i--)
+        // With a participation cap, every working order in the symbol draws on one budget for
+        // the bar, visited in price-time priority. Without one the historical newest-first walk
+        // is kept unchanged.
+        var budget = ParticipationBudget.ForEvent(evt, maxParticipationRate);
+        var visitOrder = budget is null
+            ? Enumerable.Range(0, pendingOrders.Count).Reverse().ToArray()
+            : ParticipationBudget.PriorityOrder(pendingOrders, evt.EffectiveSymbol);
+        foreach (var i in visitOrder)
         {
             var order = pendingOrders[i];
             if (!order.Symbol.Equals(evt.EffectiveSymbol, StringComparison.OrdinalIgnoreCase))
@@ -940,7 +949,9 @@ public sealed class BacktestEngine(
                 continue;
 
             var model = SelectFillModel(order, evt, lobModel, barModel, marketImpactModel, requestDefault);
-            var result = model.TryFill(order, evt);
+            var result = budget is not null && model is IParticipationAwareFillModel participationAware
+                ? participationAware.TryFill(order, evt, budget.Remaining)
+                : model.TryFill(order, evt);
             var acceptedFilledQuantity = 0L;
             var acceptedCommission = 0m;
             var acceptedNotional = 0m;
@@ -954,7 +965,8 @@ public sealed class BacktestEngine(
                 var fill = candidate with
                 {
                     Commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder,
-                        candidate.FilledQuantity, candidate.FillPrice)
+                        candidate.FilledQuantity, candidate.FillPrice),
+                    TargetLotId = candidate.TargetLotId ?? order.TargetLotId
                 };
                 try
                 {
@@ -984,6 +996,7 @@ public sealed class BacktestEngine(
                     FilledNotional = order.FilledNotional + acceptedNotional
                 };
                 rollingState.IncrementFills();
+                budget?.Consume(fill.FilledQuantity);
                 strategy.OnOrderFill(fill, ctx);
 
                 foreach (var contingentOrder in ContingentOrderManager.CreateContingentOrders(order, fill))

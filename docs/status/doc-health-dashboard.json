@@ -1,11 +1,11 @@
 {
-  "total_files": 1099,
-  "orphaned_count": 384,
+  "total_files": 1117,
+  "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 293,
-  "health_score": 82,
-  "signal_digest": "sha256:80336ab3a6094eed8209053b58742b3c076e76113335609b1d55517e3dd44c4f",
+  "todo_count": 295,
+  "health_score": 84,
+  "signal_digest": "sha256:be7152d93ead4ee58e7ad4a23d08c87c1e6a2f012685c91442ce10ae39d6e969",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -17,9 +17,11 @@
     ".agents/skills/meridian-ci-cd/SKILL.md",
     ".agents/skills/meridian-ci-cd/references/workflow-inventory.md",
     ".agents/skills/meridian-cleanup/SKILL.md",
+    ".agents/skills/meridian-code-review/SKILL.md",
     ".agents/skills/meridian-docs/SKILL.md",
     ".agents/skills/meridian-implementation-assurance/SKILL.md",
     ".agents/skills/meridian-provider-builder/SKILL.md",
+    ".agents/skills/meridian-provider-builder/references/provider-patterns.md",
     ".agents/skills/meridian-repo-navigation/SKILL.md",
     ".agents/skills/meridian-roadmap-strategist/SKILL.md",
     ".agents/skills/meridian-simulated-user-panel/SKILL.md",
@@ -37,14 +39,13 @@
     ".agents/skills/meridian-simulated-user-panel/references/rubric.md",
     ".agents/skills/meridian-simulated-user-panel/references/sample-prompts.md",
     ".agents/skills/meridian-test-writer/SKILL.md",
+    ".agents/skills/meridian-test-writer/references/test-patterns.md",
     ".agents/skills/meridian-wpf-workstation/SKILL.md",
     "Meridian Design System/BRAND_GUIDELINES.md",
     "Meridian Design System/CONTENT_FUNDAMENTALS.md",
-    "Meridian Design System/CONTRIBUTING.md",
     "Meridian Design System/ICONOGRAPHY.md",
     "Meridian Design System/INSPIRATION_BRIEF.md",
     "Meridian Design System/PATTERNS.md",
-    "Meridian Design System/SKILL.md",
     "Meridian Design System/VISUAL_FOUNDATIONS.md",
     "Meridian Design System/components/accounting/AccountTree.prompt.md",
     "Meridian Design System/components/accounting/AccountingPeriodSelector.prompt.md",
@@ -262,66 +263,22 @@
     "Meridian Design System/components/trading/OptionChainTable.prompt.md",
     "Meridian Design System/components/trading/OrderTicket.prompt.md",
     "Meridian Design System/components/trading/TimeAndSalesTape.prompt.md",
-    "Meridian Design System/docs/ACCOUNTING_INTERFACE_4_2.md",
-    "Meridian Design System/docs/ACCOUNTING_INTERFACE_4_3.md",
-    "Meridian Design System/docs/ARCHITECTURE.md",
-    "Meridian Design System/docs/CONTRACT_AUDIT.md",
-    "Meridian Design System/docs/COOKBOOK.md",
-    "Meridian Design System/docs/COORDINATED_COMPONENTS.md",
     "Meridian Design System/docs/DEPLOYMENT_CHECKLIST_4_1.md",
-    "Meridian Design System/docs/GETTING_STARTED.md",
-    "Meridian Design System/docs/PERFORMANCE.md",
     "Meridian Design System/docs/QA_DARK_AUDIT.md",
     "Meridian Design System/docs/QA_REPORT_3.1.0.md",
     "Meridian Design System/docs/QA_REPORT_3.3.1.md",
-    "Meridian Design System/docs/QA_REPORT_3.5.md",
-    "Meridian Design System/docs/QA_REPORT_4.2.0.md",
-    "Meridian Design System/docs/QA_REPORT_4.3.0.md",
-    "Meridian Design System/docs/RELEASE_NOTES_3.1.0.md",
-    "Meridian Design System/docs/RELEASE_NOTES_3.2.0.md",
-    "Meridian Design System/docs/RELEASE_NOTES_3.3.1.md",
-    "Meridian Design System/docs/RELEASE_NOTES_3.5.0.md",
-    "Meridian Design System/docs/RELEASE_NOTES_4.2.0.md",
-    "Meridian Design System/docs/RELEASE_NOTES_4.3.0.md",
     "Meridian Design System/docs/RELEASE_NOTES_R2.md",
-    "Meridian Design System/docs/SEMANTIC_SAFETY_4_4.md",
-    "Meridian Design System/docs/SUITE_COHESION_4_4.md",
-    "Meridian Design System/docs/UX_DEPTH_4_1.md",
     "Meridian Design System/docs/changelog/SYSTEM_STATE_2026-06.md",
-    "Meridian Design System/github.md",
-    "Meridian Design System/guidelines/ACCESSIBILITY.md",
-    "Meridian Design System/guidelines/ACTION_SEMANTICS.md",
-    "Meridian Design System/guidelines/ADAPTER_SEMANTICS.md",
     "Meridian Design System/guidelines/ANALYTICAL_SCOPE.md",
     "Meridian Design System/guidelines/BRAND_GUIDELINES.md",
     "Meridian Design System/guidelines/CARD_INDEX.md",
-    "Meridian Design System/guidelines/CONFORMANCE.md",
-    "Meridian Design System/guidelines/CONTENT_FUNDAMENTALS.md",
-    "Meridian Design System/guidelines/DECISION_SEMANTICS.md",
     "Meridian Design System/guidelines/ENTITY_SCHEMAS.md",
-    "Meridian Design System/guidelines/EXTENDING.md",
-    "Meridian Design System/guidelines/ICONOGRAPHY.md",
-    "Meridian Design System/guidelines/NUMERIC_AUTHORITY.md",
-    "Meridian Design System/guidelines/OBJECT_MODEL.md",
-    "Meridian Design System/guidelines/OPERATING_LANGUAGE.md",
     "Meridian Design System/guidelines/PROGRESSIVE_DISCLOSURE.md",
-    "Meridian Design System/guidelines/SESSION_CONTINUITY.md",
-    "Meridian Design System/guidelines/STATES_AND_ANTIPATTERNS.md",
-    "Meridian Design System/guidelines/TABULAR_CONTRACT.md",
-    "Meridian Design System/guidelines/TEMPLATE_CONTRACT.md",
-    "Meridian Design System/guidelines/TIME_SEMANTICS.md",
-    "Meridian Design System/guidelines/TOKEN_REFERENCE.md",
-    "Meridian Design System/guidelines/VALUE_ENVELOPE.md",
-    "Meridian Design System/guidelines/VISUALIZATION_GRAMMAR.md",
-    "Meridian Design System/guidelines/VISUAL_FOUNDATIONS.md",
     "Meridian Design System/guidelines/WORKSTATION_BLUEPRINT.md",
     "Meridian Design System/guidelines/WORKSTATION_HIERARCHY.md",
     "Meridian Design System/guidelines/financial-numbers.md",
-    "Meridian Design System/templates/PRODUCTION_SCREENS.md",
     "Meridian Design System/tests/A11Y_RUN_4.2.0.md",
-    "Meridian Design System/tests/A11Y_RUN_4.3.0.md",
     "Meridian Design System/tests/A11Y_STATIC_AUDIT_4.1.md",
-    "Meridian Design System/tests/BROWSER_TEST_PLAN.md",
     "benchmarks/BOTTLENECK_REPORT.md",
     "benchmarks/results/20260521_111257/batchserialization/results/Meridian.Benchmarks.BatchSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_111257/canonicalizing/results/Meridian.Benchmarks.CanonicalizingPublisherBenchmarks-report-github.md",
@@ -352,6 +309,7 @@
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
+    "docs/operators/setup-continuity-review.md",
     "docs/product/reviews/adversarial-program-review-2026-08-25.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
@@ -1916,6 +1874,13 @@
       "stale": false
     },
     {
+      "path": "docs/architecture/universal-provider-connectivity-assessment.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/architecture/why-this-architecture.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2001,6 +1966,13 @@
     },
     {
       "path": "docs/development/codex-workflow.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/declarative-connectors.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2455,6 +2427,13 @@
       "stale": false
     },
     {
+      "path": "docs/domain/posted-balance-explanation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/domain/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -2770,6 +2749,41 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-schedule-check.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-fintech-acquisition-assessment-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/pipeline-benchmark.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3016,6 +3030,13 @@
     },
     {
       "path": "docs/engineering/solo-developer-ci-consolidation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/strategy-builder-discovery.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3708,6 +3729,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/posted-balance-explanations.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/preflight-checklist.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3814,6 +3842,13 @@
     },
     {
       "path": "docs/operators/setup-assistant.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/setup-continuity-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3970,6 +4005,13 @@
       "path": "docs/product/implementation-todo-list.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4136,6 +4178,13 @@
     },
     {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4444,6 +4493,13 @@
     },
     {
       "path": "docs/reference/strategy-promotion-history.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/third-party-components.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -7873,6 +7929,20 @@
       "stale": false
     },
     {
+      "path": "src/Meridian.Connectivity.Fix/README.md",
+      "has_heading": true,
+      "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "src/Meridian.Contracts/README.md",
       "has_heading": true,
       "todo_count": 3,
@@ -8016,6 +8086,20 @@
       "path": "src/Meridian.Mcp/README.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Optimization/README.md",
+      "has_heading": true,
+      "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

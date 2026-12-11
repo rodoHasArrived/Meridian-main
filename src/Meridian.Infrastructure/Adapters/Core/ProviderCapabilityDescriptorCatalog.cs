@@ -157,6 +157,7 @@ public static class ProviderCapabilityDescriptorCatalog
     public static IReadOnlyList<ProviderAdapterFamilyExclusion> ExcludedAdapterFamilies { get; } =
     [
         new("Core", "Shared provider primitives and orchestration, not a vendor adapter family."),
+        new("Declarative", "Configuration-defined provider instances registered from Backfill.DeclarativeConnectors; each instance is its own identity, not a catalogued vendor family."),
         new("Ecb", "Reference-rate publisher implementing the Contracts reference FX fixing port, not market-data provider capabilities."),
         new("Failover", "Composite streaming orchestration over catalogued providers, not an independent provider family."),
         new("NasdaqTrader", "Reference-data Security Master ingest from the public symbol directories; no market-data provider capability."),

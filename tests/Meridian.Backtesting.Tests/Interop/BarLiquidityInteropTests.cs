@@ -67,20 +67,20 @@ public sealed class BarLiquidityInteropTests
     }
 
     [Fact]
-    public void Reference_UnderParticipationCap_CapsEachOrderOnTheNextBar_AndLetsRemaindersExpire()
+    public void Reference_UnderParticipationCap_SharesOneCapPerBar_AndLetsRemaindersExpire()
     {
         var result = ReferenceScenarioCalculator.Calculate(Thin, BarFillConventions.NextBarOpenCloseMidpoint,
             barLiquidityConvention: BarLiquidityConventions.NextBarParticipationCapRemainderExpires, participationRate: 0.10m);
 
         result.Status.Should().Be(EngineRunStatus.Completed);
-        // floor(1,200 × 0.10) = 120 per order on bar 1; floor(900 × 0.10) = 90 on bar 3.
+        // floor(1,200 × 0.10) = 120 shared by both buys on bar 1: buy A takes all of it and buy B
+        // fills nothing; floor(900 × 0.10) = 90 on bar 3.
         result.Fills.Select(f => (f.SubmittedBarIndex, f.Side, f.Quantity, f.Price)).Should().Equal(
             (0, ScenarioOrderSide.Buy, 120m, 100.75m),
-            (0, ScenarioOrderSide.Buy, 120m, 100.75m),
             (2, ScenarioOrderSide.Sell, 90m, 100.70m));
-        // 200,000 − 240×100.75 − 2.40 + 90×100.70 − 0.90
-        result.EndingCash["USD"].Should().Be(184_879.70m);
-        result.Positions["SYNTH"].Should().Be(150m);
+        // 200,000 − 120×100.75 − 1.20 + 90×100.70 − 0.90
+        result.EndingCash["USD"].Should().Be(196_970.90m);
+        result.Positions["SYNTH"].Should().Be(30m);
         result.Warnings.Should().HaveCount(3).And.OnlyContain(w => w.Contains("remainder expires"));
         result.EffectiveAssumptions[EngineAssumptionKeys.ParticipationRate].Should().Be("0.1");
     }
@@ -283,7 +283,7 @@ public sealed class BarLiquidityInteropTests
             .Should().Equal(
                 // 200,000 − 1,000×100.75 − 10 + 600×100.70 − 6
                 (BarFillConventions.NextBarOpenCloseMidpoint, BarLiquidityConventions.Unlimited, (decimal?)null, 159_654m),
-                (BarFillConventions.NextBarOpenCloseMidpoint, BarLiquidityConventions.NextBarParticipationCapRemainderExpires, 0.10m, 184_879.70m),
+                (BarFillConventions.NextBarOpenCloseMidpoint, BarLiquidityConventions.NextBarParticipationCapRemainderExpires, 0.10m, 196_970.90m),
                 // 200,000 − 1,000×100.40 − 10 + 600×100.90 − 6
                 (BarFillConventions.SubmissionBarClose, BarLiquidityConventions.Unlimited, null, 160_124m),
                 (BarFillConventions.SubmissionBarClose, BarLiquidityConventions.LastPrintSizeThenOneTickThrough, null, 160_119.53m));

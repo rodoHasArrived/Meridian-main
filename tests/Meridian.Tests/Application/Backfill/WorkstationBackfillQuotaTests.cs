@@ -7,6 +7,7 @@ using FluentAssertions;
 using Meridian.Application.Backfill;
 using Meridian.Application.Scheduling;
 using Meridian.Application.UI;
+using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
@@ -214,6 +215,63 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
         await attempt.Should().ThrowAsync<OperationCanceledException>();
         wait.Should().BeGreaterThan(TimeSpan.FromHours(23));
         budget.GetBudgetStatus().DailyUnitsUsed.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task EnforcedDailyAllowanceAdmitsOnlyOneOfTwoConcurrentJobsThatTogetherExceedIt()
+    {
+        // Synthetic: 10 requests per day, no headroom, nothing used yet today. Job A needs 7
+        // requests (one per symbol), job B needs 5. 7 + 5 = 12 > 10, so they cannot both be admitted.
+        using var budget = new RateLimiter(new RequestBudgetConfiguration(100, TimeSpan.FromMinutes(1), TimeSpan.Zero,
+            DailyMaximum: 10, Unit: "requests"));
+        using var registry = new ProviderRegistry();
+        registry.Register(new MeteredProvider(quota: budget));
+        using var coordinator = new BackfillCoordinator(await CreateConfigAsync(new(EnforceDailyAllowance: true)), registry);
+        var history = new BackfillExecutionHistory(HistoryPath);
+        using var queue = new WorkstationBackfillQueue(coordinator, history, NullLogger<WorkstationBackfillQueue>.Instance);
+        var jobA = new BackfillRequest("quota-test", ["SPY", "QQQ", "IWM", "DIA", "AAPL", "MSFT", "NVDA"], Day, Day);
+        var jobB = new BackfillRequest("quota-test", ["AMZN", "META", "GOOG", "TSLA", "JPM"], Day, Day);
+
+        var outcomes = await Task.WhenAll(
+            Admit(queue.SubmitAsync(Guid.NewGuid(), Tenant, jobA, null, null)),
+            Admit(queue.SubmitAsync(Guid.NewGuid(), Tenant, jobB, null, null)));
+
+        outcomes.Count(outcome => outcome.Receipt is not null).Should().Be(1);
+        var refusal = outcomes.Single(outcome => outcome.Refusal is not null).Refusal!;
+        refusal.Message.Should().Contain("daily allowance for 'quota-test' is enforced");
+        var admitted = outcomes.Single(outcome => outcome.Receipt is not null).Receipt!;
+        admitted.Quota.QueuedCommitment!.OutstandingJobCount.Should().Be(0);
+        admitted.Quota.QueuedCommitment.DailyRemainingAfterCommitments.Should().Be(10);
+        history.GetWorkstationQueue().Should().ContainSingle();
+
+        // The remaining 10 - 7 = 3 (or 10 - 5 = 5) requests admit a 3-symbol job, and the
+        // workspace preview shows the commitment of the admitted job.
+        var small = new BackfillRequest("quota-test", ["XOM", "CVX", "KO"], Day, Day);
+        var preview = await queue.PreviewAsync(small, Tenant);
+        preview.Quota.QueuedCommitment!.CommittedUnits.Should().Be(admitted.Quota.ExpectedRequests);
+        preview.Quota.QueuedCommitment.WouldBeRefused.Should().BeFalse();
+        preview.Quota.QueuedCommitment.Enforced.Should().BeTrue();
+        (await queue.SubmitAsync(Guid.NewGuid(), Tenant, small, null, null)).Status.Should().Be("Queued");
+
+        // A further job does not fit, and another workspace's jobs are not charged to this one.
+        var refused = () => queue.SubmitAsync(Guid.NewGuid(), Tenant, small with { Symbols = ["PEP", "WMT", "HD", "V", "MA"] }, null, null);
+        await refused.Should().ThrowAsync<BackfillSubmissionConflictException>();
+        var otherWorkspace = await queue.PreviewAsync(small, "other-tenant");
+        otherWorkspace.Quota.QueuedCommitment!.OutstandingJobCount.Should().Be(0);
+        otherWorkspace.Quota.QueuedCommitment.DailyRemainingAfterCommitments.Should().Be(10);
+
+        static async Task<(BackfillSubmissionReceipt? Receipt, BackfillSubmissionConflictException? Refusal)> Admit(
+            Task<BackfillSubmissionReceipt> submission)
+        {
+            try
+            {
+                return (await submission, null);
+            }
+            catch (BackfillSubmissionConflictException ex)
+            {
+                return (null, ex);
+            }
+        }
     }
 
     private string HistoryPath => Path.Combine(_root, "backfill-history.json");

@@ -125,11 +125,22 @@ export function BackfillQuotaPanel({ preview, submissionEstimate, busy, selectAl
         fields.push(["Daily backfill allowance", quotaUnits(quota.dailyBackfillAllowance, quota.quotaUnit)]);
       }
     }
+    const commitment = quota.queuedCommitment;
+    if (commitment) {
+      const committed = quotaUnits(commitment.committedUnits, quota.quotaUnit);
+      fields.push(["Committed to queued jobs", commitment.unestimatedJobCount > 0 ? `At least ${committed}` : committed]);
+      fields.push(["Outstanding jobs", `${formatCount(commitment.outstandingJobCount)} on ${commitment.period} UTC`]);
+      if (commitment.dailyRemainingAfterCommitments != null) {
+        fields.push(["Daily remaining after queued jobs", quotaUnits(commitment.dailyRemainingAfterCommitments, quota.quotaUnit)]);
+      }
+    }
   }
+  const commitment = available ? quota?.queuedCommitment : null;
 
   const policies = [
     quota?.reservedHeadroomPercent ? `${quota.reservedHeadroomPercent}% headroom target` : null,
-    quota?.maxConcurrentRequests != null ? `Maximum concurrent requests ${formatCount(quota.maxConcurrentRequests)}` : null
+    quota?.maxConcurrentRequests != null ? `Maximum concurrent requests ${formatCount(quota.maxConcurrentRequests)}` : null,
+    commitment?.enforced ? "Daily allowance enforced at submission" : null
   ].filter(Boolean);
 
   return (
@@ -145,6 +156,12 @@ export function BackfillQuotaPanel({ preview, submissionEstimate, busy, selectAl
       </p>}
       {policies.length > 0 && <p className="text-xs text-muted-foreground">Provider administrator policy · {policies.join(" · ")}</p>}
       {quota && <p className="text-xs leading-5 text-muted-foreground">{quota.uncertainty}</p>}
+      {commitment && <p className="text-xs leading-5 text-muted-foreground">Queued jobs are estimates, not provider-confirmed usage. {commitment.basis}</p>}
+      {commitment?.wouldBeRefused && !submissionEstimate && (
+        <p role="alert" className="border-l-2 border-destructive pl-3 text-sm font-medium text-foreground">
+          The provider administrator enforces this daily allowance. This plan would be refused at submission.
+        </p>
+      )}
       {quota?.modeledCost && (
         <BackfillModeledCost cost={quota.modeledCost} title={submissionEstimate ? "Modeled cost at submission" : "Modeled acquisition cost"} />
       )}
@@ -155,7 +172,9 @@ export function BackfillQuotaPanel({ preview, submissionEstimate, busy, selectAl
         <div className="space-y-2 border-l-2 border-warning pl-3 text-sm">
           <p className="font-medium text-foreground">Plan exceeds the available backfill budget.</p>
           <p className="text-xs leading-5 text-muted-foreground">
-            Reduce the date range or symbol count and preview again, schedule for later, or queue with throttling.
+            {commitment?.wouldBeRefused
+              ? "Reduce the date range or symbol count and preview again, or schedule it for another day."
+              : "Reduce the date range or symbol count and preview again, schedule for later, or queue with throttling."}
           </p>
           {preview.approvedAlternatives?.map((alternative) => (
             <Button key={alternative.provider} size="sm" variant="outline" disabled={busy}

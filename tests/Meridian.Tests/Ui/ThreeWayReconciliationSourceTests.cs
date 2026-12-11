@@ -136,6 +136,100 @@ public sealed class ThreeWayReconciliationSourceTests : IDisposable
         source.Single(snapshot => snapshot.Source == "ledger").Cash.Should().BeNull();
     }
 
+    // #4077: FundAccountBrokerageBalanceSnapshotDto.MarginBalance became nullable. Only a broker-reported
+    // zero debit confirms the cash-only convention the three-way comparison supports. Ledger, OMS and
+    // broker below all agree on 999 USD cash and 10 TEST at 1,000 USD cost, so a run that ignored the
+    // broker's margin debit (or read an unreported one as zero) would report Matched.
+    [Theory]
+    [InlineData(null, "broker reports no margin debit figure (IB with a net credit)")]
+    [InlineData(250d, "broker reports a 250 USD margin debit")]
+    public async Task BrokerWithoutAConfirmedZeroMarginDebit_BlocksTheComparisonInsteadOfMatchingAgreeingCash(
+        double? brokerMarginDebit, string scenario)
+    {
+        var result = await RunAgreeingThreeWayAsync(brokerMarginDebit is { } debit ? (decimal)debit : null);
+
+        result.Status.Should().Be("Blocked", scenario);
+        var broker = result.Sources.Single(source => source.Source == "broker");
+        broker.Cash.Should().Be(999m, "the broker's cash figure is retained as observed, not altered");
+        broker.CoverageFailures.Should().ContainSingle(failure => failure.Contains("cash convention", StringComparison.Ordinal));
+        broker.FillCoverageComplete.Should().BeFalse("fill evidence from an unsupported cash convention is not complete coverage");
+        result.Checks.Single(check => check.CheckId == "coverage:broker").Status.Should().Be("Blocked");
+
+        // Every operand compared against the broker is withheld rather than compared, so equal
+        // cash and positions cannot be reported as agreeing.
+        var brokerComparisons = result.Checks
+            .Where(check => check.Measure is "cash" or "quantity" or "cost-basis"
+                && (check.LeftSource == "broker" || check.RightSource == "broker"))
+            .ToArray();
+        brokerComparisons.Should().HaveCount(6, "cash, quantity and cost basis for ledger-broker and oms-broker");
+        brokerComparisons.Should().OnlyContain(check => check.Status == "Blocked" && check.RightAmount == null);
+
+        // The ledger and OMS still reconcile with each other; the block is confined to the broker.
+        result.Checks.Where(check => check.LeftSource == "ledger" && check.RightSource == "oms")
+            .Should().NotBeEmpty().And.OnlyContain(check => check.Status == "Matched");
+
+        // The blocked broker coverage is published as critical casework, never silently dropped.
+        result.BreakIds.Should().NotBeEmpty();
+        var queued = await new FileReconciliationBreakQueueRepository(Path.Combine(_root, "queue"),
+            NullLogger<FileReconciliationBreakQueueRepository>.Instance).GetAllAsync(new ReconciliationBreakQueueScope("tenant", "company"));
+        queued.Should().Contain(item => item.SourceReference == "coverage:broker"
+            && item.Severity == ReconciliationBreakSeverity.Critical);
+    }
+
+    [Fact]
+    public async Task BrokerReportedZeroMarginDebit_ConfirmsCashOnlyConventionAndMatches()
+    {
+        // Control for the scenario above: the identical sources with an explicit zero debit reconcile.
+        var result = await RunAgreeingThreeWayAsync(brokerMarginDebit: 0m);
+
+        result.Status.Should().Be("Matched");
+        var broker = result.Sources.Single(source => source.Source == "broker");
+        broker.CoverageFailures.Should().BeEmpty();
+        broker.FillCoverageComplete.Should().BeTrue();
+        result.Checks.Where(check => check.Measure == "cash")
+            .Should().HaveCount(3).And.OnlyContain(check => check.Status == "Matched");
+        result.BreakIds.Should().BeEmpty();
+    }
+
+    private async Task<ThreeWayReconciliationResultDto> RunAgreeingThreeWayAsync(decimal? brokerMarginDebit)
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var now = DateTimeOffset.UtcNow.AddSeconds(-2);
+        var options = new ThreeWayReconciliationOptions
+        {
+            RootDirectory = Path.Combine(_root, "comparisons"),
+            BrokerCostBasisConvention = ThreeWayReconciliationOptions.SupportedBasisConvention
+        };
+        var evidence = new FileThreeWayReconciliationEvidenceStore(options);
+        var brokerage = await BrokerAsync(services, now, marginBalance: brokerMarginDebit);
+        var ledger = Ledger(now, out _);
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync("profile", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("profile", "tenant", "company"));
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns((Guid?)_security);
+        // 2,000 USD funded, then 10 TEST bought at 100 with a 1 USD commission: 999 USD cash, 1,000 USD cost.
+        var paper = new PaperTradingPortfolio([new AccountDefinition(_account.ToString("D"), "Synthetic account", AccountKind.Brokerage, 2_000m)],
+            null, (ILivePositionCorporateActionAdjuster?)null);
+        paper.ApplyFill(_account.ToString("D"), new ExecutionReport
+        {
+            OrderId = "synthetic-buy",
+            Symbol = "TEST",
+            Side = OrderSide.Buy,
+            ReportType = ExecutionReportType.Fill,
+            OrderStatus = Meridian.Execution.Sdk.OrderStatus.Filled,
+            FilledQuantity = 10m,
+            FillPrice = 100m,
+            Commission = 1m,
+            Timestamp = now
+        });
+        var reader = new ThreeWayReconciliationSourceReader(brokerage, evidence, options, Accounts(now),
+            ledger, tenancy, paper, resolver);
+        var queue = new FileReconciliationBreakQueueRepository(Path.Combine(_root, "queue"),
+            NullLogger<FileReconciliationBreakQueueRepository>.Instance);
+        var service = new ThreeWayReconciliationService(reader, evidence, queue, options);
+        return await service.RunAsync(_account, new("tenant", "company"), new(_book, _period, "margin-debit-coverage"));
+    }
+
     private IAccountQueryService Accounts(DateTimeOffset now)
     {
         var accounts = Substitute.For<IAccountQueryService>();
@@ -192,14 +286,15 @@ public sealed class ThreeWayReconciliationSourceTests : IDisposable
         return new(entry, _book, _period, null, null, sequence, time);
     }
 
-    private async Task<BrokeragePortfolioSyncService> BrokerAsync(IServiceProvider services, DateTimeOffset now, bool withoutPositions = false)
+    private async Task<BrokeragePortfolioSyncService> BrokerAsync(IServiceProvider services, DateTimeOffset now, bool withoutPositions = false,
+        decimal? marginBalance = 0m)
     {
         var path = Path.Combine(_root, "broker", "projections", _account.ToString("N"), "current.json");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var status = new WorkstationBrokerageSyncStatusDto(_account, "synthetic", "external-1", WorkstationBrokerageSyncHealth.Healthy,
             true, false, now, now, null, 1, 0, 1, 0, 0, []);
         var projection = new FundAccountBrokerageSyncActivityDto(_account,
-            new(_account, "synthetic", "external-1", "Synthetic account", now), status, new(999m, 1_999m, 999m, "USD", 0m),
+            new(_account, "synthetic", "external-1", "Synthetic account", now), status, new(999m, 1_999m, 999m, "USD", marginBalance),
             [new("TEST", 10m, 100m, 100m, 1_000m, 0m, "us_equity",
                 new(_security, "Synthetic security", "Equity", "USD", SecurityStatusDto.Active, "TEST"), Currency: "USD")],
             [], [], [], now, "urn:synthetic:broker-observation", path);

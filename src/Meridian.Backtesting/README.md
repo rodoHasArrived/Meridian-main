@@ -637,9 +637,28 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   level, reducing fillable depth without retaining per-order book state across large replay windows.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. A value of `0` preserves the historical full-fill behavior; positive values
-  leave oversized market-impact orders working across bars when partial fills are allowed. The cap
-  is applied to each order separately, not to all orders on a bar together, and a capped market
-  (day) order's remainder expires at the session end (see the interop assessment §5c).
+  leave oversized market-impact orders working across bars when partial fills are allowed.
+  The cap is one budget per bar and symbol, shared by every working order in that symbol:
+  `floor(bar volume × rate)` shares in total, buys and sells together (`Engine/ParticipationBudget.cs`).
+  Orders draw on it in a fixed priority: orders without a limit price first, then buys before
+  sells, then price priority (highest buy limit, lowest sell limit), then submission time, then
+  placement order. Four resting buys under a 2% cap on a 1,000-share bar therefore fill at most
+  20 shares together. Before this, each order was capped on its own, so several resting orders
+  could each take the whole cap; runs with more than one capped order in a symbol now report
+  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model. A capped
+  market (day) order's remainder expires at the session end (see the interop assessment §5c).
+- `OrderRequest.TargetLotId` nominates the open lot a closing sell may relieve; the engine stamps
+  it on every fill of the order. With `LotSelectionMethod.SpecificId` the nominated lot is
+  relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the
+  fill when that lot is missing or holds less than the quantity sold, instead of falling back to
+  FIFO, so inventory a strategy keeps separately (a core holding) cannot be sold by mistake.
+- `FinancialAccountRules.SettlementDays` and `BuysRequireSettledCash` model a cash account. Sale
+  proceeds (net of commission) enter cash at once but stay in
+  `FinancialAccountSnapshot.UnsettledProceeds` until the given number of weekdays after the trade
+  date (exchange holidays are not modelled); `SettledCash` excludes them. With
+  `BuysRequireSettledCash`, a buy whose cost plus commission exceeds settled cash is refused. The
+  defaults (0 days, off) keep immediate settlement. These rules, when set, are part of the run's
+  account-financing fingerprint.
 - The bar-based fill models honour time-in-force the same way the order-book model does. An
   `ImmediateOrCancel` or `FillOrKill` order is resolved on the first bar it is executable: IOC keeps
   what filled and cancels the remainder, FOK fills completely or is cancelled with no fill, and

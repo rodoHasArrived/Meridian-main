@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Governed financial optimization seam. Solver-agnostic problem, outcome and independent
+       verification contracts plus the HiGHS (Highs.Native, MIT) backend. See README.md and
+       THIRD-PARTY-NOTICES.md for provenance. Keep this project dependency-light: it must not
+       reference storage, ledger or execution projects. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Highs.Native" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Meridian.QuantScript.Tests" />
+  </ItemGroup>
+
+</Project>

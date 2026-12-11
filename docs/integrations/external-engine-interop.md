@@ -342,7 +342,7 @@ have been left for an operator to find.
 | Value | Used by | Rule |
 |---|---|---|
 | `full-quantity-at-rule-price` | Meridian native, uncapped (default); reference default | The whole order fills at the price its fill rule picks |
-| `next-bar-participation-cap-remainder-expires` (+ `participationRate`) | Meridian native with `MaxParticipationRate > 0` | Each market order fills at most `floor(volume × rate)` on the bar after submission, at that bar's open/close midpoint; the day order's remainder expires at that session's end. **The cap applies per order**, so two orders on one bar together take twice the rate |
+| `next-bar-participation-cap-remainder-expires` (+ `participationRate`) | Meridian native with `MaxParticipationRate > 0` | The bar after submission offers `floor(volume × rate)` shares in total, **one budget per bar and symbol shared by every order filling on it** (buys before sells, then placement order), at that bar's open/close midpoint; each day order's remainder expires at that session's end |
 | `last-print-size-at-close-remainder-one-tick-through` | NautilusTrader 1.231.0, L1 bars, `liquidity_consumption=False` | The order fills at the submission close for at most the size of the last trade print the bar produced; the remainder fills one price increment worse. Orders do not deplete each other |
 
 NautilusTrader's print sizes come from `compute_bar_quarter_sizes` (`nautilus_trader/model/data.pxd`).
@@ -397,14 +397,14 @@ and out of process.
 --cross-engine-check --scenario thin-liquidity --native-max-participation 0.10
 meridian.native-backtest (adapter 1.3.0): Completed
   liquidity next-bar-participation-cap-remainder-expires at 0.1 of bar volume
-  bar 0 Buy 120 @ 100.75 | bar 0 Buy 120 @ 100.75 | bar 2 Sell 90 @ 100.7   cash 184879.7 USD
+  bar 0 Buy 120 @ 100.75 | bar 2 Sell 90 @ 100.7   cash 196970.9 USD
   matches the independent expectation for its declared convention
 nautechsystems.nautilus-trader@1.231.0 (adapter 1.3.0): Completed
   liquidity last-print-size-at-close-remainder-one-tick-through
   bar 0 Buy 503 @ 100.4 + 297 @ 100.41 | bar 0 Buy 200 @ 100.4 | bar 2 Sell 450 @ 100.9 + 150 @ 100.89   cash 160119.53 USD
   matches the independent expectation for its declared convention
 Native vs NautilusTrader: differ; assumptions are not identical (every difference attributed)
-Independent expectation: next-bar uncapped 159,654 | next-bar 10% cap 184,879.70 | submission-close uncapped 160,124 | NautilusTrader last print 160,119.53 USD
+Independent expectation: next-bar uncapped 159,654 | next-bar 10% cap 196,970.90 | submission-close uncapped 160,124 | NautilusTrader last print 160,119.53 USD
 ```
 
 ### Findings
@@ -415,10 +415,11 @@ Independent expectation: next-bar uncapped 159,654 | next-bar 10% cap 184,879.70
 2. **The size available depends on the bar's shape, not only its volume.** A bar that closes at its
    low offers a quarter of its volume, not the close print. A flat bar at the previous price offers
    the *previous* bar's size.
-3. **Meridian's participation cap is per order.** Two 10%-capped orders on one bar fill 20% of its
-   volume. `BacktestRequest.MaxParticipationRate` is documented as a per-bar cap, so a strategy
-   that splits an order can exceed the intended participation. This is recorded for financial
-   review. Behaviour is unchanged.
+3. **Meridian's participation cap is one budget per bar and symbol.** Since #4095 the native
+   engine shares `floor(volume × rate)` across every working order in the symbol
+   (`Engine/ParticipationBudget.cs`), so splitting an order no longer raises participation. In the
+   thin-liquidity scenario buy A takes bar 1's whole 120 shares and buy B fills nothing. The
+   reference applies the same shared budget, buys before sells and then in placement order.
 4. **A capped market (day) order's remainder expires after one daily bar.** It does not keep
    working. A capped buy followed by a full-size sell can therefore sell more than was bought. The
    reference and the native adapter refuse such schedules rather than model a short sale in a cash
@@ -565,7 +566,7 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 37 | Stop-market and stop-limit scenarios; port LEAN `StopMarketFill`/`StopLimitFill` rules with their tests | LEAN `EquityFillModel.cs`, `EquityFillModelTests.Stop*.cs`; NautilusTrader `reject_stop_orders`, trigger types | Scenario contract | Source port + worker | M / low | Apache-2.0 | Limits only | 60 | ✓ (batch 3; NautilusTrader stop-limit refused, see #40) |
 | 38 | Participation-limited fills compared across engines | NautilusTrader `compute_bar_quarter_sizes`, L1 exhausted-book branch; Meridian `MaxParticipationRate` | Scenario contract | Worker + native | M / medium | LGPL (unmodified) | No volume limit | 52 | ✓ (batch 4, market orders; see #42–#43) |
 | 42 | Characterise NautilusTrader split fills for limit and stop orders above a quarter of bar volume (marketable limits split taker/maker across bars) | NautilusTrader `fill_limit_order`, `liquidity_consumption` | Worker | Probe + worker | M / medium | LGPL (unmodified) | Keep refusing | 46 | R |
-| 43 | Aggregate (per-bar, across orders) participation cap in the native engine | Meridian `BarMidpointFillModel` | `BacktestRequest` | Native | S–M / medium | — | Document per-order behaviour | 44 | D (behaviour change needs product decision) |
+| 43 | Aggregate (per-bar, across orders) participation cap in the native engine | Meridian `ParticipationBudget` | `BacktestRequest` | Native | S–M / medium | — | Document per-order behaviour | 44 | ✓ (#4095; reference and batch 4 tests follow it) |
 | 40 | Characterise NautilusTrader stop-limit bar fills (path-dependent, observed outside bar range) and either name the rule or report upstream | NautilusTrader `crates/execution/src/matching_engine` trigger handling | Worker | Probe + worker | S–M / low | LGPL (unmodified) | Keep refusing | 50 | R |
 | 41 | Day and IOC time in force across engines | Meridian `BarTimeInForce`; NautilusTrader `TimeInForce.DAY/IOC`; LEAN `TimeInForce` | Scenario contract | Worker + native | M / medium | — | GTC only | 48 | R |
 | 39 | Native "trade-through gap at open" mode matching LEAN exactly | Uses #35 | `FillConservatism` | Native | S / low | — | Document the one-bar difference | 41 | D (behaviour change needs product decision) |
@@ -673,10 +674,11 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
   no stop-limit orders (#40). The native adapter supports USD only (legacy single account).
 - Batch 4: liquidity conventions cover market orders. A native participation cap is refused with
   limit or stop orders. NautilusTrader limit and stop orders larger than a quarter of a bar's volume
-  are refused (#42). The native cap is per order, not per bar (#43).
-- Same-bar fills (existing behaviour, made more likely by a cap): the native engine processes
-  pending orders newest first, so a sell listed after a buy on one bar is tried first. The
-  reference applies buys before sells. A schedule that sells on the same bar it first buys can
+  are refused (#42). The native cap is one budget per bar and symbol across orders (#43).
+- Same-bar fills: without a cap the native engine processes pending orders newest first, so a
+  sell listed after a buy on one bar is tried first. With a cap it visits them in the shared
+  budget's priority, buys before sells, as the reference does. The reference applies buys before
+  sells. A schedule that sells on the same bar it first buys can
   therefore differ; the built-in scenarios avoid it.
 - The NautilusTrader limit convention was observed on 1.231.0 with L1 bars; another version or
   setting maps to `unknown` until it is observed and named.
@@ -693,8 +695,8 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 - Financial review that LEAN's fee models are acceptable as *modelled* broker costs and that the
   unsupported branches are the right refusals.
 - Operator acceptance of the CLI workflow and exit-code semantics.
-- Batch 4: financial review of the liquidity conventions in §5c, and a product decision on whether
-  `MaxParticipationRate` should cap each bar across orders rather than each order (finding 3, #43).
+- Batch 4: financial review of the liquidity conventions in §5c, including the shared per-bar
+  participation budget the reference now mirrors (finding 3, #43).
 - Batch 3: financial review of the stop conventions in §5b, and whether the NautilusTrader stop-limit
   observation should be reported upstream.
 - Batch 2: financial review of the four limit conventions as stated in §5a, and a product decision

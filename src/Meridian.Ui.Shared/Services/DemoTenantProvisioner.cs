@@ -104,8 +104,8 @@ public sealed class DemoTenantProvisioner(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 loaded = false;
-                logger?.LogWarning(ex, "Failed to seed sample reconciliation break {BreakId}.", definition.Id);
-                warnings.Add($"Reconciliation break {definition.Id} could not be seeded: {ex.Message}");
+                logger?.LogWarning("Failed to seed sample reconciliation break {BreakId}.", definition.Id);
+                warnings.Add($"Reconciliation break {definition.Id} could not be seeded.");
             }
         }
 
@@ -158,8 +158,8 @@ public sealed class DemoTenantProvisioner(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Failed to seed sample strategy run {RunId}.", DemoTenantBlueprint.StrategyRunId);
-            warnings.Add($"Sample strategy run could not be seeded: {ex.Message}");
+            logger?.LogWarning("Failed to seed sample strategy run {RunId}.", DemoTenantBlueprint.StrategyRunId);
+            warnings.Add("Sample strategy run could not be seeded.");
             return false;
         }
     }
@@ -197,8 +197,8 @@ public sealed class DemoTenantProvisioner(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Failed to seed the sample fund account.");
-            warnings.Add($"Sample fund account could not be seeded: {ex.Message}");
+            logger?.LogWarning("Failed to seed the sample fund account.");
+            warnings.Add("Sample fund account could not be seeded.");
             return false;
         }
     }
@@ -243,8 +243,8 @@ public sealed class DemoTenantProvisioner(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Failed to seed the sample portfolio position snapshot.");
-            warnings.Add($"Sample portfolio positions could not be seeded: {ex.Message}");
+            logger?.LogWarning("Failed to seed the sample portfolio position snapshot.");
+            warnings.Add("Sample portfolio positions could not be seeded.");
             return false;
         }
     }
@@ -285,8 +285,8 @@ public sealed class DemoTenantProvisioner(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger?.LogWarning(ex, "Failed to seed sample journal draft {DraftId}.", draft.JournalEntryId);
-                warnings.Add($"Sample journal draft {draft.Memo} could not be seeded: {ex.Message}");
+                logger?.LogWarning("Failed to seed sample journal draft {DraftId}.", draft.JournalEntryId);
+                warnings.Add($"Sample journal draft {draft.Memo} could not be seeded.");
             }
         }
 
@@ -447,8 +447,8 @@ public sealed class DemoTenantProvisioner(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger?.LogWarning(ex, "Failed to seed the sample report pack.");
-            warnings.Add($"Sample report pack could not be seeded: {ex.Message}");
+            logger?.LogWarning("Failed to seed the sample report pack.");
+            warnings.Add("Sample report pack could not be seeded.");
             return false;
         }
     }

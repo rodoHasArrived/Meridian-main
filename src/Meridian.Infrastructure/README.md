@@ -11,6 +11,15 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Infrastructure
 
+`PolygonOptionsChainProvider` traverses bounded reference and snapshot pages through
+`PolygonPagination`, rejects malformed/incomplete populations, and validates nested native identity
+against reference and optional current Security Master terms. Missing underlying price, payoff type,
+exercise style, multiplier or classification never receives a contractual default. Source quote,
+trade, underlying and session-bar timestamps/timeframes remain separate; exact nanoseconds survive
+JSON. Adjusted deliverables and unsupported terms refuse explicitly. The named HTTP client refuses
+redirects and suppresses query-bearing request logging. Evidence is synthetic-verified; live provider
+compatibility remains live-untested. See [Polygon option observations](../../docs/development/provider-implementation.md#polygon-option-observation-integrity).
+
 Historical adapters expose an optional `GetRawAccountingCloseAsync` capability whose default is
 unavailable. Alpaca implements it with a separate `adjustment=raw` request while retaining its
 configured research adjustment and existing HTTP/quota ownership. Complete pagination and valid

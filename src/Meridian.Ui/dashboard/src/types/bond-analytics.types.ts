@@ -52,6 +52,10 @@ export interface BondAnalyticsResult {
   dv01: BondDecimal | null;
   /** Dirty-price change per 100 face for +1 bp coupon spread at unchanged projected-flow yield. */
   spreadDv01?: BondDecimal | null;
+  /** Present only when the query requested an independent check on an unblocked result. */
+  independentCheck?: BondPricingIndependentCheck | null;
+  /** Schedule-level re-derivation from declared terms; present only with the same opt-in flag. */
+  independentScheduleCheck?: BondScheduleIndependentCheck | null;
   yieldToWorst: BondDecimal | null;
   maturityDate?: string | null;
   governingYieldScenarios?: Array<{ kind: string; date: string; yield: BondDecimal }> | null;
@@ -95,6 +99,50 @@ export interface BondAnalyticsResult {
   isBlocked: boolean;
 }
 
+export type BondPricingIndependentCheckStatus = "Agreed" | "Diverged" | "NotComparable" | "Unavailable";
+
+/** Opt-in second-engine re-derivation of the pricing kernel. Advisory only; Meridian figures stay authoritative. */
+export interface BondPricingIndependentCheck {
+  status: BondPricingIndependentCheckStatus;
+  engine: string;
+  engineVersion?: string | null;
+  meridianModelVersion: string;
+  method: string;
+  comparisons: Array<{
+    measure: string;
+    meridian: BondDecimal;
+    independent: BondDecimal;
+    absoluteDifference: BondDecimal;
+    tolerance: BondDecimal;
+    withinTolerance: boolean;
+  }>;
+  reason?: string | null;
+  scope: string;
+}
+
+/** One remaining payment date; a side that lacks the date has null values and never matches. */
+export interface BondScheduleFlowComparison {
+  meridianPaymentDate?: string | null;
+  independentPaymentDate?: string | null;
+  meridianInterest?: BondDecimal | null;
+  independentInterest?: BondDecimal | null;
+  meridianPrincipal?: BondDecimal | null;
+  independentPrincipal?: BondDecimal | null;
+  tolerance: BondDecimal;
+  matches: boolean;
+}
+
+export interface BondScheduleIndependentCheck {
+  status: BondPricingIndependentCheckStatus;
+  engine: string;
+  engineVersion?: string | null;
+  method: string;
+  comparisons: BondPricingIndependentCheck["comparisons"];
+  cashFlows: BondScheduleFlowComparison[];
+  reason?: string | null;
+  scope: string;
+}
+
 export interface BondAnalyticsQuery {
   asOf: string;
   settlementDate: string;
@@ -107,6 +155,8 @@ export interface BondAnalyticsQuery {
   selectionReceiptId?: string;
   priceAccountId?: string;
   observedFixingReceiptIds?: string;
+  /** "true" asks the host to re-derive the pricing measures with its registered independent engine. */
+  independentCheck?: "true";
 }
 
 /** Exact retained provider observation and immutable operator-choice receipt. */

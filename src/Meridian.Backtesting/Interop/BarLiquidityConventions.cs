@@ -22,11 +22,11 @@ public static class BarLiquidityConventions
     public const string Unlimited = "full-quantity-at-rule-price";
 
     /// <summary>
-    /// Meridian native with <c>MaxParticipationRate &gt; 0</c>, market orders on daily bars: an order
-    /// fills at most <c>floor(volume × rate)</c> shares on the bar after submission, at that bar's
-    /// open/close midpoint, and the unfilled remainder of the market (day) order expires at that
-    /// session's end. The cap applies to each order separately, so two orders on one bar can together
-    /// take twice the rate. Declared with <see cref="EngineAssumptionKeys.ParticipationRate"/>.
+    /// Meridian native with <c>MaxParticipationRate &gt; 0</c>, market orders on daily bars: the bar
+    /// after submission offers <c>floor(volume × rate)</c> shares in total, one budget per bar and
+    /// symbol shared by every order filling on it (buys before sells, then in placement order), at
+    /// that bar's open/close midpoint. The unfilled remainder of each market (day) order expires at
+    /// that session's end. Declared with <see cref="EngineAssumptionKeys.ParticipationRate"/>.
     /// </summary>
     public const string NextBarParticipationCapRemainderExpires = "next-bar-participation-cap-remainder-expires";
 

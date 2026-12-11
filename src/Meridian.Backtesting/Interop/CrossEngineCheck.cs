@@ -139,13 +139,13 @@ public static class SyntheticEngineScenarios
     /// <list type="table">
     ///   <listheader><term>Convention</term><description>A / B / sell fills</description></listheader>
     ///   <item><term>Next-bar midpoint, uncapped</term><description>800 @ 100.75 / 200 @ 100.75 / 600 @ 100.70</description></item>
-    ///   <item><term>Next-bar midpoint, 10% cap per order</term><description>120 @ 100.75 / 120 @ 100.75 / 90 @ 100.70 (remainders expire)</description></item>
+    ///   <item><term>Next-bar midpoint, 10% cap shared per bar</term><description>120 @ 100.75 / none / 90 @ 100.70 (remainders expire)</description></item>
     ///   <item><term>Submission close, uncapped</term><description>800 @ 100.40 / 200 @ 100.40 / 600 @ 100.90</description></item>
     ///   <item><term>NautilusTrader last print, then one tick</term><description>503 @ 100.40 + 297 @ 100.41 / 200 @ 100.40 / 450 @ 100.90 + 150 @ 100.89</description></item>
     /// </list>
     /// Bar 0's last print is its close (volume 2,003: quarters of 500, close 503). Bar 2 closes at its
-    /// low, so its last print is the 450-share low print. The cap applies to each order separately,
-    /// so A and B together take 240 shares, twice the 10% rate.
+    /// low, so its last print is the 450-share low print. The cap is one budget per bar and symbol, shared
+    /// by every order filling on that bar, so A takes bar 1's whole 120 shares and B fills nothing.
     /// </summary>
     public static EngineScenario ThinLiquidity()
     {
@@ -290,7 +290,7 @@ public static class CrossEngineCheck
     public const decimal DefaultSensitivityParticipationRate = 0.10m;
 
     /// <param name="nativeConservatism">Limit/stop semantics for the native engine run.</param>
-    /// <param name="nativeMaxParticipationRate">Per-order participation cap for the native run; 0 leaves it uncapped.</param>
+    /// <param name="nativeMaxParticipationRate">Participation cap for the native run, one budget per bar and symbol shared by all orders; 0 leaves it uncapped.</param>
     public static async Task<CrossEngineCheckReport> RunAsync(
         EngineScenario scenario,
         NautilusWorkerClient? nautilus,

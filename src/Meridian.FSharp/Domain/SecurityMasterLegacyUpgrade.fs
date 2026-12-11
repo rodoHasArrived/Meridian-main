@@ -186,7 +186,11 @@ module SecurityMasterLegacyUpgrade =
                             VotingRights = terms.VotingRightsCat |> Option.map VotingRightsCat.asString
                             DistributionType =
                                 preferredTerms
-                                |> Option.map (fun preferred -> preferred.DividendType |> DividendType.asString |> DistributionPolicy.OtherDistribution)
+                                |> Option.bind (fun preferred ->
+                                    preferred.DividendAccumulation
+                                    |> Option.map DividendAccumulation.asString
+                                    |> Option.orElse (preferred.DividendCalculation |> Option.map DividendCalculation.asString)
+                                    |> Option.map DistributionPolicy.OtherDistribution)
                         }
                     Redemption =
                         preferredTerms

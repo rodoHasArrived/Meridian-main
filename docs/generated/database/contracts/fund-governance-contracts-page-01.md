@@ -2,7 +2,7 @@
 
 # `fund-governance-contracts` data objects - page 1 of 4
 
-Objects 1-80 of 247. References crossing pages remain available in the dependency manifest.
+Objects 1-80 of 257. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
