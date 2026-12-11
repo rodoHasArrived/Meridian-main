@@ -234,6 +234,32 @@ public class SymbolSearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchAsync_KeepsListingsOnDifferentVenuesAndMergesVenueAliases()
+    {
+        var first = Substitute.For<ISymbolSearchProvider>();
+        first.Name.Returns("first");
+        first.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        first.SearchAsync("DUAL", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
+            {
+                new("DUAL", "US listing", "NASDAQ", "Common Stock", Currency: "USD", MatchScore: 100),
+                new("DUAL", "Canadian listing", "XTSE", "Stock", Currency: "CAD", MatchScore: 80)
+            });
+        var second = Substitute.For<ISymbolSearchProvider>();
+        second.Name.Returns("second");
+        second.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        second.SearchAsync("DUAL", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult> { new("DUAL", "US listing", "XNAS", "Equity", Figi: "LISTING-US") });
+        _service = new SymbolSearchService([first, second], null, new MetadataEnrichmentService());
+
+        var response = await _service.SearchAsync(new SymbolSearchRequest("DUAL", IncludeFigi: false));
+
+        response.Results.Select(result => result.Exchange).Should().Equal("NASDAQ", "XTSE");
+        response.Results[0].Figi.Should().Be("LISTING-US");
+        response.Results[1].Figi.Should().BeNull();
+    }
+
+    [Fact]
     public async Task SearchAsync_UsesProviderConsensusAsTieBreakerForSecondaryAmbiguity()
     {
         var firstProvider = Substitute.For<ISymbolSearchProvider>();
@@ -492,6 +518,49 @@ public class SymbolSearchServiceTests : IDisposable
 
         // Assert - Provider should only be called once due to caching
         callCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SearchAsync_RetriesIncompleteProviderOnTheNextIdenticalQuery(bool healthyPeer)
+    {
+        var recovering = Substitute.For<ISymbolSearchProvider>();
+        recovering.Name.Returns("recovering");
+        recovering.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        recovering.SearchAsync("TEST", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<SymbolSearchResult>>(new HttpRequestException("Provider offline")),
+                Task.FromResult<IReadOnlyList<SymbolSearchResult>>([new("TEST", "Recovered", "XNAS", "Stock")]));
+
+        var healthy = Substitute.For<ISymbolSearchProvider>();
+        healthy.Name.Returns("healthy");
+        healthy.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        healthy.SearchAsync("TEST", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult> { new("TESTX", "Other listing", "XNYS", "Stock") });
+
+        _service = new SymbolSearchService(healthyPeer ? [recovering, healthy] : [recovering],
+            null, new MetadataEnrichmentService());
+        var request = new SymbolSearchRequest("TEST", IncludeFigi: false);
+
+        (await _service.SearchAsync(request)).TotalCount.Should().Be(healthyPeer ? 1 : 0);
+        (await _service.SearchAsync(request)).Results.Should().Contain(result => result.Symbol == "TEST");
+    }
+
+    [Fact]
+    public async Task SearchAsync_CachesConfirmedEmptyResult()
+    {
+        var provider = Substitute.For<ISymbolSearchProvider>();
+        provider.Name.Returns("empty");
+        provider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        provider.SearchAsync("UNKNOWN", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SymbolSearchResult>());
+        _service = new SymbolSearchService([provider], null, new MetadataEnrichmentService());
+        var request = new SymbolSearchRequest("UNKNOWN", IncludeFigi: false);
+
+        (await _service.SearchAsync(request)).Results.Should().BeEmpty();
+        (await _service.SearchAsync(request)).Results.Should().BeEmpty();
+
+        await provider.Received(1).SearchAsync("UNKNOWN", Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -3784,6 +3784,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillJobStatus"
     },
     {
@@ -43276,6 +43282,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidence"
     },
     {
@@ -43379,6 +43391,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillSubmissionReceipt",
       "target": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.HistoricalSessionSchedule",
+      "target": "contract:Meridian.Contracts.Services.TradingSession"
     },
     {
       "kind": "contract-reference",
@@ -80079,7 +80097,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "903ba064793ea6a331a4e998f9d2034665ad047ea94b04bdb6763efb53e36ec1",
+  "fingerprint": "9d4456f8d8d8e3a50a0c506fd63225e867c407f05f2fdf4d7e8eedd070d7000b",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83911,6 +83929,12 @@
       "id": "contract:Meridian.Contracts.Backfill.BackfillBatchReceiptSummary",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillBatchReceiptSummary"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillIntradayCoverage"
     },
     {
       "classification": "class",
@@ -117723,11 +117747,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4916,
-    "contract_set_memberships": 6558,
-    "edges": 13306,
+    "contract_references": 4918,
+    "contract_set_memberships": 6559,
+    "edges": 13309,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6534
+    "nodes": 6535
   }
 }
