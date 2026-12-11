@@ -190,7 +190,7 @@ public static class DemoTenantBlueprint
     /// included only for surfaces that actually loaded, so a click-through never contradicts what
     /// onboarding claimed; the illustrative sample portfolio is always shown as a preview.
     /// </summary>
-    public static SampleWorkspaceDto BuildSampleWorkspace(bool reconciliationLoaded = true, bool strategyLoaded = true)
+    public static SampleWorkspaceDto BuildSampleWorkspace(bool reconciliationLoaded = false, bool strategyLoaded = false)
     {
         var breaks = BreakDefinitions
             .Select(static definition => new SampleBreakDto(
@@ -205,14 +205,14 @@ public static class DemoTenantBlueprint
 
         var report = new SampleArtifactDto(
             "Sample portfolio review",
-            "Template ready to run",
-            "A governed report template you can run against the sample data.",
+            "Illustrative template",
+            "Open Reporting to inspect available templates and inputs.",
             ReportingRunRoute);
 
         var strategy = new SampleArtifactDto(
             StrategyName,
-            "Paper · Completed",
-            "A completed paper covered-call run loaded into the Strategy desk — no live orders, safe to inspect.",
+            strategyLoaded ? "Paper · Completed at setup" : "Illustrative paper run",
+            "Illustrative paper covered-call run.",
             StrategyRoute);
 
         var marketHistory = new SampleMarketHistoryDto(MarketHistorySymbols, MarketHistorySessions, DataRoute);
@@ -229,7 +229,7 @@ public static class DemoTenantBlueprint
             highlights.Add(new SampleHighlightDto(
                 "Reconciliation",
                 $"{breaks.Length} breaks",
-                "Real open casework loaded into the reconciliation control tower.",
+                "Setup recorded sample casework in the reconciliation control tower.",
                 ReconciliationRoute));
             loadedParts.Add("sample reconciliation casework");
         }
@@ -239,18 +239,18 @@ public static class DemoTenantBlueprint
             highlights.Add(new SampleHighlightDto(
                 "Strategy",
                 "1 paper run",
-                "A completed paper covered-call run loaded into the Strategy desk.",
+                "Setup recorded a completed paper covered-call run in the Strategy desk.",
                 StrategyRoute));
             loadedParts.Add("a completed paper strategy run");
         }
 
         var loadedClause = loadedParts.Count == 0
             ? string.Empty
-            : $"{Capitalize(string.Join(" and ", loadedParts))} {(loadedParts.Count == 1 ? "is" : "are")} loaded into your desks now. ";
+            : $"Setup recorded {string.Join(" and ", loadedParts)}. ";
 
         return new SampleWorkspaceDto(
-            Headline: "Your sample workspace is ready",
-            Summary: loadedClause + "The sample portfolio below is illustrative — your live Portfolio desk starts from a clean paper account until you connect data or run a strategy.",
+            Headline: "Your sample workspace",
+            Summary: loadedClause + "The sample portfolio below illustrates how holdings and their values appear. Your Portfolio desk shows its own account data.",
             PortfolioName: PortfolioName,
             PortfolioValue: PortfolioValue,
             Cash: Cash,
@@ -264,9 +264,6 @@ public static class DemoTenantBlueprint
             Highlights: highlights,
             Provenance: SeededProvenanceLabel);
     }
-
-    private static string Capitalize(string value) =>
-        string.IsNullOrEmpty(value) ? value : char.ToUpperInvariant(value[0]) + value[1..];
 
     private static SampleHoldingDto BuildHolding(string symbol, decimal quantity, decimal averagePrice, decimal lastPrice)
     {
