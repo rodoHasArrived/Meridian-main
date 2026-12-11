@@ -1,11 +1,11 @@
 {
-  "total_files": 1133,
+  "total_files": 1136,
   "orphaned_count": 346,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:a793441e35a183437a23369ef85c0446a7c5e518355d3b503a7666a55afca70c",
+  "signal_digest": "sha256:212a1c740327158b6e96bfe62af6cf3b14f10d6f2d12ee1b8c804be8a09d46a9",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1075,6 +1075,13 @@
     {
       "path": "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
       "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/runtime-audit-2026-12-10/README.md",
+      "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
@@ -3069,6 +3076,20 @@
     },
     {
       "path": "docs/engineering/repository-quality-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/runtime-audit-performance-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/runtime-performance-opportunities-2026-12-10.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

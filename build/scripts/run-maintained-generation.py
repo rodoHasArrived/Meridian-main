@@ -118,8 +118,8 @@ def snapshot(root: Path, policy: dict | None = None, *,
 
     Git status alone is insufficient: already-dirty files can change again.
     Ignored dependency caches and artifacts are deliberately outside this view.
-    Every file is reread and byte-compared; unchanged immutable byte strings may
-    share storage with a prior snapshot without trusting filesystem metadata.
+    Every visible file is read again. Exactly equal immutable bytes may be shared
+    with the prior snapshot; path membership and changed content remain independent.
     """
     names = visible_paths(root, policy)
     for name in names:
@@ -130,8 +130,8 @@ def snapshot(root: Path, policy: dict | None = None, *,
         path = root / name
         if path.is_file():
             content = path.read_bytes()
-            original = reuse.get(name) if reuse is not None else None
-            result[name] = original if original is not None and content == original else content
+            previous = reuse.get(name) if reuse is not None else None
+            result[name] = previous if previous is not None and previous == content else content
     return result
 
 
@@ -238,6 +238,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
     report = {"successful": False, "converged": False, "passes": [], "failed_steps": [],
               "protection_violations": [], "changed_outputs": changes(before, before)}
     previous = before
+    latest = before
     optional_done = set()
     for number in range(1, max_passes + 1):
         iteration = {"number": number, "steps": [], "changed_outputs": {}}
@@ -264,7 +265,8 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
             links = [path for path in visible_paths(root, policy, reject_symlinks=False) if (root / path).is_symlink()]
             if links:
                 restore_paths(root, before, links)
-            after = snapshot(root, policy, reuse=before)
+            after = snapshot(root, policy, reuse=latest)
+            latest = after
             violations = validate_changes(before, after, policy)
             mode_changes = [
                 path for path in after
@@ -280,7 +282,8 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
                     (root / path).chmod(before_modes[path])
                 report["protection_violations"] = sorted(set(violations + links))
                 break
-        current = snapshot(root, policy, reuse=before)
+        current = snapshot(root, policy, reuse=latest)
+        latest = current
         iteration["changed_outputs"] = changes(previous, current)
         report["changed_outputs"] = changes(before, current)
         if report["protection_violations"] or any(not step["optional"] for step in report["failed_steps"]):

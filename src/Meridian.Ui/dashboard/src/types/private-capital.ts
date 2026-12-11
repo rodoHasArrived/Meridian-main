@@ -74,19 +74,3 @@ export interface PrivateCapitalBankObservationImport {
   };
   evidenceLink: string; documentId: string; sourceHashSha256: string; isReplay: boolean;
 }
-
-export interface PrivateCapitalCapitalAccountActivity {
-  capitalAccountId: string;
-  investorId?: string | null;
-  currency: string;
-  contributions: number;
-  distributions: number;
-  subscriptions: number;
-  redemptions: number;
-  managementFees: number;
-  netActivity: number;
-  fundEventCount: number;
-  lastEffectiveDate?: string | null;
-  lastFundEventType?: string | null;
-  fundEventIds: string[];
-}

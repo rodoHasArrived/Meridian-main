@@ -1,5 +1,3 @@
-import type { PrivateCapitalCapitalAccountActivity } from "./private-capital";
-export type { PrivateCapitalCapitalAccountActivity } from "./private-capital";
 import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
@@ -110,6 +108,22 @@ export interface PrivateCapitalFundEvent {
   updatedAtUtc: string;
   isPosted?: boolean;
   approvalId?: string | null;
+}
+
+export interface PrivateCapitalCapitalAccountActivity {
+  capitalAccountId: string;
+  investorId?: string | null;
+  currency: string;
+  contributions: number;
+  distributions: number;
+  subscriptions: number;
+  redemptions: number;
+  managementFees: number;
+  netActivity: number;
+  fundEventCount: number;
+  lastEffectiveDate?: string | null;
+  lastFundEventType?: string | null;
+  fundEventIds: string[];
 }
 
 export interface PrivateCapitalCapitalAccountSubledgerEntry {
@@ -1945,52 +1959,4 @@ export interface SecurityMasterScheduleSummary {
   declaredExercise?: SecurityMasterDeclaredExerciseOutcome | null;
 }
 
-export interface SecurityMasterScheduleEvent {
-  eventId: string;
-  eventType: string;
-  effectiveDate: string;
-  payDate: string | null;
-  accrualStartDate: string | null;
-  accrualEndDate: string | null;
-  expectedAmount: number | null;
-  actualAmount: number | null;
-  varianceAmount: number | null;
-  factorStart: number | null;
-  factorEnd: number | null;
-  currency: string;
-  postingStatus: string;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  isDerivedFromEconomicTerms: boolean;
-  isCurrentProjection: boolean;
-}
-
-export interface SecurityMasterFactorPoint {
-  pointId: string;
-  effectiveDate: string;
-  factor: number;
-  previousFactor: number | null;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  isCurrentFactor: boolean;
-}
-
-export interface SecurityMasterScheduleProvenance {
-  provenanceId: string;
-  category: string;
-  summary: string;
-  effectiveDate: string | null;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  streamVersion: number | null;
-  eventType: string | null;
-}
+export type { SecurityMasterScheduleEvent, SecurityMasterFactorPoint, SecurityMasterScheduleProvenance } from "./security-master-schedule";
