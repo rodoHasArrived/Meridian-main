@@ -1,11 +1,11 @@
 {
-  "total_files": 1111,
-  "orphaned_count": 341,
+  "total_files": 1112,
+  "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 294,
   "health_score": 84,
-  "signal_digest": "sha256:39b19246b9353632720292469283d033ae3bd2aac32560eb9aa1334fa7173f1a",
+  "signal_digest": "sha256:9c9bbc2378fd86b7d2f3a1ddcdbfe00ca47c8306211cb1697c838d0589b249a1",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -309,6 +309,7 @@
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
+    "docs/operators/setup-continuity-review.md",
     "docs/product/reviews/adversarial-program-review-2026-08-25.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
@@ -3820,6 +3821,13 @@
     },
     {
       "path": "docs/operators/setup-assistant.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/setup-continuity-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
