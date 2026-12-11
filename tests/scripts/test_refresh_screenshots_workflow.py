@@ -43,8 +43,9 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         cls.web_screenshot_scenarios = WEB_SCREENSHOT_SCENARIOS.read_text(encoding="utf-8")
 
     def test_web_screenshot_job_installs_optional_native_packages(self) -> None:
-        self.assertIn("run: npm ci --prefix src/Meridian.Ui/dashboard --include=optional", self.web_workflow)
-        self.assertIn("cache-dependency-path: src/Meridian.Ui/dashboard/package-lock.json", self.web_workflow)
+        setup = (REPO_ROOT / ".github/actions/setup-web-screenshots/action.yml").read_text()
+        self.assertIn("run: npm ci --prefix src/Meridian.Ui/dashboard --include=optional", setup)
+        self.assertIn("cache-dependency-path: src/Meridian.Ui/dashboard/package-lock.json", setup)
         self.assertIn("find \"$OUTPUT_DIR\" -maxdepth 1 -type f -name '*.png' -delete", self.web_workflow)
         self.assertIn("scripts/dev/validate-screenshot-captures.py", self.web_workflow)
         self.assertIn("--surface web", self.web_workflow)
@@ -69,7 +70,7 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         self.assertEqual(pull_request.get("with", {}).get("title"), "chore: refresh web workstation screenshot catalog")
         # The clean, lockfile-pinned install must not regress back to a mutable
         # `npm install`, which can silently drift the dependency tree in CI.
-        self.assertNotIn("npm install --prefix", self.web_workflow)
+        self.assertNotIn("npm install --prefix", setup)
         self.assertNotIn("git push", self.web_workflow)
         self.assertNotIn("<<<<<<<", self.web_workflow)
         self.assertNotIn(">>>>>>>", self.web_workflow)
@@ -759,11 +760,13 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
             self.assertIn(dependency, paths)
         for job in workflow["jobs"].values():
             steps = job["steps"]
-            tests = next(step for step in steps if step.get("name") == "Test screenshot harness")
+            setup = next(step for step in steps if step.get("uses") == "./.github/actions/setup-web-screenshots")
+            action = yaml.safe_load((REPO_ROOT / ".github/actions/setup-web-screenshots/action.yml").read_text())
+            tests = next(step for step in action["runs"]["steps"] if step.get("name") == "Test screenshot harness")
             capture = next(step for step in steps if step.get("id") == "capture_web")
             self.assertIn("scripts/dev/capture-web-screenshots.test.mjs", tests["run"])
             self.assertIn("scripts/dev/web-screenshot-scenarios.test.mjs", tests["run"])
-            self.assertLess(steps.index(tests), steps.index(capture))
+            self.assertLess(steps.index(setup), steps.index(capture))
 
     def test_web_screenshot_capture_script_retries_transient_route_failures(self) -> None:
         # A single flaky render must not fail the whole catalog: each route is

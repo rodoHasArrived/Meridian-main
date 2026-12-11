@@ -45,7 +45,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dotnet-filter", default="")
     parser.add_argument("--enable-windows-targeting", default="true", choices=("true", "false"))
     parser.add_argument("--enable-full-wpf-build", default="false", choices=("true", "false"))
-    parser.add_argument("--wpf-route", default="position-blotter", choices=("position-blotter", "operator-inbox"))
+    parser.add_argument("--wpf-route", default="position-blotter", choices=("position-blotter", "operator-inbox", "both"))
     parser.add_argument("--wait", action="store_true", help="Wait for the dispatched run and return its conclusion.")
     parser.add_argument("--dry-run", action="store_true", help="Print the gh command without dispatching.")
     return parser.parse_args(argv)

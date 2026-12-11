@@ -46,13 +46,14 @@ on:
         type: boolean
         default: false
       wpf_route:
-        description: WPF route script to run in wpf-route mode.
+        description: WPF routes to validate in wpf-route mode.
         required: true
         type: choice
         default: position-blotter
         options:
           - position-blotter
           - operator-inbox
+          - both
 
 permissions:
   contents: read
@@ -131,7 +132,7 @@ jobs:
           cache-dependency-path: src/Meridian.Ui/dashboard/package-lock.json
 
       - name: Set up Python
-        if: inputs.mode == 'docs-source'
+        if: inputs.mode == 'docs-source' || inputs.mode == 'wpf-route'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -280,7 +281,16 @@ jobs:
         env:
           WPF_ROUTE: ${{ inputs.wpf_route }}
         run: |
-          if ($env:WPF_ROUTE -eq 'position-blotter') {
+          if ($env:WPF_ROUTE -eq 'both') {
+            $output = 'artifacts/wpf-validation/targeted-both-route'
+            python build/scripts/ci/run-windows-ci-tests.py --slice position-blotter-route --slice operator-inbox-route --results-dir $output
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            foreach ($slice in 'position-blotter-route', 'operator-inbox-route') {
+              if (!(Get-ChildItem "$output/$slice" -Filter '*.trx' -Recurse -File -ErrorAction Stop)) {
+                throw "Missing test results for $slice"
+              }
+            }
+          } elseif ($env:WPF_ROUTE -eq 'position-blotter') {
             & scripts/dev/validate-position-blotter-route.ps1 -OutputRoot 'artifacts/wpf-validation/targeted-position-blotter-route'
           } elseif ($env:WPF_ROUTE -eq 'operator-inbox') {
             & scripts/dev/validate-operator-inbox-route.ps1 -OutputRoot 'artifacts/wpf-validation/targeted-operator-inbox-route'
@@ -328,8 +338,17 @@ jobs:
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- .NET filter: $env:SUMMARY_DOTNET_FILTER"
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "- WPF route: $env:SUMMARY_WPF_ROUTE"
 
+      - name: Upload WPF route results
+        if: always() && inputs.mode == 'wpf-route'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: targeted-${{ inputs.mode }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: artifacts/wpf-validation/targeted-${{ inputs.wpf_route }}-route/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload targeted validation artifacts
-        if: always()
+        if: always() && inputs.mode != 'wpf-route'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: targeted-${{ inputs.mode }}-${{ github.run_number }}-${{ github.run_attempt }}

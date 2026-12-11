@@ -36,6 +36,7 @@ on:
       - "tests/scripts/test_validate_screenshot_captures.py"
       - "tests/scripts/test_summarize_web_screenshots.py"
       - ".github/workflows/web-screenshot-capture.yml"
+      - ".github/actions/setup-web-screenshots/action.yml"
 
 permissions:
   contents: read
@@ -113,73 +114,8 @@ jobs:
 
           echo "safe_output_dir=$resolved" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: src/Meridian.Ui/dashboard/package-lock.json
-
-      - name: Install dashboard dependencies
-        # Use a clean, lockfile-pinned install (matching ci.yml) so the capture
-        # run is reproducible and cannot silently drift the dependency tree.
-        run: npm ci --prefix src/Meridian.Ui/dashboard --include=optional
-
-      - name: Test screenshot harness
-        run: node --test scripts/dev/capture-web-screenshots.test.mjs scripts/dev/web-screenshot-scenarios.test.mjs
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('src/Meridian.Ui/dashboard/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-
-
-      - name: Install Playwright system dependencies
-        run: npx --prefix src/Meridian.Ui/dashboard playwright install-deps chromium
-
-      - name: Install Playwright browser
-        run: |
-          set -euo pipefail
-          install_attempts="${PLAYWRIGHT_INSTALL_ATTEMPTS:-2}"
-          install_timeout_seconds="${PLAYWRIGHT_INSTALL_TIMEOUT_SECONDS:-720}"
-
-          run_playwright_install() {
-            set +e
-            timeout "$install_timeout_seconds" npx --prefix src/Meridian.Ui/dashboard playwright install chromium
-            install_exit_code=$?
-            set -e
-            return "$install_exit_code"
-          }
-
-          attempt=1
-          while [ "$attempt" -le "$install_attempts" ]; do
-            echo "[INFO] Installing Playwright Chromium browser (attempt ${attempt}/${install_attempts}; timeout ${install_timeout_seconds}s)."
-            if run_playwright_install; then
-              echo "[INFO] Playwright Chromium browser install completed."
-              exit 0
-            else
-              install_exit_code=$?
-            fi
-
-            if [ "$attempt" -eq "$install_attempts" ]; then
-              if [ "$install_exit_code" -eq 124 ]; then
-                echo "::error::Playwright Chromium browser install timed out after ${install_timeout_seconds}s on attempt ${attempt}."
-              else
-                echo "::error::Playwright Chromium browser install failed with exit code ${install_exit_code} on attempt ${attempt}."
-              fi
-              exit "$install_exit_code"
-            fi
-
-            if [ "$install_exit_code" -eq 124 ]; then
-              echo "::warning::Playwright Chromium browser install timed out after ${install_timeout_seconds}s on attempt ${attempt}; retrying."
-            else
-              echo "::warning::Playwright Chromium browser install failed with exit code ${install_exit_code} on attempt ${attempt}; retrying."
-            fi
-
-            attempt=$((attempt + 1))
-          done
+      - name: Prepare screenshot capture
+        uses: ./.github/actions/setup-web-screenshots
 
       - name: Capture web screenshots
         id: capture_web
@@ -281,77 +217,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: src/Meridian.Ui/dashboard/package-lock.json
-
-      - name: Install dashboard dependencies
-        # Use a clean, lockfile-pinned install (matching ci.yml) so the capture
-        # run is reproducible and cannot silently drift the dependency tree.
-        run: npm ci --prefix src/Meridian.Ui/dashboard --include=optional
-
-      - name: Test screenshot harness
-        run: node --test scripts/dev/capture-web-screenshots.test.mjs scripts/dev/web-screenshot-scenarios.test.mjs
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('src/Meridian.Ui/dashboard/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-
-
-      - name: Install Playwright system dependencies
-        run: npx --prefix src/Meridian.Ui/dashboard playwright install-deps chromium
-
-      - name: Install Playwright browser
-        # Deliberately a copy of the publish job's install step rather than a
-        # shared composite action: the publish path is the one that currently
-        # works, and this lane was added without touching it. Keep the two in
-        # step when either changes.
-        run: |
-          set -euo pipefail
-          install_attempts="${PLAYWRIGHT_INSTALL_ATTEMPTS:-2}"
-          install_timeout_seconds="${PLAYWRIGHT_INSTALL_TIMEOUT_SECONDS:-720}"
-
-          run_playwright_install() {
-            set +e
-            timeout "$install_timeout_seconds" npx --prefix src/Meridian.Ui/dashboard playwright install chromium
-            install_exit_code=$?
-            set -e
-            return "$install_exit_code"
-          }
-
-          attempt=1
-          while [ "$attempt" -le "$install_attempts" ]; do
-            echo "[INFO] Installing Playwright Chromium browser (attempt ${attempt}/${install_attempts}; timeout ${install_timeout_seconds}s)."
-            if run_playwright_install; then
-              echo "[INFO] Playwright Chromium browser install completed."
-              exit 0
-            else
-              install_exit_code=$?
-            fi
-
-            if [ "$attempt" -eq "$install_attempts" ]; then
-              if [ "$install_exit_code" -eq 124 ]; then
-                echo "::error::Playwright Chromium browser install timed out after ${install_timeout_seconds}s on attempt ${attempt}."
-              else
-                echo "::error::Playwright Chromium browser install failed with exit code ${install_exit_code} on attempt ${attempt}."
-              fi
-              exit "$install_exit_code"
-            fi
-
-            if [ "$install_exit_code" -eq 124 ]; then
-              echo "::warning::Playwright Chromium browser install timed out after ${install_timeout_seconds}s on attempt ${attempt}; retrying."
-            else
-              echo "::warning::Playwright Chromium browser install failed with exit code ${install_exit_code} on attempt ${attempt}; retrying."
-            fi
-
-            attempt=$((attempt + 1))
-          done
+      - name: Prepare screenshot capture
+        uses: ./.github/actions/setup-web-screenshots
 
       - name: Capture web screenshots
         id: capture_web
