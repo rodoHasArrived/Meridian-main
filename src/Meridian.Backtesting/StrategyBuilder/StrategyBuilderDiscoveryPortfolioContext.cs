@@ -6,7 +6,8 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <param name="Symbol">Symbol the position is held under.</param>
 /// <param name="NetQuantity">Signed net quantity across the contributing accounts.</param>
 /// <param name="GrossExposure">Absolute exposure at cost basis, summed per contribution.</param>
-public sealed record StrategyBuilderDiscoveryHolding(string Symbol, decimal NetQuantity, decimal GrossExposure);
+/// <param name="CostBasisCurrency">Currency evidenced by the contributing position. Missing for unattributed amounts.</param>
+public sealed record StrategyBuilderDiscoveryHolding(string Symbol, decimal NetQuantity, decimal GrossExposure, string? CostBasisCurrency = null);
 
 /// <summary>How a candidate was matched to current holdings.</summary>
 public enum StrategyBuilderDiscoveryHoldingMatch
@@ -38,8 +39,8 @@ public sealed record StrategyBuilderDiscoveryPortfolioRequest(
 /// <param name="Issuer">Issuer recorded in the Security Master, when known.</param>
 /// <param name="Match">How it was matched to holdings.</param>
 /// <param name="HeldNetQuantity">Net quantity held of the candidate itself; 0 when not held.</param>
-/// <param name="HeldGrossExposure">Gross exposure to the candidate itself at cost basis.</param>
-/// <param name="HeldShareOfGross">That exposure as a share of all gross exposure read; null when nothing is held.</param>
+/// <param name="HeldGrossExposure">Gross exposure to the candidate at cost basis when the holdings have comparable denominations.</param>
+/// <param name="HeldShareOfGross">That exposure as a share of all gross exposure read; null when there is no comparable gross exposure.</param>
 /// <param name="IssuerGrossExposure">Gross exposure to every holding with the same recorded issuer, the candidate included.</param>
 /// <param name="IssuerShareOfGross">That exposure as a share of gross; null when the issuer or any holding is unknown.</param>
 /// <param name="IssuerHoldings">Symbols held that share the candidate's issuer.</param>
@@ -51,9 +52,9 @@ public sealed record StrategyBuilderDiscoveryPortfolioRow(
     string? Issuer,
     StrategyBuilderDiscoveryHoldingMatch Match,
     decimal HeldNetQuantity,
-    decimal HeldGrossExposure,
+    decimal? HeldGrossExposure,
     double? HeldShareOfGross,
-    decimal IssuerGrossExposure,
+    decimal? IssuerGrossExposure,
     double? IssuerShareOfGross,
     IReadOnlyList<string> IssuerHoldings,
     IReadOnlyList<string> Flags,
@@ -61,18 +62,22 @@ public sealed record StrategyBuilderDiscoveryPortfolioRow(
 
 /// <summary>Screened candidates against current holdings.</summary>
 /// <param name="HoldingsReadAt">When the holdings were read.</param>
-/// <param name="GrossExposure">Gross exposure of every holding read, at cost basis.</param>
+/// <param name="GrossExposure">Gross exposure at cost basis, unavailable for mixed or missing denominations.</param>
 /// <param name="HoldingsRead">Distinct symbols held.</param>
 /// <param name="Rows">One per candidate, in request order.</param>
 /// <param name="Limitations">What the comparison cannot say.</param>
 /// <param name="Error">Why it could not run.</param>
 public sealed record StrategyBuilderDiscoveryPortfolioResponse(
     DateTimeOffset HoldingsReadAt,
-    decimal GrossExposure,
+    decimal? GrossExposure,
     int HoldingsRead,
     IReadOnlyList<StrategyBuilderDiscoveryPortfolioRow>? Rows = null,
     IReadOnlyList<string>? Limitations = null,
-    string? Error = null);
+    string? Error = null)
+{
+    /// <summary>The common cost-basis currency when the monetary totals can be assessed.</summary>
+    public string? ExposureCurrency { get; init; }
+}
 
 /// <summary>
 /// Portfolio-aware discovery: joins screened candidates to current holdings by Security Master
@@ -114,18 +119,23 @@ public static class StrategyBuilderDiscoveryPortfolioContext
         var asOf = request.AsOf ?? today;
 
         // Holdings are current, so they resolve as of today; candidates as of the screen date.
+        var active = holdings.Where(holding => !string.IsNullOrWhiteSpace(holding.Symbol) &&
+            (holding.NetQuantity != 0m || holding.GrossExposure != 0m)).ToArray();
+        var currencies = active.Where(holding => holding.GrossExposure != 0m)
+            .Select(holding => holding.CostBasisCurrency?.Trim().ToUpperInvariant()).Distinct().ToArray();
+        var currency = currencies.Length == 1 && CurrencyCodeCatalog.IsRecognized(currencies[0]) ? currencies[0] : null;
+        var comparable = currencies.Length == 0 || currency is not null;
         var held = new List<Held>();
-        foreach (var group in holdings
-                     .Where(holding => !string.IsNullOrWhiteSpace(holding.Symbol) && (holding.NetQuantity != 0m || holding.GrossExposure != 0m))
-                     .GroupBy(holding => holding.Symbol.Trim().ToUpperInvariant())
+        foreach (var group in active.GroupBy(holding => holding.Symbol.Trim().ToUpperInvariant())
                      .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var card = await discovery.ResolveAsync(group.Key, today, ct).ConfigureAwait(false);
-            held.Add(new Held(group.Key, group.Sum(h => h.NetQuantity), group.Sum(h => Math.Abs(h.GrossExposure)), card?.SecurityId, card?.Issuer));
+            var groupGross = comparable ? group.Sum(h => Math.Abs(h.GrossExposure)) : (decimal?)null;
+            held.Add(new Held(group.Key, group.Sum(h => h.NetQuantity), groupGross, card?.SecurityId, card?.Issuer));
         }
 
-        var gross = held.Sum(h => h.Gross);
+        var gross = comparable ? held.Sum(h => h.Gross) : null;
         var unknownIssuers = held.Where(h => h.Issuer is null).Select(h => h.Symbol).ToArray();
         var rows = new List<StrategyBuilderDiscoveryPortfolioRow>(symbols.Length);
         foreach (var symbol in symbols)
@@ -138,23 +148,24 @@ public static class StrategyBuilderDiscoveryPortfolioContext
         var limitations = new List<string>
         {
             $"Holdings are the current positions in accounts you are authorized to see, read at {readAt.UtcDateTime:yyyy-MM-dd HH:mm} UTC; they are not positions as of the screen date.",
-            "Exposure is at cost basis, the same basis as the portfolio exposure view, summed across accounts without currency conversion.",
             "Issuer exposure groups holdings by the issuer name recorded in the Security Master.",
             "Informational only: nothing is ordered, staged, reserved or changed in any portfolio."
         };
+        if (!comparable)
+            limitations.Add("Exposure amounts and shares are unavailable because cost-basis currencies are mixed or missing. No exchange rate was assumed.");
         if (held.Count == 0)
             limitations.Add("No holdings were read, so no candidate is held and no issuer concentration exists.");
 
-        return new StrategyBuilderDiscoveryPortfolioResponse(readAt, gross, held.Count, rows, limitations);
+        return new StrategyBuilderDiscoveryPortfolioResponse(readAt, gross, held.Count, rows, limitations) { ExposureCurrency = currency };
     }
 
-    private sealed record Held(string Symbol, decimal Net, decimal Gross, Guid? SecurityId, string? Issuer);
+    private sealed record Held(string Symbol, decimal Net, decimal? Gross, Guid? SecurityId, string? Issuer);
 
     private static StrategyBuilderDiscoveryPortfolioRow Assess(
         string symbol,
         StrategyBuilderInstrumentCard? card,
         IReadOnlyList<Held> held,
-        decimal gross,
+        decimal? gross,
         IReadOnlyList<string> unknownIssuers,
         StrategyBuilderDiscoveryPortfolioRequest request,
         DateOnly asOf)
@@ -193,12 +204,12 @@ public static class StrategyBuilderDiscoveryPortfolioContext
         }
 
         var heldNet = matched.Sum(h => h.Net);
-        var heldGross = matched.Sum(h => h.Gross);
+        var heldGross = gross.HasValue ? matched.Sum(h => h.Gross) : null;
         if (heldNet < 0m)
             notes.Add("Held short.");
 
         var issuer = card?.Issuer;
-        decimal issuerGross = 0m;
+        decimal? issuerGross = null;
         double? issuerShare = null;
         IReadOnlyList<string> issuerHoldings = [];
         if (issuer is null)
@@ -208,12 +219,12 @@ public static class StrategyBuilderDiscoveryPortfolioContext
         else
         {
             var sameIssuer = held.Where(h => issuer.Equals(h.Issuer, StringComparison.OrdinalIgnoreCase)).ToArray();
-            issuerGross = sameIssuer.Sum(h => h.Gross);
+            issuerGross = gross.HasValue ? sameIssuer.Sum(h => h.Gross) : null;
             issuerHoldings = [.. sameIssuer.Select(h => h.Symbol)];
             if (unknownIssuers.Count > 0)
                 notes.Add($"No issuer is recorded for {string.Join(", ", unknownIssuers)}, so the issuer share may be understated.");
             else if (gross > 0m)
-                issuerShare = (double)(issuerGross / gross);
+                issuerShare = (double?)(issuerGross / gross);
         }
 
         if (request.FlagHeldPositions && match != StrategyBuilderDiscoveryHoldingMatch.NotHeld)
@@ -224,6 +235,8 @@ public static class StrategyBuilderDiscoveryPortfolioContext
                 flags.Add("The issuer is not recorded, so the issuer limit cannot be confirmed.");
             else if (issuerShare is { } share && share >= limit)
                 flags.Add($"Issuer {issuer} is already {Percent(share)} of gross exposure, at or above the {Percent(limit)} limit.");
+            else if (gross is null)
+                flags.Add("Cost-basis currencies are mixed or missing, so the issuer limit cannot be confirmed.");
             else if (issuerShare is null && gross > 0m)
                 flags.Add("Some holdings have no recorded issuer, so the issuer limit cannot be confirmed.");
         }
@@ -235,7 +248,7 @@ public static class StrategyBuilderDiscoveryPortfolioContext
             match,
             heldNet,
             heldGross,
-            gross > 0m && match != StrategyBuilderDiscoveryHoldingMatch.NotHeld ? (double)(heldGross / gross) : null,
+            gross > 0m && match != StrategyBuilderDiscoveryHoldingMatch.NotHeld ? (double?)(heldGross / gross) : null,
             issuerGross,
             issuerShare,
             issuerHoldings,

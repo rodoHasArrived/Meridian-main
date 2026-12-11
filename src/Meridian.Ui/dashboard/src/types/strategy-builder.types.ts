@@ -1722,9 +1722,9 @@ export interface StrategyBuilderDiscoveryPortfolioRow {
   issuer?: string | null;
   match: StrategyBuilderDiscoveryHoldingMatch;
   heldNetQuantity: number;
-  heldGrossExposure: number;
+  heldGrossExposure?: number | null;
   heldShareOfGross?: number | null;
-  issuerGrossExposure: number;
+  issuerGrossExposure?: number | null;
   issuerShareOfGross?: number | null;
   issuerHoldings: string[];
   flags: string[];
@@ -1733,7 +1733,8 @@ export interface StrategyBuilderDiscoveryPortfolioRow {
 
 export interface StrategyBuilderDiscoveryPortfolioResponse {
   holdingsReadAt: string;
-  grossExposure: number;
+  grossExposure?: number | null;
+  exposureCurrency?: string | null;
   holdingsRead: number;
   rows?: StrategyBuilderDiscoveryPortfolioRow[] | null;
   limitations?: string[] | null;

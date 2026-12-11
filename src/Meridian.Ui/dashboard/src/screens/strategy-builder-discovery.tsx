@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { Select } from "@/components/ui/select";
 import { TextArea } from "@/components/ui/text-area";
-import { formatNumber, formatQuantity, formatUnknownCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCurrencyAmount, formatNumber, formatQuantity, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
   StrategyBuilderDiscoveryCompareSeries,
   StrategyBuilderDiscoveryComparison,
@@ -533,18 +533,30 @@ const STABILITY_COLUMNS: DenseDataTableColumn<StrategyBuilderDiscoveryStabilityR
 ];
 
 function SourceStability({ discovery }: { discovery: StrategyBuilderDiscoveryState }) {
-  const { result, stability, activity } = discovery;
+  const { result, stability, activity, sourceOptions, selectedSources } = discovery;
+  const needsSelection = sourceOptions.length > 0;
+  const tooFew = needsSelection && selectedSources.length < 2;
   if (!result) return null;
   return (
     <section aria-label="Source stability" className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-border/70 p-3" data-testid="discovery-source-stability">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><Layers className="h-4 w-4" aria-hidden="true" />Does the shortlist depend on the provider?</h3>
-        <Button type="button" size="sm" variant="outline" busy={activity === "checking-sources"} busyLabel="Checking" disabled={activity !== null}
-          disabledReason={activity ? "Wait for the current request to finish." : null} onClick={discovery.checkSources}>
-          Screen again with each stored source
+        <Button type="button" size="sm" variant="outline" busy={activity === "checking-sources"} busyLabel="Checking" disabled={activity !== null || tooFew}
+          disabledReason={activity ? "Wait for the current request to finish." : tooFew ? "Select at least two sources." : null} onClick={discovery.checkSources}>
+          {needsSelection ? "Compare selected sources" : "Screen again with each stored source"}
         </Button>
       </div>
       <p className="text-xs leading-5 text-muted-foreground">Runs this screen once per source that stores the candidates' bars and shows which candidates qualify under some sources but not others, with the values each source gives. Meridian does not choose a source for you.</p>
+      {needsSelection ? (
+        <fieldset className="flex flex-wrap gap-3">
+          <legend className="mb-1 text-sm font-medium">Select two to four sources</legend>
+          {sourceOptions.map(source => (
+            <Checkbox key={source} label={source} checked={selectedSources.includes(source)}
+              disabled={activity !== null || (selectedSources.length >= 4 && !selectedSources.includes(source))}
+              onCheckedChange={() => discovery.toggleSource(source)} />
+          ))}
+        </fieldset>
+      ) : null}
       {stability ? (
         <>
           <p role="status" className="text-sm">
@@ -560,7 +572,7 @@ function SourceStability({ discovery }: { discovery: StrategyBuilderDiscoverySta
   );
 }
 
-const PORTFOLIO_COLUMNS: DenseDataTableColumn<StrategyBuilderDiscoveryPortfolioRow>[] = [
+const portfolioColumns = (currency?: string | null): DenseDataTableColumn<StrategyBuilderDiscoveryPortfolioRow>[] => [
   {
     id: "candidate", label: "Candidate", rowHeader: true,
     render: (row) => (
@@ -575,7 +587,7 @@ const PORTFOLIO_COLUMNS: DenseDataTableColumn<StrategyBuilderDiscoveryPortfolioR
     render: (row) => (
       <div className="text-xs">
         <div>{HOLDING_MATCH_LABELS[row.match]}</div>
-        {row.match !== "NotHeld" ? <div className="tabular-nums">Net {formatQuantity(row.heldNetQuantity)} · {formatUnknownCurrencyAmount(row.heldGrossExposure)} gross ({formatShare(row.heldShareOfGross)})</div> : null}
+        {row.match !== "NotHeld" ? <div className="tabular-nums">Net {formatQuantity(row.heldNetQuantity)} · {formatCurrencyAmount(row.heldGrossExposure, currency, { showCode: true })} gross ({formatShare(row.heldShareOfGross)})</div> : null}
       </div>
     )
   },
@@ -583,7 +595,7 @@ const PORTFOLIO_COLUMNS: DenseDataTableColumn<StrategyBuilderDiscoveryPortfolioR
     id: "issuer", label: "Issuer exposure",
     render: (row) => (
       <div className="text-xs">
-        <div className="tabular-nums">{formatUnknownCurrencyAmount(row.issuerGrossExposure)} ({formatShare(row.issuerShareOfGross)})</div>
+        <div className="tabular-nums">{formatCurrencyAmount(row.issuerGrossExposure, currency, { showCode: true })} ({formatShare(row.issuerShareOfGross)})</div>
         {row.issuerHoldings.length ? <div className="text-muted-foreground">Held: {row.issuerHoldings.join(", ")}</div> : null}
       </div>
     )
@@ -603,6 +615,7 @@ const PORTFOLIO_COLUMNS: DenseDataTableColumn<StrategyBuilderDiscoveryPortfolioR
 function PortfolioContext({ discovery }: { discovery: StrategyBuilderDiscoveryState }) {
   const id = useId();
   const { result, portfolio, activity, issuerLimitPlan } = discovery;
+  const columns = useMemo(() => portfolioColumns(portfolio?.exposureCurrency), [portfolio?.exposureCurrency]);
   if (!result) return null;
   return (
     <section aria-label="Portfolio context" className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-border/70 p-3" data-testid="discovery-portfolio-context">
@@ -622,9 +635,9 @@ function PortfolioContext({ discovery }: { discovery: StrategyBuilderDiscoverySt
       {portfolio ? (
         <>
           <p role="status" className="text-sm">
-            {portfolio.holdingsRead} holdings read, {formatUnknownCurrencyAmount(portfolio.grossExposure)} gross at cost; {(portfolio.rows ?? []).filter((row) => row.match !== "NotHeld").length} candidates already held, {(portfolio.rows ?? []).filter((row) => row.flags.length > 0).length} flagged.
+            {portfolio.holdingsRead} holdings read, {portfolio.grossExposure == null ? "gross exposure unavailable" : `${formatCurrencyAmount(portfolio.grossExposure, portfolio.exposureCurrency, { showCode: true })} gross at cost`}; {(portfolio.rows ?? []).filter((row) => row.match !== "NotHeld").length} candidates already held, {(portfolio.rows ?? []).filter((row) => row.flags.length > 0).length} flagged.
           </p>
-          <DenseDataTable ariaLabel="Candidates against holdings" columns={PORTFOLIO_COLUMNS} rows={portfolio.rows ?? []} getRowId={(row) => `${row.identityKey}-${row.symbol}`}
+          <DenseDataTable ariaLabel="Candidates against holdings" columns={columns} rows={portfolio.rows ?? []} getRowId={(row) => `${row.identityKey}-${row.symbol}`}
             getRowAriaLabel={(row) => row.symbol} tableClassName="min-w-[640px]" maxVisibleRows={null} emptyText="No candidates were related." />
           <ul className="list-disc pl-5 text-xs leading-5 text-muted-foreground">{(portfolio.limitations ?? []).map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
         </>

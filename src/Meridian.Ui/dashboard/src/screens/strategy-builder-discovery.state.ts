@@ -73,6 +73,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
   const [populationScan, setPopulationScan] = useState<StrategyBuilderPopulationScanResponse | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [stability, setStability] = useState<StrategyBuilderDiscoveryStabilityResponse | null>(null);
+  const [sourceOptions, setSourceOptions] = useState<string[]>([]);
+  const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [portfolio, setPortfolio] = useState<StrategyBuilderDiscoveryPortfolioResponse | null>(null);
   /** Issuer limit as a percentage of gross exposure; blank for none. */
   const [issuerLimit, setIssuerLimit] = useState("");
@@ -140,6 +142,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
       }
       setResult(response);
       setResultRequest(request);
+      setSourceOptions([]);
+      setSelectedSources([]);
       setSelected([]);
       setComparison(null);
       setStability(null);
@@ -163,14 +167,31 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     }, "The candidates could not be compared.");
   }, [resultRequest, run, selected]);
 
+  const toggleSource = useCallback((source: string) => {
+    setSelectedSources(current => current.includes(source)
+      ? current.filter(value => value !== source)
+      : current.length < 4 ? [...current, source] : current);
+    setStability(null);
+  }, []);
+
   const checkSources = useCallback(() => {
-    if (!resultRequest) return;
+    if (!resultRequest || (sourceOptions.length > 0 && selectedSources.length < 2)) return;
     void run("checking-sources", async () => {
-      const response = await checkStrategyBuilderDiscoverySourceStability({ screen: resultRequest });
-      if (response.error) setNotice({ tone: "danger", text: response.error });
+      const response = await checkStrategyBuilderDiscoverySourceStability({
+        screen: resultRequest,
+        ...(sourceOptions.length > 0 ? { sources: selectedSources } : {})
+      });
+      if (response.error) {
+        setNotice({ tone: "danger", text: response.error });
+        // Use the full provider survey, including sources absent from the ranked screen rows.
+        if (response.sources?.length > 4) {
+          setSourceOptions(response.sources);
+          setSelectedSources([]);
+        }
+      }
       setStability(response.error ? null : response);
     }, "The shortlist could not be checked against each source.");
-  }, [resultRequest, run]);
+  }, [resultRequest, run, selectedSources, sourceOptions]);
 
   const issuerLimitPlan = useMemo(() => planIssuerLimit(issuerLimit), [issuerLimit]);
 
@@ -240,7 +261,7 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     form, update, updateCriterion, addCriterion, removeCriterion, updateRank, addRank, removeRank,
     plan, activity, notice, result, screen,
     selected, toggleSelected, comparison, compare,
-    stability, checkSources,
+    stability, sourceOptions, selectedSources, toggleSource, checkSources,
     portfolio, relateHoldings, issuerLimit, setIssuerLimit, issuerLimitPlan, flagHeld, setFlagHeld,
     savedScreens, savedRun, save, runSaved, removeSaved,
     populations, populationScan, freeze, backtestPopulation, sendToUniverseScan,

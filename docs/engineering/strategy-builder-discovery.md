@@ -108,7 +108,8 @@ names the population's content hash.
 `source-stability` runs one screen once per source that stores the candidates' bars (two to four;
 every stored source when none are listed) and reports each candidate's standing under each. The
 screen's own `barSource` is set aside. The universe and date are fixed by a first run with no source
-chosen, so every source is screened over the same candidates on the same date.
+chosen, so every source is screened over the same candidates on the same date. When more than four
+sources have stored bars, choose two to four in the workstation and compare the selection.
 
 | Stability | Meaning |
 | --- | --- |
@@ -135,8 +136,11 @@ same account-scoped filter as the portfolio exposure view (`/api/portfolio/expos
   Master security. A held ticker that now names a different security is reported in the notes and
   not counted. Where either side has no Security Master identity, a ticker match is shown as
   `TickerOnly`.
-- **Exposure** is gross at cost basis, the same basis as the exposure view, summed across accounts
-  without currency conversion; shares are of the gross exposure read.
+- **Exposure** uses each authorized contribution’s quantity, cost basis and contract multiplier.
+  Monetary totals, shares and issuer-limit comparisons require the same recorded cost-basis currency
+  on every nonzero amount. Mixed or missing denominations leave these figures unavailable. Existing
+  position contributions without that evidence still support position matching and quantity checks.
+  The security’s trading currency does not establish the account’s cost-basis currency.
 - **Issuer exposure** sums holdings with the same issuer name recorded in the Security Master,
   the candidate included. When any holding has no recorded issuer the share is left unavailable,
   not understated.
