@@ -388,12 +388,6 @@
       "typescript_interface": "ParameterDiff"
     },
     {
-      "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
-      "csharp_record": "PositionDiffEntry",
-      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
-      "typescript_interface": "PositionDiffEntry"
-    },
-    {
       "csharp_file": "src/Meridian.Contracts/Workstation/ReconciliationDtos.cs",
       "csharp_record": "ReconciliationCaseComment",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
@@ -1094,6 +1088,13 @@
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
       "typescript_interface": "PlaidPublicTokenExchangeResult",
       "problem_count": 4
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
+      "csharp_record": "PositionDiffEntry",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
+      "typescript_interface": "PositionDiffEntry",
+      "problem_count": 3
     },
     {
       "csharp_file": "src/Meridian.Contracts/Ledger/AccountingConfigurationDtos.cs",

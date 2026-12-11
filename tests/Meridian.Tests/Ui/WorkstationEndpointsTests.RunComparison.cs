@@ -486,10 +486,14 @@ public sealed partial class WorkstationEndpointsTests
             _ => throw new ArgumentOutOfRangeException(nameof(changed))
         };
         await store.RecordRunAsync(source, timeout.Token);
-        await store.RecordRunAsync(source with { RunId = "other-basis", Metrics = result with
+        await store.RecordRunAsync(source with
         {
-            Snapshots = [snapshot with { AccountingPositions = [replacement, snapshot.AccountingPositions!.Single(p => p.Symbol == "TSLA")] }]
-        } }, timeout.Token);
+            RunId = "other-basis",
+            Metrics = result with
+            {
+                Snapshots = [snapshot with { AccountingPositions = [replacement, snapshot.AccountingPositions!.Single(p => p.Symbol == "TSLA")] }]
+            }
+        }, timeout.Token);
         using var client = app.GetTestClient();
         using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new RunDiffRequest(source.RunId, "other-basis"), timeout.Token);
         response.EnsureSuccessStatusCode();
@@ -515,10 +519,14 @@ public sealed partial class WorkstationEndpointsTests
         await store.RecordRunAsync(source with { Metrics = result with { Snapshots = [snapshot with { FunctionalCurrency = "USD" }] } }, timeout.Token);
         var eurPositions = snapshot.Positions.ToDictionary(pair => pair.Key, pair => pair.Value);
         eurPositions.Remove("TSLA");
-        await store.RecordRunAsync(source with { RunId = "eur-snapshot", Metrics = result with
+        await store.RecordRunAsync(source with
         {
-            Snapshots = [snapshot with { FunctionalCurrency = "EUR", Positions = eurPositions, AccountingPositions = [] }]
-        } }, timeout.Token);
+            RunId = "eur-snapshot",
+            Metrics = result with
+            {
+                Snapshots = [snapshot with { FunctionalCurrency = "EUR", Positions = eurPositions, AccountingPositions = [] }]
+            }
+        }, timeout.Token);
         using var client = app.GetTestClient();
         using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new RunDiffRequest(source.RunId, "eur-snapshot"), timeout.Token);
         response.EnsureSuccessStatusCode();
