@@ -109,7 +109,8 @@ public static class BacktestingServiceCollectionExtensions
 
     /// <summary>
     /// Registers the Strategy Builder: saved definitions, imported dividends, Security Master
-    /// reference data, the research backtest and studies, and retained research evidence.
+    /// reference data, the research backtest and studies, discovery screens and research populations,
+    /// and retained research evidence.
     /// </summary>
     /// <param name="services">The container to add to.</param>
     /// <param name="resolveDataRoot">Resolves the data root the builder stores under and reads bars from.</param>
@@ -138,6 +139,11 @@ public static class BacktestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
             resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryService(
+            resolveDataRoot(sp),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
+            sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryStore(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),

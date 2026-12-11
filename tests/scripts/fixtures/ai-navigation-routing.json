@@ -1,0 +1,58 @@
+[
+  {
+    "task": "rebuild provenance",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": null,
+    "routeScore": null
+  },
+  {
+    "task": "compare liquidity",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": null,
+    "routeScore": null
+  },
+  {
+    "task": "review descriptions",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": null,
+    "routeScore": null
+  },
+  {
+    "task": "lookup Security Master reference data",
+    "subsystem": "instrument-economics",
+    "subsystemScore": 6,
+    "route": "instrument-economics",
+    "routeScore": 11
+  },
+  {
+    "task": "ledger trial balance",
+    "subsystem": "domain-ledger-fsharp",
+    "subsystemScore": 3,
+    "route": "ledger-mcp-reads",
+    "routeScore": 11
+  },
+  {
+    "task": "WPF_viewmodel",
+    "subsystem": "workstation-ui",
+    "subsystemScore": 6,
+    "route": "wpf-workflow",
+    "routeScore": 11
+  },
+  {
+    "task": "market data backfill",
+    "subsystem": "providers-data",
+    "subsystemScore": 6,
+    "route": "provider-work",
+    "routeScore": 11
+  },
+  {
+    "task": "investigate cash-flow reporting",
+    "subsystem": "instrument-economics",
+    "subsystemScore": 3,
+    "route": "instrument-economics",
+    "routeScore": 7
+  }
+]
