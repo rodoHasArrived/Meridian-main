@@ -29,6 +29,7 @@ import { LotsTrackerPanel, SecurityDetailsPanel } from "@/components/meridian/se
 import { SecurityCurveWorkbench } from "@/components/meridian/security-curve-workbench";
 import { SecurityCurveValuationPanel } from "@/components/meridian/security-curve-valuation-panel";
 import { BondDiscoveryPanel } from "@/components/meridian/bond-discovery-panel";
+import { BondOpportunityResearch } from "@/components/meridian/bond-opportunity-research";
 import { BondAnalyticsPanel } from "@/components/meridian/bond-analytics-panel";
 import { BondWorkflowPanel } from "@/components/meridian/bond-workflow-panel";
 import { BondIncomePanel } from "@/components/meridian/bond-income-panel";
@@ -1475,6 +1476,8 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
         <section className="space-y-6">
           <SecurityRateRepairQueueRegion key={JSON.stringify([session?.displayName, session?.role, session?.environment])} />
           <SecurityFactorDriftPanel />
+          <BondOpportunityResearch key={journalSessionIdentity ?? "operator-unresolved"}
+            savedFiltersScope={journalSessionIdentity ?? undefined} />
           <div id="bond-ladders" className="scroll-mt-6">
             <BondReferenceLadderPanel onSelectSecurity={(securityId) => {
               ladderScroll.current = [];
