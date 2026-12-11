@@ -4,7 +4,7 @@
 
 This inventory is generated from `.github/workflows/*.yml` and `.github/workflows/*.yaml` on disk.
 
-- Workflow count: `38`
+- Workflow count: `37`
 
 | Workflow File | Name | Triggers |
 |---|---|---|
@@ -45,4 +45,3 @@ This inventory is generated from `.github/workflows/*.yml` and `.github/workflow
 | `.github/workflows/web-screenshot-capture.yml` | Web Screenshot Capture | workflow_dispatch, pull_request |
 | `.github/workflows/windows-desktop-build.yml` | Windows Desktop Build | pull_request, push, workflow_dispatch |
 | `.github/workflows/wpf-dev-validation.yml` | WPF Dev Loop Validation | workflow_dispatch |
-| `.github/workflows/wpf-route-validation.yml` | WPF Route Validation | workflow_dispatch |

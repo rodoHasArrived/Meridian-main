@@ -121,7 +121,7 @@ class WindowsCiRunnerTests(unittest.TestCase):
         for path in ("scripts/dev/desktop-workflows.json", "scripts/dev/validate-position-blotter-route.ps1",
                      "scripts/dev/validate-operator-inbox-route.ps1", "tests/Meridian.Setup.Tests/**"):
             self.assertEqual(workflow.count(f'"{path}"'), 2)
-        for name in ("wpf-dev-validation.yml", "wpf-route-validation.yml"):
+        for name in ("wpf-dev-validation.yml", "targeted-test.yml"):
             text = (ROOT / ".github/workflows" / name).read_text()
             self.assertNotIn("  pull_request:", text)
             self.assertNotIn("  push:", text)
