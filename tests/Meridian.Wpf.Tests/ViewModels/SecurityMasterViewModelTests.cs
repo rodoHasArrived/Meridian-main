@@ -1204,7 +1204,7 @@ public sealed class SecurityMasterViewModelTests
         xaml.Should().Contain("{Binding OpenLotReadModelStatusText}");
         xaml.Should().Contain("ItemsSource=\"{Binding ScheduleBookEvents}\"");
         xaml.Should().Contain("ItemsSource=\"{Binding OpenLotRows}\"");
-        xaml.Should().Contain("Header=\"Short\" Binding=\"{Binding IsShort}\"");
+        xaml.Should().Contain("Header=\"Direction\" Binding=\"{Binding DirectionLabel}\"");
         viewModel.Should().Contain("ObservableCollection<SecurityValidationIssueDto> ValidationIssues");
         viewModel.Should().Contain("ObservableCollection<SecurityMasterChangeHistoryRow> ChangeHistoryItems");
         xaml.Should().Contain("Header=\"Valid from\" Binding=\"{Binding ValidFromText}\"");

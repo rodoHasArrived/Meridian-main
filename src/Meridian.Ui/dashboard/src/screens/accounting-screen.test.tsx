@@ -4407,6 +4407,11 @@ describe("AccountingScreen", () => {
       statementCount: 1,
       restatementLineageCount: 1,
       auditDrillThroughCount: 1,
+      currencySummaries: [{
+        currency: "USD", investorAccountCount: 1, openingNetActivity: 0, netCapitalActivity: 100,
+        endingNetActivity: 100, rollForwardDifference: 0, unreconciledAccountCount: 0,
+        workbenchRoute: "/api/ledger/private-capital/capital-account-workbench?fundProfileId=fund-alpha&capitalAccountId=capital-account%3Afund-alpha%3Alp-1&investorId=investor%3Alp-1&currency=USD"
+      }],
       netCapitalActivity: 100,
       investorAccounts: [{
         accountKey: "capital-account:fund-alpha:lp-1|investor:lp-1|USD",
@@ -4542,7 +4547,7 @@ describe("AccountingScreen", () => {
       liveCapabilities: ["Investor-level capital account evidence"],
       plannedCapabilities: ["Full cap-table administration"]
     };
-    vi.mocked(api.getCapitalAccountWorkbench).mockResolvedValueOnce(workbench);
+    vi.mocked(api.getCapitalAccountWorkbench).mockResolvedValue(workbench);
 
     await renderAccountingScreen(data, "/accounting/capital-accounts?capitalAccountId=capital-account%3Afund-alpha%3Alp-1&investorId=investor%3Alp-1");
 
@@ -4551,6 +4556,10 @@ describe("AccountingScreen", () => {
       investorId: "investor:lp-1"
     })));
     const region = screen.getByRole("region", { name: "Capital Account Workbench" });
+    const currencyTable = within(region).getByRole("table", { name: "Capital activity by subledger currency" });
+    expect(currencyTable).toHaveTextContent("+$100.00 USD");
+    expect(within(currencyTable).getByRole("link", { name: "USD" })).toHaveAttribute("href",
+      "/accounting/capital-accounts?fundProfileId=fund-alpha&capitalAccountId=capital-account%3Afund-alpha%3Alp-1&investorId=investor%3Alp-1&currency=USD");
     expect(region).toHaveTextContent("Investor capital accounts");
     expect(region).toHaveTextContent("Fund-event command centers");
     expect(within(region).getByRole("table", { name: "Capital-account fund-event command centers" })).toHaveTextContent("Distribution");
@@ -4572,6 +4581,12 @@ describe("AccountingScreen", () => {
     expect(region).toHaveTextContent("Live in v0.18 slice");
     expect(region).toHaveTextContent("Still planned");
     expect(region).toHaveTextContent("Full cap-table administration");
+
+    await userEvent.click(within(currencyTable).getByRole("link", { name: "USD" }));
+    await waitFor(() => expect(api.getCapitalAccountWorkbench).toHaveBeenLastCalledWith(expect.objectContaining({
+      fundProfileId: "fund-alpha", capitalAccountId: "capital-account:fund-alpha:lp-1",
+      investorId: "investor:lp-1", currency: "USD"
+    })));
   });
 
   it("selects Security Master results and adds source evidence on the manual journal entry workbench", async () => {
@@ -5804,6 +5819,16 @@ describe("AccountingScreen", () => {
       aliases: []
     });
 
+    const openLots = securityTrustSnapshot.openLotReadModel!;
+    const firstLot = openLots.lots[0];
+    vi.mocked(api.getSecurityTrustSnapshot).mockResolvedValueOnce({
+      ...securityTrustSnapshot,
+      openLotReadModel: {
+        ...openLots,
+        lots: [firstLot, { ...firstLot, runId: "run-73", sourceRecordId: "separate-run-source" }]
+      }
+    });
+
     await renderAccountingScreen(data, "/accounting/security-master");
 
     enterAppleSecuritySearch();
@@ -5829,8 +5854,13 @@ describe("AccountingScreen", () => {
     await user.click(screen.getByRole("tab", { name: /^Lots\b/i }));
 
     expect(screen.getByRole("treegrid", { name: "Open lot summary for sec-1" })).toHaveTextContent("lot-1");
-    expect(screen.getByRole("row", { name: "Inspect open lot lot-1 for AAPL" })).toHaveAttribute("aria-controls", "security-open-lot-detail-panel");
+    expect(screen.getByRole("row", { name: "Inspect open lot lot-1 for AAPL in run run-42" })).toHaveAttribute("aria-controls", "security-open-lot-detail-panel");
     expect(screen.getByRole("region", { name: "Open lot detail for lot-1 on AAPL" })).toHaveTextContent("85,500");
+    const otherRunLot = screen.getByRole("row", { name: "Inspect open lot lot-1 for AAPL in run run-73" });
+    otherRunLot.focus();
+    await user.keyboard("{Enter}");
+    expect(otherRunLot).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Open lot detail for lot-1 on AAPL" })).toHaveTextContent("separate-run-source");
   });
 
   it("renders corporate actions as selectable dense evidence with a detail panel", async () => {

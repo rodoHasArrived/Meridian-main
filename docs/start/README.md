@@ -2,7 +2,9 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-12-10
+
+This update reviewed entry paths and prerequisites.
 
 Use this page for the fastest safe orientation in a fresh Meridian checkout. Run commands from the
 repository root unless a command says otherwise.
@@ -23,6 +25,22 @@ The active user-facing surfaces are:
 - Shared workstation API/read-model support: `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`
 
 For the current product framing and capability thesis, use the [Meridian Design Document](../product/meridian-design-document.md) before planning changes.
+
+## Choose an environment
+
+| Goal | Path | What to prepare |
+| --- | --- | --- |
+| Evaluate workflows with isolated synthetic data | [Seeded demo](#see-it-working-one-command-demo) | .NET and a browser bundle built from the same checkout. |
+| Develop the browser without a host | [Fixture-only browser development](../engineering/web-development.md) | Node.js, npm and Python. |
+| Develop the browser with the API or run the collector locally | [Local launch choices](#choose-a-launch-path) | .NET, plus the dependencies for the chosen mode and any explicit persistence profile. |
+| Develop the Windows desktop | [WPF development shell](#choose-a-launch-path) | Windows, .NET and PowerShell 7. |
+| Prepare an installed workstation | [Windows installer](../operators/browser-workstation-installer.md) and [operator preflight](../operators/preflight-checklist.md) | The intended installation, its PostgreSQL posture and a scoped operator session. |
+
+[ADR-019](../adr/019-production-support-matrix-and-deployment-posture.md) declares the Windows 11 x64
+first-release envelope. The [readiness tracker](../product/implementation-todo-list.md) owns
+certification status. Use [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) for
+the supervised host and database lifecycle and [Failover and Recovery](../operators/failover-and-recovery.md)
+for coordinated backup, restore and recovery receipts.
 
 ## Prerequisites
 

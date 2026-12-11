@@ -3100,6 +3100,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionBondValuationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationBlockerDto"
     },
     {
@@ -3155,6 +3161,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AssetTimelineVarianceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetValuationAccountingContributionDto"
     },
     {
       "kind": "contract-set-member",
@@ -3718,6 +3730,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.RetainAssetPositionValuationRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.RetainedAssetPositionValuationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.RetainedEvidenceIdentityDto"
     },
     {
@@ -3755,6 +3779,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillBatchReceiptSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage"
     },
     {
       "kind": "contract-set-member",
@@ -11333,6 +11363,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
     },
     {
       "kind": "contract-set-member",
@@ -27838,6 +27874,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionBondValuationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationBlockerDto"
     },
     {
@@ -27893,6 +27935,12 @@
       "label": "",
       "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AssetTimelineVarianceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetValuationAccountingContributionDto"
     },
     {
       "kind": "contract-set-member",
@@ -28451,6 +28499,18 @@
       "label": "",
       "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.ProjectionLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.RetainAssetPositionValuationRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.RetainedAssetPositionValuationDto"
     },
     {
       "kind": "contract-set-member",
@@ -32555,6 +32615,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
     },
     {
       "kind": "contract-set-member",
@@ -42507,6 +42573,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AssetPositionBondValuationDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetValuationAccountingContributionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AssetPositionBondValuationDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceQuotationEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionBondValuationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationDto",
       "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationBlockerDto"
     },
@@ -43209,6 +43293,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.RetainAssetPositionValuationRequest",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.RetainedAssetPositionValuationDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidence"
     },
@@ -43313,6 +43415,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillSubmissionReceipt",
       "target": "contract:Meridian.Contracts.Backfill.BackfillQuotaEstimate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.HistoricalSessionSchedule",
+      "target": "contract:Meridian.Contracts.Services.TradingSession"
     },
     {
       "kind": "contract-reference",
@@ -46649,6 +46757,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondComparisonRequest",
       "target": "contract:Meridian.Contracts.FixedIncome.BondCalculationContext"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondComparisonRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScreeningQuery"
     },
     {
       "kind": "contract-reference",
@@ -50915,6 +51029,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchDto",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
     },
     {
       "kind": "contract-reference",
@@ -80019,7 +80139,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "43686f6772bd83096ca21820a3a81a2d65173be584d16bcfc0eccea85b455a76",
+  "fingerprint": "b14837f177d1e868dad02d65e00116dd1227230fa3b4a742a85af1ccaac740c6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83170,6 +83290,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.AssetPositionBondValuationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.AssetPositionBondValuationDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.AssetOperations.AssetPositionMarketValuationBlockerDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.AssetPositionMarketValuationBlockerDto"
@@ -83227,6 +83353,12 @@
       "id": "contract:Meridian.Contracts.AssetOperations.AssetTimelineVarianceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.AssetTimelineVarianceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.AssetValuationAccountingContributionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.AssetValuationAccountingContributionDto"
     },
     {
       "classification": "dto",
@@ -83787,6 +83919,18 @@
       "label": "Meridian.Contracts.AssetOperations.ProjectionLineageDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.AssetOperations.RetainAssetPositionValuationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.RetainAssetPositionValuationRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.RetainedAssetPositionValuationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.RetainedAssetPositionValuationDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.AssetOperations.RetainedEvidenceIdentityDto",
       "kind": "contract-type",
@@ -83827,6 +83971,12 @@
       "id": "contract:Meridian.Contracts.Backfill.BackfillBatchReceiptSummary",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillBatchReceiptSummary"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillIntradayCoverage"
     },
     {
       "classification": "class",
@@ -91405,6 +91555,12 @@
       "id": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
     },
     {
       "classification": "dto",
@@ -117645,11 +117801,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4912,
-    "contract_set_memberships": 6552,
-    "edges": 13296,
+    "contract_references": 4921,
+    "contract_set_memberships": 6563,
+    "edges": 13316,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6531
+    "nodes": 6537
   }
 }

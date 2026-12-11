@@ -132,6 +132,48 @@ public sealed class DeclarativeConnectorEvidenceTests : IDisposable
         receipt.FirstSessionDate.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("{\"data\":[],\"next\":true}", "invalid-cursor", 1)]
+    [InlineData("{\"data\":[],\"next\":\"opaque\"}", "repeated-cursor", 2)]
+    public async Task BrokenContinuation_RetainsRefusalWithoutAdmittingAnEmptyDataset(
+        string body, string reason, int pages)
+    {
+        var store = new FileDeclarativeConnectorEvidenceStore(_root);
+        using var runtime = CreateRuntime(StubHandler.Json(body), store);
+        using var provider = Activate(runtime, Instance("acme-us", "acme-api-key"));
+
+        await FluentActions.Awaiting(() => provider.GetDailyBarsAsync("AAPL", From, To))
+            .Should().ThrowAsync<DeclarativeResponseRejectedException>();
+
+        var receipt = (await store.GetReceiptsAsync("acme-us")).Receipts.Should().ContainSingle().Subject;
+        receipt.Outcome.Should().Be("rejected");
+        provider.LastAcquisition!.Outcome.Should().Be(receipt.Outcome);
+        receipt.Pages.Should().Be(pages);
+        receipt.RowsAdmitted.Should().Be(0);
+        receipt.RejectionsByCode.Keys.Should().Equal(reason);
+        receipt.ResponseDigest.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task InvalidUtf8InMappedField_RetainsMalformedResponseReceipt()
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(GoodPage);
+        bytes[Array.IndexOf(bytes, (byte)'A')] = 0xff;
+        var store = new FileDeclarativeConnectorEvidenceStore(_root);
+        using var runtime = CreateRuntime(new StubHandler(_ => new System.Net.Http.HttpResponseMessage(
+            System.Net.HttpStatusCode.OK)
+        { Content = new ByteArrayContent(bytes) }), store);
+        using var provider = Activate(runtime, Instance("acme-us", "acme-api-key"));
+
+        await FluentActions.Awaiting(() => provider.GetDailyBarsAsync("AAPL", From, To))
+            .Should().ThrowAsync<DeclarativeResponseRejectedException>();
+
+        var receipt = (await store.GetReceiptsAsync("acme-us")).Receipts.Should().ContainSingle().Subject;
+        receipt.Outcome.Should().Be("rejected");
+        receipt.RejectionsByCode.Keys.Should().Equal("malformed-response");
+        receipt.ResponseDigest.Should().NotBeNull();
+    }
+
     [Fact]
     public async Task MalformedResponse_IsRetainedAsEvidence()
     {

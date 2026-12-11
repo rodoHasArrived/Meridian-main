@@ -1,0 +1,118 @@
+{
+  "schema": "meridian.engine-run-manifest/v1",
+  "provenance": "external-simulation-observation",
+  "runId": "synthetic.round-trip.nautechsystems.nautilus-trader.20261211T002756104Z",
+  "scenario": {
+    "id": "synthetic.round-trip",
+    "version": "1",
+    "contentHash": "7ce6f8bc4ad5b6bd9b15cd56ac13556c14cabc7d02f275498165ad4feda934eb",
+    "synthetic": true,
+    "dataProvenance": "meridian:SyntheticEngineScenarios.RoundTrip",
+    "instrument": "SYNTH",
+    "canonicalSecurityId": null,
+    "currency": "USD",
+    "startingCash": "100000",
+    "from": "2026-01-05",
+    "to": "2026-01-08"
+  },
+  "engine": {
+    "componentId": "nautechsystems.nautilus-trader",
+    "version": "1.231.0",
+    "adapterVersion": "1.2.0",
+    "license": "LGPL-3.0-or-later",
+    "mechanism": "IsolatedProcess",
+    "upstream": "https://github.com/nautechsystems/nautilus_trader"
+  },
+  "effectiveAssumptions": {
+    "accountType": "cash",
+    "currency": "USD",
+    "feePerUnit": "0.01",
+    "fillConvention": "submission-bar-close",
+    "nautilus.barExecution": "true",
+    "nautilus.omsType": "NETTING",
+    "nautilus.randomSeed": "0",
+    "slippageBps": "0"
+  },
+  "assumptionsHash": "6aa1cd617489ee8d5f04b4548a5f4e2b51a3919df816df81f8edd635c31dc000",
+  "reproducibilityKey": "1270f2b6bbe2fd0b3a4e23c068efc880f0b74df34d05f2e6e6e824fd4b07f450",
+  "status": "Completed",
+  "resultContentHash": "4d562df974ce071a1764cfb46727462a31e84f55f98e3ddc03e1d6f1bb771e70",
+  "fills": [
+    {
+      "submittedBarIndex": 0,
+      "orderType": "market",
+      "limitPrice": null,
+      "stopPrice": null,
+      "side": "buy",
+      "quantity": "100",
+      "price": "100.5",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-01-05T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 2,
+      "orderType": "market",
+      "limitPrice": null,
+      "stopPrice": null,
+      "side": "sell",
+      "quantity": "100",
+      "price": "102.4",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-01-07T21:00:00.0000000\u002B00:00"
+    }
+  ],
+  "endingCash": {
+    "USD": "100188"
+  },
+  "warnings": [
+    "per-unit commission 0.005 USD was rounded by the engine to 0.01 (currency precision 2)"
+  ],
+  "unsupported": [],
+  "errors": [],
+  "againstReference": {
+    "left": "meridian.reference-calculation@1.2.0",
+    "right": "nautechsystems.nautilus-trader@1.231.0 (adapter 1.2.0)",
+    "bothCompleted": true,
+    "assumptionsComparable": false,
+    "agrees": false,
+    "unexplainedCount": 0,
+    "discrepancies": [
+      {
+        "category": "AssumptionMismatch",
+        "subject": "feePerUnit",
+        "left": "0.005",
+        "right": "0.01",
+        "difference": null,
+        "attributedTo": "feePerUnit"
+      },
+      {
+        "category": "Fee",
+        "subject": "order at bar 0 (buy)",
+        "left": "0.5",
+        "right": "1",
+        "difference": "0.5",
+        "attributedTo": "feePerUnit"
+      },
+      {
+        "category": "Fee",
+        "subject": "order at bar 2 (sell)",
+        "left": "0.5",
+        "right": "1",
+        "difference": "0.5",
+        "attributedTo": "feePerUnit"
+      },
+      {
+        "category": "EndingCash",
+        "subject": "cash USD",
+        "left": "100189",
+        "right": "100188",
+        "difference": "-1",
+        "attributedTo": "feePerUnit"
+      }
+    ]
+  },
+  "runtime": ".NET 10.0.0; Debian GNU/Linux 13 (trixie)",
+  "recordedAtUtc": "2026-12-11T00:27:56.1045520\u002B00:00"
+}

@@ -1361,7 +1361,9 @@ public sealed partial class WorkstationEndpointsTests
         string accountDisplayName,
         bool isShort = false,
         bool legacyLotWithoutDirection = false,
-        IReadOnlyList<OpenLotBasisComponent>? basisComponents = null)
+        IReadOnlyList<OpenLotBasisComponent>? basisComponents = null,
+        Guid? lotSecurityId = null,
+        bool omitAccountPosition = false)
     {
         var startedAt = new DateTimeOffset(2026, 5, 14, 14, 0, 0, TimeSpan.Zero);
         var completedAt = startedAt.AddDays(6);
@@ -1378,6 +1380,7 @@ public sealed partial class WorkstationEndpointsTests
             UnitKind = SecurityLotUnitKind.Shares,
             Multiplier = 1m,
             IsShort = isShort && !legacyLotWithoutDirection,
+            SecurityId = lotSecurityId,
             BasisComponents = basisComponents ?? []
         };
         var signedPositionQuantity = isShort ? -quantity : quantity;
@@ -1399,7 +1402,7 @@ public sealed partial class WorkstationEndpointsTests
             LongMarketValue: longMarketValue,
             ShortMarketValue: shortMarketValue,
             Equity: totalEquity,
-            Positions: positions,
+            Positions: omitAccountPosition ? new Dictionary<string, Position>() : positions,
             Rules: new FinancialAccountRules(),
             OpenLots: [openLot]);
         var snapshot = new PortfolioSnapshot(

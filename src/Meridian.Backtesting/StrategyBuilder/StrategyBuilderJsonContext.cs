@@ -76,6 +76,10 @@ namespace Meridian.Backtesting.StrategyBuilder;
 [JsonSerializable(typeof(StrategyBuilderPopulationScanResponse))]
 [JsonSerializable(typeof(StrategyBuilderDiscoveryCompareRequest))]
 [JsonSerializable(typeof(StrategyBuilderDiscoveryCompareResponse))]
+[JsonSerializable(typeof(StrategyBuilderDiscoveryStabilityRequest))]
+[JsonSerializable(typeof(StrategyBuilderDiscoveryStabilityResponse))]
+[JsonSerializable(typeof(StrategyBuilderDiscoveryPortfolioRequest))]
+[JsonSerializable(typeof(StrategyBuilderDiscoveryPortfolioResponse))]
 public sealed partial class StrategyBuilderJsonContext : JsonSerializerContext;
 
 /// <summary>Error body of a refused strategy builder request.</summary>

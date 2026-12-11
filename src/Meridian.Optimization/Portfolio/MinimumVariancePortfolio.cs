@@ -85,8 +85,23 @@ public sealed class MinimumVariancePortfolio
                 variance += weights[i] * request.Covariance[i, j] * weights[j];
         }
 
+        if (!double.IsFinite(expectedReturn) || !double.IsFinite(variance) || variance < 0)
+        {
+            const string reason = "Portfolio return or variance is non-finite, or the recomputed variance is negative; no allocation or zero-risk claim is published.";
+            var rejected = result with
+            {
+                Status = OptimizationStatus.VerificationFailed,
+                Solution = null,
+                Objective = null,
+                RejectedCandidate = weights,
+                Diagnostics = [.. result.Diagnostics, reason],
+                Verification = result.Verification! with { Passed = false, Issues = [.. result.Verification!.Issues, reason] },
+            };
+            return new MinimumVarianceResult(rejected, null, null, null, null, assumptions);
+        }
+
         var allocations = request.Assets.Select((asset, i) => new PortfolioAllocation(asset.Symbol, weights[i])).ToArray();
-        return new MinimumVarianceResult(result, allocations, expectedReturn, variance, Math.Sqrt(Math.Max(0.0, variance)), assumptions);
+        return new MinimumVarianceResult(result, allocations, expectedReturn, variance, Math.Sqrt(variance), assumptions);
     }
 
     internal static OptimizationProblem? BuildProblem(MinimumVarianceRequest request, out List<string> issues)
