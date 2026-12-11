@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson, apiPutJson } from "@/lib/api/http-client";
-import type { SetupAssistantPlanDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
+import type { SetupAssistantPlanDto, SetupCapabilityDto, SetupPrerequisiteDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
 import { UpgradeReadinessSection } from "./upgrade-readiness-section";
 import { SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE } from "./upgrade-readiness.view-model";
 import {
@@ -45,26 +45,34 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
   const [plan, setPlan] = useState<SetupAssistantPlanDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const profileSelectId = useId();
 
   useEffect(() => {
     const controller = new AbortController();
+    setPlan(null);
+    setError(null);
     api.load(controller.signal)
-      .then((result) => { setPlan(result); setError(null); })
+      .then((result) => { if (!controller.signal.aborted) setPlan(result); })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
         setError(reason instanceof Error ? reason.message : "Setup readiness could not be loaded.");
       });
     return () => controller.abort();
-  }, [api]);
+  }, [api, attempt]);
 
-  const run = useCallback(async (action: () => Promise<SetupAssistantPlanDto>) => {
+  const run = useCallback(async (action: () => Promise<SetupAssistantPlanDto>, checking = false) => {
     setBusy(true);
     try {
       setPlan(await action());
       setError(null);
     } catch (reason: unknown) {
-      setError(describeSaveFailure(reason));
+      if (checking) {
+        setPlan(null);
+        setError("The host could not verify the current prerequisites.");
+      } else {
+        setError(describeSaveFailure(reason));
+      }
     } finally {
       setBusy(false);
     }
@@ -77,7 +85,8 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
       <section aria-label="Setup Assistant" className="space-y-2">
         <h2 className="text-sm font-semibold text-foreground">Setup Assistant</h2>
         {error
-          ? <p role="alert" className="text-sm text-destructive">Setup readiness is unavailable: {error}. Nothing is shown as ready until the host can be read.</p>
+          ? <><p role="alert" className="text-sm text-destructive">Setup readiness is unavailable: {error}. Nothing is shown as ready until the host can be read.</p>
+            <Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>Retry readiness</Button></>
           : <p className="text-sm text-muted-foreground" aria-live="polite">Checking this installation…</p>}
       </section>
     );
@@ -89,7 +98,8 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
     <section aria-label="Setup Assistant" className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">Setup Assistant</h2>
-        <Button size="sm" variant="outline" busy={busy} busyLabel="Rechecking…" onClick={() => void run(api.recheck)}>
+        <Link className="ml-auto text-sm underline underline-offset-4" to="/setup">Review workspace setup</Link>
+        <Button size="sm" variant="outline" busy={busy} busyLabel="Rechecking…" onClick={() => void run(api.recheck, true)}>
           Recheck readiness
         </Button>
       </div>
@@ -184,6 +194,7 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
                       Add to my setup
                     </Button>
                   </span>
+                  <CapabilityPrerequisites capability={capability} prerequisites={plan.prerequisites} />
                 </li>
               );
             })}
@@ -220,11 +231,43 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
 export function describeSaveFailure(reason: unknown): string {
   const message = reason instanceof Error ? reason.message : "";
   if (/\b401\b|authentication/i.test(message)) {
-    return "Saving setup progress requires signing in. The readiness shown here is still current; nothing was changed.";
+    return "Saving setup progress requires signing in. Sign in and reopen Settings to load your saved plan.";
   }
   return message
-    ? `${message}. Your previous setup progress is unchanged.`
-    : "The setup change could not be saved. Your previous setup progress is unchanged.";
+    ? `${message}. Reopen Settings to confirm your saved progress.`
+    : "The setup change could not be saved. Reopen Settings to confirm your saved progress.";
+}
+
+function CapabilityPrerequisites({ capability, prerequisites }: {
+  capability: SetupCapabilityDto;
+  prerequisites: SetupPrerequisiteDto[];
+}) {
+  return (
+    <details className="w-full text-sm">
+      <summary className="cursor-pointer">Inspect prerequisites for {capability.label}</summary>
+      {(["Required", "Optional"] as const).map(group => {
+        const ids = group === "Required" ? capability.requiredPrerequisiteIds : capability.optionalPrerequisiteIds;
+        if (ids.length === 0) return null;
+        return <div key={group} className="mt-2">
+          <h4 className="font-medium">{group}</h4>
+          <ul className="space-y-2 pl-4">
+            {ids.map(id => {
+              const item = prerequisites.find(candidate => candidate.id === id);
+              if (!item) return <li key={id}>{id} — evidence unavailable</li>;
+              const status = presentPrerequisiteStatus(item.status);
+              return <li key={id}>
+                <span>{item.label}</span> <StatusBadge status={status.severity} label={status.label} />
+                <p>{item.detail}</p>
+                {item.remediation && <p>{item.remediation.summary}</p>}
+                {item.remediation?.route && item.remediation.actionLabel &&
+                  <Link className="underline" to={item.remediation.route}>{item.remediation.actionLabel}</Link>}
+              </li>;
+            })}
+          </ul>
+        </div>;
+      })}
+    </details>
+  );
 }
 
 function PlanStep({ step, labels, busy, onToggleDefer }: {

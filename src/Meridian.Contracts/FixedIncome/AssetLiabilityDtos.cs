@@ -71,7 +71,11 @@ public sealed record AlmAssetCashFlowDto(Guid SecurityId, DateOnly PaymentDate, 
 public sealed record AlmAssetPositionDto(Guid SecurityId, string Currency, decimal SignedOriginalFace,
     decimal? PresentValue, decimal? Dv01, IReadOnlyList<BondPortfolioScenarioValue> Scenarios,
     IReadOnlyList<AlmAssetCashFlowDto> CashFlows, bool HasEmbeddedOptionality, bool IsCurveDiscounted,
-    IReadOnlyList<string> Issues);
+    IReadOnlyList<string> Issues)
+{
+    /// <summary>The schedule could not be resolved, so the timing and sign of missing flows are unknown.</summary>
+    public bool CashFlowsUnavailable { get; init; }
+}
 
 public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal AssetContractualReceipts,
     decimal AssetForecastReceipts, decimal KnownLiabilityPayments, int UnavailableLiabilityFlows,
@@ -83,7 +87,11 @@ public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal As
 /// </summary>
 public sealed record AlmCurrencyLadderDto(string Currency, decimal? OpeningLiquidity, IReadOnlyList<AlmLadderBucketDto> Buckets,
     DateOnly? FirstShortfallBucketEnd, decimal? LargestShortfall, decimal? ClosingLiquidity, int LiabilityFlowsBeyondHorizon,
-    bool IsComplete, IReadOnlyList<string> Issues);
+    bool IsComplete, IReadOnlyList<string> Issues)
+{
+    /// <summary>First known end-of-day reserve breach. Earlier methodologies retained only the bucket end.</summary>
+    public DateOnly? FirstShortfallDate { get; init; }
+}
 
 public sealed record AlmLiabilityValuationFlowDto(string FlowId, DateOnly PaymentDate, string Currency, decimal? Amount,
     AlmLiabilityBasis Basis, decimal? DiscountFactor, decimal? PresentValue, string? Issue);

@@ -104,6 +104,10 @@ The repository MCP host (`src/Meridian.Mcp/`) serves the committed JSON through
 `RepoNavigationResources` and the read-only `RepoNavigationTools`. Answers come only from the
 committed dataset, carry its `generatedAt` stamp, and say so when nothing matches; scoring mirrors
 `build/scripts/ai/context_budget.py`, so the MCP tools and the Python task-context workflow agree.
+Use the catalog's domain terms. Matching is case-insensitive and uses literal words and phrases.
+ASCII letters and digits belong to the same term. Punctuation and underscores separate terms, so
+`ui` does not match inside `liquidity`. Each distinct target path adds evidence once. Both slash styles
+are supported, and dot-directories such as `.github` keep their leading dot.
 Hosts without the Meridian MCP server should read the generated artifacts directly.
 `tests/Meridian.Tests/Mcp/McpGuidanceDriftTests.cs` fails if this table, or any skill or agent,
 names a tool or `mdc://` resource the host does not register.
