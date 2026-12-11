@@ -206,8 +206,9 @@ company boundary, and check that every allowlisted route is a mapped GET endpoin
 Resources: `mdc://repo-navigation/catalog` (full JSON) and `mdc://repo-navigation/quick-start`
 (condensed Markdown). Every answer names the dataset's `generatedAt` stamp; a missing or corrupt
 dataset, an unknown project, or a request with no keyword match returns an explicit message and no
-inferred answer. Matching is keyword substring matching with the weights of
-`build/scripts/ai/context_budget.py`, not semantic search. Inputs are capped at 2,000 characters and
+inferred answer. Matching uses case-insensitive literal words and phrases with the weights of
+`build/scripts/ai/context_budget.py`. The [navigation guide](../../docs/ai/navigation/README.md)
+describes term boundaries and target paths. Inputs are capped at 2,000 characters and
 50 target files.
 ### Strategy-run reads
 
