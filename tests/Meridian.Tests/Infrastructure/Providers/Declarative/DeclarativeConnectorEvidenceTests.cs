@@ -161,7 +161,8 @@ public sealed class DeclarativeConnectorEvidenceTests : IDisposable
         bytes[Array.IndexOf(bytes, (byte)'A')] = 0xff;
         var store = new FileDeclarativeConnectorEvidenceStore(_root);
         using var runtime = CreateRuntime(new StubHandler(_ => new System.Net.Http.HttpResponseMessage(
-            System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }), store);
+            System.Net.HttpStatusCode.OK)
+        { Content = new ByteArrayContent(bytes) }), store);
         using var provider = Activate(runtime, Instance("acme-us", "acme-api-key"));
 
         await FluentActions.Awaiting(() => provider.GetDailyBarsAsync("AAPL", From, To))
