@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
 
@@ -94,6 +95,73 @@ class MaintainedGenerationTests(unittest.TestCase):
             {"added": [NEW_ASSET], "modified": [STRUCTURE], "deleted": [OLD_ASSET]},
             generation.changes(before, generation.snapshot(self.repo)),
         )
+
+    def test_snapshot_reuses_only_exact_bytes_without_mutating_the_prior_snapshot(self) -> None:
+        originals = {"stable.bin": b"stable" * 8192, "changed.bin": b"original" * 4096,
+                     "deleted.bin": b"keep original deletion evidence", "empty.bin": b""}
+        for name, content in originals.items():
+            (self.repo / name).write_bytes(content)
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo)
+        changed = self.repo / "changed.bin"
+        original_stat = changed.stat()
+        replacement = b"replaced" * 4096
+        changed.write_bytes(replacement)
+        # Equal length and timestamps cannot hide a byte change.
+        os.utime(changed, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        (self.repo / "deleted.bin").unlink()
+        (self.repo / "added.bin").write_bytes(b"")
+
+        after = generation.snapshot(self.repo, reuse=before)
+
+        self.assertIsNot(before, after)
+        self.assertIs(before["stable.bin"], after["stable.bin"])
+        self.assertIs(before["empty.bin"], after["empty.bin"])
+        self.assertIsNot(before["changed.bin"], after["changed.bin"])
+        self.assertEqual(replacement, after["changed.bin"])
+        self.assertEqual(b"", after["added.bin"])
+        self.assertEqual({name: before[name] for name in originals}, originals)
+        self.assertEqual({"added": ["added.bin"], "modified": ["changed.bin"], "deleted": ["deleted.bin"]},
+                         generation.changes(before, after))
+
+    def test_repeated_snapshots_bound_retained_and_peak_content_allocations(self) -> None:
+        file_size = 2 * 1024 * 1024
+        for index in range(4):
+            (self.repo / f"large-{index}.bin").write_bytes(bytes([index]) * file_size)
+        payload_size = 4 * file_size
+
+        tracemalloc.start()
+        try:
+            before = generation.snapshot(self.repo)
+            retained = [before] + [generation.snapshot(self.repo, reuse=before) for _ in range(3)]
+            current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        self.assertEqual(4, len(retained))
+        self.assertTrue(all(state == before for state in retained))
+        # Allow another full payload for dictionaries/path machinery and generous
+        # temporary-read overhead. Four independent payloads exceed both bounds.
+        self.assertLess(current, 2 * payload_size, f"Retained traced bytes: {current}")
+        self.assertLess(peak, 2 * payload_size + 2 * file_size, f"Peak traced bytes: {peak}")
+
+    def test_generation_bounds_snapshot_allocation_between_producers(self) -> None:
+        file_size = 2 * 1024 * 1024
+        for index in range(4):
+            (self.repo / f"large-{index}.bin").write_bytes(bytes([index]) * file_size)
+        payload_size = 4 * file_size
+
+        tracemalloc.start()
+        try:
+            report = generation.run_generation(self.repo, [self.step("first"), self.step("second")],
+                                               self.policy, runner=lambda root, step: 0)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        self.assertTrue(report["successful"], report)
+        self.assertEqual(EMPTY_CHANGES, report["changed_outputs"])
+        self.assertLess(peak, 2 * payload_size + 2 * file_size, f"Peak traced bytes: {peak}")
 
     def test_catalog_preserves_required_producers_without_duplicate_commands(self) -> None:
         steps = generation.discover_steps(self.repo)

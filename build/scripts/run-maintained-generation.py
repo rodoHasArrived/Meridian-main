@@ -112,11 +112,14 @@ def visible_paths(root: Path, policy: dict | None = None, *, reject_symlinks: bo
     return sorted((set(names) - {""}) | set(ci_output_paths(root, policy or {}, reject_symlinks=reject_symlinks)))
 
 
-def snapshot(root: Path, policy: dict | None = None) -> dict[str, bytes]:
+def snapshot(root: Path, policy: dict | None = None, *,
+             reuse: dict[str, bytes] | None = None) -> dict[str, bytes]:
     """Capture content, including nonignored new files and materialized deletions.
 
     Git status alone is insufficient: already-dirty files can change again.
     Ignored dependency caches and artifacts are deliberately outside this view.
+    Read every file again, sharing immutable bytes only after exact equality with
+    the optional prior snapshot; neither file metadata nor hashes replace reads.
     """
     names = visible_paths(root, policy)
     for name in names:
@@ -126,7 +129,9 @@ def snapshot(root: Path, policy: dict | None = None) -> dict[str, bytes]:
     for name in names:
         path = root / name
         if path.is_file():
-            result[name] = path.read_bytes()
+            content = path.read_bytes()
+            retained = reuse.get(name) if reuse is not None else None
+            result[name] = retained if retained == content else content
     return result
 
 
@@ -259,7 +264,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
             links = [path for path in visible_paths(root, policy, reject_symlinks=False) if (root / path).is_symlink()]
             if links:
                 restore_paths(root, before, links)
-            after = snapshot(root, policy)
+            after = snapshot(root, policy, reuse=before)
             violations = validate_changes(before, after, policy)
             mode_changes = [
                 path for path in after
@@ -275,7 +280,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
                     (root / path).chmod(before_modes[path])
                 report["protection_violations"] = sorted(set(violations + links))
                 break
-        current = snapshot(root, policy)
+        current = snapshot(root, policy, reuse=before)
         iteration["changed_outputs"] = changes(previous, current)
         report["changed_outputs"] = changes(before, current)
         if report["protection_violations"] or any(not step["optional"] for step in report["failed_steps"]):
