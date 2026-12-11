@@ -56,10 +56,12 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
             || request.Context.AsOf > DateTimeOffset.UtcNow || request.Context.AsOf.Year > 9989
             || request.ParallelShiftBps is < 0m or > 10000m || request.SpreadWideningBps is < 0m or > 10000m)
             throw new ArgumentException("Exact account scope, retained cutoffs and bounded basis-point shocks are required.");
+        ct.ThrowIfCancellationRequested();
         var date = DateOnly.FromDateTime(request.Context.AsOf.UtcDateTime);
         var snapshot = await holdings.GetHoldingsAsync(accountId, date, request.Context.KnownAt, ct).ConfigureAwait(false);
         var issues = new List<string>();
         var positions = new List<BondPortfolioRiskPosition>();
+        var unmodeled = new List<BondPortfolioUnmodeledHolding>();
         if (snapshot is null)
             issues.Add("No accepted account holdings snapshot is available at the requested cutoffs.");
         else
@@ -67,17 +69,24 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
             if (snapshot.AccountId != accountId || snapshot.AsOfDate > date || !Sha256Digest.IsCanonical(snapshot.SourceContentHash))
                 throw new InvalidDataException("Holdings authority returned a different account or invalid retained identity.");
             foreach (var row in snapshot.Positions.Where(row => row.SecurityId is null || row.Bond is null))
+            {
                 issues.Add($"Holding {row.Identifier} lacks canonical bond face or identity and is excluded.");
+                Unmodeled([row], "Canonical bond face or security identity is unavailable.");
+            }
             foreach (var group in snapshot.Positions.Where(row => row.SecurityId is not null && row.Bond is not null)
                 .GroupBy(row => row.SecurityId!.Value))
             {
+                ct.ThrowIfCancellationRequested();
                 var face = group.Sum(row => row.IsShort ? -Math.Abs(row.Bond!.OriginalFace) : row.Bond!.OriginalFace);
                 if (face == 0m)
                 {
                     if (group.Select(row => row.Currency).Distinct().Count() != 1
                         || group.Select(row => row.Bond!.PrincipalFactor).Distinct().Count() != 1
                         || group.Sum(row => row.IsShort ? -Math.Abs(row.Bond!.CurrentFace) : row.Bond!.CurrentFace) != 0m)
+                    {
                         issues.Add($"Security {group.Key} has offsetting original face with contradictory holding currencies or principal factors.");
+                        Unmodeled(group, "Offsetting original face has contradictory native currencies or principal factors.");
+                    }
                     continue;
                 }
                 var sign = Math.Sign(face);
@@ -90,7 +99,11 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 catch (ArgumentException exception) { quoteIssue = exception.Message; }
                 var baseline = await bonds.CalculateAsync(calculation, ct).ConfigureAwait(false);
                 if (baseline is null)
-                { issues.Add($"Security {group.Key} is unavailable."); continue; }
+                {
+                    issues.Add($"Security {group.Key} is unavailable.");
+                    Unmodeled(group, "The baseline security calculation is unavailable in the current scope.");
+                    continue;
+                }
                 // Retain the selected arithmetic before any fallback or scenario can resolve a newer default.
                 calculation = (baseline.Request ?? calculation) with { ModelVersion = baseline.ModelVersion };
                 if (quoteAuthority is not null && !baseline.IsBlocked
@@ -103,7 +116,11 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                     quoteAuthority = null;
                     baseline = await bonds.CalculateAsync(calculation, ct).ConfigureAwait(false);
                     if (baseline is null)
-                    { issues.Add($"Security {group.Key} is unavailable."); continue; }
+                    {
+                        issues.Add($"Security {group.Key} is unavailable.");
+                        Unmodeled(group, "The baseline security calculation is unavailable after the accepted invoice could not be reconciled.");
+                        continue;
+                    }
                     calculation = (baseline.Request ?? calculation) with { ModelVersion = baseline.ModelVersion };
                 }
                 var localIssues = baseline.Issues.Select(row => row.Code + ": " + row.Reason).ToList();
@@ -117,17 +134,26 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 }
                 var scenarioValues = new List<BondPortfolioScenarioValue>();
                 var pillars = request.SteepeningPillars ?? DefaultSteepeningPillars(date);
-                var scenarios = new (string Name, BondWorkflowRequest Request)[]
+                var scenarios = new List<(string Name, BondWorkflowRequest Request)>
                 {
                     ("parallel-up", calculation with { RateShiftBps = request.ParallelShiftBps }),
                     ("parallel-down", calculation with { RateShiftBps = -request.ParallelShiftBps }),
                     ("steepening", calculation with { RatePillars = pillars }),
                     ("spread-widening", calculation with { SpreadShiftBps = request.SpreadWideningBps })
                 };
+                if (request.IncludeCombinedRateSpread)
+                    scenarios.Add((BondPortfolioScenarioAnalysisBuilder.CombinedScenario,
+                        calculation with { RateShiftBps = request.ParallelShiftBps, SpreadShiftBps = request.SpreadWideningBps }));
                 foreach (var scenario in scenarios)
                 {
+                    ct.ThrowIfCancellationRequested();
                     var result = await bonds.CalculateAsync(scenario.Request, ct).ConfigureAwait(false);
                     var pv = result?.IsBlocked == false ? result.PresentValue * sign : null;
+                    if (request.IncludeCombinedRateSpread && result is not null && !Comparable(baseline, result))
+                    {
+                        pv = null;
+                        localIssues.Add($"{scenario.Name}: retained baseline identity or calculation inputs changed; comparable repricing is unavailable.");
+                    }
                     scenarioValues.Add(new(scenario.Name, pv, pv - baseline.PresentValue * sign));
                     if (pv is null)
                         localIssues.Add($"{scenario.Name}: complete retained repricing is unavailable.");
@@ -137,6 +163,12 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 {
                     localIssues.Add("Holding and model currency differ; exposure is excluded from covered totals.");
                     issues.Add($"Security {group.Key} has conflicting currencies; the currency population cannot be reconciled.");
+                }
+                if (request.IncludeCombinedRateSpread && string.IsNullOrWhiteSpace(baseline.Currency))
+                {
+                    holdingConflict = true;
+                    localIssues.Add("Native currency is unavailable; monetary scenario aggregation is unsupported.");
+                    issues.Add($"Security {group.Key} has no native currency.");
                 }
                 if (group.Select(row => row.Bond!.PrincipalFactor).Distinct().Count() != 1
                     || Math.Abs(group.Sum(row => row.IsShort ? -Math.Abs(row.Bond!.CurrentFace) : row.Bond!.CurrentFace)) != baseline.CurrentFace)
@@ -150,9 +182,16 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 positions.Add(new(group.Key, refs?.IssuerName, baseline.Currency, refs?.Lifecycle?.MaturityDate,
                     face, covered ? baseline.PresentValue * sign : null, covered ? baseline.Dv01 * sign : null,
                     covered ? baseline.Cs01 * sign : null, scenarioValues, localIssues)
-                { CalculationRequest = calculation, QuoteAuthority = quoteAuthority, HoldingTermsConflict = holdingConflict });
+                {
+                    CalculationRequest = calculation,
+                    QuoteAuthority = quoteAuthority,
+                    HoldingTermsConflict = holdingConflict,
+                    RateSpreadAttribution = request.IncludeCombinedRateSpread && covered
+                        ? BondPortfolioScenarioAnalysisBuilder.Attribute(baseline.PresentValue * sign, scenarioValues) : null
+                });
             }
         }
+        ct.ThrowIfCancellationRequested();
         var buckets = new List<BondPortfolioRiskBucket>();
         AddBuckets("security", row => row.SecurityId.ToString("D"));
         AddBuckets("issuer", row => row.Issuer ?? "Unknown issuer");
@@ -162,7 +201,18 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
             : maturity <= date.AddYears(10) ? "5–10 years" : "10+ years");
         return new(scope, request.Context, snapshot?.BatchId, snapshot?.SourceContentHash, positions, buckets,
             issues, snapshot is not null && issues.Count == 0 && positions.All(row => row.PresentValue is not null
-                && row.Dv01 is not null && row.Cs01 is not null && row.Scenarios.All(scenario => scenario.PresentValue is not null)));
+                && row.Dv01 is not null && row.Cs01 is not null && row.Scenarios.All(scenario => scenario.PresentValue is not null)))
+        {
+            ScenarioAnalysis = request.IncludeCombinedRateSpread
+                ? BondPortfolioScenarioAnalysisBuilder.Build(positions, unmodeled, snapshot is not null && issues.Count == 0) : null
+        };
+
+        void Unmodeled(IEnumerable<Meridian.Contracts.FundStructure.CustodianPositionLineDto> rows, string reason)
+        {
+            if (request.IncludeCombinedRateSpread)
+                unmodeled.AddRange(rows.Select(row => new BondPortfolioUnmodeledHolding(row.SecurityId,
+                    row.Identifier, row.Currency, reason)));
+        }
 
         void AddBuckets(string dimension, Func<BondPortfolioRiskPosition, string> key)
         {
@@ -172,4 +222,13 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                     group.Sum(row => row.PresentValue ?? 0m), group.Sum(row => row.Dv01 ?? 0m), group.Sum(row => row.Cs01 ?? 0m)));
         }
     }
+
+    private static bool Comparable(BondWorkflowResult baseline, BondWorkflowResult scenario)
+        => baseline.SecurityId == scenario.SecurityId && baseline.Currency == scenario.Currency
+            && baseline.ModelVersion == scenario.ModelVersion
+            && baseline.Context.AsOf == scenario.Context.AsOf && baseline.Context.KnownAt == scenario.Context.KnownAt
+            && baseline.Context.SettlementDate == scenario.Context.SettlementDate
+            && baseline.Context.SecurityVersion == scenario.Context.SecurityVersion
+            && baseline.Inputs.Count == scenario.Inputs.Count
+            && baseline.Inputs.All(scenario.Inputs.Contains);
 }

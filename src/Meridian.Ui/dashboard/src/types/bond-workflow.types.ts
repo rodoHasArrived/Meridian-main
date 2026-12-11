@@ -119,13 +119,34 @@ export interface BondIncomePreview {
 
 export interface BondComparisonRequest { runId: string; context: BondCalculationContext; bonds: BondWorkflowRequest[] }
 export interface BondComparisonResult { runId: string; modelVersion: string; context: BondCalculationContext; bonds: BondWorkflowResult[]; issues: string[]; isComplete: boolean }
-export interface BondPortfolioRiskRequest { context: BondCalculationContext; parallelShiftBps: BondDecimal; spreadWideningBps: BondDecimal; steepeningPillars?: Array<{ date: string; shiftBps: BondDecimal }>; runId?: string | null }
+export interface BondPortfolioRiskRequest {
+  context: BondCalculationContext; parallelShiftBps: BondDecimal; spreadWideningBps: BondDecimal;
+  steepeningPillars?: Array<{ date: string; shiftBps: BondDecimal }>; runId?: string | null;
+  /** Absent on legacy requests; only explicit true requests the additional joint scenario. */
+  includeCombinedRateSpread?: boolean;
+}
+export interface BondRateSpreadAttribution {
+  rateEffect: BondDecimal; spreadEffect: BondDecimal; interactionEffect: BondDecimal; combinedChange: BondDecimal;
+}
+export interface BondPortfolioScenarioSummary {
+  scenario: string; currency: string; positions: number; coveredPositions: number;
+  knownBaselinePresentValue: BondDecimal | null; knownPresentValue: BondDecimal | null; knownChange: BondDecimal | null;
+  isComplete: boolean; rateSpreadAttribution?: BondRateSpreadAttribution | null;
+}
+export interface BondPortfolioScenarioAnalysis {
+  methodologyVersion: string;
+  summaries: BondPortfolioScenarioSummary[];
+  unmodeledHoldings: Array<{ securityId: string | null; identifier: string; currency: string; reason: string }>;
+  limitations: string[];
+}
 export interface BondPortfolioRiskResult {
   context?: BondCalculationContext; runId?: string | null;
   scope: BondAccountScope; holdingsBatchId: string | null; holdingsContentHash: string | null;
-  positions: Array<{ securityId: string; issuer: string | null; currency: string; maturity: string | null; signedOriginalFace: BondDecimal; presentValue: BondDecimal | null; dv01: BondDecimal | null; cs01: BondDecimal | null; scenarios: Array<{ scenario: string; presentValue: BondDecimal | null; change: BondDecimal | null }>; issues: string[]; calculationRequest?: BondWorkflowRequest | null; quoteAuthority?: BondCalculationInput | null }>;
+  positions: Array<{ securityId: string; issuer: string | null; currency: string; maturity: string | null; signedOriginalFace: BondDecimal; presentValue: BondDecimal | null; dv01: BondDecimal | null; cs01: BondDecimal | null; scenarios: Array<{ scenario: string; presentValue: BondDecimal | null; change: BondDecimal | null }>; issues: string[]; calculationRequest?: BondWorkflowRequest | null; quoteAuthority?: BondCalculationInput | null; rateSpreadAttribution?: BondRateSpreadAttribution | null }>;
   buckets: Array<{ dimension: string; key: string; currency: string; holdings: number; coveredHoldings: number; knownPresentValue: BondDecimal; knownDv01: BondDecimal; knownCs01: BondDecimal }>;
   issues: string[]; isComplete: boolean;
+  /** Not present in historical or opt-out results; never reconstructed by the client. */
+  scenarioAnalysis?: BondPortfolioScenarioAnalysis | null;
 }
 export interface BondMarketObservation {
   observationId: string; recordedAtUtc: string; contentSha256: string;
