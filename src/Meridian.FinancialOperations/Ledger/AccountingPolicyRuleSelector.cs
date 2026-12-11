@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Text;
 
 namespace Meridian.FinancialOperations.Ledger;
 
@@ -37,8 +38,8 @@ public static class AccountingPolicyRuleSelector
 
         var normalized = request with
         {
-            RuleId = Normalize(request.RuleId),
-            SourceEventType = Normalize(request.SourceEventType)
+            RuleId = TextPrimitives.NormalizeOptional(request.RuleId),
+            SourceEventType = TextPrimitives.NormalizeOptional(request.SourceEventType)
         };
         var rules = policy.RulePack?.Rules ?? [];
 
@@ -145,6 +146,4 @@ public static class AccountingPolicyRuleSelector
 
     private static bool SourceMatches(AccountingPolicyRuleDto rule, string sourceEventType)
         => string.Equals(rule.SourceEventType?.Trim(), sourceEventType, StringComparison.OrdinalIgnoreCase);
-
-    private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

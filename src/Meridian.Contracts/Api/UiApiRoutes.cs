@@ -71,6 +71,7 @@ public static class UiApiRoutes
     public const string BackfillGapFill = "/api/backfill/gap-fill";
     public const string BackfillPresets = "/api/backfill/presets";
     public const string BackfillExecutions = "/api/backfill/executions";
+    public const string BackfillExecutionReceipt = "/api/backfill/executions/{executionId}/receipts/{revisionId}";
     public const string BackfillStatistics = "/api/backfill/statistics";
     public const string BackfillSchedules = "/api/backfill/schedules";
     public const string BackfillSchedulesById = "/api/backfill/schedules/{id}";
