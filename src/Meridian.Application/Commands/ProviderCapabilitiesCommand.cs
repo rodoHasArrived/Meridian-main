@@ -62,6 +62,14 @@ internal sealed class ProviderCapabilitiesCommand : ICliCommand
 
     public IReadOnlyList<string> Triggers { get; } = [Flag];
 
+    // Leave mixed host commands and deployment options to normal startup dispatch.
+    internal static bool IsStandaloneQuery(string[] args)
+    {
+        string[] options = [Flag, InstrumentTypeOption, CapabilityOption, FixedIncomeTaskOption, JsonFlag];
+        return CliArguments.HasFlag(args, Flag) && args.All(arg =>
+            !arg.StartsWith('-') || options.Contains(arg, StringComparer.OrdinalIgnoreCase));
+    }
+
     public bool CanHandle(string[] args) => CliArguments.MatchesAnyFlag(args, Triggers);
 
     public Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
