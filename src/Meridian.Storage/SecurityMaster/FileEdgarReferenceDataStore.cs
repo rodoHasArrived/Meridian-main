@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
 using Meridian.Storage.Archival;
@@ -67,8 +68,8 @@ public sealed class FileEdgarReferenceDataStore : IEdgarReferenceDataStore
     public async Task SaveFilerAsync(EdgarFilerRecord record, CancellationToken ct = default)
     {
         var normalized = NormalizeCik(record.Cik);
-        if (normalized.Length == 0)
-            throw new ArgumentException("EDGAR filer record must include a CIK.", nameof(record));
+        if (normalized.Length == 0 || record.RecentFilings.Any(f => NormalizeCik(f.Cik) != normalized))
+            throw new ArgumentException("EDGAR filer partition contains an invalid or conflicting CIK.", nameof(record));
 
         var json = JsonSerializer.Serialize(
             record with { Cik = normalized },
@@ -102,8 +103,9 @@ public sealed class FileEdgarReferenceDataStore : IEdgarReferenceDataStore
     public async Task SaveFactsAsync(EdgarFactsRecord record, CancellationToken ct = default)
     {
         var normalized = NormalizeCik(record.Cik);
-        if (normalized.Length == 0)
-            throw new ArgumentException("EDGAR facts record must include a CIK.", nameof(record));
+        if (normalized.Length == 0 || record.Facts.Any(f => NormalizeCik(f.Cik) != normalized) ||
+            (record.Snapshot is not null && NormalizeCik(record.Snapshot.Cik) != normalized))
+            throw new ArgumentException("EDGAR facts partition contains an invalid or conflicting CIK.", nameof(record));
 
         var json = JsonSerializer.Serialize(
             record with { Cik = normalized },
@@ -133,6 +135,81 @@ public sealed class FileEdgarReferenceDataStore : IEdgarReferenceDataStore
                 ct)
             .ConfigureAwait(false);
     }
+
+    public async Task<string> SaveResearchDatasetAsync(
+        EdgarFilerRecord filer, EdgarFactsRecord facts, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var cik = NormalizeCik(filer.Cik);
+        if (cik.Length == 0 || filer.Cik != cik || NormalizeCik(facts.Cik) != cik ||
+            !filer.HistoricalFilesComplete || !Sha256Digest.IsCanonical(filer.SourceSha256) ||
+            filer.RecentFilings.Any(f => f.Cik != cik || !EdgarIdentity.IsAccession(f.AccessionNumber) ||
+                !Sha256Digest.IsCanonical(f.SourceSha256) || string.IsNullOrWhiteSpace(f.SourceLocation)) ||
+            facts.Facts.Any(f => f.Cik != cik || !Sha256Digest.IsCanonical(f.SourceSha256) ||
+                string.IsNullOrWhiteSpace(f.SourceLocation)))
+            throw new InvalidDataException("EDGAR research dataset lacks complete issuer and source evidence.");
+
+        var record = new EdgarResearchDataset(string.Empty,
+            filer with { RetrievedAtUtc = default }, facts.Facts.ToArray(), DateTimeOffset.UtcNow);
+        var identity = ResearchIdentity(record);
+        record = record with { DatasetId = identity };
+        var path = ResearchPath(cik, identity);
+        if (!File.Exists(path))
+        {
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".pending";
+            try
+            {
+                await AtomicFileWriter.WriteAsync(temporary,
+                    JsonSerializer.Serialize(record, SecurityMasterJsonContext.Default.EdgarResearchDataset), ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    File.Move(temporary, path, overwrite: false);
+                }
+                catch (IOException) when (File.Exists(path))
+                {
+                    // A concurrent publisher won. The immutable winning record is checked below.
+                }
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                    File.Delete(temporary);
+            }
+        }
+
+        if (await LoadResearchDatasetAsync(cik, identity, ct).ConfigureAwait(false) is null)
+            throw new InvalidDataException("The published EDGAR research dataset is unavailable or unverifiable.");
+        return identity;
+    }
+
+    public async Task<EdgarResearchDataset?> LoadResearchDatasetAsync(
+        string cik, string datasetId, CancellationToken ct = default)
+    {
+        var normalized = NormalizeCik(cik);
+        if (normalized.Length == 0 || !Sha256Digest.IsCanonical(datasetId))
+            return null;
+
+        var path = ResearchPath(normalized, datasetId);
+        if (!File.Exists(path))
+            return null;
+
+        await using var stream = OpenRead(path);
+        var record = await JsonSerializer.DeserializeAsync(stream,
+            SecurityMasterJsonContext.Default.EdgarResearchDataset, ct).ConfigureAwait(false);
+        if (record is null || record.Filer.Cik != normalized || record.DatasetId != datasetId ||
+            !Sha256Digest.FixedEquals(ResearchIdentity(record), datasetId))
+            throw new InvalidDataException("Retained EDGAR research dataset failed its identity check.");
+        return record;
+    }
+
+    private static string ResearchIdentity(EdgarResearchDataset record)
+        => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
+            record with { DatasetId = string.Empty, FirstRetainedUtc = default },
+            SecurityMasterJsonContext.Default.EdgarResearchDataset));
+
+    private string ResearchPath(string cik, string datasetId)
+        => Path.Combine(_rootPath, "research", cik, datasetId + ".json");
 
     public async Task SaveSecurityDataAsync(EdgarSecurityDataRecord record, CancellationToken ct = default)
     {
@@ -251,16 +328,5 @@ public sealed class FileEdgarReferenceDataStore : IEdgarReferenceDataStore
     }
 
     private static string NormalizeCik(string? cik)
-    {
-        if (string.IsNullOrWhiteSpace(cik))
-            return string.Empty;
-
-        var digits = new string(cik.Where(char.IsDigit).ToArray());
-        if (digits.Length == 0)
-            return string.Empty;
-
-        return digits.Length >= 10
-            ? digits[^10..]
-            : digits.PadLeft(10, '0');
-    }
+        => EdgarIdentity.NormalizeCik(cik);
 }

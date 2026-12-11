@@ -37,7 +37,7 @@ Files are written under `StorageOptions.RootPath/reference-data/edgar`:
 - `ticker-associations.json`
 - `manifest.json`
 
-Writes use `AtomicFileWriter`. Bulk ZIP processing streams entries one at a time to avoid buffering every filer or fact payload in memory. Filing-document ingest caps candidate filing documents per filer and streams HTTP responses through the same EDGAR rate limiter.
+Writes use `AtomicFileWriter`. Bulk ZIP acquisition spools a bounded seekable temporary archive (8 GiB maximum), then reads individual entries (32 Mi characters maximum per JSON document). Historical submission acquisition checks up to 128 referenced sidecars and 250,000 filing rows per issuer; exceeding a bound is an explicit failure, not a complete result. Filing-document ingest uses the existing rate limiter. The current SEC total fair-access ceiling is 10 requests per second; the EDGAR reference provider remains configured at 8 requests per second. Coordination across machines and other EDGAR clients is an operator responsibility.
 
 ## Captured Data
 
@@ -62,3 +62,18 @@ Mapping rules:
 - EDGAR XBRL facts stay in the facts store and feed `IssuerFactSnapshot`.
 - Debt offering terms and fund holdings stay in the EDGAR security-data store until a downstream process can validate instrument identity and tradability.
 - Security Master writes only occur for associations with a ticker.
+
+
+## Batch O — historical research (implementation candidate)
+
+- A CIK is one to ten ASCII digits, nonzero, normalized to ten digits. Requested issuer, payload issuer and bulk entry identity must agree; accession identity is separately validated because its submitting-agent prefix need not equal the issuer CIK.
+- Only complete HTTP 200 responses are accepted on required acquisition paths. HTTP errors and partial responses fail rather than returning an empty population. Malformed or misaligned filing arrays and missing indexed historical files fail. Explicit empty companyfacts is distinct from unavailable data.
+- Filing date, optional offset-bearing acceptance timestamp, form/amendment flag, reporting period, accession, taxonomy, unit and decoded UTF-8 payload SHA-256 are retained. Acceptance is not proof of public dissemination. The exact original/amended accession relationship is not inferred from a form suffix alone.
+- `EdgarFundamentalSelection` requires exact taxonomy, concept, unit, period start/end, matching issuer and filing evidence. The date-only cutoff excludes filings dated on or after the research day. A conflicting latest filing-date value remains unavailable; a missing numeric value is not zero. This is conservative reconstructed knowledge, not a certified historical SEC API snapshot or intraday information-availability record.
+- `facts/{cik}.json` is still a mutable latest lookup. Verified nonempty issuer datasets are retained separately under the **existing** EDGAR reference store at `research/{cik}/{datasetId}.json`. The digest covers normalized immutable filing/fact content, not first-retention time. Create-only publication verifies the winning record; a new revision cannot replace an existing frozen identity. The latest facts record advertises the retained dataset ID.
+- `GET /api/reference-data/edgar/filers/{cik}?datasetId={id}` and `GET /api/reference-data/edgar/facts/{cik}?datasetId={id}` read the exact retained revision. No mutable convenience snapshot is returned for the historical facts query. Existing permissions are unchanged.
+- Existing mastered contractual common terms are preserved during EDGAR identifier enrichment. Research inputs do not grant Security Master approval or trading authority.
+
+### Outstanding admission and validation
+
+This is a **Level 2 implementation candidate**, not a completed or verified historical-data certification. Full failure/empty acquisition receipts (including retained original response bodies), strict partial ticker population validation, provider-revision and scope binding, explicit historical coverage discovery, authenticated public dissemination time, durable publication recovery and independent review remain to be completed or demonstrated. Governed strategy-discovery integration must use the existing frozen-population model from #4058/#4083 and reconcile #4106 after those branches land; native browser/WPF authoring and replay integration are not yet implemented. A synthetic storage/selection fixture demonstrates the intended earlier-date/restatement invariant when executed. Full canonical registry regeneration and .NET/Windows regression runs remain outstanding. No live execution support is introduced.

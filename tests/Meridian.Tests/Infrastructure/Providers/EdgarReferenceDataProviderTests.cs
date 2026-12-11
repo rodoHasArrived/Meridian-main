@@ -503,6 +503,310 @@ public sealed class EdgarReferenceDataProviderTests
         File.Exists(Path.Combine(root, "reference-data", "edgar", "manifest.json")).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("789019", "0000789019")]
+    [InlineData("0000789019", "0000789019")]
+    [InlineData("CIK789019", "")]
+    [InlineData("789-019", "")]
+    [InlineData("10000789019", "")]
+    [InlineData("0000000000", "")]
+    [InlineData("１２３", "")]
+    public void CikNormalization_RefusesRepairAndTruncation(string input, string expected)
+        => EdgarIdentity.NormalizeCik(input).Should().Be(expected);
+
+    [Fact]
+    public void Submission_RejectsWrongOrAbsentCik()
+    {
+        EdgarReferenceDataProvider.ParseSubmission(Submission, "320193").Should().BeNull();
+        EdgarReferenceDataProvider.ParseSubmission(Submission.Replace("\"cik\": \"0000789019\",", ""), "789019")
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void Submission_BlankColumnsDoNotShiftAndUnequalColumnsFail()
+    {
+        const string json = """
+            {"cik":"789019","filings":{"recent":{
+                "accessionNumber":["0001564590-25-000001","0001564590-25-000002"],
+                "form":["10-Q","10-Q/A"],
+                "filingDate":["2025-04-15","2025-05-12"],
+                "reportDate":["2025-03-31","2025-03-31"],
+                "primaryDocDescription":["","amended report"],
+                "acceptanceDateTime":["2025-04-15T12:00:00Z",""]
+            }}}
+            """;
+        var filer = EdgarReferenceDataProvider.ParseSubmission(json, "789019")!;
+        var original = filer.RecentFilings.Single(f => f.Form == "10-Q");
+        var amended = filer.RecentFilings.Single(f => f.Form == "10-Q/A");
+        original.PrimaryDocDescription.Should().BeNullOrEmpty();
+        original.AcceptedAtUtc.Should().Be(new DateTimeOffset(2025, 4, 15, 12, 0, 0, TimeSpan.Zero));
+        amended.PrimaryDocDescription.Should().Be("amended report");
+        amended.AcceptedAtUtc.Should().BeNull();
+        amended.IsAmendment.Should().BeTrue();
+
+        Action invalid = () => EdgarReferenceDataProvider.ParseSubmission(json.Replace(
+            "[\"\",\"amended report\"]", "[\"amended report\"]"), "789019");
+        invalid.Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
+    public void Submission_ConflictingAccessionFails()
+    {
+        const string json = """
+            {"cik":"789019","filings":{"recent":{
+                "accessionNumber":["0001564590-25-000001","0001564590-25-000001"],
+                "form":["10-Q","10-Q/A"],"filingDate":["2025-04-15","2025-05-12"]
+            }}}
+            """;
+        Action parse = () => EdgarReferenceDataProvider.ParseSubmission(json, "789019");
+        parse.Should().Throw<InvalidDataException>();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.PartialContent)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task CompanyFacts_IncompleteHttpOrUnavailableIsNotAnEmptySuccess(HttpStatusCode status)
+    {
+        using var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent(CompanyFacts)
+        }));
+        using var provider = new EdgarReferenceDataProvider(
+            NullLogger<EdgarReferenceDataProvider>.Instance, webClient: client, dataClient: client, archiveClient: client);
+        Func<Task> fetch = () => provider.FetchCompanyFactsAsync("789019");
+        (await fetch.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(status);
+    }
+
+    [Theory]
+    [InlineData("{not-json")]
+    [InlineData("{\"cik\":789019,\"facts\":[]}")]
+    [InlineData("{\"cik\":320193,\"facts\":{}}")]
+    [InlineData("{\"cik\":789019,\"facts\":{\"us-gaap\":null}}")]
+    [InlineData("""
+        {"cik":789019,"facts":{"us-gaap":{"Revenues":{"units":{"USD":[
+            {"start":"invalid","end":"2025-03-31","filed":"2025-04-15","accn":"0001564590-25-000001","val":12}
+        ]}}}}}
+        """)]
+    public async Task CompanyFacts_MalformedOrForeignPayloadFails(string payload)
+    {
+        using var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(payload)
+        }));
+        using var provider = new EdgarReferenceDataProvider(
+            NullLogger<EdgarReferenceDataProvider>.Instance, webClient: client, dataClient: client, archiveClient: client);
+        Func<Task> fetch = () => provider.FetchCompanyFactsAsync("789019");
+        await fetch.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task CompanyFacts_ExplicitEmptyPopulationSucceeds()
+    {
+        using var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"cik\":789019,\"facts\":{}}")
+        }));
+        using var provider = new EdgarReferenceDataProvider(
+            NullLogger<EdgarReferenceDataProvider>.Instance, webClient: client, dataClient: client, archiveClient: client);
+        (await provider.FetchCompanyFactsAsync("789019")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CompanyFacts_PreCancelledAcquisitionDoesNotReturnEmpty()
+    {
+        using var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(CompanyFacts)
+        }));
+        using var provider = new EdgarReferenceDataProvider(
+            NullLogger<EdgarReferenceDataProvider>.Instance, webClient: client, dataClient: client, archiveClient: client);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        Func<Task> fetch = () => provider.FetchCompanyFactsAsync("789019", cancellation.Token);
+        await fetch.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private const string HistoricalIndex = """
+        "files":[{"name":"CIK0000789019-submissions-001.json","filingCount":1,
+        "filingFrom":"2022-07-28","filingTo":"2022-07-28"}],
+        """;
+
+    private const string HistoricalRows = """
+        {"accessionNumber":["0001564590-22-000001"],"form":["10-K"],"filingDate":["2022-07-28"],
+        "reportDate":["2022-06-30"],"acceptanceDateTime":["2022-07-28T16:00:00Z"]}
+        """;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Submission_HistoricalIndexRequiresEveryReferencedFile(bool available)
+    {
+        var primary = Submission.Replace("\"recent\": {", HistoricalIndex + "\"recent\": {");
+        using var client = new HttpClient(new StubHttpMessageHandler(request =>
+        {
+            var historical = request.RequestUri!.AbsolutePath.Contains("-submissions-", StringComparison.Ordinal);
+            if (historical && !available)
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(historical ? HistoricalRows : primary)
+            };
+        }));
+        using var provider = new EdgarReferenceDataProvider(
+            NullLogger<EdgarReferenceDataProvider>.Instance, webClient: client, dataClient: client, archiveClient: client);
+
+        if (!available)
+        {
+            Func<Task> fetch = () => provider.FetchSubmissionAsync("789019");
+            await fetch.Should().ThrowAsync<HttpRequestException>();
+            return;
+        }
+
+        var result = await provider.FetchSubmissionAsync("789019");
+        result!.HistoricalFilesComplete.Should().BeTrue();
+        result.RecentFilings.Should().HaveCount(2);
+        result.RecentFilings.Should().Contain(f => f.AccessionNumber == "0001564590-22-000001" &&
+            f.SourceLocation!.EndsWith("CIK0000789019-submissions-001.json", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BulkSubmissions_RejectsEntryIdentityMismatch()
+    {
+        var archive = CreateZip(("CIK0000320193.json", Submission));
+        using var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(archive)
+        }));
+        using var provider = new EdgarReferenceDataProvider(
+            NullLogger<EdgarReferenceDataProvider>.Instance, webClient: client, dataClient: client, archiveClient: client);
+        Func<Task> fetch = () => provider.FetchBulkSubmissionsAsync();
+        await fetch.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BulkSubmissions_VerifiesHistoricalSidecars(bool includeHistory)
+    {
+        var primary = Submission.Replace("\"recent\": {", HistoricalIndex + "\"recent\": {");
+        var archive = includeHistory
+            ? CreateZip(("CIK0000789019.json", primary), ("CIK0000789019-submissions-001.json", HistoricalRows))
+            : CreateZip(("CIK0000789019.json", primary));
+        using var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(archive)
+        }));
+        using var provider = new EdgarReferenceDataProvider(
+            NullLogger<EdgarReferenceDataProvider>.Instance, webClient: client, dataClient: client, archiveClient: client);
+        if (!includeHistory)
+        {
+            Func<Task> fetch = () => provider.FetchBulkSubmissionsAsync();
+            await fetch.Should().ThrowAsync<InvalidDataException>();
+            return;
+        }
+
+        var record = (await provider.FetchBulkSubmissionsAsync()).Single();
+        record.HistoricalFilesComplete.Should().BeTrue();
+        record.RecentFilings.Should().HaveCount(2);
+    }
+
+    private const string ResearchSubmissions = """
+        {"cik":"789019","filings":{"files":[],"recent":{
+            "accessionNumber":["0001564590-25-000001","0001564590-25-000002"],
+            "form":["10-Q","10-Q/A"],
+            "filingDate":["2025-04-15","2025-05-12"],
+            "reportDate":["2025-03-31","2025-03-31"]
+        }}}
+        """;
+
+    private const string ResearchFacts = """
+        {"cik":789019,"facts":{"us-gaap":{
+            "Assets":{"units":{
+                "USD":[
+                    {"end":"2025-03-31","val":100,"form":"10-Q","accn":"0001564590-25-000001","filed":"2025-04-15"},
+                    {"end":"2025-03-31","val":70,"form":"10-Q/A","accn":"0001564590-25-000002","filed":"2025-05-12"}
+                ],
+                "EUR":[{"end":"2025-03-31","val":999,"form":"10-Q","accn":"0001564590-25-000001","filed":"2025-04-15"}]
+            }},
+            "Revenues":{"units":{"USD":[
+                {"start":"2025-01-01","end":"2025-03-31","val":0,"form":"10-Q","accn":"0001564590-25-000001","filed":"2025-04-15"},
+                {"start":"2024-10-01","end":"2025-03-31","val":45,"form":"10-Q","accn":"0001564590-25-000001","filed":"2025-04-15"}
+            ]}},
+            "Liabilities":{"units":{"USD":[
+                {"end":"2025-03-31","val":null,"form":"10-Q","accn":"0001564590-25-000001","filed":"2025-04-15"}
+            ]}}
+        }}}
+        """;
+
+    [Fact]
+    public async Task RetainedResearch_RestatementCannotChangeFrozenCandidateAfterRestart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-edgar-research-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new StorageOptions { RootPath = root };
+            var store = new FileEdgarReferenceDataStore(options);
+            var filer = EdgarReferenceDataProvider.ParseSubmission(ResearchSubmissions, "789019")!
+                with
+            {
+                HistoricalFilesComplete = true
+            };
+            var laterFacts = EdgarReferenceDataProvider.ParseCompanyFacts(ResearchFacts, "789019", strict: true,
+                sourceLocation: "https://data.sec.gov/api/xbrl/companyfacts/CIK0000789019.json");
+            var originalFiler = filer with
+            {
+                RecentFilings = filer.RecentFilings.Where(f => !f.IsAmendment).ToArray()
+            };
+            var original = new EdgarFactsRecord(filer.Cik,
+                laterFacts.Where(f => f.Form != "10-Q/A").ToArray(), null, DateTimeOffset.UtcNow);
+
+            var frozenId = await store.SaveResearchDatasetAsync(originalFiler, original);
+            var repeated = await store.SaveResearchDatasetAsync(originalFiler, original with { RetrievedAtUtc = DateTimeOffset.UtcNow.AddMinutes(1) });
+            repeated.Should().Be(frozenId);
+
+            var restated = new EdgarFactsRecord(filer.Cik, laterFacts, null, DateTimeOffset.UtcNow);
+            var laterId = await store.SaveResearchDatasetAsync(filer, restated);
+            laterId.Should().NotBe(frozenId);
+            await store.SaveFactsAsync(restated with { ResearchDatasetId = laterId });
+
+            var restarted = new FileEdgarReferenceDataStore(options);
+            var frozen = (await restarted.LoadResearchDatasetAsync(filer.Cik, frozenId))!;
+            var latest = (await restarted.LoadResearchDatasetAsync(filer.Cik, laterId))!;
+            var request = new EdgarFundamentalRequest("us-gaap", "Assets", "USD", null,
+                new DateOnly(2025, 3, 31), new DateOnly(2025, 5, 1));
+            var predicate = new EdgarFundamentalPredicate(request, EdgarFundamentalComparison.GreaterThan, 90m);
+
+            EdgarFundamentalSelection.Evaluate(frozen, predicate).Matches.Should().BeTrue();
+            EdgarFundamentalSelection.Evaluate(latest, predicate).Matches.Should().BeTrue();
+            EdgarFundamentalSelection.Evaluate(latest, predicate with
+            {
+                Request = request with { AsOf = new DateOnly(2025, 5, 12) }
+            }).Matches.Should().BeTrue("same-day acceptance does not certify dissemination");
+            var after = EdgarFundamentalSelection.Evaluate(latest, predicate with
+            {
+                Request = request with { AsOf = new DateOnly(2025, 5, 13) }
+            });
+            after.Matches.Should().BeFalse();
+            after.Observation.Fact!.NumericValue.Should().Be(70m);
+            after.Observation.Filing!.IsAmendment.Should().BeTrue();
+
+            // Units, reporting durations and numeric absence are not interchangeable.
+            EdgarFundamentalSelection.Select(latest, request with { Unit = "EUR" }).Fact!.NumericValue.Should().Be(999m);
+            var quarter = request with { Concept = "Revenues", StartDate = new DateOnly(2025, 1, 1) };
+            EdgarFundamentalSelection.Select(latest, quarter).Fact!.NumericValue.Should().Be(0m);
+            EdgarFundamentalSelection.Select(latest, quarter with { StartDate = new DateOnly(2024, 10, 1) })
+                .Fact!.NumericValue.Should().Be(45m);
+            EdgarFundamentalSelection.Select(latest, request with { Concept = "Liabilities" })
+                .Status.Should().Be(EdgarFundamentalStatus.MissingValue);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static byte[] CreateZip(params (string Name, string Content)[] entries)
     {
         using var stream = new MemoryStream();
