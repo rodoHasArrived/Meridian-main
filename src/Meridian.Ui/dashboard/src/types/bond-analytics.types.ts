@@ -54,6 +54,8 @@ export interface BondAnalyticsResult {
   spreadDv01?: BondDecimal | null;
   /** Present only when the query requested an independent check on an unblocked result. */
   independentCheck?: BondPricingIndependentCheck | null;
+  /** Schedule-level re-derivation from declared terms; present only with the same opt-in flag. */
+  independentScheduleCheck?: BondScheduleIndependentCheck | null;
   yieldToWorst: BondDecimal | null;
   maturityDate?: string | null;
   governingYieldScenarios?: Array<{ kind: string; date: string; yield: BondDecimal }> | null;
@@ -114,6 +116,29 @@ export interface BondPricingIndependentCheck {
     tolerance: BondDecimal;
     withinTolerance: boolean;
   }>;
+  reason?: string | null;
+  scope: string;
+}
+
+/** One remaining payment date; a side that lacks the date has null values and never matches. */
+export interface BondScheduleFlowComparison {
+  meridianPaymentDate?: string | null;
+  independentPaymentDate?: string | null;
+  meridianInterest?: BondDecimal | null;
+  independentInterest?: BondDecimal | null;
+  meridianPrincipal?: BondDecimal | null;
+  independentPrincipal?: BondDecimal | null;
+  tolerance: BondDecimal;
+  matches: boolean;
+}
+
+export interface BondScheduleIndependentCheck {
+  status: BondPricingIndependentCheckStatus;
+  engine: string;
+  engineVersion?: string | null;
+  method: string;
+  comparisons: BondPricingIndependentCheck["comparisons"];
+  cashFlows: BondScheduleFlowComparison[];
   reason?: string | null;
   scope: string;
 }

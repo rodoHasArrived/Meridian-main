@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 663. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -97,6 +97,28 @@ classDiagram
         +FundStructureNodeKindDto FundStructureNodeKind
         +Guid LedgerBookId
         +DateTimeOffset UpdatedAt
+    }
+    class Meridian_Contracts_Ledger_LedgerBookIdentityHistoryDto["LedgerBookIdentityHistoryDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string DisplayName
+        +Guid LedgerBookId
+        +IReadOnlyList~LedgerBookIdentityRevisionDto~ Revisions
+    }
+    class Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto["LedgerBookIdentityRevisionDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string BaseCurrency
+        +string ChangeKind
+        +string FundProfileId
+        +Guid FundStructureNodeId
+        +FundStructureNodeKindDto FundStructureNodeKind
+        +Guid LedgerBookId
+        +string? PriorAccountingPolicyId
+        +string? PriorAccountingPolicyVersion
+        +DateTimeOffset RecordedAtUtc
     }
     class Meridian_Contracts_Ledger_LedgerBookQuery["LedgerBookQuery"] {
         +AccountingBasisKindDto? AccountingBasis
@@ -641,22 +663,6 @@ classDiagram
         +string Status
         +string Summary
     }
-    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto["PaymentIntentExpectedCashMovementDto"] {
-        +string? AccountScope
-        +decimal Amount
-        +string? ApprovalPolicy
-        +string? BusinessPurpose
-        +string? CapitalAccountId
-        +string Currency
-        +PaymentIntentCashDirectionDto Direction
-        +DateOnly EffectiveDate
-        +string? FundEventId
-        +string? FundEventType
-        +string? InvestorId
-        +string? Payee
-    }
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto --> Meridian_Contracts_Ledger_LedgerBasisPolicyAttributionDto
@@ -667,6 +673,7 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto
     Meridian_Contracts_Ledger_LedgerBookControlPreflightDto --> Meridian_Contracts_Ledger_LedgerControlDecisionDto
     Meridian_Contracts_Ledger_LedgerBookControlProfileDto --> Meridian_Contracts_Ledger_LedgerBookControlModeDto
+    Meridian_Contracts_Ledger_LedgerBookIdentityHistoryDto --> Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest --> Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto
@@ -718,5 +725,4 @@ classDiagram
     Meridian_Contracts_Ledger_OperationalFinanceScopeDto --> Meridian_Contracts_Ledger_OperationalFinanceScopeKindDto
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_OperationalFinanceTraceStageDto
-    Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
 ```
