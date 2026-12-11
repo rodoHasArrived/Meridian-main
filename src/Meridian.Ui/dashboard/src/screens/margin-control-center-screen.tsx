@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { PanelSurface } from "@/components/ui/panel-surface";
 import { certifyMarginSnapshot, getMarginControlCenter } from "@/lib/api";
-import type { MarginControlAccount, MarginControlCenter } from "@/types";
+import type { MarginBorrowFinancing, MarginControlAccount, MarginControlCenter } from "@/types";
 import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
 import { FinancingCostPanel } from "@/screens/margin-control-center-screen.financing-costs";
 import { MarginStressPanel } from "@/screens/margin-control-center-screen.stress";
@@ -223,6 +223,7 @@ function AccountMarginCard({ account, onCertified }: { account: MarginControlAcc
           <span>Tax lots: <strong className="text-foreground">{account.taxLotCount}</strong></span>
           <span>Activity complete: <strong className="text-foreground">{account.activityComplete == null ? "Not reported" : account.activityComplete ? "Yes" : "No"}</strong></span>
         </div>
+        {account.borrowFinancing ? <BorrowFinancingPanel borrow={account.borrowFinancing} /> : null}
         {account.restrictions.length ? <div className="rounded-[2px] border border-destructive/30 bg-destructive/5 p-2 text-xs">{account.restrictions.join("; ")}</div> : null}
         {account.certificationState === "AwaitingOperatorCertification" ? (
           <div className="flex flex-col gap-2 rounded-[2px] border border-border bg-muted/15 p-3 sm:flex-row sm:items-end">
@@ -252,6 +253,38 @@ function AccountMarginCard({ account, onCertified }: { account: MarginControlAcc
       </CardContent>
     </Card>
   );
+}
+
+function BorrowFinancingPanel({ borrow }: { borrow: MarginBorrowFinancing }) {
+  const costCurrency = borrow.currency && borrow.currency !== "MIXED" ? borrow.currency : null;
+  return (
+    <section aria-label="Securities borrow" className="rounded-[2px] border border-border p-3 text-xs">
+      <p className="font-semibold">Securities borrow (provider reported)</p>
+      <dl className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div><dt className="text-muted-foreground">Borrow rows</dt><dd className="mt-1 font-mono">{borrow.providerReportsBorrows ? borrow.borrowPositionCount : "Not in evidence"}</dd></div>
+        <div><dt className="text-muted-foreground">Daily borrow cost</dt><dd className="mt-1 font-mono">{borrowAmount(borrow.reportedDailyBorrowCost, costCurrency, borrow)}</dd></div>
+        <div><dt className="text-muted-foreground">Borrow collateral</dt><dd className="mt-1 font-mono">{borrowAmount(borrow.reportedBorrowCollateral, costCurrency, borrow)}</dd></div>
+        <div><dt className="text-muted-foreground">Shorts without borrow</dt><dd className="mt-1 font-mono">{borrow.shortSymbolsWithoutBorrow.length ? borrow.shortSymbolsWithoutBorrow.join(", ") : "None"}</dd></div>
+      </dl>
+      {borrow.recallsAndUnavailable.length ? (
+        <ul className="mt-2 flex flex-col gap-1" aria-label="Recalled or unavailable borrows">
+          {borrow.recallsAndUnavailable.map((recall) => (
+            <li key={`${recall.symbol}-${recall.urgency}`} className="flex flex-wrap items-center gap-2">
+              <Badge variant={recall.urgency === "Due" ? "danger" : "warning"}>{recall.urgency === "Due" ? "Recall due" : recall.urgency === "Upcoming" ? "Recall scheduled" : "Borrow unavailable"}</Badge>
+              <span>{number(recall.quantity)} {recall.symbol} · {recall.status}{recall.recallDate ? ` · ${recall.recallDate}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+function borrowAmount(value: number | null, currency: string | null, borrow: MarginBorrowFinancing) {
+  if (!borrow.providerReportsBorrows) return VALUE_STATE_LABELS.unavailable;
+  if (borrow.currency === "MIXED") return "Mixed currencies (not totalled)";
+  if (value == null) return "Not fully reported";
+  return money(value, currency);
 }
 
 function Comparison({ label, initial, maintenance, excess, currency }: { label: string; initial: number | null; maintenance: number | null; excess: number | null; currency: string }) {

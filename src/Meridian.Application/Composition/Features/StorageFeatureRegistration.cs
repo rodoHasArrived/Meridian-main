@@ -1,4 +1,6 @@
 using Meridian.Storage.Archival;
+using Meridian.Infrastructure.Adapters.Declarative;
+using Meridian.ProviderSdk.Declarative;
 using Meridian.Core.IO;
 using Meridian.Application.Backfill;
 using Meridian.Core.Config;
@@ -139,6 +141,19 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         });
         services.TryAddSingleton<IProviderIntegrationManifestStore>(sp =>
             new FileProviderIntegrationManifestStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        // Declarative connectors retain configuration revisions and acquisition receipts beside the
+        // data root; the provider factory resolves this runtime, so every activated instance records evidence.
+        services.TryAddSingleton<IDeclarativeConnectorEvidenceStore>(sp =>
+            new FileDeclarativeConnectorEvidenceStore(sp.GetRequiredService<StorageOptions>().RootPath));
+        // Instances with InstrumentSource=securityMaster load provider-symbol windows from Security
+        // Master when the host has it; without it they are refused at activation, never guessed.
+        services.TryAddSingleton(sp => new DeclarativeConnectorRuntime(
+            evidence: sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>(),
+            instrumentWindows: sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityIdentityQueryService>() is { } securities
+                ? new SecurityMasterInstrumentWindowSource(securities)
+                : null));
+        services.TryAddSingleton(sp => new DeclarativeConnectorCatalogService(
+            sp.GetRequiredService<DeclarativeConnectorRuntime>(), sp.GetRequiredService<IDeclarativeConnectorEvidenceStore>()));
         services.TryAddSingleton<ProviderIntegrationTemplateCatalog>();
         services.TryAddSingleton<ProviderIntegrationDryRunService>();
         services.TryAddSingleton<IProviderIntegrationHttpTransport>(sp =>
@@ -585,6 +600,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<Meridian.Contracts.SecurityMaster.ISecurityMasterService, NullSecurityMasterService>();
         services.TryAddSingleton<ISecurityMasterCorporateActionCommandService, NullSecurityMasterCorporateActionCommandService>();
         services.TryAddSingleton<IBondReferenceService, NullBondReferenceService>();
+        // Opt-in per request (independentCheck=true); never changes or blocks the Meridian figures.
+        services.TryAddSingleton<IBondPricingIndependentCheck, Meridian.Instruments.FixedIncome.Verification.QlNetBondPricingCheck>();
         services.TryAddSingleton<IBondAnalyticsService, BondAnalyticsService>();
         services.TryAddSingleton<IBondObservedFixingStore, FileBondObservedFixingStore>();
         services.TryAddSingleton<IBondSettlementConsiderationService, BondSettlementConsiderationService>();

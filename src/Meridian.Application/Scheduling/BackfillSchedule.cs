@@ -69,6 +69,13 @@ public sealed class BackfillSchedule
     public List<string> PreferredProviders { get; init; } = new();
 
     /// <summary>
+    /// Optional source requirement copied to every job this schedule creates. When set, only
+    /// sources that satisfy it (price basis, currency, intended use, market, pinned sources) serve
+    /// the job, and <see cref="PreferredProviders"/> no longer decides order.
+    /// </summary>
+    public Meridian.ProviderSdk.HistoricalSourcePolicy? SourcePolicy { get; set; }
+
+    /// <summary>
     /// Priority level for jobs created by this schedule.
     /// </summary>
     public BackfillPriority Priority { get; set; } = BackfillPriority.Normal;
@@ -187,7 +194,8 @@ public sealed class BackfillSchedule
                 SkipExistingData = SkipExistingData,
                 FillGapsOnly = BackfillType == ScheduledBackfillType.GapFill,
                 AutoPauseOnRateLimit = AutoPauseOnRateLimit,
-                Priority = (int)Priority
+                Priority = (int)Priority,
+                SourcePolicy = SourcePolicy
             }
         };
     }

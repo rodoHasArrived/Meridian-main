@@ -372,6 +372,10 @@ public sealed record LedgerJournalEntryLineDto(
     string Description,
     LedgerDimensionSetDto? Dimensions = null)
 {
+    /// <summary>Canonical instrument account identity retained by the immutable posting.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Memo { get; init; }
 

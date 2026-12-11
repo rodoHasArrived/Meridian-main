@@ -444,9 +444,13 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
             return true;
         }
 
+        private readonly BorrowFeeChecker _borrowFees = new();
+
         public void Add(BrokerageActivityEventDto activity, DateOnly eventDate)
         {
             var currency = NormalizeCurrency(activity.Currency);
+            if (activity.Subtype == BrokerageActivitySubtype.BorrowFee && ResolveBasis(activity) == FinancingBasis.Charged)
+                _borrowFees.AddChargedFee(activity.Symbol, currency, eventDate, activity.NetAmount);
             var key = currency ?? string.Empty;
             if (!_currencies.TryGetValue(key, out var row))
             {
@@ -499,7 +503,11 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                         RecallDate: position.RecallDate))
                     .ToArray(),
                 EvidencePaths: EvidencePaths.ToArray(),
-                Notes: notes);
+                Notes: notes,
+                BorrowFeeChecks: _borrowFees.Check(
+                    BorrowPositions,
+                    latestSnapshot is null ? null : DateOnly.FromDateTime(latestSnapshot.AsOf.UtcDateTime),
+                    NormalizeCurrency));
         }
     }
 

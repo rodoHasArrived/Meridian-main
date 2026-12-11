@@ -6,12 +6,33 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-09
 ---
 
 # src/Meridian.Ui.Shared
 
+The existing posted-period comparison endpoint accepts `explainAccountKey` and
+`expectedPopulationHash` together to explain a selected account over the same stable journal
+population. It preserves authenticated ownership, basis, currency, dimensions and knowledge
+cutoff and refuses stale source fingerprints. Explanation admission checks projected dimensions
+against the existing canonical retained-line resolver, including legacy metadata precedence.
+Financial Operations owns the explanation
+calculation; this host adapter cannot grant posting or verification authority. Journal lines
+retain canonical security identity through the shared projection. See
+[the operator workflow](../../docs/operators/posted-balance-explanations.md).
+
+The explanation driver and entry tables register saved views under the same read permissions as
+the posted-period comparison endpoint. Personal saved views remain tenant- and actor-scoped;
+financial reads retain their separate tenant/company and ledger-book ownership checks. Saved
+display preferences do not grant posting, evidence-verification or execution authority.
+
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
+
+Options chain and quote responses forward optional provider observation evidence through refresh
+and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
+from receipt time, so a delayed underlying cannot appear current because the option quote is current.
+Older records without this evidence keep their existing JSON shape. `OptionsRefreshContractTests`
+covers this read projection with deterministic observations.
 
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before
 interpreting a caller-supplied proof subject. Malformed subjects never load the journal population.
@@ -1830,6 +1851,16 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
   provider adapters that expose configurable workflow registrations through
   `Meridian.Contracts.Extensibility`.
 - Shared read models - DTOs and compatibility shims consumed by browser and desktop clients.
+- `Streaming/` - `QuoteStreamBroadcaster`, `ReportRunStreamBroadcaster` and
+  `StreamConnectionRegistry`, the server side of the workstation quote stream
+  (`Endpoints/WorkstationEndpoints.Stream.cs`) and the reporting-run stream
+  (`Endpoints/FundStructureEndpoints.ReportingRunStream.cs`).
+- `Workflows/` - `WorkflowRegistry`, `WorkflowLibraryService`, workflow presets and the file-backed
+  operator preference, scope, surface-visit and personal-workspace stores.
+- `Evidence/` - besides the statement-reconciliation files below, the evidence graph and packet
+  validation services and `FileEvidenceArtifactStore` (the evidence vault).
+- `LeanAutoExportService.cs`, `LeanSymbolMapper.cs` and `Endpoints/LeanEndpoints.cs` - the LEAN
+  engine integration and data auto-export.
 - `Evidence/StatementReconciliationReportWorkflowService.cs` - tenant/company-scoped persisted coordinator for
   statement retention, import, Evidence Vault linkage, reconciliation gating, restart recovery, and
   hash-verified JSON/CSV reconciliation support artifacts.

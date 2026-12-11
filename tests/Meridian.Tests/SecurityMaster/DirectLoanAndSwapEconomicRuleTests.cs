@@ -29,7 +29,8 @@ public sealed class DirectLoanAndSwapEconomicRuleTests
         "SM_SWAP_FIXED_LEG_RATE_MISSING",
         "SM_SWAP_LEG_DAY_COUNT_MISSING",
         "SM_SWAP_LEG_PAYMENT_FREQUENCY_MISSING",
-        "SM_SWAP_LEG_NOTIONAL_SCHEDULE_ORDER"
+        "SM_SWAP_LEG_NOTIONAL_SCHEDULE_ORDER",
+        "SM_SWAP_LEG_FLOOR_ABOVE_CAP"
     ];
 
     [Fact]
@@ -161,6 +162,59 @@ public sealed class DirectLoanAndSwapEconomicRuleTests
 
         Single("Swap", Swap(FixedLeg(), floating), "SM_SWAP_LEG_NOTIONAL_SCHEDULE_ORDER")
             .AffectedFields.Should().ContainSingle().Which.Should().Be("assetSpecificTerms.legs.1.notionalSchedule");
+    }
+
+    [Fact]
+    public void FloatingLegWithFloorAboveCap_IsAWarning_OnThatLegsFloor()
+    {
+        // An inverted collar: clamping applies the cap then the floor, so the cap would be silently
+        // ignored and every period would pay the floor.
+        var floating = FloatingLeg();
+        floating["capRate"] = 2.0m;
+        floating["floorRate"] = 4.0m;
+
+        Single("Swap", Swap(FixedLeg(), floating), "SM_SWAP_LEG_FLOOR_ABOVE_CAP")
+            .AffectedFields.Should().ContainSingle().Which.Should().Be("assetSpecificTerms.legs.1.floorRate");
+    }
+
+    [Theory]
+    [InlineData(0.0, 6.0)] // ordinary collar
+    [InlineData(3.0, 3.0)] // floor equal to cap pins the rate; coherent, not inverted
+    public void FloatingLegWithFloorAtOrBelowCap_RaisesNoCollarWarning(double floor, double cap)
+    {
+        var floating = FloatingLeg();
+        floating["floorRate"] = (decimal)floor;
+        floating["capRate"] = (decimal)cap;
+
+        Issues("Swap", Swap(FixedLeg(), floating)).Select(static i => i.Code).Should().NotContain("SM_SWAP_LEG_FLOOR_ABOVE_CAP");
+    }
+
+    [Fact]
+    public void FloatingLegWithOnlyAFloor_RaisesNoCollarWarning()
+    {
+        // A missing cap is not a cap of zero: a floor alone is never "above" an absent cap.
+        var floating = FloatingLeg();
+        floating["floorRate"] = 0m;
+
+        Issues("Swap", Swap(FixedLeg(), floating)).Select(static i => i.Code).Should().NotContain("SM_SWAP_LEG_FLOOR_ABOVE_CAP");
+    }
+
+    [Fact]
+    public void FloatingBondWithFloorAboveCap_IsAWarning_NamingBothBounds()
+    {
+        var bond = new Dictionary<string, object?>
+        {
+            ["issueDate"] = "2026-01-15",
+            ["maturity"] = "2031-01-15",
+            ["couponType"] = "Floating",
+            ["floatingIndex"] = "SOFR",
+            ["spreadBps"] = 125m,
+            ["floorRate"] = 5.0m,
+            ["capRate"] = 4.0m
+        };
+
+        Single("Bond", bond, "SM_BOND_FLOOR_ABOVE_CAP")
+            .AffectedFields.Should().BeEquivalentTo("assetSpecificTerms.floorRate", "assetSpecificTerms.capRate");
     }
 
     private static SecurityValidationIssueDto Single(string assetClass, Dictionary<string, object?> terms, string code)

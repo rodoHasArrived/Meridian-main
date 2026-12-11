@@ -41,8 +41,8 @@ Non-trigger examples:
    - opportunity scan
    - end-state product summary
    - combined roadmap plus opportunities plus target-state narrative
-2. Ground the work in current repository evidence before writing conclusions.
-3. Separate facts into four buckets: complete, partial, planned, and optional.
+2. Record the inspected commit, checked date, relevant source paths, and current issue/PR state when accessible. Reconcile overlapping work before recommending another implementation batch.
+3. Separate complete, partial, planned, optional, and blocked work; add an explicit unverified label where evidence is missing. Preserve the roadmap registry's existing status schema.
 4. Reconcile conflicts across roadmap, plan, audit, and status documents instead of repeating them blindly.
 5. Turn gaps into prioritized opportunities with a reason each item matters now.
 6. State the end product clearly: what Meridian becomes for the user when the roadmap is finished.
@@ -69,6 +69,8 @@ Non-trigger examples:
 - Treat `docs/product/meridian-design-document.md` and `docs/architecture/desktop-layers.md` as the current operator-surface direction companions to the roadmap.
 - Cross-check roadmap claims against nearby status, plan, audit, and architecture documents before marking work complete.
 - Distinguish shipping work from aspirational ideas.
+- Distinguish recorded roadmap status, code present, workflow reachable, behavior tested, and released capability. Cite the evidence that supports the specific claim; a merged PR or registered type does not prove end-to-end readiness.
+- When repository or GitHub access is unavailable, identify the snapshot used and leave current merge/CI/implementation claims unverified. Do not silently use remembered PR status.
 - Call out dependencies, blockers, and optional items explicitly.
 - Keep mobile development out of scope unless the roadmap or user explicitly reopens it.
 
@@ -90,6 +92,13 @@ For each opportunity, explain:
 - the user or operator value
 - the dependency it unlocks
 - whether it belongs in the critical path, a later wave, or an optional track
+- the smallest synthetic acceptance scenario, observable expected outcome, and what remains unproven
+
+For ranked work, explain problem frequency, financial or operational consequence, architecture fit,
+available alternatives and switching costs, data/provider dependencies, maintenance cost, and delivery
+uncertainty. If using numbers, disclose the scoring scale and weights and explain the leading scores;
+these are prioritization judgments, not measured demand. Separate prerequisite work from the feature
+it enables, and prefer a coherent outcome over a list of unrelated tasks.
 
 ## End-State Rules
 
@@ -138,8 +147,8 @@ For a shorter artifact, use:
 
 ## Automation Scripts
 
-- `scripts/roadmap_output_check.py` validates the expected receipt, roadmap sections, and status
-  bucket language.
+- `scripts/roadmap_output_check.py` validates receipt, sections, and status bucket language only;
+  it does not verify source claims, current PR state, or delivery readiness.
 - `scripts/run_evals.py` runs deterministic dry-run eval fixtures for the skill package.
 - `scripts/score_eval.py` scores roadmap outputs against a compact rubric.
 

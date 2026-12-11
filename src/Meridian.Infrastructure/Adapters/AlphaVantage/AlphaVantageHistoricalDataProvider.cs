@@ -113,6 +113,9 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
         }
     }
 
+    /// <summary>Daily bars prefer the adjusted set (fully adjusted); rows without it fall back to raw prices and are refused by consumers that require fully adjusted bars.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
+
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol,
         DateOnly? from,

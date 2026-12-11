@@ -34,7 +34,49 @@ public sealed record FinancingCostAccountDto(
     IReadOnlyList<FinancingCostCurrencyDto> Currencies = default!,
     IReadOnlyList<FinancingBorrowPositionDto> BorrowPositions = default!,
     IReadOnlyList<string> EvidencePaths = default!,
-    IReadOnlyList<string> Notes = default!);
+    IReadOnlyList<string> Notes = default!,
+    IReadOnlyList<FinancingBorrowFeeCheckDto>? BorrowFeeChecks = null);
+
+/// <summary>
+/// The provider's stated daily borrow cost for one symbol beside the borrow fee it actually charged
+/// on the latest fee date in the selected dates. A diagnostic of the provider's own figures: it is
+/// not a ledger break, posts nothing and infers no rate.
+/// </summary>
+/// <param name="Status">
+/// <c>Matched</c>: the latest daily fee is within the tolerance of the stated daily cost.
+/// <c>Differs</c>: it is not. <c>NoFeeCharged</c>: a borrow with a stated cost had no charged fee
+/// in the dates. <c>FeeWithoutBorrow</c>: a fee was charged for a symbol the latest statement has
+/// no borrow for (often a short closed since). <c>CostNotReported</c>: the borrow states no daily
+/// cost. <c>DatesTooFarApart</c>: the latest fee and the borrow snapshot are more than
+/// <see cref="FinancingBorrowFeeCheck.MaximumDateGapDays"/> days apart, so they describe different positions.
+/// </param>
+/// <param name="ReportedDailyCost">The provider's stated daily cost, as a positive amount; null when not stated.</param>
+/// <param name="LatestDailyFee">Charged borrow fees for the symbol on <see cref="LatestFeeDate"/>, as a positive amount.</param>
+/// <param name="Variance"><see cref="LatestDailyFee"/> minus <see cref="ReportedDailyCost"/>; null unless both exist.</param>
+public sealed record FinancingBorrowFeeCheckDto(
+    string Symbol = default!,
+    string? Currency = null,
+    string Status = default!,
+    decimal? ReportedDailyCost = null,
+    DateOnly? SnapshotDate = null,
+    decimal? LatestDailyFee = null,
+    DateOnly? LatestFeeDate = null,
+    int ChargedFeeDays = default,
+    decimal? Variance = null,
+    decimal Tolerance = default);
+
+/// <summary>Thresholds of the borrow fee check.</summary>
+public static class FinancingBorrowFeeCheck
+{
+    /// <summary>Largest gap, in calendar days, between the borrow snapshot and the latest fee that is still compared.</summary>
+    public const int MaximumDateGapDays = 5;
+
+    /// <summary>Relative tolerance on the stated daily cost.</summary>
+    public const decimal RelativeTolerance = 0.05m;
+
+    /// <summary>Smallest absolute tolerance, for rounding on small borrows.</summary>
+    public const decimal MinimumTolerance = 0.01m;
+}
 
 /// <summary>
 /// Financing events for one account in one currency. An amount is <c>null</c> when no event of

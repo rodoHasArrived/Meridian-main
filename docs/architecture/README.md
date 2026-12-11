@@ -64,6 +64,7 @@ This index's review covers navigation and document scope. Dated reviews retain t
 | [Why This Architecture](why-this-architecture.md) | Design rationale and tradeoffs |
 | [Provider Management](provider-management.md) | Provider abstraction and failover |
 | [Provider Integration Manifest Runtime](provider-integration-manifest-runtime.md) | No-code provider integration manifests, generic connector runtime, raw payload retention, mapping, validation, quarantine, and certified trading boundary |
+| [Universal Provider Connectivity Assessment](universal-provider-connectivity-assessment.md) | Evidence-based assessment of provider extensibility, opportunity portfolio, target architecture, declarative connector slice and roadmap |
 | [Market-Data Runtime Contracts](domains.md) | Collector event envelopes, payloads, and source attribution; use the Domain Dictionary for business concepts |
 | [Security Master Extensibility Review (archived)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md) | Dated cross-asset assessment and source-evidence addenda; recheck each finding against current source before acting |
 | [Security Master Identifier Conflict Detection](security-master-identifier-conflict-detection.md) | Canonical identifier equality, validity-window overlap, complete claimant-pair detection, and indexed rebuild behavior |

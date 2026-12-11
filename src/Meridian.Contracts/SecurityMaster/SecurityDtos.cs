@@ -232,7 +232,14 @@ public sealed record PreferredEquityTermsDto(
     decimal? AdditionalDividendThreshold,
     string? LiquidationPreferenceKind,
     decimal? LiquidationPreferenceMultiple,
-    long Version);
+    long Version)
+{
+    /// <summary>How the dividend rate is set (<c>Fixed</c>/<c>Floating</c>); null when unknown.</summary>
+    public string? DividendCalculation { get; init; }
+
+    /// <summary>Whether missed dividends accumulate (<c>Cumulative</c>/<c>NonCumulative</c>); null when unknown.</summary>
+    public string? DividendAccumulation { get; init; }
+}
 
 /// <summary>
 /// Convertible-equity-specific terms returned by the convertible-equity-terms query.

@@ -14,7 +14,8 @@ module EquityCapitalCodec =
             | LiquidationPreference.Subordinated -> "Subordinated", None
 
         {| dividendRate = preferred.DividendRate
-           dividendType = preferred.DividendType |> DividendType.asString
+           dividendCalculation = preferred.DividendCalculation |> Option.map DividendCalculation.asString
+           dividendAccumulation = preferred.DividendAccumulation |> Option.map DividendAccumulation.asString
            redemptionPrice = preferred.RedemptionPrice
            redemptionDate = preferred.RedemptionDate
            callableDate = preferred.CallableDate

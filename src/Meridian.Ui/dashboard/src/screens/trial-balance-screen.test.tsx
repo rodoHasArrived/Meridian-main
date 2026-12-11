@@ -1,15 +1,28 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useLocation } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import * as ledgerReportsApi from "@/lib/ledger-reports-api";
+import { getPostedPeriodComparison } from "@/lib/posted-period-comparison-api";
+import { getLedgerJournalEntryTaxResults } from "@/lib/ledger-tax-results-api";
+import { postedExplanationReturnPath, POSTED_EXPLANATION_ACCOUNT_PARAM, POSTED_EXPLANATION_POPULATION_PARAM } from "@/lib/posted-explanation-navigation";
 import { TrialBalanceScreen } from "@/screens/trial-balance-screen";
+import { JournalEntryDetailScreen } from "@/screens/journal-entry-detail-screen";
 import { TestMemoryRouter, renderWithRouter, waitForAsyncEffects } from "@/test/render";
+import { postedExplanationFixture, POSTED_EXPLANATION_SCOPE as explanationScope } from "@/test/posted-explanation-fixtures";
 import type {
   LedgerPeriod,
   LedgerPeriodPnlSummary,
   LedgerPeriodTrialBalanceLine,
   LedgerPostedJournalEntry
 } from "@/types";
+
+vi.mock("@/lib/posted-period-comparison-api", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/posted-period-comparison-api")>(), getPostedPeriodComparison: vi.fn()
+}));
+vi.mock("@/lib/ledger-tax-results-api", () => ({ getLedgerJournalEntryTaxResults: vi.fn() }));
+vi.mock("@/lib/table-workbench", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/table-workbench")>(), loadTableViews: vi.fn().mockResolvedValue([])
+}));
 
 vi.mock("@/lib/ledger-reports-api", () => ({
   getLedgerBooks: vi.fn().mockResolvedValue([{
@@ -548,5 +561,189 @@ describe("TrialBalanceScreen", () => {
 
     expect(await screen.findByText("No posted trial balance lines")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: POSTED_REGION })).not.toBeInTheDocument();
+  });
+});
+
+describe("TrialBalanceScreen posted explanation return scope", () => {
+  const secondBookId = "00000000-0000-0000-0000-000000000200";
+  const secondPeriodId = "00000000-0000-0000-0000-000000000022";
+  const octoberPeriodId = "00000000-0000-0000-0000-000000000010";
+  const initialRoute = `/accounting/ledger?view=trial-balance&comparison=closing&ledgerBookId=${explanationScope.bookId}&periodId=${explanationScope.periodId}`;
+
+  function pinnedRoute(search = initialRoute.split("?")[1]) {
+    const comparison = postedExplanationFixture();
+    comparison.accountingBasis = "Gaap";
+    return postedExplanationReturnPath(comparison, explanationScope.accountKey, search);
+  }
+
+  function renderInvestigation(initialEntry = initialRoute) {
+    function LocationProbe() { return <output data-testid="route-search">{useLocation().search}</output>; }
+    render(<TestMemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/accounting/ledger" element={<TrialBalanceScreen />} />
+        <Route path="/accounting/journal-entries/detail" element={<JournalEntryDetailScreen />} />
+      </Routes>
+      <LocationProbe />
+    </TestMemoryRouter>);
+    return () => new URLSearchParams(screen.getByTestId("route-search").textContent ?? "");
+  }
+
+  beforeEach(() => {
+    vi.mocked(ledgerReportsApi.getLedgerBooks).mockResolvedValue([
+      { ledgerBookId: explanationScope.bookId, displayName: "Synthetic investment book" },
+      { ledgerBookId: secondBookId, displayName: "Synthetic second book" }
+    ].map(book => ({ ...book, fundProfileId: explanationScope.fundProfileId,
+      fundStructureNodeId: "00000000-0000-0000-0000-000000000300", fundStructureNodeKind: "Fund",
+      baseCurrency: "USD", accountingBasis: "Primary" as const, accountingPolicyId: "synthetic-policy", accountingPolicyVersion: "1",
+      createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" })));
+    vi.mocked(ledgerReportsApi.getLedgerPeriods).mockImplementation(async query => query?.ledgerBookId === secondBookId
+      ? [makePeriod({ ledgerBookId: secondBookId, periodId: secondPeriodId, label: "Second December 2026", periodNo: 12,
+        startDate: "2026-12-01", endDate: "2026-12-31", status: "Open" })]
+      : [makePeriod({ ledgerBookId: explanationScope.bookId, periodId: explanationScope.periodId, label: "December 2026", periodNo: 12,
+        startDate: "2026-12-01", endDate: "2026-12-31", status: "Open" }),
+      makePeriod({ ledgerBookId: explanationScope.bookId, periodId: explanationScope.baselinePeriodId, label: "November 2026", periodNo: 11,
+        startDate: "2026-11-01", endDate: "2026-11-30" }),
+      makePeriod({ ledgerBookId: explanationScope.bookId, periodId: octoberPeriodId, label: "October 2026", periodNo: 10,
+        startDate: "2026-10-01", endDate: "2026-10-31" })]);
+    // Every load defaults back to Primary, including the actual parent remount after journal
+    // navigation. GAAP is available but is deliberately not the hook's automatic selection.
+    vi.mocked(ledgerReportsApi.getLedgerPeriodTrialBalance).mockResolvedValue([
+      { ...postedLines[0], accountingBasis: "Primary" }, { ...postedLines[0], accountingBasis: "Gaap" }
+    ]);
+    vi.mocked(ledgerReportsApi.getLedgerPeriodPnlSummary).mockResolvedValue(makePnl());
+    const source = postedExplanationFixture().explanation!.entries[0];
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValue([{
+      journalEntryId: source.journalEntryId, ledgerBookId: explanationScope.bookId, periodId: explanationScope.periodId,
+      timestamp: source.recordedAtUtc, description: source.description, totalDebits: 2500, totalCredits: 2500, isBalanced: true, accountingBasis: "Gaap",
+      lines: [{ entryId: source.entryId, journalEntryId: source.journalEntryId, timestamp: source.recordedAtUtc,
+        accountName: "Cash", accountType: "Asset", debit: 2500, credit: 0, description: source.description },
+      { entryId: "00000000-0000-0000-0000-000000001199", journalEntryId: source.journalEntryId, timestamp: source.recordedAtUtc,
+        accountName: "Coupon income", accountType: "Revenue", debit: 0, credit: 2500, description: source.description }]
+    }]);
+    vi.mocked(getLedgerJournalEntryTaxResults).mockImplementation(async request => ({
+      ...request, functionalCurrency: "USD", evaluatedAt: explanationScope.asOf, evidenceState: "Available",
+      message: "Synthetic coupon posting has no disposal tax result.", disposals: []
+    }));
+    vi.mocked(getPostedPeriodComparison).mockImplementation(async query => {
+      const result = postedExplanationFixture();
+      result.ledgerBookId = query.bookId;
+      result.accountingBasis = query.accountingBasis ?? "Primary";
+      result.current.periodId = query.periodId;
+      if (query.dimensions?.dimensionEntityId) result.dimensions = { entityId: query.dimensions.dimensionEntityId };
+      if (query.periodId === explanationScope.baselinePeriodId) {
+        result.current.label = "November 2026";
+        result.baseline!.periodId = octoberPeriodId;
+        result.baseline!.label = "October 2026";
+      }
+      if (!query.explainAccountKey) delete result.explanation;
+      return result;
+    });
+  });
+
+  it("restores the selected GAAP basis through the actual parent → journal → parent workflow", async () => {
+    const search = renderInvestigation();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^GAAP basis/ }));
+    await user.click(await screen.findByRole("button", { name: "Explain change for Cash" }));
+    await screen.findByLabelText("Exact balance bridge");
+    await user.click(screen.getAllByRole("link", { name: "Open journal and amount proof" })[0]);
+    await screen.findByRole("heading", { name: "Synthetic coupon receipts" });
+    expect(screen.getByText(/Journal proof evaluates currently retained evidence separately/)).toBeInTheDocument();
+    vi.mocked(getPostedPeriodComparison).mockClear();
+    await user.click(screen.getByRole("link", { name: "Return to posted change" }));
+
+    await screen.findByLabelText("Exact balance bridge");
+    expect(screen.getByRole("button", { name: /^GAAP basis/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText(/does not match the selected Primary basis/)).not.toBeInTheDocument();
+    expect(Object.fromEntries(search())).toMatchObject({ ledgerBookId: explanationScope.bookId, periodId: explanationScope.periodId,
+      baselinePeriodId: explanationScope.baselinePeriodId, asOf: explanationScope.asOf, accountingBasis: "Gaap",
+      [POSTED_EXPLANATION_ACCOUNT_PARAM]: explanationScope.accountKey, [POSTED_EXPLANATION_POPULATION_PARAM]: explanationScope.populationHash });
+    expect(getPostedPeriodComparison).toHaveBeenCalled();
+    for (const [query] of vi.mocked(getPostedPeriodComparison).mock.calls) {
+      expect(query).toMatchObject({ bookId: explanationScope.bookId, periodId: explanationScope.periodId,
+        baselinePeriodId: explanationScope.baselinePeriodId, asOf: explanationScope.asOf, accountingBasis: "Gaap", measure: "ClosingBalances" });
+    }
+    expect(vi.mocked(getPostedPeriodComparison).mock.calls.some(([query]) => query.explainAccountKey === explanationScope.accountKey
+      && query.expectedPopulationHash === explanationScope.populationHash)).toBe(true);
+  });
+
+  it("starts a new investigation when the operator explicitly changes the returned accounting basis", async () => {
+    // A previous account deep link must not fight the retained explanation's GAAP basis.
+    const search = renderInvestigation(`${pinnedRoute()}&accountRow=old-linked-account&accountBasis=Primary&accountBook=${explanationScope.bookId}&accountPeriod=${explanationScope.periodId}`);
+    await screen.findByLabelText("Exact balance bridge");
+    vi.mocked(getPostedPeriodComparison).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: /^Primary basis/ }));
+    await screen.findByRole("button", { name: "Explain change for Cash" });
+
+    expect(screen.getByRole("button", { name: /^Primary basis/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByLabelText("Exact balance bridge")).not.toBeInTheDocument();
+    expect(search().has(POSTED_EXPLANATION_ACCOUNT_PARAM)).toBe(false);
+    expect(search().has(POSTED_EXPLANATION_POPULATION_PARAM)).toBe(false);
+    expect(search().has("accountingBasis")).toBe(false);
+    expect(search().has("accountBasis")).toBe(false);
+    expect(search().get("asOf")).toBe(explanationScope.asOf);
+    expect(search().get("baselinePeriodId")).toBe(explanationScope.baselinePeriodId);
+    expect(getPostedPeriodComparison).toHaveBeenCalled();
+    for (const [query] of vi.mocked(getPostedPeriodComparison).mock.calls) {
+      expect(query.accountingBasis).toBe("Primary");
+      expect(query.explainAccountKey).toBeUndefined();
+      expect(query.expectedPopulationHash).toBeUndefined();
+    }
+  });
+
+  it.each(["Period", "Ledger book"] as const)("clears the old investigation and baseline when the operator changes %s", async control => {
+    const search = renderInvestigation(pinnedRoute(`${initialRoute.split("?")[1]}&dimensionEntityId=synthetic-entity`));
+    await screen.findByLabelText("Exact balance bridge");
+    vi.mocked(getPostedPeriodComparison).mockClear();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("combobox", { name: control }), control === "Period" ? "November" : "Synthetic second");
+    await user.click(within(screen.getByRole("listbox", { name: control })).getByRole("option", {
+      name: control === "Period" ? "November 2026 · Hard closed" : "Synthetic second book · USD"
+    }));
+    const nextPeriodId = control === "Period" ? explanationScope.baselinePeriodId : secondPeriodId;
+    const nextBookId = control === "Period" ? explanationScope.bookId : secondBookId;
+    await waitFor(() => expect(search().get("periodId")).toBe(nextPeriodId));
+    await waitFor(() => expect(vi.mocked(getPostedPeriodComparison).mock.lastCall?.[0]).toMatchObject({
+      bookId: nextBookId, periodId: nextPeriodId, baselinePeriodId: ""
+    }));
+    expect(search().get("ledgerBookId")).toBe(nextBookId);
+    expect(search().has("baselinePeriodId")).toBe(false);
+    expect(search().has("accountingBasis")).toBe(false);
+    expect(search().has(POSTED_EXPLANATION_ACCOUNT_PARAM)).toBe(false);
+    expect(search().has(POSTED_EXPLANATION_POPULATION_PARAM)).toBe(false);
+    expect(search().get("asOf")).toBe(explanationScope.asOf);
+    expect(search().get("dimensionEntityId")).toBe("synthetic-entity");
+    expect(screen.queryByLabelText("Exact balance bridge")).not.toBeInTheDocument();
+    expect(screen.queryByText("Selected baseline unavailable in this book")).not.toBeInTheDocument();
+    for (const [query] of vi.mocked(getPostedPeriodComparison).mock.calls) {
+      expect(query.explainAccountKey).toBeUndefined();
+      expect(query.expectedPopulationHash).toBeUndefined();
+      expect(query.baselinePeriodId).toBe("");
+      expect(query.dimensions).toMatchObject({ dimensionEntityId: "synthetic-entity" });
+    }
+  });
+
+  it("retains the stale-population guard when the operator clicks the already selected basis", async () => {
+    const changed = postedExplanationFixture();
+    changed.accountingBasis = "Gaap";
+    changed.populationHash = "d".repeat(64);
+    delete changed.explanation;
+    vi.mocked(getPostedPeriodComparison).mockResolvedValue(changed);
+    const search = renderInvestigation(pinnedRoute());
+    await screen.findByText("Posted population changed");
+    vi.mocked(getPostedPeriodComparison).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: /^GAAP basis/ }));
+    expect(screen.getByText("Posted population changed")).toBeInTheDocument();
+    expect(search().get(POSTED_EXPLANATION_POPULATION_PARAM)).toBe(explanationScope.populationHash);
+    expect(getPostedPeriodComparison).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Exact balance bridge")).not.toBeInTheDocument();
+  });
+
+  it.each([null, "Unsupported"])("keeps a missing or unsupported return basis explicit (%s)", async basis => {
+    renderInvestigation(pinnedRoute().replace("&accountingBasis=Gaap", basis ? `&accountingBasis=${basis}` : ""));
+    await screen.findByText(basis ? "Comparison unavailable" : "Investigation context unavailable");
+    expect(screen.queryByLabelText("Exact balance bridge")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Export analysis JSON" })).not.toBeInTheDocument();
+    expect(vi.mocked(getPostedPeriodComparison).mock.calls.every(([query]) => !query.explainAccountKey)).toBe(true);
   });
 });

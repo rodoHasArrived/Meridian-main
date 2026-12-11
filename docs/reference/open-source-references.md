@@ -40,7 +40,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 ### 2. **StockSharp**
 - **Repository**: https://github.com/StockSharp/StockSharp
 - **Language**: C#
-- **License**: Apache 2.0
+- **License**: ⚠️ **Proprietary StockSharp custom licence (EULA)** at upstream HEAD `1f01647091e0` (checked 2026-12-07); this entry previously said Apache 2.0. Do not add StockSharp packages or source without a separate licence review — see the [open-source financial technology assessment](../engineering/open-source-financial-technology-assessment-2026-12-07.md).
 - **Relevance**: Professional trading platform with extensive market data handling
 - **Integration Status**: ⚠️ **Scaffolded** (connector + converters in repo; requires StockSharp packages/credentials)
 - **Key Features**:
@@ -570,6 +570,13 @@ All recommended open-source projects use permissive licenses (Apache 2.0, MIT, B
   - Price-time priority queue implementation
   - Order book data structures
   - C# performance optimization patterns
+
+### 28. **QLNet** ✅ INTEGRATED (test-only verification engine)
+- **Repository**: https://github.com/amaggiulli/QLNet
+- **Language**: C#
+- **License**: BSD-3-Clause
+- **Relevance**: .NET port of QuantLib; used as an independent reference engine for Meridian's fixed-income, day-count, XIRR and Black-Scholes kernels
+- **Integration Status**: ✅ **Test-only NuGet `QLNet` 1.13.2** in `Meridian.Contracts.UnitTests` and `Meridian.Backtesting.Tests` (never referenced by `src/`). Record: [third-party components](third-party-components.md#qlnet); assessment: [open-source financial technology assessment](../engineering/open-source-financial-technology-assessment-2026-12-07.md)
 
 ### WebSocket Resilience Best Practices (2025)
 

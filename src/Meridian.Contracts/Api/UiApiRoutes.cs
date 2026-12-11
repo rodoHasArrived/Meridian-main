@@ -171,6 +171,10 @@ public static class UiApiRoutes
     public const string AccountingSystemImportPreview = "/api/accounting-system/import/preview";
     public const string AccountingSystemImportLatest = "/api/accounting-system/import/latest";
     public const string AccountingSystemReconciliationLatest = "/api/accounting-system/reconciliation/latest";
+    public const string AccountingSystemTrialBalanceFilePreview = "/api/accounting-system/trial-balance-files/preview";
+    public const string AccountingSystemTrialBalanceFileAccept = "/api/accounting-system/trial-balance-files/accept";
+    public const string AccountingSystemTrialBalanceFileReceipts = "/api/accounting-system/trial-balance-files/receipts";
+    public const string AccountingSystemTrialBalanceFileExport = "/api/accounting-system/trial-balance-files/export";
     public const string AccountingSystemMappingProfiles = "/api/accounting-system/mapping-profiles";
     public const string ExternalGlPosting = "/api/accounting-system/posting/{fundProfileId}/{ledgerBookId:guid}";
     public const string AccountingSystemExportPackages = "/api/accounting-system/export-packages";
@@ -1487,6 +1491,16 @@ public static class UiApiRoutes
     public const string ProviderModuleById = "/api/providers/modules/{moduleId}";
     public const string ProviderModuleEnabled = "/api/providers/modules/{moduleId}/enabled";
     public const string ProviderModuleTest = "/api/providers/modules/{moduleId}/test";
+
+    // Declarative connector catalog and evidence (read-only; validation contacts nothing)
+    public const string DeclarativeConnectors = "/api/providers/declarative-connectors";
+    public const string DeclarativeConnectorValidate = "/api/providers/declarative-connectors/validate";
+    public const string DeclarativeConnectorRevisions = "/api/providers/declarative-connectors/{instanceId}/revisions";
+    public const string DeclarativeConnectorReceipts = "/api/providers/declarative-connectors/{instanceId}/receipts";
+    public const string DeclarativeConnectorResolve = "/api/providers/declarative-connectors/resolve";
+    public const string DeclarativeConnectorPreview = "/api/providers/declarative-connectors/preview";
+    public const string DeclarativeConnectorHealth = "/api/providers/declarative-connectors/health";
+    public const string DeclarativeConnectorInstanceHealth = "/api/providers/declarative-connectors/{instanceId}/health";
     public const string ProviderRestart = "/api/providers/restart";
 
     // Strategy run catalog endpoints (/api/strategies surface)
