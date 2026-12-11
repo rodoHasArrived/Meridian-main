@@ -103,8 +103,9 @@ The repository no longer keeps an `archive/` folder. Delete superseded material 
 - The 2026-11-25 cleanup removed the remaining `archive/` folder. The eleven historical ADRs still
   named by `ImplementsAdr` attributes moved to `docs/adr/historical/`; every other former archive
   link now points at a GitHub permalink pinned to `9c0c9de4`, the last commit that carried it.
-- `docs/operations/` and `docs/plans/` remain compatibility lanes because active tools, tests, or
-  links still consume specific paths. Their indexes identify why each retained file remains.
+- [Operations compatibility](operations/README.md) lists paths still required by tools, tests,
+  or links. The [Plans and Blueprints Register](engineering/blueprints/README.md) locates active
+  plans and preserves links to historical plans.
 - `docs/status/` is a supporting automation-owned lane, not a hand-authored roadmap source. Use
   `docs/product/` for stakeholder interpretation and `docs/roadmap/data/*.yml` for durable status.
 - The [last archive index](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/README.md) is a pinned
