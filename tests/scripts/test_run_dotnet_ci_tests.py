@@ -89,6 +89,7 @@ class RunDotnetCiTestsTests(unittest.TestCase):
                 "directlending",
                 "fundstructure",
                 "quantscript",
+                "connectivity-fix",
                 "designmodules",
                 "lifecycle",
                 "core-remainder",
@@ -261,7 +262,7 @@ class RunDotnetCiTestsTests(unittest.TestCase):
             self.assertEqual(solution["projects"], [
                 project.path.replace("/", "\\") for project in MODULE.get_unique_build_projects(projects)
             ])
-            self.assertEqual(len(solution["projects"]), 15)
+            self.assertEqual(len(solution["projects"]), 16)
             self.assertTrue(all((resolved_solution.parent / path.replace("\\", "/")).is_file()
                                 for path in solution["projects"]))
 
