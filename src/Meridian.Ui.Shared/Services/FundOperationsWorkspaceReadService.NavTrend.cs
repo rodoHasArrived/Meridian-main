@@ -65,6 +65,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         var firstWithNav = points.FindIndex(static point => point.ComponentCount > 0 || point.TotalNav != 0m);
         var notes = new List<string>
         {
+            NavLedgerSourceNote,
             "Each point is ledger NAV rebuilt as of that date, at the end of each month; the last point is NAV now.",
             "Cash, financing and strategy cuts that do not take a date are not included.",
             "Exposure is the ledger's securities held long and the short securities payable, at the last posted mark on or before each date."

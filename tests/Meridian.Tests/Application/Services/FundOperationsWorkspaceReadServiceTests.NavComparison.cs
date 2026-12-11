@@ -46,7 +46,7 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         total.Key.Should().Be("total");
         total.Change.Should().Be(total.Current - total.Prior);
         comparison.Lines.Should().OnlyContain(line => line.Change == line.Current - line.Prior);
-        comparison.Notes.Should().Contain(note => note.Contains("rebuilt from the posted ledger", StringComparison.Ordinal));
+        comparison.Notes.Should().Contain("Source: retained strategy-run journals. These results describe run attribution.");
     }
 
     [Fact]

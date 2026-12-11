@@ -1013,7 +1013,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
                 ApplyAccounts(accounts, context);
                 BuildLedgerDimensions(activeFund, ledger);
                 ApplyBankSnapshots(bankSnapshots);
-                ApplyCashSummary(cashSummary);
+                ApplyCashSummary(cashSummary, accountingWorkspace.Workspace.AccountHeadline);
                 ApplyPortfolio(portfolioPositions);
                 await ApplyReconciliationWorkbenchAsync(activeFund, reconciliationSnapshot, ct);
                 await LoadStatementReconciliationAsync(ct);
@@ -1038,7 +1038,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
             ApplyAccounts(accounts, context);
             BuildLedgerDimensions(activeFund, ledger);
             ApplyBankSnapshots(bankSnapshots);
-            ApplyCashSummary(cashSummary);
+            ApplyCashSummary(cashSummary, accountingWorkspace.Workspace.AccountHeadline);
             ApplyPortfolio(portfolioPositions);
             await ApplyReconciliationWorkbenchAsync(activeFund, reconciliationSnapshot, ct);
             await LoadStatementReconciliationAsync(ct);
@@ -1142,6 +1142,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
         GrossExposureText = "-";
         NetExposureText = "-";
         TotalEquityText = "-";
+        AccountHeadlineEvidence = string.Empty;
         FinancingCostText = "-";
         PendingSettlementText = "-";
         CashProjectionStatusText = "Cash-flow projection will appear once fund-scoped runs record funding events.";
@@ -1304,47 +1305,6 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
         BankingStatusText = snapshots.Count == 0
             ? "No bank or brokerage statement history has been loaded yet."
             : $"{snapshots.Count} bank-facing account snapshot(s) loaded.";
-    }
-
-    private void ApplyCashSummary(CashFinancingSummary summary)
-    {
-        TotalCashText = summary.TotalCash.ToString("C2");
-        GrossExposureText = summary.GrossExposure.ToString("C2");
-        NetExposureText = summary.NetExposure.ToString("C2");
-        TotalEquityText = summary.TotalEquity.ToString("C2");
-        FinancingCostText = summary.FinancingCost?.ToString("C2") ?? "Unavailable";
-        PendingSettlementText = summary.PendingSettlement.ToString("C2");
-        CashFlowEntryCountText = summary.CashFlowEntryCount.ToString("N0");
-        ProjectedInflowsText = summary.ProjectedInflows.ToString("C2");
-        ProjectedOutflowsText = summary.ProjectedOutflows.ToString("C2");
-        NetProjectedCashFlowText = summary.NetProjectedCashFlow.ToString("C2");
-        ProjectionBucketSummaryText = summary.ProjectionBucketDays > 0
-            ? $"{summary.CashFlowBuckets?.Count ?? 0} bucket(s) x {summary.ProjectionBucketDays}d"
-            : "-";
-        CashProjectionStatusText = summary.CashFlowEntryCount == 0
-            ? "No run-derived cash-flow projections are available yet for the active fund."
-            : $"{summary.CashFlowEntryCount} cash-flow event(s) are available across the shared fund continuity model.";
-
-        CashFinancingHighlights.Clear();
-        foreach (var highlight in summary.Highlights)
-        {
-            CashFinancingHighlights.Add(highlight);
-        }
-
-        CashFlowEntries.Clear();
-        foreach (var entry in summary.CashFlowEntries ?? [])
-        {
-            CashFlowEntries.Add(entry);
-        }
-
-        CashFlowBuckets.Clear();
-        foreach (var bucket in summary.CashFlowBuckets ?? [])
-        {
-            CashFlowBuckets.Add(bucket);
-        }
-
-        SelectedCashFlowEntry = CashFlowEntries.FirstOrDefault(entry => !string.IsNullOrWhiteSpace(entry.Symbol))
-            ?? CashFlowEntries.FirstOrDefault();
     }
 
     private void BuildLedgerDimensions(
@@ -1669,7 +1629,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
             TotalCash: cashSummary.TotalCash,
             GrossExposure: cashSummary.GrossExposure,
             NetExposure: cashSummary.NetExposure,
-            TotalEquity: cashSummary.TotalEquity,
+            TotalEquity: null,
             FinancingCost: cashSummary.FinancingCost,
             PendingSettlement: cashSummary.PendingSettlement,
             OpenReconciliationBreaks: reconciliation.OpenBreakCount,

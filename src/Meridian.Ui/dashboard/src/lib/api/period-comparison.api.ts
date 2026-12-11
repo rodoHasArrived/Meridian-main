@@ -74,6 +74,28 @@ function withQuery(path: string, query: Record<string, string | null | undefined
   return suffix ? `${path}?${suffix}` : path;
 }
 
+interface FundAccountHeadline {
+  interpretationVersion: number;
+  source: "AccountBalanceSnapshot" | "Unestablished";
+  fundProfileId: string;
+  asOf: string;
+  currency: string;
+  amount: number | null;
+  unavailableReason: string | null;
+  observations: { asOfDate: string }[];
+}
+
+export async function getFundAccountHeadline(fundProfileId: string, options: ApiRequestOptions = {}) {
+  const result = await getJson<{ workspace?: { accountHeadline?: FundAccountHeadline | null } }>(
+    withQuery("/api/fund-structure/workspace-view", { fundProfileId }),
+    { ...options, allowDevelopmentFallback: false }
+  );
+  const headline = result?.workspace?.accountHeadline;
+  return headline?.interpretationVersion === 1 && headline.fundProfileId.toLowerCase() === fundProfileId.toLowerCase()
+    ? headline
+    : null;
+}
+
 /** Ledger NAV now against NAV at a prior date (default: the end of the previous month). */
 export async function getNavComparison(query: { fundProfileId: string; asOf?: string | null; baselineAsOf?: string | null; currency?: string | null }, options: ApiRequestOptions = {}) {
   const raw = await getJson<RawComparison>(withQuery(UI_API_ROUTES.FundStructureNavComparison, query), { ...options, allowDevelopmentFallback: false });

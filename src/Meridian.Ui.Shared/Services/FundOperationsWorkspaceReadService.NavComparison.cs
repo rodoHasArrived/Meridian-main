@@ -7,9 +7,9 @@ public sealed partial class FundOperationsWorkspaceReadService
 {
     /// <summary>
     /// Ledger NAV at <paramref name="asOf"/> against NAV at <paramref name="baselineAsOf"/> (default: the
-    /// end of the calendar month before <paramref name="asOf"/>), in total and by asset class. Both sides
-    /// are rebuilt from the posted ledger as of their own date through the same NAV attribution the
-    /// workspace uses, so the prior figure is what the ledger said then, not a stored snapshot.
+    /// end of the calendar month before <paramref name="asOf"/>), in total and by asset class. Each
+    /// date uses the same retained ledger source. The response identifies whether it used the
+    /// configured Primary ledger or retained strategy-run journals.
     /// </summary>
     public async Task<PeriodComparisonDto> GetNavComparisonAsync(
         string fundProfileId,
@@ -47,15 +47,17 @@ public sealed partial class FundOperationsWorkspaceReadService
 
         var notes = new List<string>
         {
-            "NAV is rebuilt from the posted ledger as of each date. Cash, financing and strategy cuts that do not take a date are not included.",
+            NavLedgerSourceNote,
+            "Ledger NAV includes entries up to each requested date. Account observations and undated financing summaries are outside this comparison.",
             "Asset classes come from the ledger's NAV attribution; a class present on only one side is compared with zero."
         };
 
-        if (baselineNav.ComponentCount == 0 && baselineNav.TotalNav == 0m)
+        if (currentNav.ComponentCount == 0 || baselineNav.ComponentCount == 0)
         {
+            var missingDate = currentNav.ComponentCount == 0 ? current.End : baseline.End;
             return new PeriodComparisonDto(
                 PeriodComparisonStatus.Unavailable,
-                $"The ledger has no NAV components as of {baseline.End.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}.",
+                $"The ledger has no NAV components as of {missingDate.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}.",
                 displayName, currentNav.Currency, current, baseline, [], notes, generatedAt);
         }
 
@@ -76,6 +78,10 @@ public sealed partial class FundOperationsWorkspaceReadService
         return new PeriodComparisonDto(
             PeriodComparisonStatus.Ready, null, displayName, currentNav.Currency, current, baseline, lines, notes, generatedAt);
     }
+
+    private string NavLedgerSourceNote => _ledgerJournalStore is null
+        ? "Source: retained strategy-run journals. These results describe run attribution."
+        : "Source: configured Primary posted-ledger projection.";
 
     /// <summary>The last instant of the calendar month before <paramref name="asOf"/>, in UTC.</summary>
     internal static DateTimeOffset PriorMonthEnd(DateTimeOffset asOf)
