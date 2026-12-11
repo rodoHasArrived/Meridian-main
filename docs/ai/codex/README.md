@@ -236,6 +236,13 @@ extensions, cookies, or tabs.
 Run or account for these gates when Codex skill, catalog, prompt, docs automation, or AI workflow
 behavior changes:
 
+For shared skill-runner or package-audit changes, also run
+`python -m unittest tests.scripts.test_simple_skill_eval_runner tests.scripts.test_skill_package_audit`
+and the deterministic evaluations of every consuming package. Distinguish structural fixtures,
+reviewed task behavior, and unreviewed live traces. The
+[skill package checklist](../../../.codex/skills/meridian-codex-skill-builder/references/skill-package-checklist.md)
+defines the shared runner's result codes; a live process exit of zero is not a behavioral pass.
+
 ```bash
 python3 build/scripts/docs/check-codex-memory.py --summary
 python3 build/scripts/docs/check-codex-skills.py --summary

@@ -4,7 +4,7 @@
 
 **Status:** production certification blocked
 
-**Reviewed:** 2026-10-31 (retained review scope; migration is not a new verification)
+**Reviewed:** 2026-12-08 (retained review scope; migration is not a new verification)
 
 **Historical certification baseline:** `e0ecd952d24b1e8d09a8de282ed90c98cffe1bb3`
 
@@ -17,6 +17,10 @@ Development verification uses reproducible synthetic evidence and the proportion
 **Open P0 release requirements:** 21.
 
 Implementation states below preserve the recorded source/candidate grades; `open` means the parent item remains open. Release status is tracked independently.
+
+### Merged-source follow-up (2026-12-08)
+
+[Detailed evidence and boundaries](history/production-readiness-2026-11-14.md#merged-source-follow-up-2026-12-08).
 
 ### Latest merged-source follow-up (2026-10-28)
 
@@ -80,11 +84,11 @@ Implementation states below preserve the recorded source/candidate grades; `open
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `PRD-000` | Declare one supported production envelope and make its final dependency graph valid. | Runtime Host + Architecture + domain owners | evidence_gated | open | Obtain same-commit signed installed publish/start/upgrade/rollback receipts on green main. ADR-019/ADR-020 sign-off is recorded; v0.1.0 and its candidates support Windows 11 x64 only, with ARM64 scoped out under the first-envelope amendment. | `DEC-PRD000-SUPPORT-MATRIX-001`, `DEC-PRD014-FIRST-ENVELOPE-001` | [E1](../../docs/adr/019-production-support-matrix-and-deployment-posture.md), [E2](../../docs/adr/020-lifecycle-control-plane.md), [E3](../../docs/operators/deployment-packaging.md#one-commit-candidate-train) |
 | `PRD-001` | Make authentication, sessions, authorization, and tenancy fail closed. | Identity + Security + Storage | implementation_complete | open | Retain same-release-commit certification for authentication, sessions and tenancy. Shared-store evidence does not expand the supported single-node envelope. | - | - |
-| `PRD-002` | Eliminate plaintext provider credential persistence and unify credential ownership. | Platform Security + Data Integration | in_progress | open | Finish browser and remaining WPF/setup/default-runtime credential ownership; prove legacy ownership/verification migration and rollback, then retain same-release-commit certification and operator evidence. | - | - |
+| `PRD-002` | Eliminate plaintext provider credential persistence and unify credential ownership. | Platform Security + Data Integration | in_progress | open | Finish browser and remaining WPF/setup/default-runtime credential ownership; prove legacy ownership/verification migration and rollback, then retain same-release-commit certification and operator evidence. Adapter-declared credential names (#4043) are not ownership. | [#4043](https://github.com/rodoHasArrived/Meridian-main/pull/4043) | - |
 | `PRD-003` | Close the ledger append boundary. | Ledger + Storage + Financial Operations | implementation_complete | open | Retain PostgreSQL integration evidence for the governed append boundary on the release commit. | - | - |
 | `PRD-004` | Make hard-close final and race-safe. | Ledger + Accounting Close | implementation_complete | open | Retain same-release-commit production certification for hard-close and late-write rejection. | - | - |
 | `PRD-005` | Remove non-authoritative financial outputs. | Reporting + Portfolio + Security Master + WPF | implementation_complete | open | Retain browser/WPF acceptance of authoritative financial outputs on the release candidate. | - | - |
-| `PRD-006` | Unify order truth and enforce pre-trade risk. | Execution + Risk + Storage | implementation_complete | open | Retain release-host integration and reconnect/execution-report evidence on the release commit. | - | - |
+| `PRD-006` | Unify order truth and enforce pre-trade risk. | Execution + Risk + Storage | implementation_complete | open | Retain release-host integration and reconnect/execution-report evidence on the release commit. | [#4032](https://github.com/rodoHasArrived/Meridian-main/pull/4032) | - |
 | `PRD-007` | Make production evidence durable and authoritative. | Audit + Compliance + Strategy + Workflow + Storage | implementation_complete | open | Retain retention/access-revocation exercises and same-commit hosted durability evidence. | - | - |
 | `PRD-008` | Enforce single ETL ownership and safe commit ordering. | Data Integration + Storage | implementation_complete | open | Retain concurrent service-backed ETL ownership and safe-commit proof in release certification. | - | - |
 | `PRD-009` | Honor durability promises under concurrency and low volume. | Storage + Audit | implementation_complete | open | Retain process-termination and multi-process storage artifacts from release certification. | - | - |

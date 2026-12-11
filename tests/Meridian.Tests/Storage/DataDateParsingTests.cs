@@ -64,14 +64,14 @@ public sealed class DataDateParsingTests
             expected.LocalDateTime,
             "2024-01-15T09:00:00+09:00"
         };
-        var convert = typeof(AnalysisExportService).GetMethod("ConvertToDateTimeOffset",
+        var convert = typeof(AnalysisExportService).GetMethod("ConvertToUtcDateTime",
             BindingFlags.Static | BindingFlags.NonPublic)!;
 
         foreach (var value in values)
         {
-            var timestamp = (DateTimeOffset?)convert.Invoke(null, [value]);
-            timestamp.Should().Be(expected);
-            timestamp!.Value.Offset.Should().Be(TimeSpan.Zero);
+            var timestamp = (DateTime?)convert.Invoke(null, [value]);
+            timestamp.Should().Be(expected.UtcDateTime);
+            timestamp!.Value.Kind.Should().Be(DateTimeKind.Utc);
         }
     }
 

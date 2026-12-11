@@ -2,11 +2,82 @@
 
 # `fund-governance-contracts` data objects - page 4 of 4
 
-Objects 241-247 of 247. References crossing pages remain available in the dependency manifest.
+Objects 241-257 of 257. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% fund-governance-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision["SleeveCapitalReservationDecision"] {
+        +decimal Amount
+        +SleeveCapitalReservationOutcome Outcome
+        +string Reason
+        +string RequestId
+        +string SleeveId
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalReservationOutcome["SleeveCapitalReservationOutcome"] {
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalReservationPlan["SleeveCapitalReservationPlan"] {
+        +decimal? BudgetOverCash
+        +string Currency
+        +IReadOnlyList~SleeveCapitalReservationDecision~ Decisions
+        +IReadOnlyList~SleeveCapitalPlanDiagnostic~ Diagnostics
+        +bool IsBlocked
+        +string ParentScopeId
+        +string Policy
+        +decimal? SettledCash
+        +IReadOnlyList~SleeveCapitalPosition~ Sleeves
+        +decimal TotalBudget
+        +decimal TotalReserved
+        +decimal? UnreservedCash
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest["SleeveCapitalReservationPlanRequest"] {
+        +IReadOnlyList~SleeveCapitalBudget~ Budgets
+        +string Currency
+        +IReadOnlyList~SleeveCapitalReservationRequest~? ExistingReservations
+        +string ParentScopeId
+        +IReadOnlyList~SleeveCapitalReservationRequest~ Requests
+        +decimal? SettledCash
+        +IReadOnlyList~SleeveCapitalTransfer~? Transfers
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanner["SleeveCapitalReservationPlanner"] {
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalReservationRequest["SleeveCapitalReservationRequest"] {
+        +decimal Amount
+        +DateTimeOffset RequestedAt
+        +string RequestId
+        +string SleeveId
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalTransfer["SleeveCapitalTransfer"] {
+        +decimal Amount
+        +string FromSleeveId
+        +string ToSleeveId
+        +string TransferId
+    }
+    class Meridian_Contracts_FundStructure_SleeveSummaryDto["SleeveSummaryDto"] {
+        +IReadOnlyList~Guid~ AccountIds
+        +string Code
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +Guid FundId
+        +IReadOnlyList~Guid~ InvestmentPortfolioIds
+        +bool IsActive
+        +string? Mandate
+        +string Name
+        +Guid SleeveId
+        +IReadOnlyList~Guid~ StrategyIds
+    }
+    class Meridian_Contracts_FundStructure_TransferMatchDto["TransferMatchDto"] {
+        +decimal? AmountVariance
+        +string? EvidencePath
+        +DateTimeOffset MatchedAt
+        +Guid? MatchedTransferId
+        +int? SettlementDateDeltaDays
+        +Guid SourceTransferId
+        +TransferMatchStatusDto Status
+        +Guid TransferMatchId
+    }
+    class Meridian_Contracts_FundStructure_TransferMatchStatusDto["TransferMatchStatusDto"] {
+    }
     class Meridian_Contracts_FundStructure_UpdateBankAccountDetailsRequest["UpdateBankAccountDetailsRequest"] {
         +BankAccountDetailsDto Details
         +string UpdatedBy
@@ -63,5 +134,10 @@ classDiagram
         +string Name
         +Guid VehicleId
     }
+    Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision --> Meridian_Contracts_FundStructure_SleeveCapitalReservationOutcome
+    Meridian_Contracts_FundStructure_SleeveCapitalReservationPlan --> Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision
+    Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest --> Meridian_Contracts_FundStructure_SleeveCapitalReservationRequest
+    Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest --> Meridian_Contracts_FundStructure_SleeveCapitalTransfer
+    Meridian_Contracts_FundStructure_TransferMatchDto --> Meridian_Contracts_FundStructure_TransferMatchStatusDto
     Meridian_Contracts_FundStructure_VehicleOperatingViewDto --> Meridian_Contracts_FundStructure_VehicleSummaryDto
 ```

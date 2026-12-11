@@ -197,6 +197,10 @@ policy outcome names and legacy cell kinds remain compatibility inputs.
 - `Promotions/` - promotion evidence and review records.
 - `Services/` and `Storage/` - strategy read, persistence, reconciliation governance, and
   promotion support services.
+- `Live/` - `LiveTradingEngine`, `LiveStrategyCatalog`, `LiveStrategyRunSession`, the backtest and
+  Designer live adapters, and the built-in live strategies.
+- `Artifacts/` - `StrategyArtifactRegistry` and `StrategyArtifactDiff`, which back the strategy
+  artifacts and version diffs described below.
 
 ## Important workflows
 

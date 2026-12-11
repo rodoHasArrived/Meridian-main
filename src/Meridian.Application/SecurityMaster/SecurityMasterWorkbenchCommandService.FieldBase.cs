@@ -66,6 +66,38 @@ public sealed partial class SecurityMasterWorkbenchCommandService
     }
 
     /// <summary>
+    /// Refuses approving a field-edit revision whose canonical field changed after the proposal was
+    /// drafted. The reviewer would otherwise approve a value judged against a base they never saw,
+    /// and the gate approval is irreversible: the revision would be left Approved but unpublishable.
+    /// Uses the same comparison as the publish-time merge (<see cref="ApprovedFieldEditCanonicalMergeHandler"/>):
+    /// a changed version whose recorded field snapshot is unchanged is not stale. Revisions that
+    /// recorded no base, and services without a projection store, are not checked here (publish
+    /// behaves as before for them).
+    /// </summary>
+    private async Task EnsureRevisionBaseIsCurrentAsync(SecurityMasterRevisionRecord revision, CancellationToken ct)
+    {
+        if (_projectionStore is null || !revision.FieldBaseRecorded || string.IsNullOrWhiteSpace(revision.FieldPath))
+        {
+            return;
+        }
+
+        var projection = await _projectionStore.GetProjectionAsync(revision.SecurityId, ct).ConfigureAwait(false);
+        if (projection is null || projection.Version == revision.BaseVersion)
+        {
+            return;
+        }
+
+        var current = SecurityAssetTermsFieldSnapshot.Capture(projection.AssetClass, projection.AssetSpecificTerms, revision.FieldPath);
+        if (string.Equals(current, revision.FieldBaseSnapshot, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new StaleFieldProposalException(
+            revision.SecurityId, revision.RevisionId, revision.FieldPath, revision.BaseVersion!.Value, projection.Version);
+    }
+
+    /// <summary>
     /// A stale proposal is refused as itself (409): a retry cannot succeed, so the operator must
     /// discard the revision and stage the edit again against the current value.
     /// </summary>

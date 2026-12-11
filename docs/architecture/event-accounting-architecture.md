@@ -65,6 +65,13 @@ and is not an alias for a posted journal.
   reversal, rebook, or restatement records and preserve the original source event and evidence chain.
 - Material posting commands require `HumanOperator` action origin. Reviewed automation may prepare
   draft support, but storage rejects material commands that claim assistant or automation origin.
+  One narrow exception exists: an `AuthorizedSystem` command carrying a typed automated posting grant
+  (`V_ledger_069__automated_posting_grants.sql`) may post synthetic-source execution fills,
+  commissions and fees (`execution.trade-fill`, `execution.trade-commission`,
+  `execution.trade-fee`) as `Originating` entries with `NotRequired` approval, only within the
+  grant's book, period, accounting policy and financial account, and only as account-scoped
+  USD lines at FX 1. Anything outside that scope is refused, and a human-origin command cannot claim
+  a grant (`AccountingPostingCommandValidator`). This exception does not cover real-provenance data.
 - Posting commands require a durable idempotency key. Canonical `AssetAccounting.*` commands require
   complete typed retained evidence identity, content hash, source reference, accepted reviewer,
   review time, effective date, evidence version, retention metadata, and subject scope; operator

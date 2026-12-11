@@ -1,5 +1,5 @@
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 
 namespace Meridian.Storage.Sinks;
@@ -118,7 +118,7 @@ public sealed partial class ParquetStorageSink
 
     private async Task CompactIntoDayFileAsync(string dayPath, IReadOnlyList<string> partPaths, CancellationToken ct)
     {
-        var parts = new List<(string Path, string Name, ParquetSchema Schema, DataColumn[] Columns)>();
+        var parts = new List<(string Path, string Name, ParquetSchema Schema, ParquetDataColumn[] Columns)>();
         foreach (var partPath in partPaths)
         {
             if (!File.Exists(partPath))
@@ -179,8 +179,12 @@ public sealed partial class ParquetStorageSink
                     await existing.CopyToAsync(tempStream, 65536, ct).ConfigureAwait(false);
                 }
 
-                using var writer = await ParquetWriter.CreateAsync(schema, tempStream, append: appendToExisting, cancellationToken: ct).ConfigureAwait(false);
-                writer.CompressionMethod = _parquetOptions.CompressionMethod;
+                await using var writer = await ParquetWriter.CreateAsync(
+                    schema,
+                    tempStream,
+                    new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
+                    append: appendToExisting,
+                    cancellationToken: ct).ConfigureAwait(false);
                 writer.CustomMetadata = metadata;
                 foreach (var part in pending)
                 {
@@ -202,7 +206,7 @@ public sealed partial class ParquetStorageSink
     /// Reads every row group of a part into one column per field. An unreadable part is
     /// quarantined (never deleted) and <see langword="null"/> is returned.
     /// </summary>
-    private async Task<(ParquetSchema Schema, DataColumn[] Columns)?> TryReadPartAsync(string partPath, CancellationToken ct)
+    private async Task<(ParquetSchema Schema, ParquetDataColumn[] Columns)?> TryReadPartAsync(string partPath, CancellationToken ct)
     {
         try
         {
@@ -213,12 +217,12 @@ public sealed partial class ParquetStorageSink
                 FileShare.Read,
                 bufferSize: 65536,
                 FileOptions.Asynchronous);
-            using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
             var fields = reader.Schema.GetDataFields();
             if (reader.RowGroupCount == 0)
-                return (reader.Schema, Array.Empty<DataColumn>());
+                return (reader.Schema, Array.Empty<ParquetDataColumn>());
 
-            var perField = fields.Select(static _ => new List<DataColumn>()).ToArray();
+            var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
             for (var group = 0; group < reader.RowGroupCount; group++)
             {
                 using var rowGroup = reader.OpenRowGroupReader(group);
@@ -226,7 +230,7 @@ public sealed partial class ParquetStorageSink
                     perField[i].Add(await rowGroup.ReadColumnAsync(fields[i], ct).ConfigureAwait(false));
             }
 
-            var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : DataColumn.Concat(columns)).ToArray();
+            var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
             return (reader.Schema, columns);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -250,7 +254,7 @@ public sealed partial class ParquetStorageSink
             FileShare.Read,
             bufferSize: 65536,
             FileOptions.Asynchronous);
-        using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+        await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
         return new Dictionary<string, string>(reader.CustomMetadata, StringComparer.Ordinal);
     }
 

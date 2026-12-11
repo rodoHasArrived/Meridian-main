@@ -65,9 +65,7 @@ compatibility/security pins when updating the central manifest.
 | Serilog.Sinks.Console | Console sink |
 | Serilog.Sinks.File | File sink |
 | Serilog.Extensions.Logging | Microsoft.Extensions.Logging bridge |
-| Serilog.Settings.Configuration | Config-based logging |
 | prometheus-net | Metrics collector |
-| prometheus-net.AspNetCore | ASP.NET Core metrics |
 | OpenTelemetry | Tracing API |
 | OpenTelemetry.Api | Tracing abstractions |
 | OpenTelemetry.Extensions.Hosting | Host integration |
@@ -75,18 +73,14 @@ compatibility/security pins when updating the central manifest.
 | OpenTelemetry.Instrumentation.Http | HttpClient instrumentation |
 | OpenTelemetry.Exporter.Console | Console exporter |
 | OpenTelemetry.Exporter.OpenTelemetryProtocol | OTLP exporter |
-| OpenTelemetry.Exporter.Prometheus.AspNetCore | Prometheus exporter |
 
 ### Resilience & Networking
 
 | Package | Purpose |
 | --- | --- |
 | Polly | Resilience policies |
-| Polly.Extensions | Extensions for Polly |
 | Microsoft.Extensions.Http | HttpClientFactory |
 | Microsoft.Extensions.Http.Polly | Polly integration |
-| System.Net.WebSockets.Client | WebSocket client |
-| System.Net.Http.Json | JSON HttpClient helpers |
 | SSH.NET | SSH/SFTP integration support |
 
 ### Storage & Data Formats
@@ -95,14 +89,16 @@ compatibility/security pins when updating the central manifest.
 | --- | --- |
 | System.Text.Json | JSON serialization |
 | Newtonsoft.Json | Runtime transitive JSON dependency via Sharpino and FsPickler.Json; centrally pinned |
-| System.IO.Compression | Gzip compression |
 | Apache.Arrow | Columnar data structures |
 | Npgsql | PostgreSQL access |
 | Parquet.Net | Parquet storage |
 | K4os.Compression.LZ4.Streams | LZ4 compression support |
 | ZstdSharp.Port | Zstandard compression support |
-| System.Threading.Channels | High-throughput pipelines |
 | System.IO.Pipelines | High-performance I/O |
+
+`System.Threading.Channels`, `System.IO.Compression`, `System.Net.WebSockets` and
+`System.Net.Http.Json` come from the .NET 10 shared framework; no package is referenced or pinned
+for them.
 
 ### Data & Analytics
 
@@ -113,6 +109,7 @@ compatibility/security pins when updating the central manifest.
 | QuantConnect.Common | Lean shared types |
 | QuantConnect.Indicators | Technical indicators |
 | Skender.Stock.Indicators | Technical analysis helpers |
+| Highs.Native | HiGHS LP/MIP/convex-QP solver behind `src/Meridian.Optimization` (MIT; provenance in [`THIRD-PARTY-NOTICES.md`](../src/Meridian.Optimization/THIRD-PARTY-NOTICES.md)) |
 | QLNet | Independent bond-pricing cross-check engine (BSD-3-Clause; see [third-party components](reference/third-party-components.md)) |
 | System.Reactive | Reactive extensions |
 

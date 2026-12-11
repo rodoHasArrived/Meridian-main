@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -84,6 +85,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             return false;
         }
     }
+
+    /// <summary>Daily bars prefer the adjusted-close set (fully adjusted); rows without it fall back to split-adjusted prices and are refused by consumers that require fully adjusted bars.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol,
@@ -182,7 +186,18 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
         var quote = chartResult.Indicators.Quote[0];
         var adjClose = chartResult.Indicators.AdjClose?.FirstOrDefault()?.AdjClose;
-        var events = chartResult.Events;
+        var dividendsBySession = IndexEvents(
+            chartResult.Events?.Dividends,
+            static dividend => dividend.Date,
+            static dividend => ProviderCorporateActionObservation.ClassifyCashDividend(dividend.Amount),
+            chartResult.Meta,
+            "dividend");
+        var splitsBySession = IndexEvents(
+            chartResult.Events?.Splits,
+            static split => split.Date,
+            static split => ProviderCorporateActionObservation.ClassifySplitRatio(split.Numerator, split.Denominator),
+            chartResult.Meta,
+            "split");
         var bars = new List<AdjustedHistoricalBar>();
 
         for (var i = 0; i < timestamps.Length; i++)
@@ -202,17 +217,10 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 continue;
 
             var adjCloseValue = adjClose is not null && i < adjClose.Length ? GetDecimalValue(adjClose, i) : null;
-            decimal? splitFactor = null;
-            if (adjCloseValue.HasValue && close.Value > 0)
-            {
-                var factor = adjCloseValue.Value / close.Value;
-                if (Math.Abs(factor - 1m) > 0.0001m)
-                    splitFactor = factor;
-            }
-
-            decimal? dividendAmount = null;
-            if (events?.Dividends?.TryGetValue(timestamps[i].ToString(), out var dividend) == true)
-                dividendAmount = dividend.Amount;
+            // Split evidence comes only from Yahoo's declared split events. The adjclose/close
+            // ratio also moves on dividends, so it is never used to infer a split.
+            var splitFactor = splitsBySession.TryGetValue(sessionDate, out var split) ? split.Value : null;
+            var dividendAmount = dividendsBySession.TryGetValue(sessionDate, out var dividend) ? dividend.Value : null;
 
             bars.Add(new AdjustedHistoricalBar(
                 Symbol: symbol.ToUpperInvariant(),
@@ -237,6 +245,54 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         }
 
         return bars;
+    }
+
+    /// <summary>
+    /// Associates Yahoo corporate-action events with the exchange-local session of their own
+    /// event timestamp, rather than requiring the event key to equal a bar timestamp. Invalid
+    /// events and disagreeing events on one session reject the response; identical duplicates
+    /// collapse, and neutral events (a 1:1 split, a zero dividend) declare nothing.
+    /// </summary>
+    private static Dictionary<DateOnly, CorporateActionObservation> IndexEvents<TEvent>(
+        Dictionary<string, TEvent>? events,
+        Func<TEvent, long?> eventTimestamp,
+        Func<TEvent, CorporateActionObservation> classify,
+        YahooMeta? meta,
+        string eventKind)
+        where TEvent : class
+    {
+        var bySession = new Dictionary<DateOnly, CorporateActionObservation>();
+        if (events is null)
+            return bySession;
+
+        foreach (var (key, item) in events)
+        {
+            if (item is null)
+                throw new DataProviderException($"Yahoo Finance {eventKind} event {key} is empty");
+
+            long? timestamp = eventTimestamp(item);
+            if (timestamp is null && long.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var keyTimestamp))
+                timestamp = keyTimestamp;
+            if (timestamp is null)
+                throw new DataProviderException($"Yahoo Finance {eventKind} event has no usable timestamp");
+
+            var observation = classify(item);
+            if (observation.State is CorporateActionObservationState.Missing or CorporateActionObservationState.Invalid)
+                throw new DataProviderException($"Yahoo Finance {eventKind} event has an invalid value");
+
+            var sessionDate = GetExchangeLocalDate(DateTimeOffset.FromUnixTimeSeconds(timestamp.Value), meta);
+            if (bySession.TryGetValue(sessionDate, out var existing))
+            {
+                if (existing != observation)
+                    throw new DataProviderException(
+                        $"Yahoo Finance returned conflicting {eventKind} events for session {sessionDate:yyyy-MM-dd}");
+                continue;
+            }
+
+            bySession[sessionDate] = observation;
+        }
+
+        return bySession;
     }
 
     private async Task<IReadOnlyList<AggregateBar>> FetchIntradayBarsAsync(
@@ -738,12 +794,33 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
     {
         [JsonPropertyName("dividends")]
         public Dictionary<string, YahooDividend>? Dividends { get; set; }
+
+        [JsonPropertyName("splits")]
+        public Dictionary<string, YahooSplit>? Splits { get; set; }
     }
 
     private sealed class YahooDividend
     {
         [JsonPropertyName("amount")]
         public decimal? Amount { get; set; }
+
+        [JsonPropertyName("date")]
+        public long? Date { get; set; }
+    }
+
+    private sealed class YahooSplit
+    {
+        [JsonPropertyName("date")]
+        public long? Date { get; set; }
+
+        [JsonPropertyName("numerator")]
+        public decimal? Numerator { get; set; }
+
+        [JsonPropertyName("denominator")]
+        public decimal? Denominator { get; set; }
+
+        [JsonPropertyName("splitRatio")]
+        public string? SplitRatio { get; set; }
     }
 
     private sealed class YahooIndicators

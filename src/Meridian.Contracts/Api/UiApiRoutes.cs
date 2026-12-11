@@ -171,6 +171,10 @@ public static class UiApiRoutes
     public const string AccountingSystemImportPreview = "/api/accounting-system/import/preview";
     public const string AccountingSystemImportLatest = "/api/accounting-system/import/latest";
     public const string AccountingSystemReconciliationLatest = "/api/accounting-system/reconciliation/latest";
+    public const string AccountingSystemTrialBalanceFilePreview = "/api/accounting-system/trial-balance-files/preview";
+    public const string AccountingSystemTrialBalanceFileAccept = "/api/accounting-system/trial-balance-files/accept";
+    public const string AccountingSystemTrialBalanceFileReceipts = "/api/accounting-system/trial-balance-files/receipts";
+    public const string AccountingSystemTrialBalanceFileExport = "/api/accounting-system/trial-balance-files/export";
     public const string AccountingSystemMappingProfiles = "/api/accounting-system/mapping-profiles";
     public const string ExternalGlPosting = "/api/accounting-system/posting/{fundProfileId}/{ledgerBookId:guid}";
     public const string AccountingSystemExportPackages = "/api/accounting-system/export-packages";
@@ -253,6 +257,10 @@ public static class UiApiRoutes
     public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
+    public const string StorageWorkingSets = "/api/storage/working-sets";
+    public const string StorageWorkingSetById = "/api/storage/working-sets/{workingSetId}";
+    public const string StorageWorkingSetVerify = "/api/storage/working-sets/{workingSetId}/verify";
+    public const string StorageWorkingSetRetire = "/api/storage/working-sets/{workingSetId}/retire";
 
     // Historical data query endpoints
     public const string HistoricalData = "/api/historical";
@@ -903,6 +911,7 @@ public static class UiApiRoutes
     public const string SetupAssistant = "/api/workstation/setup-assistant";
     public const string SetupAssistantProgress = "/api/workstation/setup-assistant/progress";
     public const string SetupAssistantRecheck = "/api/workstation/setup-assistant/recheck";
+    public const string SetupAssistantUpgradeReadiness = "/api/workstation/setup-assistant/upgrade-readiness";
     public const string WorkstationFeatureCapabilities = "/api/workstation/settings/feature-capabilities";
     public const string WorkstationFeatureCapabilityByKey = "/api/workstation/settings/feature-capabilities/{capabilityKey}";
     public const string WorkstationFinancialRecordExplorer = "/api/workstation/financial-record-explorers/{explorerId}";
@@ -1472,6 +1481,16 @@ public static class UiApiRoutes
     public const string ProviderModuleById = "/api/providers/modules/{moduleId}";
     public const string ProviderModuleEnabled = "/api/providers/modules/{moduleId}/enabled";
     public const string ProviderModuleTest = "/api/providers/modules/{moduleId}/test";
+
+    // Declarative connector catalog and evidence (read-only; validation contacts nothing)
+    public const string DeclarativeConnectors = "/api/providers/declarative-connectors";
+    public const string DeclarativeConnectorValidate = "/api/providers/declarative-connectors/validate";
+    public const string DeclarativeConnectorRevisions = "/api/providers/declarative-connectors/{instanceId}/revisions";
+    public const string DeclarativeConnectorReceipts = "/api/providers/declarative-connectors/{instanceId}/receipts";
+    public const string DeclarativeConnectorResolve = "/api/providers/declarative-connectors/resolve";
+    public const string DeclarativeConnectorPreview = "/api/providers/declarative-connectors/preview";
+    public const string DeclarativeConnectorHealth = "/api/providers/declarative-connectors/health";
+    public const string DeclarativeConnectorInstanceHealth = "/api/providers/declarative-connectors/{instanceId}/health";
     public const string ProviderRestart = "/api/providers/restart";
 
     // Strategy run catalog endpoints (/api/strategies surface)

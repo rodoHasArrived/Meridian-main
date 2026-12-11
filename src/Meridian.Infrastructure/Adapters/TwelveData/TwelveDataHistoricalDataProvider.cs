@@ -89,6 +89,9 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         return Task.FromResult(true);
     }
 
+    /// <summary>Daily time series are split-adjusted.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.SplitAdjusted;
+
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol,
         DateOnly? from,

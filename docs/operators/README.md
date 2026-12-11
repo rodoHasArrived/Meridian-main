@@ -17,7 +17,8 @@ This is the canonical operator procedure lane for Meridian setup, provider workf
 - **Historical/source material**: pinned archived provider/operation documents and dated snapshots;
   follow their replacement links and verify historical claims against current source.
 - **Generated**: route to `docs/generated/` and generated registry outputs.
-- **Archive**: superseded high-traffic paths moved with replacement links under `archive/docs/`.
+- **Retired**: there is no in-tree `archive/` folder. Superseded paths keep a redirect stub or are
+  removed with approval; earlier material is reachable through commit-pinned links and git history.
 
 Use this page when the question is: *how do I run, operate, repair, deploy, or support Meridian?*
 
@@ -43,6 +44,7 @@ Lookup tables and contract shape belong in [Reference](../reference/README.md). 
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) | credentials, SDK dependencies, capability claims, risks, degradation behavior, evidence, and next actions; source readiness does not confer operator certification |
 | Xero and NetSuite GL evidence | [External GL Providers](./external-gl-providers.md) | credential setup, import boundaries, and controlled export certification |
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
+| Why a posted balance changed | [Posted Balance Explanations](posted-balance-explanations.md) | exact current/prior drivers, unresolved amounts, journal proof and scoped export |
 | Startup, restart, and shutdown control | [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) | states, supervisor commands, database ownership, and receipts |
 | Failed, blocked, or warning operation | [Verified Outcome Recovery](./verified-outcome-recovery.md) | terminal receipt triage, evidence verification, safe retry, and escalation |
 | Historical journal legs missing their currency | [Ledger Currency Backfill](./ledger-currency-backfill.md) | why legs are currency-blind, what the repair may assert, and the survey/affirm workflow |
@@ -192,7 +194,8 @@ handoff. Keep option definitions in Reference and link them instead of duplicati
 
 ## Legacy-to-Archive Rules
 
-- Preserve useful superseded content under `archive/docs/` or its existing commit-pinned archive
-  link, with a replacement reason and date. Any newly created archive bucket needs an index.
+- Keep useful superseded content in place with a status note and replacement link, or delete it
+  with explicit approval and point to a commit-pinned permalink. Do not recreate an `archive/` folder
+  ([retired material policy](../README.md#retired-material-policy)).
 - Keep compatibility stubs while active consumers or inbound links require them; remove a stub
   only after those consumers and links move to the canonical replacement.

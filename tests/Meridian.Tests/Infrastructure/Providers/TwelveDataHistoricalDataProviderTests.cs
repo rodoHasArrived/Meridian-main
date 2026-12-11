@@ -87,6 +87,8 @@ public sealed class TwelveDataHistoricalDataProviderTests
         bars.Select(b => b.Symbol).Should().OnlyContain(symbol => symbol == "MSFT");
         bars.Select(b => b.Source).Should().OnlyContain(source => source == "twelvedata");
         bars.Should().OnlyContain(bar => bar.PriceBasis == HistoricalPriceBasis.SplitAdjusted && bar.IsAdjusted == true);
+        bars.Should().OnlyContain(bar => bar.PriceBasis == provider.DeclaredDailyPriceBasis,
+            "source resolution relies on the declared daily basis before any request is sent");
 
         bars[0].SessionDate.Should().Be(from);
         bars[0].Open.Should().Be(370.10000m);

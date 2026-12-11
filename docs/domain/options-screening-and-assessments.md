@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-12
+**Reviewed:** 2026-12-08
 
 The browser Market Data desk exposes **Options screening** at
 `/data/quotes?view=options`. It plots current call and put contracts by calendar
@@ -10,6 +10,19 @@ days to expiry and signed delta, alongside an accessible contract table and
 selected-contract evidence. A screen pass means only the selected neutral
 criteria match. It does not assert account permission, available collateral,
 broker acceptance or likely execution.
+
+## Chain explorer
+
+The same page opens with a read-only **chain explorer** for one underlying and
+expiration. It lists that expiration's calls and puts with greeks, open
+interest and quote source, records the selection in the `chainSymbol` and
+`chainExpiration` URL parameters, and hands the underlying to the screening form
+("Screen *SYMBOL* contracts"). It shows whether the chain came from the cache
+or provider (`GET /api/options/chains/{underlyingSymbol}`) or from an explicit
+provider refresh (`POST /api/options/refresh`). A failed refresh keeps the
+previously loaded chain on screen. With no options provider configured, cached
+chains can still be read and refresh is disabled. Nothing in the explorer
+places or stages an order.
 
 ## Snapshot coverage
 

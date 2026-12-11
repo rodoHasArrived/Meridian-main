@@ -126,6 +126,10 @@ public sealed record StrategyBuilderCashEvent(string Symbol, DateOnly Date, deci
 /// When given, only bars stored from these sources are replayed, so the run reads one provider's
 /// history where the store holds several. Null replays every stored bar, whatever its source.
 /// </param>
+/// <param name="WorkingSetId">
+/// When given, the run reads only this sealed research working set and is refused if the stored data
+/// no longer matches it or it does not cover the run. Null reads the data root as is.
+/// </param>
 public sealed record StrategyBuilderBacktestRequest(
     StrategyDefinition? Definition,
     DateOnly From,
@@ -141,7 +145,8 @@ public sealed record StrategyBuilderBacktestRequest(
     bool UseStoredDividends = true,
     bool IncludeDailySeries = false,
     string? RegimeSeries = null,
-    IReadOnlyList<string>? BarSources = null);
+    IReadOnlyList<string>? BarSources = null,
+    string? WorkingSetId = null);
 
 /// <summary>Headline results of a backtest.</summary>
 public sealed record StrategyBuilderBacktestSummary(
@@ -212,6 +217,7 @@ public sealed record StrategyBuilderDataSource(string Symbol, string Source, lon
 /// <param name="TradeStatistics">Summary of the closed trades.</param>
 /// <param name="DataQuality">How complete each instrument's history was and whether its prices look as traded.</param>
 /// <param name="DataSources">Which source each instrument's bars came from, ordered by symbol then source; null when the engine recorded none.</param>
+/// <param name="WorkingSet">The sealed research working set the run read and its verified dataset identity; null when the run read the data root as is.</param>
 public sealed record StrategyBuilderBacktestResponse(
     StrategyBuilderValidation Validation,
     StrategyBuilderBacktestSummary? Summary = null,
@@ -230,7 +236,8 @@ public sealed record StrategyBuilderBacktestResponse(
     StrategyBuilderDailySeries? Daily = null,
     ComposedTradeSignificance? TradeSignificance = null,
     IReadOnlyList<StrategyBuilderRegimeResult>? Regimes = null,
-    IReadOnlyList<StrategyBuilderDataSource>? DataSources = null);
+    IReadOnlyList<StrategyBuilderDataSource>? DataSources = null,
+    ResearchWorkingSetEvidence? WorkingSet = null);
 
 /// <summary>Closed trades entered under one condition.</summary>
 /// <param name="Label">The condition, in words.</param>

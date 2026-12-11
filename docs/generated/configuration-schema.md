@@ -210,7 +210,7 @@ python3 build/scripts/docs/generate-configuration-reference.py --check
 | `Backfill.Providers.Fred.Enabled` | boolean | `false` | — | [line 404](../../config/appsettings.sample.json#L404) |
 | `Backfill.Providers.Fred.Priority` | integer | `28` | — | [line 405](../../config/appsettings.sample.json#L405) |
 | `Backfill.Providers.Fred.RateLimitPerMinute` | integer | `120` | — | [line 406](../../config/appsettings.sample.json#L406) |
-| `Backfill.Providers.Nasdaq` | object | `object (3 keys)` | Nasdaq Data Link (formerly Quandl) - Alternative/financial datasets Credentials: Set NASDAQ_API_KEY environment variable (optional, higher rate limits) | [line 411](../../config/appsettings.sample.json#L411) |
+| `Backfill.Providers.Nasdaq` | object | `object (3 keys)` | Nasdaq Data Link (formerly Quandl) - Alternative/financial datasets Credentials: Set NASDAQ_DATA_LINK_API_KEY (or NASDAQ__APIKEY) (optional, higher rate limits) | [line 411](../../config/appsettings.sample.json#L411) |
 | `Backfill.Providers.Nasdaq.Enabled` | boolean | `true` | — | [line 412](../../config/appsettings.sample.json#L412) |
 | `Backfill.Providers.Nasdaq.Database` | string | `"WIKI"` | — | [line 413](../../config/appsettings.sample.json#L413) |
 | `Backfill.Providers.Nasdaq.Priority` | integer | `30` | — | [line 414](../../config/appsettings.sample.json#L414) |

@@ -1,6 +1,6 @@
 # Meridian Threat Model (Current State)
 
-**Last Updated:** 2026-11-15
+**Last Updated:** 2026-12-08 (source-checked corrections to sections 1–2; see the [2026-12-08 documentation review](../engineering/documentation-review-2026-12-08.md#third-pass-same-day-at-67c23d3a))
 
 ## 1. Overview
 
@@ -8,7 +8,7 @@ Meridian is a self-hosted .NET 10 fund-management and trading-operations platfor
 
 Primary assets include provider/broker credentials, order-entry controls, operator sessions, historical market data, portfolio/ledger/security-master records, local files under `DataRoot`, PostgreSQL-backed state, audit trails, and generated reports/packages.
 
-The primary network surface remains the local API host (`src/Meridian/UiServer.cs`) with endpoint mappings under `src/Meridian.Ui.Shared/Endpoints/*` and additional packaging routes from `src/Meridian.Application/Http/Endpoints/PackagingEndpoints.cs`. It binds to `http://localhost:{port}` by default, but deployment manifests commonly publish `8080`; production environments should treat the API as reachable unless explicitly isolated by network policy.
+The primary network surface remains the local API host (`src/Meridian/UiServer.cs`) with endpoint mappings under `src/Meridian.Ui.Shared/Endpoints/*`, including the packaging routes in `PackagingEndpoints.cs`. It binds to `http://localhost:{port}` by default, but the experimental deployment manifests under `deploy/` (not a supported production path; see ADR-019) publish `8080`; production environments should treat the API as reachable unless explicitly isolated by network policy.
 
 ## 2. Threat model, trust boundaries, and assumptions
 
@@ -27,9 +27,9 @@ The primary network surface remains the local API host (`src/Meridian/UiServer.c
 - Tests/fixtures, docs/scripts, local dev proxy/tooling, and CI/AI automation metadata.
 
 **Current security assumptions**
-- Authentication defaults to required outside Development/Test (`AuthenticationModeResolver`), optional in Development/Test unless overridden by `MDC_AUTH_MODE`.
+- Authentication defaults to required outside Development/Test (`AuthenticationModeResolver`), optional in Development/Test unless `MDC_AUTH_MODE` (`optional`, `required` or `auto`; any other value fails startup) overrides it. Packaged or customer builds (`MDC_PACKAGED_BUILD` / `MERIDIAN_CUSTOMER_BUILD`) resolve to required, even in Development/Test, when the mode is unset or `auto`.
 - Session auth uses random bearer tokens with only their hashes retained in the host's durable store, hashed credential verification, HttpOnly + SameSite=Strict cookies, and fail-closed behavior when auth is required but not configured. One strict auth-mode resolver governs both host startup and session composition.
-- RBAC is now actively enforced in many sensitive API paths via `EndpointAuthorization` + `UserPermission` checks (including execution, credential, security-master, and lifecycle/admin-sensitive routes), but coverage is not uniform across all endpoint groups.
+- RBAC is now actively enforced in many sensitive API paths via `EndpointAuthorization` + `UserPermission` checks (including execution, credential, security-master, and lifecycle/admin-sensitive routes), Every mapped GET route must declare a permission or deliberate openness (`EndpointReadDeclarationTests`, whose tolerance list is empty). Mutation routes have no equivalent ratchet, so mutation coverage is not proven uniform across all endpoint groups.
 - MCP server trust boundary is still local stdio: the MCP client is treated as operator-equivalent.
 
 ## 3. Attack surface, mitigations, and attacker stories
@@ -44,7 +44,7 @@ The primary network surface remains the local API host (`src/Meridian/UiServer.c
   - The failed-attempt table is capped at 1,024 username/client windows. When full it evicts its oldest window (preferring windows that are not locked out) instead of refusing new usernames, so throwaway-username churn neither locks out untracked accounts nor cheaply lifts an active lockout. `POST /api/auth/login` additionally carries a per-client-address `login` rate limit (10 requests per minute).
   - Sign-in follows `returnUrl` only when it is a path-absolute local URL (falling back to `/workstation/`), closing the open-redirect path. Because login is exempt from the CSRF token check, it refuses requests the browser marks as cross-site (`Sec-Fetch-Site: cross-site`, or a foreign `Origin` host when Fetch Metadata is absent).
   - A selected role profile that is missing or invalid refuses identity resolution instead of restoring the broader base role. Review actor and permission resolution continues through the authenticated request context.
-  - Some endpoint groups still lack explicit permission checks (for example parts of the configuration routes), so authenticated overreach remains plausible where gates are absent. (Direct-lending routes are now permission-gated — group-level `RequireAnyPermission(View/ManageDirectLending)` plus `RequirePermission(ManageDirectLending)` on mutations — and additionally carry the SEC-005 fund-scoped write-tenant gate.)
+  - Configuration routes are permission-gated: the group requires `ViewConfig` or `ModifyConfig`, and each mutation additionally requires `ModifyConfig` (`ConfigEndpoints.cs`); the `/api/config/data-sources` aliases require `ViewConfig`/`ManageProviders`. Residual risk is in which permission each route chooses and in mutation routes outside the read-declaration ratchet, where authenticated overreach remains plausible if a gate is missing. (Direct-lending routes are now permission-gated — group-level `RequireAnyPermission(View/ManageDirectLending)` plus `RequirePermission(ManageDirectLending)` on mutations — and additionally carry the SEC-005 fund-scoped write-tenant gate.)
 
 ### Tenant isolation (fund-scoped data) — SEC-005
 - **Storage-enforced (was deployment-boundary-enforced).** Fund-scoped data is now partitioned by a stamped `tenant_id` at the storage layer, not solely by the single-company-per-deployment boundary:
@@ -71,15 +71,14 @@ The primary network surface remains the local API host (`src/Meridian/UiServer.c
 - Sensitive masking is now applied in config payloads (`ConfigEndpoints` uses `SensitiveValueMasker` for Alpaca key/secret fields).
 - Credential endpoints require `ManageCredentials` permission, improving separation for credential mutation/read paths.
 - Provider secrets are stored through the local encrypted provider credential vault with rotation and verification metadata. Environment fallback is limited to Development/Test or an explicit migration override and is disabled for packaged/customer builds.
-- Risk remains where broad config read/write endpoints are accessible without fine-grained authorization checks.
+- Residual risk: any user holding `ViewConfig` can read the effective configuration (secrets are masked); configuration writes require `ModifyConfig`.
 
 ### Filesystem, packaging, and storage
 - Path hardening is present in key areas:
   - `PathValidation` for base/path checks.
   - Workstation static asset serving now enforces full-path containment before file reads.
-  - Packaging delete/download enforce package-directory containment against traversal.
+  - Packaging list, contents, delete and download constrain the user-supplied `directory`/`path` to the packages root (`TryResolvePathWithinBase`), returning 400 otherwise; create, import and validate apply the same containment to their output and package paths, and import constrains its destination to the data root.
 - Residual review targets:
-  - Packaging list endpoint accepts a user-supplied `directory` value; current checks reject traversal (`..`, null-byte) but do not constrain reads to a fixed base directory.
   - Storage migration and admin maintenance accept user-supplied path arrays.
   - Replay and import flows still process user-selected file paths and should be treated as high-value abuse surfaces.
 

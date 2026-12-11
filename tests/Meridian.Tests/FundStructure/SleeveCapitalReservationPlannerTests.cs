@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Meridian.Application.FundStructure;
+using Meridian.Contracts.FundStructure;
 using Xunit;
 
 namespace Meridian.Tests.FundStructure;

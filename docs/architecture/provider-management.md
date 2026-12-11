@@ -202,16 +202,17 @@ public interface IProviderModule
 
 | Provider | Class | Location | Trades | Quotes | Depth | Transport |
 |----------|-------|----------|--------|--------|-------|-----------|
-| Alpaca | `AlpacaMarketDataClient` | `Streaming/Alpaca/` | Yes | Yes | No | WebSocket |
-| Polygon | `PolygonMarketDataClient` | `Streaming/Polygon/` | Yes | Yes | Yes | WebSocket |
-| Interactive Brokers | `IBMarketDataClient` | `Streaming/InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
-| NYSE | `NYSEDataSource` | `Streaming/NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
+| Alpaca | `AlpacaMarketDataClient` | `Alpaca/` | Yes | Yes | No | WebSocket |
+| Polygon | `PolygonMarketDataClient` | `Polygon/` | Yes | Yes | No (BBO quotes only) | WebSocket |
+| Interactive Brokers | `IBMarketDataClient` | `InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
+| NYSE | `NyseMarketDataClient` (shared streaming client, `nyse-streaming`); `NYSEDataSource` is the separate ProviderSdk compatibility source | `NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
 | StockSharp | _not implemented_ | _no such directory_ | — | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
-| IB Simulation | `IBSimulationClient` | `Streaming/InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
-| Failover | `FailoverAwareMarketDataClient` | `Streaming/Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
-| NoOp | `NoOpMarketDataClient` | `Infrastructure/` | N/A | N/A | N/A | Placeholder |
+| IB Simulation | `IBSimulationClient` | `InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
+| Failover | `FailoverAwareMarketDataClient` | `Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
+| NoOp | `NoOpMarketDataClient` | `src/Meridian.Infrastructure/` (outside `Adapters/`) | N/A | N/A | N/A | Placeholder |
 
-All locations relative to `src/Meridian.Infrastructure/Adapters/`.
+Unless stated otherwise, locations are relative to `src/Meridian.Infrastructure/Adapters/`; there is no
+`Streaming/` subfolder. Corrected against source on 2026-12-08.
 
 ---
 
@@ -246,6 +247,10 @@ All located under `src/Meridian.Infrastructure/Adapters/`.
 | Twelve Data | `TwelveDataSymbolSearchProvider` | Yes | `/symbol_search` results with client-side asset/exchange filtering | 8/min |
 | Finnhub | `FinnhubSymbolSearchProvider` | Yes | US, International | 60/min |
 | Polygon | `PolygonSymbolSearchProvider` | Yes | US | 5/min (free) |
+| SEC EDGAR | `EdgarSymbolSearchProvider` | Yes | SEC company/ticker associations | SEC fair-access guidance (10/s; the client paces at 8/s) |
+| Robinhood | `RobinhoodSymbolSearchProvider` | Yes | Enable-gated unofficial search | Unofficial |
+| FRED | `FredSymbolSearchProvider` | N/A | Economic series discovery, credential-gated | 120/min |
+| Nasdaq Data Link | `NasdaqDataLinkSymbolSearchProvider` | N/A | Exact `DATABASE/DATASET` code search | Varies |
 | OpenFIGI | `OpenFigiSymbolResolver` | N/A | Identifier mapping, not shared symbol search | Verify provider terms |
 | StockSharp | _not implemented_ | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
 
@@ -370,6 +375,33 @@ Streaming adapters should validate normalized provider messages before they ente
 Validation failures return `ProviderDataQualityIssue` records with severity, provider name, field path, entity context, message, and suggested recovery. Adapters must not silently discard invalid provider data; they should reject or flag it with structured log context and avoid high-frequency per-tick success logging.
 
 Alpaca streaming now applies this validator to trade and quote messages after provider-specific JSON parsing and before forwarding to `TradeDataCollector` or `QuoteCollector`.
+
+### Alpaca historical response admission
+
+`AlpacaHistoricalDataProvider` admits historical daily bars, trades and quotes through one shared
+layer (`AlpacaHistoricalDataProvider.Admission.cs`), also used by the raw accounting-close path.
+A response that Alpaca's Market Data API declares impossible fails the whole retrieval with an
+`AlpacaHistoricalAdmissionException` whose `Rejection` names the reason; pages that loaded before
+the defect are not returned.
+
+- **Envelope:** a complete `200` answer with the required fields (`symbol`, `bars` and
+  `next_page_token` for daily bars; `trades` or `quotes` and `next_page_token` for ticks). A `206`
+  or `Content-Range` answer is refused. A `404` on the first page means no data; on a continuation
+  page it means the retrieval cannot be completed.
+- **Instrument scope:** the bars `symbol` must be the requested instrument, and every key of a
+  trades or quotes response must be a requested instrument.
+- **Required fields:** a missing timestamp, price, size or volume is refused, never read as zero.
+  Zero is kept where it is a real observation: a session with no volume, an empty quote side.
+- **Daily sessions:** a bar outside the requested window, or two different bars for one session,
+  is refused; identical repeats are kept once. Daily-bar pagination stops after 50 pages.
+- **Pagination:** an empty trades or quotes page that still carries a continuation token does not
+  end the retrieval.
+- **Trade identity:** a trade without Alpaca's identifier keeps a `retrieval-local:<n>` placeholder
+  marked `HistoricalTradeIdSource.RetrievalLocal`, so it is never taken for a transaction identity.
+- **Coverage:** `HistoricalTradesResult.Coverage` and `HistoricalQuotesResult.Coverage` report each
+  requested instrument as `Complete` or `Truncated`. Alpaca's page limit spans the whole request,
+  so a bounded retrieval may never reach some instruments; only `ProvesNoActivity` (complete and
+  empty) shows an instrument had no activity.
 
 ---
 

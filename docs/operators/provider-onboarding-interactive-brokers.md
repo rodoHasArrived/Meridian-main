@@ -57,6 +57,18 @@ After saving credentials, open `Accounting` -> `Import statement` -> `Scheduled 
 broker-classified schedule. One Flex query may return multiple accounts; Meridian keeps account and
 provider-prime scope on the retained evidence and Margin Control Center rollup.
 
+### Margin debit from the live TWS account summary
+
+The TWS account summary reports `TotalCashValue` as one net base-currency figure. Meridian reads
+a negative value as a margin debit of that size. A positive value does not prove there is no loan,
+because the account can still owe in another currency. In that case the debit is shown as not
+reported, not as zero. The scheduled broker-to-book reconciliation then lists "Margin loan was not
+compared" as a coverage gap instead of matching it against the book. Import a Flex statement with
+the Cash Report to get per-currency evidence.
+
+Accounting position snapshots still record an unreported debit as zero. Their stored record has no
+not-reported state yet.
+
 ## Setup modes
 
 - Default: no official SDK; the standard market-data client uses its simulator. This does not
@@ -149,6 +161,7 @@ through the workstation; keep this evidence separate from compile/smoke output.
 | TCP timeout or connection refused | Confirm paper TWS/Gateway is running, socket API is enabled, localhost is allowed, and the script uses that application's configured port. |
 | Connected socket but missing data or account access | Inspect provider diagnostics and entitlements; TCP reachability does not prove an authenticated API session. |
 | Host still reports simulation | Confirm the launched host includes the vendor-enabled dependency build; preserve the reported mode rather than treating simulated output as provider proof. |
+| Order refused before dispatch with an order-terms reason | The order's type, time in force, extended-hours session or fractional quantity is outside what the `ibkr` gateway declares. Check `GET /api/execution/order-terms` ([API reference](../reference/api-reference.md)) and resubmit within those terms; the refusal is not a connectivity failure. |
 | Flex fetch or parsing failure | Verify the `ib-flex` vault record and query scope, retain sanitized failure evidence, and follow [statement reconciliation](statement-reconciliation-report-operations.md). |
 
 ## Runbook links
@@ -156,7 +169,7 @@ through the workstation; keep this evidence separate from compile/smoke output.
 - [Provider Credential Operations](./provider-credentials.md)
 - [Operator Preflight Checklist](./preflight-checklist.md)
 - [Failover and Recovery](./failover-and-recovery.md)
-- [Provider Integration Status](../reference/provider-integration-status.md)
+- [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) (current); [Provider Integration Status](../reference/provider-integration-status.md) is an archived board
 - [Provider Validation Matrix](../reference/provider-validation-matrix.md)
 - [Provider Validation Evidence Schema](../reference/provider-validation-evidence-schema.md)
 - [Interactive Brokers API Compatibility](../reference/interactive-brokers-api-compatibility.md)

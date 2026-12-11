@@ -11,7 +11,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 ## Overall Health Score
 
 ```text
-  [#########################-----] 82/100
+  [#########################-----] 84/100
   Rating: Good
 ```
 
@@ -19,12 +19,12 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 | Metric | Value |
 | -------- | ------- |
-| Total documentation files | 1094 |
-| Orphaned files | 383 |
+| Total documentation files | 1112 |
+| Orphaned files | 342 |
 | Files without headings | 231 |
 | Stale files (>90 days) | 0 |
-| TODO/FIXME markers | 298 |
-| **Health score** | **82/100** |
+| TODO/FIXME markers | 294 |
+| **Health score** | **84/100** |
 
 Line counts (total, average and per file) change on every Markdown edit, so they are not
 tracked here; they still feed the score. Pass `--volatile-json-output` to the generator to
@@ -77,17 +77,17 @@ These files are not linked from any other Markdown file in the repository:
 - `.agents/skills/meridian-ci-cd/SKILL.md`
 - `.agents/skills/meridian-ci-cd/references/workflow-inventory.md`
 - `.agents/skills/meridian-cleanup/SKILL.md`
+- `.agents/skills/meridian-code-review/SKILL.md`
 - `.agents/skills/meridian-docs/SKILL.md`
 - `.agents/skills/meridian-implementation-assurance/SKILL.md`
 - `.agents/skills/meridian-provider-builder/SKILL.md`
+- `.agents/skills/meridian-provider-builder/references/provider-patterns.md`
 - `.agents/skills/meridian-repo-navigation/SKILL.md`
 - `.agents/skills/meridian-roadmap-strategist/SKILL.md`
 - `.agents/skills/meridian-simulated-user-panel/SKILL.md`
 - `.agents/skills/meridian-simulated-user-panel/agents/grader.md`
 - `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-01-welcome-onboarding-design-partner.md`
-- `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-02-provider-onboarding-release-gate.md`
-- `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-03-fund-ledger-controls-review.md`
-- ... and 363 more
+- ... and 322 more
 
 ## Trend
 
@@ -95,7 +95,7 @@ These files are not linked from any other Markdown file in the repository:
 
 | Date | Score | Files | Orphans | Stale |
 | ------ | ------- | ------- | --------- | ------- |
-| 1970-01-01 | 82 | 1094 | 383 | 0 |
+| 1970-01-01 | 84 | 1112 | 342 | 0 |
 
 ---
 

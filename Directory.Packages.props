@@ -61,12 +61,10 @@
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
-    <PackageVersion Include="Serilog.Settings.Configuration" Version="10.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Monitoring and Metrics">
     <PackageVersion Include="prometheus-net" Version="8.2.1" />
-    <PackageVersion Include="prometheus-net.AspNetCore" Version="8.2.1" />
   </ItemGroup>
 
   <ItemGroup Label="OpenTelemetry">
@@ -77,12 +75,10 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.Console" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.14.0-beta.1" />
   </ItemGroup>
 
   <ItemGroup Label="Resilience">
     <PackageVersion Include="Polly" Version="8.9.1" />
-    <PackageVersion Include="Polly.Extensions" Version="8.9.1" />
   </ItemGroup>
 
   <ItemGroup Label="Validation">
@@ -100,21 +96,17 @@
 
   <ItemGroup Label="System Libraries">
     <PackageVersion Include="SSH.NET" Version="2026.0.1" />
-    <PackageVersion Include="System.Threading.Channels" Version="10.0.15" />
-    <PackageVersion Include="System.IO.Pipelines" Version="10.0.7" />
-    <PackageVersion Include="System.IO.Compression" Version="4.3.0" />
-    <PackageVersion Include="System.Net.WebSockets.Client" Version="4.3.2" />
-    <PackageVersion Include="System.Net.Http.Json" Version="10.0.15" />
+    <PackageVersion Include="System.IO.Pipelines" Version="11.0.0" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="9.0.23" />
   </ItemGroup>
 
   <ItemGroup Label="Storage">
     <PackageVersion Include="Apache.Arrow" Version="23.0.0" />
-    <PackageVersion Include="K4os.Compression.LZ4.Streams" Version="1.3.8" />
+    <PackageVersion Include="K4os.Compression.LZ4.Streams" Version="1.3.9" />
     <PackageVersion Include="Blake3.Native" Version="3.0.2" />
     <PackageVersion Include="Npgsql" Version="10.0.4" />
-    <PackageVersion Include="Parquet.Net" Version="5.5.0" />
+    <PackageVersion Include="Parquet.Net" Version="6.1.0" />
     <PackageVersion Include="ZstdSharp.Port" Version="0.8.8" />
   </ItemGroup>
 
@@ -127,6 +119,9 @@
 
   <ItemGroup Label="Technical Analysis">
     <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.4" />
+    <!-- HiGHS LP/MIP/convex-QP solver (MIT). Official ERGO-Code wrapper + native runtimes; upstream commit
+         f3f113d230429a8c0014b12ab0dd1a3847e58c55. Provenance: src/Meridian.Optimization/THIRD-PARTY-NOTICES.md -->
+    <PackageVersion Include="Highs.Native" Version="1.16.0" />
   </ItemGroup>
 
   <ItemGroup Label="Quantitative Finance">
@@ -160,6 +155,11 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="FluentAssertions" Version="8.11.0" />
     <PackageVersion Include="FsCheck.Xunit" Version="3.6.0" />
+    <!-- QLNet (BSD-3-Clause, https://github.com/amaggiulli/QLNet, commit 571d01e9) is a test-only
+         independent verification engine: Meridian's decimal fixed-income kernels, day counts,
+         XIRR and Black-Scholes are differentially checked against it. It is never referenced by a
+         src/ project; see docs/reference/third-party-components.md before changing this pin. -->
+    <PackageVersion Include="QLNet" Version="1.13.2" />
     <!-- NSubstitute is the only mocking library. Moq was removed (ci-health-021): Moq 4.21 pulls
          Castle.Core 5.2.1, whose proxies cannot invoke interface default members
          (castleproject/Core#684), and every NSubstitute substitute shares that proxy graph.

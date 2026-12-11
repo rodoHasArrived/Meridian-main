@@ -115,12 +115,16 @@ public sealed record BrokeragePortfolioSnapshotDto(
     bool IsComplete = false,
     IReadOnlyList<string>? CompletenessIssues = null);
 
+/// <param name="MarginBalance">
+/// The broker margin debit (amount owed), positive. Null means the broker's figures do not show
+/// it, which is not the same as owing nothing; only a broker report of no debit is zero.
+/// </param>
 public sealed record BrokerageBalanceSnapshotDto(
     decimal Cash,
     decimal Equity,
     decimal BuyingPower,
     string Currency,
-    decimal MarginBalance = 0m);
+    decimal? MarginBalance = null);
 
 public sealed record BrokeragePositionSnapshotDto(
     string Symbol,
