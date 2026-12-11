@@ -1,5 +1,7 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerAgreementDimensions["LedgerAgreementDimensions"] {
+    }
     class Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto["LedgerBasisDifferenceAttributionDto"] {
         +decimal ComparisonAmount
         +IReadOnlyList~Guid~ ComparisonJournalEntryIds
@@ -653,8 +655,6 @@ classDiagram
         +string? RecordedBy
         +string Status
         +string Summary
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
     }
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto

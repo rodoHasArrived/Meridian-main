@@ -1065,6 +1065,13 @@ public sealed partial class WorkstationEndpointsTests
         capitalAccountWorkbench.CapitalAccountId.Should().Be("capital-account:fund-alpha:lp-1");
         capitalAccountWorkbench.InvestorAccountCount.Should().Be(1);
         capitalAccountWorkbench.FundEventCount.Should().Be(1);
+        var summary = capitalAccountWorkbench.CurrencySummaries.Should().ContainSingle().Subject;
+        summary.Currency.Should().Be("USD");
+        summary.OpeningNetActivity.Should().Be(0m);
+        summary.NetCapitalActivity.Should().Be(100m);
+        summary.EndingNetActivity.Should().Be(100m);
+        summary.UnreconciledAccountCount.Should().Be(0);
+        summary.WorkbenchRoute.Should().Contain("currency=USD").And.Contain("capitalAccountId=");
         capitalAccountWorkbench.StatementCount.Should().Be(1);
         capitalAccountWorkbench.AuditDrillThroughCount.Should().BeGreaterThanOrEqualTo(4);
         capitalAccountWorkbench.LiveCapabilities.Should().Contain("Investor-level capital account evidence");
