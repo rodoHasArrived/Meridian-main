@@ -62,9 +62,17 @@ public sealed class CapitalAccountWorkbenchServiceTests
         PrivateCapitalCapitalAccountSubledgerDto Row(string id, string currency, decimal opening, decimal net, decimal ending)
             => seed with
             {
-                CapitalAccountId = id, InvestorId = "synthetic-investor", Currency = currency,
-                OpeningNetActivity = opening, NetCapitalActivity = net, EndingNetActivity = ending,
-                FundEventRecords = [], ReportOutputs = [], EvidenceCategories = [], LedgerImpacts = [], SubledgerEntries = []
+                CapitalAccountId = id,
+                InvestorId = "synthetic-investor",
+                Currency = currency,
+                OpeningNetActivity = opening,
+                NetCapitalActivity = net,
+                EndingNetActivity = ending,
+                FundEventRecords = [],
+                ReportOutputs = [],
+                EvidenceCategories = [],
+                LedgerImpacts = [],
+                SubledgerEntries = []
             };
 
         activity = activity with
@@ -116,7 +124,9 @@ public sealed class CapitalAccountWorkbenchServiceTests
         var ending = decimal.Parse(endingValue, System.Globalization.CultureInfo.InvariantCulture);
         var row = activity.CapitalAccountSubledgers.Single() with
         {
-            OpeningNetActivity = 10m, NetCapitalActivity = 0m, EndingNetActivity = ending
+            OpeningNetActivity = 10m,
+            NetCapitalActivity = 0m,
+            EndingNetActivity = ending
         };
         var source = new StubManualJournalEntryWorkbenchService(activity with { CapitalAccountSubledgers = [row] });
 
