@@ -11,6 +11,10 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui/dashboard
 
+In Data → Storage assurance, Quality Watch shows declarative connector health from retained
+acquisition receipts. Operators with provider configuration access can inspect the receipt and
+revision associated with a signal. These reads do not consume vendor quota.
+
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
 arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;
@@ -244,7 +248,7 @@ comparison panels use distinct per-run keys so form updates retain stable review
 Data → Backfills previews the historical adapter's quota, observed budget, and expected cost.
 The same dialog queues, schedules, or previews a provider administrator-approved equivalent.
 Workstation backfill receipts show the submission estimate, waiting states, observed providers,
-and execution variance from the shared API. See [provider backfill operations](../../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts).
+and execution variance from the shared API. Inspect sessions shows the retained dates for the selected revision. Intraday receipts separately report whether every expected regular-session interval was observed. See [provider backfill operations](../../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts).
 Native intercompany agreement editors capture structured terms without calculating charges.
 Externally reviewed attestations retain the operator and external reviewer separately. The entity
 workspace presents advisory obligation monitoring and reviewed legacy coverage corrections or

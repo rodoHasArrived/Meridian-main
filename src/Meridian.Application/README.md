@@ -212,6 +212,11 @@ and scored selection. Catalog metadata placeholders yield to the first concrete 
 Corporate-action ingest and inbox outcomes distinguish complete empty history from unknown, failed
 and partial coverage; incomplete histories are withheld from proposal staging.
 
+`SymbolSearchService` ranks distinct listings using FIGI or provider-supplied venue and asset facts.
+Unambiguous OpenFIGI matches can enrich listing details. Best-effort autocomplete serves available
+matches and caches only completed searches. An explicitly empty response is cacheable where its
+provider contract establishes that outcome.
+
 `SymbolSearchService.SearchAuthoritativeAsync` supplies explicit single-provider candidate lookup.
 Provider failures propagate to the discovery surface as unavailable, separately from a successful
 empty search. It never consumes best-effort autocomplete cache entries; swallowed autocomplete

@@ -1299,11 +1299,13 @@ export interface BackfillBatchReceiptSummary {
   calendar: string | null;
   expectedSessionCount: number | null;
   receivedSessionCount: number;
+  intradayCoverageStatus?: string | null;
 }
 
 export interface BackfillBatchReceipt extends Omit<BackfillBatchReceiptSummary, "expectedSessionCount" | "receivedSessionCount"> {
   expectedSessions: string[] | null;
   receivedSessions: string[];
+  intradayCoverage?: { status: string; completeSessions: string[] } | null;
 }
 
 export interface BackfillPreviewSymbol {

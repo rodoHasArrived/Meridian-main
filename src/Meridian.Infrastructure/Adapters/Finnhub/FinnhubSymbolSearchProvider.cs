@@ -79,6 +79,11 @@ public sealed class FinnhubSymbolSearchProvider : BaseSymbolSearchProvider
         return $"{BaseUrl}/stock/profile2?symbol={symbol}&token={ApiKey}";
     }
 
+    /// <inheritdoc />
+    protected override bool IsConfirmedEmptyAutocomplete(JsonElement response)
+        => HasEmptyResultArray(response, "result") && response.TryGetProperty("count", out var count)
+            && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var countValue) && countValue == 0;
+
     protected override IEnumerable<SymbolSearchResult> DeserializeSearchResults(string json, string query)
     {
         var data = DeserializeJson<FinnhubSearchResponse>(json);
