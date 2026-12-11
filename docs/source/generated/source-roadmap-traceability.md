@@ -36,6 +36,7 @@ do_not_edit: true
 | `SRC-BACKTESTING` | Meridian backtesting | `W10-PERF-001` | Portfolio and investor return measurement |
 | `SRC-BACKTESTING-SDK` | Backtesting SDK | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
 | `SRC-CONNECTIVITY-FIX` | FIX drop-copy connectivity | `W7-LIVE-001` | Live-readiness governance |
+| `SRC-CONTRACTS` | Meridian contracts | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `SRC-CONTRACTS` | Meridian contracts | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-CONTRACTS` | Meridian contracts | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `SRC-CONTRACTS` | Meridian contracts | `W1-DATA-001` | Provider trust gate and data confidence baseline |
@@ -98,6 +99,7 @@ do_not_edit: true
 | `SRC-DESIGN-FINANCIAL-OPERATIONS` | Meridian Financial Operations design module | `W12-ICPAIR-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | `SRC-DESIGN-FINANCIAL-OPERATIONS` | Meridian Financial Operations design module | `W12-ICINCOME-001` | Policy-governed intercompany revenue and expense elimination |
 | `SRC-DESIGN-IDENTITY` | Meridian Identity design module | `W5-ACCT-001` | Accounting records and operational evidence |
+| `SRC-DESIGN-INSTRUMENTS` | Meridian Instruments design module | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `SRC-DESIGN-INSTRUMENTS` | Meridian Instruments design module | `W10-LOT-002` | Security-identified open-lot convergence |
 | `SRC-DESIGN-INSTRUMENTS` | Meridian Instruments design module | `W4-RECON-001` | Portfolio ledger reconciliation readiness |
 | `SRC-DESIGN-INSTRUMENTS` | Meridian Instruments design module | `W5-MASSET-001` | Multi-asset operational coverage proof lane |
@@ -186,9 +188,11 @@ do_not_edit: true
 | `SRC-STRATEGIES` | Meridian strategies | `W10-RECON-001` | Durable break lineage identity and run-over-run break diff |
 | `SRC-STRATEGIES` | Meridian strategies | `W10-RECON-002` | Break clustering and bulk-resolution activation |
 | `SRC-STRATEGIES` | Meridian strategies | `W10-RECON-004` | Operator-taught match rules with promotion gate |
+| `SRC-UI` | Meridian UI asset host | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `SRC-UI` | Meridian UI asset host | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-UI` | Meridian UI asset host | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-UI` | Meridian UI asset host | `W3-CONT-001` | Research to paper continuity |
+| `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |

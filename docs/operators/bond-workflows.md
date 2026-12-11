@@ -261,6 +261,74 @@ Risk uses actual face/factors with security, issuer, currency and maturity cover
 dated curve pillars and spread widening are analytical scenarios. Rate DV01 reprojects future
 floating income; CS01 changes discount spread. Retain run IDs for risk/comparison retrieval.
 
+### Compare simultaneous rate and spread stress
+
+In **Portfolio cash ladder → Account bond income planning → Portfolio rate and credit risk**,
+enter the account, book and economic date, then enter the parallel rate rise and spread widening
+in **basis points**. One hundred basis points is a rate change of 0.01. Select **Include combined
+rate and spread shock** and calculate. New browser runs select this option initially; old retained
+runs keep their original choice. The existing four scenarios remain available, and the option
+adds `rates-and-spreads-up` using both entered shocks together.
+
+This is hypothetical instantaneous full revaluation through `BondWorkflowService`, not a
+duration-only adjustment, an investment forecast or an accounting remeasurement. The service
+reuses the baseline-selected model, Security Master terms version, curve versions, settlement
+date and accepted holding quotation. A nonzero credit-spread shock needs an admissible,
+uniquely calibrated quote spread. Missing or changed inputs make the affected comparison
+unavailable. Future floating coupons follow the existing model's reset and cap/floor rules;
+already-observed resets stay fixed.
+
+Scenario values reprice **scheduled cash flows**. They do not model changes in call, put or
+prepayment behavior under stress and are not option-adjusted. Separate exercise-yield diagnostics
+do not adjust scenario present value. The result inspector retains and displays this limitation;
+complete calculation coverage describes the declared model, not comprehensive instrument risk.
+
+The comparison table shows each currency separately. Known baseline value, scenario value and
+change use **the same covered positions within each row**. Different scenario rows can cover
+different subsets, so their totals are not automatically comparable. When no position can be
+compared, amounts are unavailable. Excluded source holdings remain listed, including their
+identifiers, currency and reason. An incomplete source population prevents a complete coverage
+claim even when every displayed security row has a price. Zero known value remains zero.
+
+The combined result explains three monetary effects, all in the position's native currency:
+
+- Rate effect = value with the rate shock alone − baseline value.
+- Spread effect = value with the spread shock alone − baseline value.
+- Interaction = combined change − rate effect − spread effect.
+
+Interaction preserves nonlinear repricing effects. This decomposition is an explicitly defined
+comparison, not a unique causal allocation. It is unavailable unless the baseline and all three
+shock values are comparable. Aggregate attribution uses the combined row's covered population;
+do not add standalone portfolio totals with different coverage. The browser displays server
+amounts and performs no pricing or aggregation.
+
+For an independently calculable example, consider a synthetic one-year zero-coupon holding
+with USD 100,000 face and baseline value, an exact 365-day ACT/365 horizon and a flat discount
+curve of 1. A +100 bp continuous rate shock values it at USD 99,004.9833749168. A +50 bp spread
+shock values it at USD 99,501.2479192682. Both together value it at USD 98,511.1939603063:
+`100000 × exp(-(0.01 + 0.005) × 1)`. The combined change is USD −1,488.8060396937, and
+interaction is USD +4.9626661213. The engine's actual precision and underlying instrument
+conventions apply; these assumptions do not describe every bond.
+
+### Inspect retained scenario evidence
+
+Keep the returned scenario ID and use **Reopen retained risk scenario**. The executed-assumptions
+inspector shows the stored shocks and dates; position evidence includes model, terms, curve and
+accepted quotation references. The existing account/book/tenant authorization still applies.
+The write-once snapshot store returns the saved result after source information changes and
+refuses different content under the same run ID. Reopening is inspection of retained evidence;
+it does not certify self-contained offline replay or independently validate market data.
+
+`includeCombinedRateSpread` is an additive request field. Missing/false preserves the original
+four-scenario result. `scenarioAnalysis` and `rateSpreadAttribution` are optional result metadata;
+legacy snapshots are not rewritten and do not acquire invented totals. New combined analyses
+identify this composition methodology as `bond-portfolio-stress-v1`, independently of the
+underlying bond calculation version. No database migration or automatic financial action is
+introduced. WPF authoring and retained-run browsing remain follow-up under `W8-WPF-PARITY-001`.
+
+The [scenario assessment and delivery contract](../engineering/plans/financial-scenario-resilience.md)
+records the reviewed baseline, validation and remaining opportunities.
+
 Performance starts from accepted closing marks and signed actual cash over `(periodStart, periodEnd]`.
 Buy/sell settlement cash is distinct from coupon/principal collections. Sequential effects are
 carry/roll, rates, spread, inflation, collection/cost differences, FX and an explicit residual.

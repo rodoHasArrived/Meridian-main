@@ -62,6 +62,7 @@ internal static class BondPortfolioScenarioAnalysisBuilder
         return new(MethodologyVersion, summaries, unmodeled,
         [
             "Hypothetical instantaneous repricing at the retained economic and settlement dates; no financial action is authorized.",
+            "Scenario values use scheduled cash flows. They do not model changes in call, put or prepayment behavior under stress and are not option-adjusted. Separate exercise-yield diagnostics do not adjust scenario present value.",
             "Rates and credit spreads are additive basis-point shocks under the selected bond model. Future floating coupons may change; observed resets remain fixed.",
             "Each currency subtotal uses only positions with both baseline and scenario values. Covered populations may differ between scenarios; unmodeled source holdings are listed separately.",
             "Combined-scenario attribution uses its covered population. Rate and spread effects are standalone changes; interaction is the residual needed to reconcile their sum to the combined change, not a causal allocation.",

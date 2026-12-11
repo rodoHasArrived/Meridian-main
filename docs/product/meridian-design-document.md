@@ -1049,6 +1049,7 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W10 · unranked | `W10-LOT-002` | `in_progress` | `DEC-W10-BOND-REGISTER-001` | Security-identified open-lot convergence |
 | W10 · unranked | `W10-DEBT-001` | `planned` | — | God-file burn-down against the file-size ratchet |
 | W10 · unranked | `W10-BOND-001` | `in_progress` | `DEC-W10-BOND-REGISTER-001`, `DEC-VALUE-PROPOSITION-001` | Bond analytics, declared-schedule migration and contractual cash-flow projection |
+| W10 · unranked | `W10-STRESS-001` | `in_progress` | — | Bounded portfolio rate and credit stress with comparable retained evidence |
 | W10 · unranked | `W10-ALM-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Bounded asset-liability analysis over posted positions and declared terms |
 | W10 · unranked | `W10-CFSCEN-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Bounded contractual cash-flow scenarios with retained, comparable runs |
 | W10 · unranked | `W10-ARRANGE-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Template-bounded financial arrangement builder with capability assessment and amendment preview |
