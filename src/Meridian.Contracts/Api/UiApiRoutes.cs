@@ -1157,6 +1157,8 @@ public static class UiApiRoutes
     public const string LedgerAccountingConfigurationRevisions = "/api/ledger/accounting-configuration/revisions";
     public const string LedgerAccountingConfigurationRevision = "/api/ledger/accounting-configuration/revisions/{configurationVersion}";
     public const string LedgerAccountingConfigurationImpact = "/api/ledger/accounting-configuration/impact";
+    public const string LedgerAccountingPolicies = "/api/ledger/accounting-policies";
+    public const string LedgerAccountingPolicyResolution = "/api/ledger/accounting-policies/resolution";
     public const string LedgerAuditIntegrity = "/api/ledger/audit-integrity";
     public const string LedgerCloseManagementPeriodPlan = "/api/ledger/close-management/period-plan/{workflowId:guid}";
     public const string LedgerCloseManagementPeriodPlanConfiguration = "/api/ledger/close-management/period-plan/configuration";
@@ -1271,6 +1273,14 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderSavedScans = "/api/workstation/strategy/builder/saved-scans";
     public const string WorkstationStrategyBuilderSavedScanById = "/api/workstation/strategy/builder/saved-scans/{scanId}";
     public const string WorkstationStrategyBuilderSavedScanRun = "/api/workstation/strategy/builder/saved-scans/{scanId}/run";
+    public const string WorkstationStrategyBuilderDiscoveryScreen = "/api/workstation/strategy/builder/discovery/screen";
+    public const string WorkstationStrategyBuilderDiscoveryCompare = "/api/workstation/strategy/builder/discovery/compare";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreens = "/api/workstation/strategy/builder/discovery/saved-screens";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreenById = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreenRun = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/run";
+    public const string WorkstationStrategyBuilderPopulations = "/api/workstation/strategy/builder/discovery/populations";
+    public const string WorkstationStrategyBuilderPopulationById = "/api/workstation/strategy/builder/discovery/populations/{populationId}";
+    public const string WorkstationStrategyBuilderPopulationScan = "/api/workstation/strategy/builder/discovery/populations/{populationId}/scan";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";
     public const string WorkstationStrategyBuilderDividendsBySymbol = "/api/workstation/strategy/builder/dividends/{symbol}";
     public const string WorkstationStrategyBuilderResearch = "/api/workstation/strategy/builder/definitions/{definitionId}/research";

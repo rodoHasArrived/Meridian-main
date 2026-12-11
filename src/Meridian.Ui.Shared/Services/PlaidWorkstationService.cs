@@ -532,6 +532,10 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             return 0;
         }
 
+        var retainedAccountIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (accounts.Any(account => !retainedAccountIds.Add(account.PlaidAccountId)))
+            throw new InvalidDataException("Plaid account identities are ambiguous; no balance snapshots were retained.");
+
         var linkedAccounts = accounts.Where(static account => account.MeridianAccountId.HasValue).ToArray();
         var balanceLookup = balances.GroupBy(static balance => balance.PlaidAccountId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(static group => group.Key, static group => group.ToArray(), StringComparer.OrdinalIgnoreCase);

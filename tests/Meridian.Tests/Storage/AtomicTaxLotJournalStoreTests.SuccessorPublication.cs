@@ -25,7 +25,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertSuccessorPublicationRecoveryAsync(bool legacy)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         if (legacy)
             command = BindSuccessorGuardInstruction(command, command.CorporateAction! with
@@ -128,7 +128,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_UnpostedPublicationStillRejectsStalePosition()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var mapped = new CorporateActionAssetAccountingEventMapper().Map(OpenLotSuccessorTestData.MapRequest(command.CorporateAction!));
         var (versions, _) = SuccessorPublicationVersions(command, mapped.Projection!.Event, mapped.Projection.LotMutation!);
@@ -150,7 +150,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_DisposalCannotPrecedeOpeningDespiteInheritedAcquisitionDate()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var successorCommand = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var created = await fixture.Store.AppendAssetPostingAsync(successorCommand);
         var successor = created.Mutations.Single(mutation => mutation.LotBefore is null).LotAfter;
