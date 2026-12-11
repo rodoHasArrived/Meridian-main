@@ -131,7 +131,15 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
         var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        var chart = DeserializeResponse<YahooChartResponse>(json, symbol)?.Chart;
+        YahooChart? chart;
+        try
+        {
+            chart = DeserializeResponse<YahooChartResponse>(json, symbol)?.Chart;
+        }
+        catch (DataProviderException ex)
+        {
+            throw new InvalidOperationException($"Failed to parse Yahoo Finance data for {symbol}: {ex.Message}", ex);
+        }
         if (chart is null || chart.Error.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) || chart.Result is null)
             throw new DataProviderException("Yahoo Finance did not return a successful daily chart.", provider: Name, symbol: symbol);
         if (chart.Result.Count == 0)
@@ -140,6 +148,11 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var result = chart.Result.Count == 1 ? chart.Result[0] : null;
         var timestamps = result?.Timestamp;
         var quote = result?.Indicators?.Quote is { Count: 1 } quotes ? quotes[0] : null;
+        // Yahoo represents an unknown symbol with metadata, null timestamps and an empty quote.
+        if (timestamps is null && result is { Meta: not null, Events: null, Indicators.AdjClose: null }
+            && quote is { Open: null, High: null, Low: null, Close: null, Volume: null })
+            return Array.Empty<AdjustedHistoricalBar>();
+
         if (timestamps is null || quote is null ||
             quote.Open?.Length != timestamps.Length || quote.High?.Length != timestamps.Length ||
             quote.Low?.Length != timestamps.Length || quote.Close?.Length != timestamps.Length ||

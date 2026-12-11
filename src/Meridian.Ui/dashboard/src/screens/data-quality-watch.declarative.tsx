@@ -99,7 +99,7 @@ export function DeclarativeConnectorQuality() {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
           <h4 className="break-all font-semibold">{instance.instanceId}</h4>
           <span>{statusLabels[instance.status] ?? instance.status}</span>
-          <span className="text-xs text-muted-foreground">Last admitted in retained window <TimeText value={instance.lastAdmittedUtc} fallback="Unavailable" /></span>
+          <span className="text-xs text-muted-foreground">Last admitted in retained window <TimeText value={instance.lastAdmittedUtc} /></span>
         </div>
         {instance.unverifiableEntries > 0 && <p className="text-xs text-muted-foreground">{instance.unverifiableEntries} unverifiable receipts excluded.</p>}
         {instance.signals.length > 0 && <ul className="space-y-2">
