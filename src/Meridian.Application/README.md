@@ -6,7 +6,7 @@ module_id: SRC-APP
 path: src/Meridian.Application
 status: active
 owner_lane: Runtime Host
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Application
@@ -512,6 +512,15 @@ it cannot fall back to the legacy unowned run partition. The command and worksta
 paths supply the same ledger/tenancy authority to this reader.
 
 `ContractualCashFlowPreviewService` resolves retained Security Master/direct-lending facts and pinned curves for the shared calculation engine. Swap leg conventions are decoded only at or above their declared terms version, preserving inert residue on earlier rows. Currency and convention lookup follow the shared resolver's source and alias ordering; malformed leg rows block calculation before raw and typed rows are paired. Invalid retained economic schedules produce a structured `ContractInputsUnavailable` blocker before calculation or run persistence; unrelated storage and runtime failures still propagate. `FileContractualCashFlowRunStore` publishes write-once, verifiable replay packets under the data root; replay uses the packet's normalized contract without rerunning current source mapping. Missing historical balance/notice evidence and assigned provider schedules block rather than falling back. See [contractual projection](../../docs/domain/contractual-cash-flow-projection.md).
+
+`FinancialArrangementWorkbenchService.ExportEvidenceAsync` uses the same arrangement preview and
+curve-resolution rules before returning a complete user-held calculation packet. `ReplayEvidence`
+uses only retained dependencies and never contacts the installed curve store or calendar registry.
+Cancellation is checked before resolution/calculation and after replay. The shared service creates
+no security, loan, server draft, cash movement or journal. Complete fees remain in the arrangement
+packet rather than being lost in an engine-only override. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md); HTTP/file/restart and
+comparison coverage lives in `FinancialArrangementEvidenceEndpointTests`.
 
 New Security calculation runs may carry a server-stamped W14 draft-check context when the separate
 default-off draft feature is enabled. The store preserves that tenant/company/preparer/origin binding

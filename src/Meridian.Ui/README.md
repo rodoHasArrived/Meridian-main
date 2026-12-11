@@ -6,10 +6,16 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui
+
+The Loan book's hypothetical arrangement builder can download complete calculation evidence and
+reopen it through the shared replay API. The source bundle preserves the original file bytes and
+shows exact financial values, assumptions, warnings, source culture and capability limitations.
+Replay creates no instrument, loan, journal or cash activity. Rebuild the dashboard before serving
+this workflow; see [financial arrangements](../../docs/domain/financial-arrangement-builder.md).
 
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,

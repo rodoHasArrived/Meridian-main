@@ -11,8 +11,9 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
 /// The financial arrangement builder: list supported templates, preview a hypothetical arrangement,
-/// compare alternatives and preview an amendment. Every call is a calculation only — nothing is
-/// stored, no security or loan is created, and no ledger, cash or order effect follows.
+/// compare alternatives, preview an amendment and exchange complete calculation evidence. Every call
+/// is a calculation only — no server record, security or loan is created, and no ledger, cash or order
+/// effect follows. The analyst can retain an exported packet as a file and reproduce its economics.
 /// </summary>
 public static class FinancialArrangementEndpoints
 {
@@ -61,5 +62,39 @@ public static class FinancialArrangementEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementAmendmentPreview>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementEvidenceExport, (JsonElement request,
+                [FromServices] IFinancialArrangementWorkbenchService service, HttpContext context, CancellationToken ct) =>
+            EndpointHelpers.GuardAsync(async () =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var admitted = FinancialArrangementEvidence.ReadRequest(request);
+                var packageJson = await service.ExportEvidenceAsync(admitted, ct).ConfigureAwait(false);
+                return Results.Text(packageJson, "application/json");
+            }, "The arrangement evidence could not be exported.",
+                mapException: ex => ex is ArgumentException or InvalidOperationException or OverflowException or JsonException
+                    ? Results.BadRequest(EndpointHelpers.RefusalDetail(ex)) : null,
+                context: context))
+            .WithName("ExportFinancialArrangementEvidence")
+            .Accepts<FinancialArrangementPreviewRequest>("application/json")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementEvidencePacket>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementEvidenceReplay, (FinancialArrangementEvidenceReplayRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, HttpContext context, CancellationToken ct) =>
+            EndpointHelpers.GuardAsync(() =>
+            {
+                if (string.IsNullOrWhiteSpace(request?.PackageJson))
+                    return Task.FromResult<IResult>(Results.BadRequest("An arrangement evidence package is required."));
+                var replay = service.ReplayEvidence(request.PackageJson, ct);
+                // Keep decimal operands as exact strings for browser inspection; the original packet
+                // itself is always transported and downloaded without a JavaScript number round-trip.
+                return Task.FromResult<IResult>(Results.Text(FinancialArrangementEvidence.SerializeReplay(replay), "application/json"));
+            }, "The arrangement evidence could not be replayed.", context: context))
+            .WithName("ReplayFinancialArrangementEvidence")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementEvidenceReplay>().Produces(StatusCodes.Status400BadRequest);
     }
 }

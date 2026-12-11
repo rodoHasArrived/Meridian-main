@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "build/scripts/run-maintained-generation.py"
@@ -93,6 +94,53 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertEqual(
             {"added": [NEW_ASSET], "modified": [STRUCTURE], "deleted": [OLD_ASSET]},
             generation.changes(before, generation.snapshot(self.repo)),
+        )
+
+    def test_snapshot_reuse_detects_same_length_dirty_edits_with_unchanged_timestamp(self) -> None:
+        self.write("tracked.txt", "indexed value\n")
+        self.git("add", "--all")
+        source = self.repo / "tracked.txt"
+        source.write_bytes(b"local\x00before\n")
+        before = generation.snapshot(self.repo)
+        original_stat = source.stat()
+        source.write_bytes(b"local\x00after!\n")
+        os.utime(source, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+
+        after = generation.snapshot(self.repo, prior=before)
+
+        self.assertEqual(original_stat.st_size, source.stat().st_size)
+        self.assertEqual(original_stat.st_mtime_ns, source.stat().st_mtime_ns)
+        self.assertEqual(b"local\x00before\n", before["tracked.txt"])
+        self.assertEqual(b"local\x00after!\n", after["tracked.txt"])
+        self.assertIsNot(before["tracked.txt"], after["tracked.txt"])
+        self.assertEqual({"added": [], "modified": ["tracked.txt"], "deleted": []},
+                         generation.changes(before, after))
+
+    def test_snapshot_reuse_preserves_additions_deletions_empty_files_and_binary_bytes(self) -> None:
+        self.write("deleted.txt", "remove this\n")
+        self.write("emptied.txt", "truncate this\n")
+        self.write("empty.txt", "")
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo)
+        (self.repo / "deleted.txt").unlink()
+        self.write("emptied.txt", "")
+        self.write("new-empty.txt", "")
+        (self.repo / "new-binary.dat").write_bytes(b"\x00\xff\x00")
+
+        after = generation.snapshot(self.repo, prior=before)
+
+        self.assertIsNot(before, after)
+        self.assertEqual(b"remove this\n", before["deleted.txt"])
+        self.assertNotIn("deleted.txt", after)
+        self.assertEqual(b"truncate this\n", before["emptied.txt"])
+        self.assertEqual(b"", after["emptied.txt"])
+        self.assertEqual(b"", after["new-empty.txt"])
+        self.assertEqual(b"\x00\xff\x00", after["new-binary.dat"])
+        self.assertIs(before["empty.txt"], after["empty.txt"])
+        self.assertEqual(
+            {"added": ["new-binary.dat", "new-empty.txt"],
+             "modified": ["emptied.txt"], "deleted": ["deleted.txt"]},
+            generation.changes(before, after),
         )
 
     def test_catalog_preserves_required_producers_without_duplicate_commands(self) -> None:
@@ -238,6 +286,47 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertFalse(report["successful"], report)
         self.assertFalse(report["converged"], report)
         self.assertEqual(2, len(report["passes"]))
+
+    def test_generation_shares_unchanged_payload_across_producers_and_convergence_passes(self) -> None:
+        self.write(STRUCTURE, "old registry\n")
+        self.write(OVERVIEW, "old overview\n")
+        (self.repo / "large-input.bin").write_bytes(b"z" * (1024 * 1024))
+        self.git("add", "--all")
+        retained = []
+        real_snapshot = generation.snapshot
+
+        def capture(root, policy=None, *, prior=None):
+            state = real_snapshot(root, policy, prior=prior)
+            retained.append(state)
+            return state
+
+        def runner(root: Path, step) -> int:
+            if step.name == "consumer":
+                self.write(OVERVIEW, (root / STRUCTURE).read_text(encoding="utf-8"))
+            else:
+                self.write(STRUCTURE, "current registry\n")
+            return 0
+
+        with mock.patch.object(generation, "snapshot", side_effect=capture):
+            report = generation.run_generation(
+                self.repo, [self.step("consumer"), self.step("late-producer")],
+                self.policy, runner=runner,
+            )
+
+        self.assertTrue(report["successful"], report)
+        self.assertEqual(3, len(report["passes"]))
+        self.assertEqual(EMPTY_CHANGES, report["passes"][-1]["changed_outputs"])
+        self.assertEqual(b"current registry\n", (self.repo / OVERVIEW).read_bytes())
+        # Keep every snapshot alive: the resource invariant is one retained immutable
+        # payload per unchanged version, rather than another full copy after each producer.
+        self.assertEqual(len(retained), len({id(state) for state in retained}))
+        self.assertEqual(1, len({id(state["large-input.bin"]) for state in retained}))
+        for path in (STRUCTURE, OVERVIEW):
+            current = [state[path] for state in retained if state[path] == b"current registry\n"]
+            self.assertGreater(len(current), 1)
+            self.assertEqual(1, len({id(content) for content in current}))
+        self.assertEqual(b"old registry\n", retained[0][STRUCTURE])
+        self.assertEqual(b"old overview\n", retained[0][OVERVIEW])
 
     @unittest.skipIf(os.name == "nt", "Windows does not implement POSIX executable file modes")
     def test_executable_mode_changes_fail_and_restore_original_mode(self) -> None:
@@ -422,6 +511,31 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertFalse((self.repo / BASELINE).is_symlink())
         self.assertEqual(before, generation.snapshot(self.repo))
         self.assertEqual(b"external content must not be overwritten\n", external_file.read_bytes())
+
+    def test_late_protection_violation_restores_invocation_original_after_shared_snapshot(self) -> None:
+        self.write(HELP, self.hybrid("User's existing prose.", "original commands"))
+        self.write(BASELINE, '{"reviewed": "user-local-baseline"}\n')
+        before = generation.snapshot(self.repo)
+
+        def runner(root: Path, step) -> int:
+            if step.name == "allowed-producer":
+                self.write(HELP, self.hybrid("User's existing prose.", "updated commands"))
+                self.write(STRUCTURE, "authorized generated output\n")
+            else:
+                self.write(HELP, self.hybrid("Unauthorized prose.", "updated commands"))
+                (root / BASELINE).unlink()
+            return 0
+
+        report = generation.run_generation(
+            self.repo, [self.step("allowed-producer"), self.step("unsafe-producer")],
+            self.policy, runner=runner,
+        )
+
+        self.assertFalse(report["successful"], report)
+        self.assertEqual(sorted([BASELINE, HELP]), report["protection_violations"])
+        self.assertEqual(before[HELP], (self.repo / HELP).read_bytes())
+        self.assertEqual(before[BASELINE], (self.repo / BASELINE).read_bytes())
+        self.assertEqual(b"authorized generated output\n", (self.repo / STRUCTURE).read_bytes())
 
     def test_preexisting_symlink_fails_before_any_generator_runs(self) -> None:
         self.write("source.txt", "Existing user-owned target.\n")

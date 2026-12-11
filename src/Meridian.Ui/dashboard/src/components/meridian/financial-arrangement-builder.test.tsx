@@ -66,6 +66,19 @@ describe("FinancialArrangementBuilder", () => {
     expect(screen.getByLabelText("Fixing source")).toBeInTheDocument();
   });
 
+  it("requires a new successful calculation before exporting edited terms", async () => {
+    api.listFinancialArrangementTemplates.mockResolvedValue(templates);
+    api.previewFinancialArrangement.mockResolvedValue(calculated("Hypothetical arrangement"));
+    await fillBullet();
+    expect(screen.getByRole("button", { name: "Download arrangement evidence" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+    await screen.findByLabelText("Arrangement totals");
+    expect(screen.getByRole("button", { name: "Download arrangement evidence" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Fixed rate"), { target: { value: "7" } });
+    expect(screen.getByRole("button", { name: "Download arrangement evidence" })).toBeDisabled();
+    expect(screen.queryByLabelText("Arrangement totals")).toBeNull();
+  });
+
   it("compares two previewed alternatives with an optional analytical discount rate", async () => {
     api.listFinancialArrangementTemplates.mockResolvedValue(templates);
     api.previewFinancialArrangement.mockResolvedValueOnce(calculated("A")).mockResolvedValueOnce(calculated("B"));

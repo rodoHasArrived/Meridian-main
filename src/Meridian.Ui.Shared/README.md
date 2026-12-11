@@ -6,10 +6,19 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui.Shared
+
+The arrangement `evidence/export` and `evidence/replay` POST routes use the existing Security Master
+or Direct Lending view permission and calculation rate limits. Export returns complete package JSON
+bytes; replay accepts the unchanged file text and returns exact-decimal inspection results only
+after full reproduction. Both call the shared arrangement workbench service and create no financial
+record or authority. Invalid evidence returns typed diagnostics, cancellation propagates, and
+original file preservation belongs to the client. The browser consumer is in the Loan book; native
+WPF inspection remains sequenced under W8-WPF-PARITY-001. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md).
 
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal
