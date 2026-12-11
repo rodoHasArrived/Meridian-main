@@ -37,7 +37,7 @@ const dataChoices = [
 export function FirstRunScreen({ initialStatus, onStatusChange }: { initialStatus?: FirstRunStatus | null; onStatusChange?: (status: FirstRunStatus) => void }) {
   const navigate = useNavigate();
   const [status, setStatus] = useState<FirstRunStatus | null>(initialStatus ?? null);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialStatus?.isComplete ? 4 : 0);
   const [goal, setGoal] = useState("monitor-investments");
   const [starterKitId, setStarterKitId] = useState("personal-portfolio");
   const [dataChoice, setDataChoice] = useState("sample");
@@ -50,7 +50,10 @@ export function FirstRunScreen({ initialStatus, onStatusChange }: { initialStatu
     const controller = new AbortController();
     apiGetJson<FirstRunStatus>(WORKSTATION_API_ENDPOINTS.firstRunStatus, { signal: controller.signal })
       .then((next) => {
-        if (!controller.signal.aborted) setStatus(next);
+        if (!controller.signal.aborted) {
+          setStatus(next);
+          if (next.isComplete) setStep(4);
+        }
       })
       .catch((reason) => {
         if (!controller.signal.aborted) {
@@ -116,7 +119,7 @@ export function FirstRunScreen({ initialStatus, onStatusChange }: { initialStatu
             <h1 id="first-run-title" className="mt-3 text-[length:var(--type-workspace)] font-semibold tracking-tight">Welcome to Meridian</h1>
             <p className="mt-4 max-w-2xl text-lg text-[var(--ws-text-secondary)]">Set up a focused desk, or explore a believable paper workspace that works without credentials or network access.</p>
             <div className="mt-8 grid gap-4 md:grid-cols-2">
-              <Choice selected onClick={() => { setDataChoice("sample"); setStep(1); }} title="Explore with sample data" description="Recommended. See a portfolio, statement, breaks, report, and paper strategy immediately." />
+              <Choice selected onClick={() => { setDataChoice("sample"); setStep(1); }} title="Explore with sample data" description="Preview an illustrative portfolio. Meridian also attempts to load sample reconciliation cases and a paper strategy run." />
               <Choice selected={false} onClick={() => setStep(1)} title="Set up my workspace" description="Choose your goal and add your own data now or later." />
             </div>
           </> : null}
@@ -139,24 +142,36 @@ export function FirstRunScreen({ initialStatus, onStatusChange }: { initialStatu
               <Review label="Storage" value="Meridian application data (outside the installation directory)" />
               <Review label="Starting data" value={dataChoices.find(([id]) => id === dataChoice)?.[1] ?? dataChoice} />
               <Review label="Trading and accounting" value={dataChoice === "sample" ? "Paper and sample only" : "No live action until explicitly connected and approved"} />
+              {dataChoice === "sample" ? <Review label="Sample records" value="Applying setup adds labelled examples to available stores shared by this host, including paper strategy runs and draft journals." /> : null}
               <Review label="Credentials" value="Encrypted credential store; never included in sample data" />
             </div>
           </> : null}
 
           {step === 4 ? <>
             <div className="flex h-16 w-16 items-center justify-center rounded-[var(--radius-card)] bg-[var(--state-healthy-bg)] text-[var(--state-healthy-fg)]"><Check size={32} /></div>
-            <h1 id="first-run-title" className="mt-6 text-[length:var(--type-workspace)] font-semibold">{status.sampleWorkspace ? status.sampleWorkspace.headline : "Your workspace is ready"}</h1>
+            <h1 id="first-run-title" className="mt-6 text-[length:var(--type-workspace)] font-semibold">{status.sampleWorkspace ? status.sampleWorkspace.headline : "Your workspace setup"}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">Saved desk · {status.starterKits.find((kit) => kit.id === status.starterKitId)?.name ?? status.workspace.name}</p>
             {status.workspace.isSample ? <p className="mt-3 inline-flex w-fit items-center gap-2 rounded-[var(--radius-chip)] bg-[var(--state-paper-bg)] px-3 py-1.5 text-sm font-semibold text-[var(--state-paper-fg)]"><Database size={15} /> {status.workspace.badge}</p> : null}
             {status.sampleWorkspace ? <SampleWorkspacePanel workspace={status.sampleWorkspace} onOpen={(route) => navigate(route)} /> : null}
             <div className="mt-8 grid gap-4 md:grid-cols-3">{status.recommendedActions.map((action) => <button key={action.route} className="rounded-[var(--radius-card)] border border-border bg-[var(--ws-surface-raised)] p-5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--interaction-focus)] hover:border-[var(--interaction-focus)]" onClick={() => navigate(action.route)}><strong className="block text-foreground">{action.label}</strong><span className="mt-2 block text-sm text-muted-foreground">{action.description}</span></button>)}</div>
+            <Button variant="outline" className="mt-6 self-start" onClick={() => {
+              setGoal(status.goal ?? "monitor-investments");
+              setStarterKitId(status.starterKitId ?? "personal-portfolio");
+              setDataChoice(status.dataChoice ?? "skip");
+              setError(null);
+              setStep(1);
+            }}>Review setup choices</Button>
           </> : null}
 
-          {error ? <p className="mt-6 rounded-[var(--radius-card)] border border-[var(--state-danger-bd)] bg-[var(--state-danger-bg)] p-4 text-[var(--state-danger-fg)]" role="alert">What failed: setup could not be saved. What it affects: this workspace is not ready yet. Meridian can try again. Details: {error}</p> : null}
+          {error ? <p className="mt-6 rounded-[var(--radius-card)] border border-[var(--state-danger-bd)] bg-[var(--state-danger-bg)] p-4 text-[var(--state-danger-fg)]" role="alert">Meridian could not confirm that setup finished. Review the error and retry. {error}</p> : null}
         </section>
 
         {step > 0 && step < 4 ? <footer className="flex items-center justify-between border-t border-border px-7 py-5">
-          <Button variant="ghost" onClick={() => setStep((value) => Math.max(0, value - 1))}><ArrowLeft size={16} /> Back</Button>
-          <Button disabled={busy} onClick={() => step === 3 ? void finish() : setStep((value) => value + 1)}>{busy ? "Creating workspace…" : step === 3 ? "Create workspace" : "Continue"} <ArrowRight size={16} /></Button>
+          <Button variant="ghost" disabled={busy} onClick={() => {
+            setError(null);
+            setStep(step === 1 && status.isComplete ? 4 : step - 1);
+          }}><ArrowLeft size={16} /> {step === 1 && status.isComplete ? "Cancel" : "Back"}</Button>
+          <Button disabled={busy} onClick={() => step === 3 ? void finish() : setStep((value) => value + 1)}>{busy ? "Creating workspace…" : step === 3 ? (status.isComplete ? "Apply setup choices" : "Create workspace") : "Continue"} <ArrowRight size={16} /></Button>
         </footer> : null}
       </div>
     </main>
@@ -188,6 +203,14 @@ function SampleWorkspacePanel({ workspace, onOpen }: { workspace: SampleWorkspac
         </p>
       ) : null}
       <p className="text-sm text-[var(--ws-text-secondary)]">{workspace.summary}</p>
+      {(!reconciliationLoaded || !strategyLoaded) ? (
+        <p className="mt-3 text-sm text-muted-foreground">
+          The host has no saved setup confirmation for {[
+            !reconciliationLoaded && "sample reconciliation cases",
+            !strategyLoaded && "the paper strategy run"
+          ].filter(Boolean).join(" or ")}. Ask the host operator to check the corresponding workstation store, then use Review setup choices to apply sample setup again.
+        </p>
+      ) : null}
 
       <div className="mt-5 grid gap-3 sm:grid-cols-3">
         <Stat label="Sample portfolio value" value={formatUsd(workspace.portfolioValue)} />
@@ -234,7 +257,7 @@ function SampleWorkspacePanel({ workspace, onOpen }: { workspace: SampleWorkspac
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Illustrative sample holdings — your live Portfolio desk starts from a clean paper account until you connect data or run a strategy.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Illustrative holdings. Open the Portfolio desk to inspect its account data.</p>
           <p className="mt-1 text-xs text-muted-foreground">Watchlist: {workspace.watchlist.join(", ")} · {workspace.marketHistory.sessions} sessions of sample history for {workspace.marketHistory.symbols.join(", ")}</p>
         </div>
 
