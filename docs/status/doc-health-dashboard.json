@@ -1,11 +1,11 @@
 {
-  "total_files": 1121,
-  "orphaned_count": 342,
+  "total_files": 1127,
+  "orphaned_count": 344,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:7d56c6cea0c3262d698aa0440960128f4ff11a9cd91dab4ae987a4bd007ea43c",
+  "signal_digest": "sha256:cbeca8121f58a8a3fd489f4983a8586df08711810b55b29001c08f66a865707c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -303,8 +303,10 @@
     "docs/ai/claude/CLAUDE.roadmap-learning-log.md",
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
+    "docs/development/short-maintenance-scenario-assessment.md",
     "docs/docfx/api/index.md",
     "docs/engineering/security-master-review-2026-12-08.md",
+    "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2189,6 +2191,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/short-maintenance-scenario-assessment.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/synthetic-provider-test-harness.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2700,6 +2709,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3065,6 +3081,13 @@
     },
     {
       "path": "docs/engineering/security-master-review-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/security-master-review-2026-12-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3652,6 +3675,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/bond-position-valuation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/bond-workflows.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4037,13 +4067,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/investment-discovery-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
       "todo_count": 6,
@@ -4163,6 +4186,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/bond-opportunity-origination-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-05-statement-selection.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4213,6 +4243,20 @@
     },
     {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -5264,7 +5308,7 @@
     {
       "path": "docs/start/README.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -7924,7 +7968,7 @@
     {
       "path": "README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

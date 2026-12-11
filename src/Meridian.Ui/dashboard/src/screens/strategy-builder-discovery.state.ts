@@ -4,9 +4,11 @@
 // manage, and the service answers 403 otherwise. Nothing here places or stages an order.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  checkStrategyBuilderDiscoverySourceStability,
   compareStrategyBuilderDiscoveryCandidates,
   createStrategyBuilderPopulation,
   deleteStrategyBuilderDiscoverySavedScreen,
+  getStrategyBuilderDiscoveryPortfolioContext,
   getStrategyBuilderDiscoverySavedScreens,
   getStrategyBuilderPopulations,
   runStrategyBuilderDiscoveryScreen,
@@ -14,14 +16,17 @@ import {
   saveStrategyBuilderDiscoveryScreen,
   scanStrategyBuilderPopulation
 } from "@/lib/api";
+import { isApiError } from "@/lib/api-errors";
 import { utcToday } from "@/lib/local-date";
 import type {
   StrategyBuilderBacktestRequest,
   StrategyBuilderDiscoveryCompareResponse,
+  StrategyBuilderDiscoveryPortfolioResponse,
   StrategyBuilderDiscoveryRequest,
   StrategyBuilderDiscoveryResponse,
   StrategyBuilderDiscoverySavedRun,
   StrategyBuilderDiscoverySavedScreen,
+  StrategyBuilderDiscoveryStabilityResponse,
   StrategyBuilderPopulationScanResponse,
   StrategyBuilderResearchPopulation
 } from "@/types";
@@ -32,12 +37,13 @@ import {
   createRankDraft,
   MAX_COMPARED,
   planDiscovery,
+  planIssuerLimit,
   type CriterionDraft,
   type DiscoveryForm,
   type RankDraft
 } from "@/screens/strategy-builder-discovery.view-model";
 
-export type DiscoveryActivity = "screening" | "comparing" | "saving" | "running" | "freezing" | "backtesting" | "deleting";
+export type DiscoveryActivity = "screening" | "comparing" | "checking-sources" | "relating-holdings" | "saving" | "running" | "freezing" | "backtesting" | "deleting";
 
 export interface DiscoveryNotice {
   tone: "success" | "info" | "danger";
@@ -66,6 +72,13 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
   const [populations, setPopulations] = useState<StrategyBuilderResearchPopulation[] | null>(null);
   const [populationScan, setPopulationScan] = useState<StrategyBuilderPopulationScanResponse | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [stability, setStability] = useState<StrategyBuilderDiscoveryStabilityResponse | null>(null);
+  const [sourceOptions, setSourceOptions] = useState<string[]>([]);
+  const [selectedSources, setSelectedSources] = useState<string[]>([]);
+  const [portfolio, setPortfolio] = useState<StrategyBuilderDiscoveryPortfolioResponse | null>(null);
+  /** Issuer limit as a percentage of gross exposure; blank for none. */
+  const [issuerLimit, setIssuerLimit] = useState("");
+  const [flagHeld, setFlagHeld] = useState(false);
 
   const plan = useMemo(() => planDiscovery(form), [form]);
 
@@ -90,7 +103,13 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     try {
       await task();
     } catch (error) {
-      setNotice({ tone: "danger", text: describeBuilderError(error, kind === "screening" || kind === "comparing" ? "read" : "manage", failure) });
+      const reads: DiscoveryActivity[] = ["screening", "comparing", "checking-sources", "relating-holdings"];
+      setNotice({
+        tone: "danger",
+        text: kind === "relating-holdings" && isApiError(error) && error.status === 403
+          ? "Holdings are trade data: your role needs permission to view trades to relate candidates to them."
+          : describeBuilderError(error, reads.includes(kind) ? "read" : "manage", failure)
+      });
     } finally {
       setActivity(null);
     }
@@ -123,8 +142,12 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
       }
       setResult(response);
       setResultRequest(request);
+      setSourceOptions([]);
+      setSelectedSources([]);
       setSelected([]);
       setComparison(null);
+      setStability(null);
+      setPortfolio(null);
     }, "The screen could not be run.");
   }, [plan, run]);
 
@@ -143,6 +166,44 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
       setComparison(response.error ? null : response);
     }, "The candidates could not be compared.");
   }, [resultRequest, run, selected]);
+
+  const toggleSource = useCallback((source: string) => {
+    setSelectedSources(current => current.includes(source)
+      ? current.filter(value => value !== source)
+      : current.length < 4 ? [...current, source] : current);
+    setStability(null);
+  }, []);
+
+  const checkSources = useCallback(() => {
+    if (!resultRequest || (sourceOptions.length > 0 && selectedSources.length < 2)) return;
+    void run("checking-sources", async () => {
+      const response = await checkStrategyBuilderDiscoverySourceStability({
+        screen: resultRequest,
+        ...(sourceOptions.length > 0 ? { sources: selectedSources } : {})
+      });
+      if (response.error) {
+        setNotice({ tone: "danger", text: response.error });
+        // Use the full provider survey, including sources absent from the ranked screen rows.
+        if (response.sources?.length > 4) {
+          setSourceOptions(response.sources);
+          setSelectedSources([]);
+        }
+      }
+      setStability(response.error ? null : response);
+    }, "The shortlist could not be checked against each source.");
+  }, [resultRequest, run, selectedSources, sourceOptions]);
+
+  const issuerLimitPlan = useMemo(() => planIssuerLimit(issuerLimit), [issuerLimit]);
+
+  const relateHoldings = useCallback(() => {
+    if (!result?.rows || !issuerLimitPlan.ok) return;
+    const request = { symbols: result.rows.map((row) => row.symbol), asOf: result.asOf, maxIssuerShare: issuerLimitPlan.share, flagHeldPositions: flagHeld };
+    void run("relating-holdings", async () => {
+      const response = await getStrategyBuilderDiscoveryPortfolioContext(request);
+      if (response.error) setNotice({ tone: "danger", text: response.error });
+      setPortfolio(response.error ? null : response);
+    }, "The candidates could not be related to current holdings.");
+  }, [flagHeld, issuerLimitPlan, result, run]);
 
   const save = useCallback((name: string) => {
     if (!resultRequest) return;
@@ -200,6 +261,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     form, update, updateCriterion, addCriterion, removeCriterion, updateRank, addRank, removeRank,
     plan, activity, notice, result, screen,
     selected, toggleSelected, comparison, compare,
+    stability, sourceOptions, selectedSources, toggleSource, checkSources,
+    portfolio, relateHoldings, issuerLimit, setIssuerLimit, issuerLimitPlan, flagHeld, setFlagHeld,
     savedScreens, savedRun, save, runSaved, removeSaved,
     populations, populationScan, freeze, backtestPopulation, sendToUniverseScan,
     listError

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
@@ -19,6 +20,36 @@ public sealed class MarginStressScenarioServiceTests : IDisposable
 {
     private static readonly DateTimeOffset AsOf = new(2026, 12, 4, 21, 0, 0, TimeSpan.Zero);
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-margin-stress-{Guid.NewGuid():N}");
+
+    [Fact]
+    public async Task RunAsync_MatchedLongAndShortRally_RetainsDistinctMaintenanceOutcomes()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await WriteAccountAsync("ib", "ib-flex", "U1", "USD", AsOf, equity: 40_000m, cash: 40_000m, loan: 0m,
+            [Position("U1", "LONG", 200m, 20_000m, "USD"), Position("U1", "SHORT", -200m, -20_000m, "USD")]);
+        var run = await CreateService().RunAsync(new MarginStressRunRequestDto(
+            [
+                new MarginStressScenarioDto("Regime default", 20m),
+                new MarginStressScenarioDto("Tighter short maintenance", 20m, ShortMaintenanceRatePercent: 150m)
+            ], Retain: true), "analyst", ct: timeout.Token);
+
+        var reopened = CreateService();
+        var retained = await reopened.GetAsync(run.RunId, ct: timeout.Token);
+        retained.Should().NotBeNull();
+        // The two signed USD positions move to +/-24,000. Equity is still 40,000.
+        // Maintenance is 6,000 long plus either 31,200 (130%) or 36,000 (150%) short.
+        var defaults = retained!.Scenarios[0];
+        defaults.Scenario.ShortMaintenanceRatePercent.Should().BeNull();
+        defaults.Accounts.Single().StressedModeledHeadroom.Should().Be(2_800m);
+        var overrideResult = retained.Scenarios[1];
+        overrideResult.Scenario.ShortMaintenanceRatePercent.Should().Be(150m);
+        overrideResult.Accounts.Single().StressedEquity.Should().Be(40_000m);
+        overrideResult.Accounts.Single().StressedModeledHeadroom.Should().Be(-2_000m);
+        overrideResult.CurrencyTotals.Single().ModeledBreachCount.Should().Be(1);
+        var verification = await reopened.VerifyAsync(run.RunId, ct: timeout.Token);
+        verification!.ReproductionStatus.Should().Be("Reproduced");
+        verification.BaselineDrift.Single().Status.Should().Be("Unchanged");
+    }
 
     [Fact]
     public async Task RunAsync_TwoScenariosAgainstOneLeveragedAccount_ComparesThemOnTheSameBaselineAndRetainsTheRun()
@@ -91,6 +122,55 @@ public sealed class MarginStressScenarioServiceTests : IDisposable
         verification.BaselineDrift.Should().ContainSingle().Which.Should().Match<MarginStressBaselineDriftDto>(d =>
             d.Status == "Changed" && d.CurrentAsOf == AsOf.AddDays(1) && d.RetainedAsOf == AsOf);
         (await service.VerifyAsync(second.RunId))!.BaselineDrift.Single().Status.Should().Be("Unchanged");
+    }
+
+    [Fact]
+    public async Task VerifyAsync_V1ForeignOption_RetainsOriginalHeadroomAndReportsModelChange()
+    {
+        // Synthetic run produced by model v1 at 189f8ef: EUR 2,000 option in a USD account.
+        const string id = "327a171844164d3596b49d15c705e94a";
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "risk", "margin-stress-runs"));
+        var path = Path.Combine(dir.FullName, $"{id}.json");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "fixtures", "margin-stress", "foreign-option-v1.json"), path);
+        var before = await File.ReadAllBytesAsync(path);
+        var service = CreateService();
+
+        var verification = await service.VerifyAsync(id);
+
+        verification!.ReproductionStatus.Should().Be("ModelVersionChanged");
+        verification.Differences.Should().NotBeEmpty();
+        var original = await service.GetAsync(id);
+        original!.ModelVersion.Should().Be("1");
+        original.Scenarios.Single().Accounts.Single().StressedModeledHeadroom.Should().Be(19_500m);
+        (await File.ReadAllBytesAsync(path)).Should().Equal(before);
+    }
+
+    [Theory]
+    [InlineData(true, "retained account result ib-flex/U1 is missing")]
+    [InlineData(false, "retained currency totals differ")]
+    public async Task VerifyAsync_IncompleteAccountOrAlteredTotal_ReportsMismatchWithoutRewritingEvidence(
+        bool removeAccount, string expectedDifference)
+    {
+        await WriteAccountAsync("ib", "ib-flex", "U1", "USD", AsOf, equity: 10_000m, cash: 0m, loan: null,
+            [Position("U1", "XYZ", 100m, 10_000m, "USD")]);
+        var service = CreateService();
+        var run = await service.RunAsync(new MarginStressRunRequestDto([new MarginStressScenarioDto("Down ten", -10m)], Retain: true), "analyst");
+        var path = Path.Combine(_root, "risk", "margin-stress-runs", $"{run.RunId}.json");
+        var artifact = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+        var scenario = artifact["run"]!["scenarios"]![0]!;
+        if (removeAccount)
+            scenario["accounts"]!.AsArray().Clear();
+        else
+            scenario["currencyTotals"]![0]!["stressedEquity"] = 99_000m; // Correct total is USD 9,000.
+        var edited = artifact.ToJsonString();
+        await File.WriteAllTextAsync(path, edited);
+
+        var verification = await service.VerifyAsync(run.RunId);
+
+        verification!.ReproductionStatus.Should().Be("NotReproduced");
+        verification.Differences.Should().ContainSingle().Which.Should().Contain(expectedDifference);
+        verification.BaselineDrift.Single().Status.Should().Be("Unchanged");
+        (await File.ReadAllTextAsync(path)).Should().Be(edited);
     }
 
     [Fact]
