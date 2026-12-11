@@ -79,7 +79,7 @@ public sealed class OptimizationProblem
         }
     }
 
-    /// <summary>Evaluates the objective exactly as defined above, independent of any solver.</summary>
+    /// <summary>Recomputes the stated objective from the original coefficients in binary64, independent of any solver.</summary>
     public double EvaluateObjective(IReadOnlyList<double> x)
     {
         ArgumentNullException.ThrowIfNull(x);
@@ -101,8 +101,11 @@ public sealed class OptimizationProblem
     /// Structural validation performed before any solver is invoked. Returns an empty list when the
     /// problem is well formed. A non-empty list must surface as <see cref="OptimizationStatus.InvalidProblem"/>.
     /// </summary>
-    public IReadOnlyList<string> Validate()
+    public IReadOnlyList<string> Validate() => Validate(out _);
+
+    internal IReadOnlyList<string> Validate(out QuadraticMatrixAnalysis? matrixAnalysis)
     {
+        matrixAnalysis = null;
         var issues = new List<string>();
         var n = Variables.Count;
         if (n == 0)
@@ -113,8 +116,9 @@ public sealed class OptimizationProblem
         for (var j = 0; j < n; j++)
         {
             var v = Variables[j];
-            if (double.IsNaN(v.Lower) || double.IsNaN(v.Upper))
-                issues.Add($"Variable '{v.Name}' has a NaN bound.");
+            if (double.IsNaN(v.Lower) || double.IsNaN(v.Upper)
+                || double.IsPositiveInfinity(v.Lower) || double.IsNegativeInfinity(v.Upper))
+                issues.Add($"Variable '{v.Name}' has an invalid bound (NaN or an infinity on the wrong side).");
             else if (v.Lower > v.Upper)
                 issues.Add($"Variable '{v.Name}' lower bound {v.Lower} exceeds upper bound {v.Upper}.");
             if (j < LinearObjective.Count && !double.IsFinite(LinearObjective[j]))
@@ -130,8 +134,9 @@ public sealed class OptimizationProblem
                 issues.Add($"Constraint '{row.Name}' has {row.Coefficients.Count} coefficients for {n} variables.");
             else if (row.Coefficients.Any(static c => !double.IsFinite(c)))
                 issues.Add($"Constraint '{row.Name}' has a non-finite coefficient.");
-            if (double.IsNaN(row.Lower) || double.IsNaN(row.Upper))
-                issues.Add($"Constraint '{row.Name}' has a NaN bound.");
+            if (double.IsNaN(row.Lower) || double.IsNaN(row.Upper)
+                || double.IsPositiveInfinity(row.Lower) || double.IsNegativeInfinity(row.Upper))
+                issues.Add($"Constraint '{row.Name}' has an invalid bound (NaN or an infinity on the wrong side).");
             else if (row.Lower > row.Upper)
                 issues.Add($"Constraint '{row.Name}' lower bound {row.Lower} exceeds upper bound {row.Upper}.");
         }
@@ -144,81 +149,13 @@ public sealed class OptimizationProblem
             }
             else
             {
-                issues.AddRange(MatrixChecks.SymmetricPositiveSemidefiniteIssues(Quadratic, "Quadratic matrix"));
+                matrixAnalysis = QuadraticMatrixAnalyzer.Analyze(Quadratic);
+                issues.AddRange(matrixAnalysis.Issues);
                 if (HasIntegerVariables && HasQuadraticTerm)
                     issues.Add("Mixed-integer quadratic programs are not supported by the reviewed solver release.");
             }
         }
 
         return issues;
-    }
-}
-
-internal static class MatrixChecks
-{
-    /// <summary>
-    /// Checks symmetry and positive semidefiniteness. PSD is tested by attempting a Cholesky
-    /// factorisation of Q + εI with ε = 1e-10·max(1, trace/n): a matrix that needs more than that
-    /// regularisation is materially indefinite and the problem would be non-convex.
-    /// </summary>
-    internal static IEnumerable<string> SymmetricPositiveSemidefiniteIssues(double[,] q, string label)
-    {
-        var n = q.GetLength(0);
-        var scale = 0.0;
-        for (var i = 0; i < n; i++)
-        {
-            for (var j = 0; j < n; j++)
-            {
-                if (!double.IsFinite(q[i, j]))
-                {
-                    yield return $"{label} has a non-finite entry at ({i},{j}).";
-                    yield break;
-                }
-                scale = Math.Max(scale, Math.Abs(q[i, j]));
-            }
-        }
-
-        var symmetryTolerance = 1e-12 * Math.Max(1.0, scale);
-        for (var i = 0; i < n; i++)
-        {
-            for (var j = i + 1; j < n; j++)
-            {
-                if (Math.Abs(q[i, j] - q[j, i]) > symmetryTolerance)
-                {
-                    yield return $"{label} is not symmetric at ({i},{j}).";
-                    yield break;
-                }
-            }
-        }
-
-        var trace = 0.0;
-        for (var i = 0; i < n; i++)
-            trace += q[i, i];
-        var epsilon = 1e-10 * Math.Max(1.0, trace / Math.Max(1, n));
-        if (!TryCholesky(q, epsilon))
-            yield return $"{label} is not positive semidefinite; the problem would be non-convex.";
-    }
-
-    private static bool TryCholesky(double[,] a, double shift)
-    {
-        var n = a.GetLength(0);
-        var l = new double[n, n];
-        for (var j = 0; j < n; j++)
-        {
-            var diagonal = a[j, j] + shift;
-            for (var k = 0; k < j; k++)
-                diagonal -= l[j, k] * l[j, k];
-            if (diagonal <= 0.0 || !double.IsFinite(diagonal))
-                return false;
-            l[j, j] = Math.Sqrt(diagonal);
-            for (var i = j + 1; i < n; i++)
-            {
-                var sum = a[i, j];
-                for (var k = 0; k < j; k++)
-                    sum -= l[i, k] * l[j, k];
-                l[i, j] = sum / l[j, j];
-            }
-        }
-        return true;
     }
 }

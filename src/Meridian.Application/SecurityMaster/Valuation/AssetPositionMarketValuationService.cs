@@ -1,8 +1,12 @@
 using System.Text.Json;
+using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.Calendars;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.AssetOperations;
+using Meridian.Storage.Ledger;
 
 namespace Meridian.Application.SecurityMaster.Valuation;
 
@@ -10,11 +14,16 @@ namespace Meridian.Application.SecurityMaster.Valuation;
 /// Adapts retained book-position operands to registered valuation models. No financial operand comes
 /// from the caller, no symbol quote is used, and the comparison is not ledger or posting authority.
 /// </summary>
-public sealed class AssetPositionMarketValuationService(
+public sealed partial class AssetPositionMarketValuationService(
     IInstrumentPositionProjectionStore positions,
     ISecurityMasterQueryService securities,
     IEnumerable<ISecurityValuationModel> models,
-    ISecurityMasterPricingService pricing)
+    ISecurityMasterPricingService pricing,
+    ILedgerJournalStore? ledger = null,
+    IBusinessDayCalendarSource? calendars = null,
+    IBondCalculationPolicy? bondPolicy = null,
+    IBondIncomePreparationEvidenceStore? incomeEvidence = null,
+    AccountCashForecastScopeDto? accountingScope = null)
 {
     public const string ComparisonBasis = "Market value less retained carrying amount; unposted mark-to-carrying comparison, not realized or tax-cost P/L.";
 
@@ -66,10 +75,12 @@ public sealed class AssetPositionMarketValuationService(
             || book.FundProfileId != ownedBook.FundProfileId || book.FundStructureNodeId != ownedBook.FundStructureNodeId
             || book.FundStructureNodeKind != ownedBook.FundStructureNodeKind || book.AccountingBasis != ownedBook.AccountingBasis
             || book.AccountingPolicyId != ownedBook.AccountingPolicyId || book.AccountingPolicyVersion != ownedBook.AccountingPolicyVersion
-            || book.BaseCurrency != ownedBook.BaseCurrency || position.PrimaryAccountId != request.AccountId)
+            || book.BaseCurrency != ownedBook.BaseCurrency
+            || request.SettlementDate is null && position.PrimaryAccountId != request.AccountId)
         { Block("PositionScopeMismatch", "The position account, owner, accounting policy or book differs from the authoritative scope."); return Result(); }
-        if (position.EffectiveFrom > request.ValuationDate || position.EffectiveTo < request.ValuationDate
-            || !string.Equals(position.Status, "Open", StringComparison.OrdinalIgnoreCase))
+        var openPosition = string.Equals(position.Status, "Open", StringComparison.OrdinalIgnoreCase)
+            || request.SettlementDate is not null && string.Equals(position.Status, "Active", StringComparison.OrdinalIgnoreCase);
+        if (position.EffectiveFrom > request.ValuationDate || position.EffectiveTo < request.ValuationDate || !openPosition)
         { Block("PositionNotOpen", "The position must be open and effective on the valuation date."); return Result(); }
         var roles = snapshot.InstrumentRoles.Where(role => role.RoleId == position.RoleId).ToArray();
         if (roles.Length != 1 || roles[0].SecurityId != request.SecurityId || roles[0].OwnerScopeId != book.FundProfileId
@@ -95,6 +106,18 @@ public sealed class AssetPositionMarketValuationService(
         { Block("SecurityUnavailable", "No retained Security Master definition is eligible by the economic cutoff; a current projection is not substituted."); return Result(); }
         if (security.EffectiveFrom > asOf || security.EffectiveTo is { } securityEnd && securityEnd < asOf)
         { Block("SecurityTermsNotEffective", "The retained Security Master terms are not effective at the valuation cutoff."); return Result(); }
+        var requestsBondSettlement = request.SettlementDate is not null
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure;
+        if (requestsBondSettlement)
+        {
+            try
+            {
+                var owner = BondIncomeAcquisitionOwnership.ResolveAccount(ownedBook.FundStructureNodeId, ownedBook.FundStructureNodeKind, position);
+                if (!Guid.TryParse(request.AccountId, out var requestedOwner) || owner != requestedOwner)
+                { Block("PositionAccountMismatch", "Select the authoritative financial account from the owned book/position dimensions. A carrying GL mapping is not account ownership."); return Result(); }
+            }
+            catch (ArgumentException ex) { Block("PositionAccountUnavailable", ex.Message); return Result(); }
+        }
         if (security.Currency != state.Currency || state.Currency != ownedBook.BaseCurrency)
         { Block("CurrencyMismatch", "Security, economic-state and book currencies must match; governed FX translation is not supplied by this adapter."); return Result(); }
         if (!SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor) || descriptor.LotMultiplierTermKey is not null
@@ -106,6 +129,12 @@ public sealed class AssetPositionMarketValuationService(
         quantity = face ? state.OriginalFaceAmount : state.Quantity;
         if (quantity is null or <= 0 || state.CarryingAmount < 0)
         { Block("PositionOperandsUnavailable", face ? "A positive retained original face is required; current face or an ambiguous quantity cannot substitute or be factored twice." : "A positive retained unit quantity and a nonnegative carrying amount, when present, are required."); return Result(); }
+        if (requestsBondSettlement)
+            return await ValueBondAsync(request, ownedBook, position, state, security, asOf, ct).ConfigureAwait(false);
+        if (request.SettlementDate is not null)
+        { Block("UnsupportedSettlementModel", "Settlement-aware position explanations in this batch support declared fixed-rate bullet bonds."); return Result(); }
+        if (request.SelectionReceiptId is not null)
+        { Block("UnsupportedRetainedPriceRequest", "An explicit price receipt requires the supported bond workflow and its valuation settlement date."); return Result(); }
         var eligible = models.Where(model => model.Kind == descriptor.DefaultValuationModel).ToArray();
         if (eligible.Length != 1)
         { Block("ValuationModelUnavailable", "Exactly one valuation model must be registered for the catalog's declared convention."); return Result(); }
