@@ -33,6 +33,9 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
+  assesses 19 opportunities and traces a retained bond screen and comparison workflow against the
+  December 10 baseline.
 - [Financial Intelligence Opportunities (2026-12-09)](reviews/financial-intelligence-opportunities-2026-12-09.md) —
   dated assessment at `8a26ac6e` with 25 scored opportunities, competitive evidence, three flagship
   hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside

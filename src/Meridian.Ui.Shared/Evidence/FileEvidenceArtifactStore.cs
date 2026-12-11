@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Documents;
@@ -22,6 +23,30 @@ public interface IEvidenceArtifactStore
     Task<EvidenceVaultIntakeResponseDto> WriteIntakeArtifactAsync(
         EvidenceVaultIntakeRequestDto request,
         CancellationToken ct = default);
+
+    /// <summary>Retains one immutable server artifact per exact scoped idempotency key, including across restarts.</summary>
+    Task<EvidenceVaultIdentityDto> RetainIntakeOnceAsync(EvidenceVaultIntakeRequestDto request,
+        string idempotencyKey, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support durable idempotent intake.");
+
+    /// <summary>Checks the durable server-intake receipt without creating or repairing authority on a read.</summary>
+    Task<bool> VerifyIntakeReceiptAsync(EvidenceVaultIntakeRequestDto request, string idempotencyKey,
+        string vaultId, CancellationToken ct = default) => Task.FromResult(false);
+
+    /// <summary>Retains the exact server calculation using the vault's immutable intake lifecycle.</summary>
+    Task<RetainedAssetPositionValuationDto> RetainAssetPositionValuationAsync(AssetPositionMarketValuationDto result,
+        string tenantId, string companyId, string actor, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support retained position-valuation explanations.");
+
+    /// <summary>Reopens the original explanations within one exact security, position, book and account scope.</summary>
+    Task<IReadOnlyList<RetainedAssetPositionValuationDto>> ListAssetPositionValuationsAsync(Guid securityId,
+        Guid positionId, Guid bookId, string accountId, string tenantId, string companyId, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support retained position-valuation explanations.");
+
+    /// <summary>Reopens one original explanation after verifying its server receipt, content and scope.</summary>
+    Task<RetainedAssetPositionValuationDto?> GetAssetPositionValuationAsync(Guid securityId, Guid positionId,
+        Guid bookId, string accountId, string tenantId, string companyId, string calculationId, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support retained position-valuation explanations.");
 
     Task<EvidenceManifestFile?> TryOpenManifestAsync(
         string subjectKind,
@@ -181,9 +206,15 @@ public sealed partial class FileEvidenceArtifactStore : IEvidenceArtifactStore
         _storageQuota = new EvidenceStorageQuotaCoordinator(
             dataRoot, _quotaOptions, MeasurePublishedTenantBytes, availableDiskBytes, RecoverStorageAttemptAsync);
     }
-    public async Task<EvidenceVaultIntakeResponseDto> WriteIntakeArtifactAsync(
+    public Task<EvidenceVaultIntakeResponseDto> WriteIntakeArtifactAsync(
         EvidenceVaultIntakeRequestDto request,
         CancellationToken ct = default)
+        => WriteIntakeArtifactCoreAsync(request, plannedCapturedAt: null, ct);
+
+    private async Task<EvidenceVaultIntakeResponseDto> WriteIntakeArtifactCoreAsync(
+        EvidenceVaultIntakeRequestDto request,
+        DateTimeOffset? plannedCapturedAt,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         var (tenantId, scope) = RequireWriteScope(request.TenantId, request.Scope);
@@ -205,7 +236,7 @@ public sealed partial class FileEvidenceArtifactStore : IEvidenceArtifactStore
         var intakeContent = await ResolveIntakeContentAsync(request, ct).ConfigureAwait(false);
         var content = intakeContent.Content;
         var contentHash = intakeContent.ContentHashSha256;
-        var capturedAt = DateTimeOffset.UtcNow;
+        var capturedAt = plannedCapturedAt ?? DateTimeOffset.UtcNow;
         var vaultId = BuildIntakeVaultId(
             subjectKind,
             subjectId,
