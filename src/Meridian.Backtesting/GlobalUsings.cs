@@ -12,3 +12,4 @@ global using Microsoft.Extensions.Logging;
 global using BacktestLedger = Meridian.Ledger.Ledger;
 [assembly: InternalsVisibleTo("Meridian.Backtesting.Tests")]
 [assembly: InternalsVisibleTo("Meridian.Tests")]
+[assembly: InternalsVisibleTo("Meridian.Benchmarks")]

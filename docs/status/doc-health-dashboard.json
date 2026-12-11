@@ -1,11 +1,11 @@
 {
-  "total_files": 1112,
-  "orphaned_count": 343,
+  "total_files": 1116,
+  "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 294,
+  "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:0b58d64be3d9c1b7ffd1c524f20da5ae4bb59d3e990921444d9b24af2e39f769",
+  "signal_digest": "sha256:3dccd61c930a74a9c029e2cce73f547ee3c340af77bd9d7d614874a827ee7bb5",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -303,7 +303,6 @@
     "docs/ai/claude/CLAUDE.roadmap-learning-log.md",
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
-    "docs/development/short-maintenance-scenario-assessment.md",
     "docs/docfx/api/index.md",
     "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
@@ -2183,13 +2182,6 @@
       "stale": false
     },
     {
-      "path": "docs/development/short-maintenance-scenario-assessment.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/development/synthetic-provider-test-harness.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2764,6 +2756,20 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-schedule-check.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3002,6 +3008,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/runtime-performance-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3024,6 +3037,13 @@
     },
     {
       "path": "docs/engineering/solo-developer-ci-consolidation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/strategy-builder-discovery.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3863,20 +3883,6 @@
       "stale": false
     },
     {
-      "path": "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/plans/README.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/brainstorms/data-provider-accounting-brainstorm-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3992,6 +3998,13 @@
       "path": "docs/product/implementation-todo-list.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -7905,6 +7918,20 @@
       "path": "src/Meridian.Backtesting/README.md",
       "has_heading": true,
       "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/README.md",
+      "has_heading": true,
+      "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

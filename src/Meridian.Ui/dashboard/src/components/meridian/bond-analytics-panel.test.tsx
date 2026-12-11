@@ -185,6 +185,36 @@ describe("bond analytics panel", () => {
     // Meridian's own figures are still the headline values.
     expect(screen.getAllByText("100.125").length).toBeGreaterThan(0);
   });
+  it("shows the schedule-level check and lists only the differing payment dates", async () => {
+    const checked: BondAnalyticsResult = {
+      ...result(),
+      independentScheduleCheck: {
+        status: "Diverged",
+        engine: "QLNet",
+        engineVersion: "1.13.2",
+        method: "QLNet Schedule + FixedRateBond from declared terms",
+        comparisons: [
+          { measure: "AccruedInterest", meridian: "1.25", independent: "1.25", absoluteDifference: "0", tolerance: "0.000000001", withinTolerance: true }
+        ],
+        cashFlows: [
+          { meridianPaymentDate: "2026-07-15", independentPaymentDate: "2026-07-15", meridianInterest: "2.5", independentInterest: "2.5", meridianPrincipal: "0", independentPrincipal: "0", tolerance: "0.000000001", matches: true },
+          { meridianPaymentDate: null, independentPaymentDate: "2027-01-15", meridianInterest: null, independentInterest: "2.5", meridianPrincipal: null, independentPrincipal: "0", tolerance: "0.000000001", matches: false }
+        ],
+        reason: "1 cash-flow date(s) differ.",
+        scope: "Independent re-derivation from the declared contract terms."
+      }
+    };
+    render(<BondAnalyticsPanel securityId={SECURITY_ID} calculate={vi.fn().mockResolvedValue(checked)} />);
+    submitPrice();
+    await screen.findByText("Calculation ready.");
+    const section = screen.getByRole("region", { name: "Independent schedule check" });
+    expect(within(section).getByRole("alert")).toHaveTextContent("Schedule check diverged");
+    const payments = within(section).getByRole("table", { name: "Independent schedule payments" });
+    expect(within(payments).getByText("2027-01-15")).toBeInTheDocument();
+    expect(within(payments).queryByText("2026-07-15")).not.toBeInTheDocument();
+    expect(within(payments).getAllByText("Missing")).toHaveLength(2);
+    expect(within(section).getByText("1 of 2 payment dates differ")).toBeInTheDocument();
+  });
   it("shows unsupported reasons without substituting calculated metrics", async () => {
     const blocked = {
       ...result(),

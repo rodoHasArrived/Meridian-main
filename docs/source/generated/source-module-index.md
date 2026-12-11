@@ -22,6 +22,7 @@ do_not_edit: true
 | `SRC-APP` | Meridian application layer | `src/Meridian.Application` | Application | active | Runtime Host | `src/Meridian.Application/README.md` |
 | `SRC-BACKTESTING` | Meridian backtesting | `src/Meridian.Backtesting` | Backtesting | active | Strategy Analytics | `src/Meridian.Backtesting/README.md` |
 | `SRC-BACKTESTING-SDK` | Backtesting SDK | `src/Meridian.Backtesting.Sdk` | Backtesting SDK | active | Strategy Analytics | `src/Meridian.Backtesting.Sdk/README.md` |
+| `SRC-CONNECTIVITY-FIX` | FIX drop-copy connectivity | `src/Meridian.Connectivity.Fix` | Execution | active | Execution and Fund Accounts | `src/Meridian.Connectivity.Fix/README.md` |
 | `SRC-CONTRACTS` | Meridian contracts | `src/Meridian.Contracts` | Contracts | active | Contract Compatibility | `src/Meridian.Contracts/README.md` |
 | `SRC-CORE` | Meridian core | `src/Meridian.Core` | Core | active | Runtime Host | `src/Meridian.Core/README.md` |
 | `SRC-DESIGN-AUDIT` | Meridian Audit design module | `src/Meridian.Audit` | Design Module | active | Accounting and Ledger | `src/Meridian.Audit/README.md` |

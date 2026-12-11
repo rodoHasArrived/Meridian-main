@@ -24,7 +24,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertSplitAncestryRefusalAsync(bool legacyProjection)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var source = await AcquireSplitAncestryUnitsAsync(fixture);
         var sourceActionA = Guid.NewGuid();
         var sourceActionB = Guid.NewGuid();
@@ -119,7 +119,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             OperatorRationale: "Independent review of a fresh canonical unit acquisition.", LedgerBookId: fixture.BookId)
         { Actor = "independent-controller" };
         var journal = new LedgerJournalEntryWrite(entry, fixture.BookId, fixture.Period.PeriodId,
-            AccountingPolicyId: "amort-policy", AccountingPolicyVersion: "1", SourceEventId: sourceId,
+            AccountingBasis: fixture.AccountingBasis, AccountingPolicyId: "amort-policy", AccountingPolicyVersion: "1", SourceEventId: sourceId,
             LedgerBookId: fixture.BookId, PostingCommand: posting);
         var lot = new LedgerTaxLotRecord(lotId, fixture.BookId, AmortAccount, "split-ancestry-source-" + lotId.ToString("N"),
             date, 60m, 60m, 11m, "USD", at, at, journalId, evidence.EvidenceId, 1, batchId, batchId,
@@ -137,16 +137,10 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var predecessor = retained.ToOpenLot();
         var snapshot = await fixture.Positions.GetSecurityAsync(predecessor.SecurityId);
         var position = snapshot.BookPositions.Single(item => item.PositionId == predecessor.BookPositionId);
+        // A posted book's basis is frozen, so the fixture must be created as a GAAP book.
         var book = (await fixture.Store.GetLedgerBookAsync(fixture.BookId))!;
-        if (book.AccountingBasis != AccountingBasisKindDto.Gaap)
-        {
-            await fixture.Store.SaveLedgerBookAsync(book with { AccountingBasis = AccountingBasisKindDto.Gaap });
-            book = (await fixture.Store.GetLedgerBookAsync(fixture.BookId))!;
-            position = await fixture.Positions.UpsertAsync(snapshot.InstrumentRoles.Single(item => item.RoleId == position.RoleId),
-                position with { BookContext = position.BookContext with { AccountingBasis = AccountingBasisKindDto.Gaap }, Version = position.Version + 1 },
-                null, position.Version, new("independent-controller", "evidence://split-ancestry-basis",
-                    "Review canonical split accounting basis", DateTimeOffset.UtcNow));
-        }
+        book.AccountingBasis.Should().Be(AccountingBasisKindDto.Gaap, "the fixture book is created on the corporate action's basis");
+        position.BookContext.AccountingBasis.Should().Be(AccountingBasisKindDto.Gaap);
         var security = (await fixture.Securities.GetProjectionAsync(predecessor.SecurityId))!;
         var targetId = Guid.NewGuid();
         var evidence = BuildEvidence("split-ancestry-successor-" + targetId.ToString("N"), 'd') with
