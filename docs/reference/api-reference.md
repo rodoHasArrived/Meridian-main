@@ -1152,7 +1152,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**515 declarations** from **68 source files**.
+**516 declarations** from **69 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1791,6 +1791,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/api/ledger/books/{ledgerBookId}/basis-reconciliation` | GET | `async (Guid ledgerBookId, Guid? comparisonBookId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerBasisReconciliationDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json`; `Results.NotFound` | `WithName("GetLedgerBasisReconciliation")` | [L23](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs#L23) |
+
+### LedgerEndpoints.BookIdentity
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/identity-revisions` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerBookIdentityHistoryDto>(200)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerBookIdentityRevisions")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs#L19) |
 
 ### LedgerEndpoints.CloseSnapshots
 

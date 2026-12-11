@@ -12976,6 +12976,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBookQuery"
     },
     {
@@ -34180,6 +34192,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBookQuery"
     },
     {
@@ -52659,6 +52683,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityRevisionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityRevisionDto",
+      "target": "contract:Meridian.Contracts.FundStructure.FundStructureNodeKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityRevisionDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBookQuery",
       "target": "contract:Meridian.Contracts.FundStructure.FundStructureNodeKindDto"
     },
@@ -70619,6 +70667,24 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.change_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_journal_count on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.retained_journal_count"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.revision_no"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_period_close_events_balance_checkpoint_hash on ledger.period_close_events",
       "target": "database:ledger.period_close_events.balance_checkpoint_hash"
     },
@@ -72142,6 +72208,25 @@
       "label": "",
       "source": "database:ledger.ledger_book_controls_version_check on ledger.ledger_book_controls",
       "target": "database:ledger.ledger_book_controls.version"
+    },
+    {
+      "constraint": "ledger_book_identity_revisions_ledger_book_id_fkey",
+      "kind": "foreign-key",
+      "label": "ledger_book_id",
+      "source": "database:ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_books"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_books.ledger_book_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_books_pkey"
     },
     {
       "kind": "normal",
@@ -78600,6 +78685,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
+      "target": "database:ledger.ledger_book_identity_revisions"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
       "target": "database:ledger.ledger_books"
     },
     {
@@ -79904,7 +79995,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "390266a1827cbe6d933b15ca79e4122a8a2ea5eeacaa7f12b42ed9cc9c127353",
+  "fingerprint": "c76b2ba540e1d8e75b114a00ab9cd233497b3c4e462ff3aec5155cfb7f11537d",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92928,6 +93019,18 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerBookDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerBookDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityRevisionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBookIdentityRevisionDto"
     },
     {
       "classification": "record",
@@ -109755,6 +109858,21 @@
       "label": "ledger.ck_ledger_balance_checkpoints_source_sequence on ledger.ledger_balance_checkpoints"
     },
     {
+      "id": "database:ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_identity_revisions_journal_count on ledger.ledger_book_identity_revisions",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_identity_revisions_journal_count on ledger.ledger_book_identity_revisions"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions"
+    },
+    {
       "id": "database:ledger.ck_period_close_events_balance_checkpoint_hash on ledger.period_close_events",
       "kind": "database-object",
       "label": "ledger.ck_period_close_events_balance_checkpoint_hash on ledger.period_close_events"
@@ -111043,6 +111161,32 @@
       "id": "database:ledger.ledger_book_controls_version_check on ledger.ledger_book_controls",
       "kind": "database-object",
       "label": "ledger.ledger_book_controls_version_check on ledger.ledger_book_controls"
+    },
+    {
+      "id": "database:ledger.ledger_book_identity_revisions",
+      "kind": "database-table",
+      "label": "ledger.ledger_book_identity_revisions",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_book_identity_revisions.change_kind",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.change_kind"
+    },
+    {
+      "id": "database:ledger.ledger_book_identity_revisions.retained_journal_count",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.retained_journal_count"
+    },
+    {
+      "id": "database:ledger.ledger_book_identity_revisions.revision_no",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.revision_no"
+    },
+    {
+      "id": "database:ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions"
     },
     {
       "id": "database:ledger.ledger_books",
@@ -117471,11 +117615,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4906,
-    "contract_set_memberships": 6546,
-    "edges": 13277,
-    "foreign_keys": 225,
+    "contract_references": 4910,
+    "contract_set_memberships": 6550,
+    "edges": 13292,
+    "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6520
+    "nodes": 6530
   }
 }

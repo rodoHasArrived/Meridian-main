@@ -410,7 +410,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task FactorPaydown_SuccessorInheritsCurrentFactorAndCanBePaidDownAgain()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true, factorPool: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap, factorPool: true);
         await fixture.Store.AppendAssetPostingAsync(await FactorPaydownCommandAsync(fixture, 0.90m, FirstPaydown));
 
         var exchange = await fixture.Store.AppendAssetPostingAsync(await SuccessorCommandAsync(fixture, advanceRefunding: false));
