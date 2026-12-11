@@ -11,7 +11,7 @@ import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
 import { BiasDisclosurePanel } from "@/components/meridian/bias-disclosure-panel";
 import { RunExecutionAssumptionsPanel } from "@/components/meridian/run-execution-assumptions-panel";
-import { DenseRowDetailPanel } from "@/components/meridian/dense-row-detail-accessibility";
+import { StrategyDiffDetailPanel } from "./strategy-screen.diff-detail-panel";
 import { DetailFields } from "@/components/meridian/detail-pane";
 import { DetailRail } from "@/components/meridian/detail-rail";
 import { EntityLink } from "@/components/meridian/entity-inspector";
@@ -22,7 +22,7 @@ import { KpiProvider } from "@/lib/kpi-context";
 import { workspaceKpiIds } from "@/lib/kpi-registry";
 import { StrategyRobustness } from "@/components/meridian/strategy-robustness";
 import { tableColumnsWithExport, TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
-import { DenseDataTable, EntitySummary, ToolbarStrip, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
+import { EntitySummary, ToolbarStrip, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,6 @@ import { StrategyRunEquityPathCompare } from "@/screens/strategy-screen.equity-p
 import type {
   StrategyComparisonTableRow,
   StrategyDiffChangeRow,
-  StrategyDiffDetailState,
   StrategyParameterChangeRow,
   StrategyPlotLegendItem,
   StrategyPlotMomentRow,
@@ -1321,56 +1320,6 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         )}
       </Dialog>
     </div>
-  );
-}
-
-function StrategyDiffDetailPanel({
-  id,
-  detail,
-  emptyText
-}: {
-  id: string;
-  detail: StrategyDiffDetailState | null;
-  emptyText: string;
-}) {
-  if (!detail) {
-    return (
-      <div
-        id={id}
-        role="status"
-        className="row-detail-panel h-fit min-w-0 border-dashed text-sm text-muted-foreground"
-      >
-        {emptyText}
-      </div>
-    );
-  }
-
-  return (
-    <DenseRowDetailPanel id={detail.panelId} ariaLabel={detail.ariaLabel} className="min-w-0">
-      <EntitySummary
-        eyebrow={detail.eyebrow}
-        title={detail.title}
-        subtitle={detail.subtitle}
-        description={detail.description}
-        fields={detail.fields}
-        ariaLabel={`${detail.title} snapshot details`}
-        status={<Badge variant={detail.statusVariant}>{detail.statusLabel}</Badge>}
-      />
-      {detail.observations && (
-        <DenseDataTable
-          ariaLabel="Retained position observations"
-          tableClassName="table-fixed"
-          columns={[
-            { id: "field", label: "Field", rowHeader: true, render: row => <span className="whitespace-normal">{row.label}</span> },
-            { id: "base", label: "Base", align: "right", className: "font-mono", render: row => <span className="whitespace-normal [overflow-wrap:anywhere]">{row.base}</span> },
-            { id: "target", label: "Target", align: "right", className: "font-mono", render: row => <span className="whitespace-normal [overflow-wrap:anywhere]">{row.target}</span> }
-          ]}
-          rows={detail.observations}
-          getRowId={row => row.label}
-          emptyText="Position evidence unavailable."
-        />
-      )}
-    </DenseRowDetailPanel>
   );
 }
 
