@@ -42,6 +42,22 @@ describe("AccountAssetLiabilityPanel", () => {
     expect(screen.getByText(/unavailable values are not treated as zero/)).toBeTruthy();
   });
 
+  it("shows the dated reserve breach even when the bucket closes above reserve", async () => {
+    const ladder = result.ladders[0];
+    const recovered = {
+      ...ladder, firstShortfallDate: "2027-01-20", largestShortfall: "40000", closingLiquidity: "10000",
+      buckets: [{ ...ladder.buckets[0], assetContractualReceipts: "50000", netFlow: "0", closingLiquidity: "10000", belowMinimum: false }]
+    };
+    const analyze = vi.fn(async () => ({ ...result, methodologyVersion: "alm-analysis-v2", ladders: [recovered] }));
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-01-31" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    const caption = await screen.findByText(/first end-of-day shortfall on 2027-01-20/);
+    expect(caption.textContent).toContain("largest known modeled shortfall 40,000 USD");
+    expect(caption.textContent).toContain("Same-day receipts and payments are netted");
+  });
+
   it("refuses an ambiguous discount basis before calling the server", async () => {
     const analyze = vi.fn(async () => result);
     render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
@@ -70,6 +86,7 @@ describe("AccountAssetLiabilityPanel", () => {
     const region = await screen.findByRole("region", { name: "Asset-liability run comparison" });
     expect(compare).toHaveBeenCalledWith("book", "account", "alm-1", "alm-2", expect.any(Object));
     expect(region.textContent).toContain("liability profile yes");
+    expect(region.textContent).toContain("largest shortfall No amount reported → No amount reported");
     expect(region.textContent).toContain("keeps its original projection");
   });
 });
