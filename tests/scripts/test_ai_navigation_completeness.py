@@ -128,6 +128,11 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.data = nav.build_dataset(ROOT, recent_days=0)
         cls.committed = json.loads((ROOT / "docs/ai/generated/repo-navigation.json").read_text(encoding="utf-8"))
+        spec = importlib.util.spec_from_file_location("financial_context_budget", ROOT / "build/scripts/ai/context_budget.py")
+        assert spec and spec.loader
+        cls.consumer = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.consumer
+        spec.loader.exec_module(cls.consumer)
 
     def test_graph_contains_every_declared_source_edge_and_preserves_old_edges(self):
         sources = [item for item in self.data["projectIndex"] if item["area"] == "source"]
@@ -178,19 +183,26 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
         self.assertIn("docs/domain/contractual-cash-flow-projection.md", actual["instrument-economics"]["authoritativeDocs"])
 
     def test_task_routing_consumer_recognizes_financial_work_and_source_paths(self):
-        spec = importlib.util.spec_from_file_location("financial_context_budget", ROOT / "build/scripts/ai/context_budget.py")
-        consumer = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = consumer
-        spec.loader.exec_module(consumer)
         cases = [("Review accounting preparation and reconciliation close", "accounting-operations", "Meridian.FinancialOperations"),
                  ("Review instrument economics cash-flow and reference data", "instrument-economics", "Meridian.Instruments"),
                  ("Review reporting retained population restatement", "governed-reporting", "Meridian.Reporting")]
         for task, expected, project in cases:
             with self.subTest(task=task):
-                subsystem, _, _ = consumer._score_subsystems(self.data, task, [f"src/{project}/Synthetic.cs"])
-                route, _, _ = consumer._score_routes(self.data, task, subsystem)
+                subsystem, _, _ = self.consumer._score_subsystems(self.data, task, [f"src/{project}/Synthetic.cs"])
+                route, _, _ = self.consumer._score_routes(self.data, task, subsystem)
                 self.assertEqual(expected, subsystem)
                 self.assertEqual(expected, route)
+
+    def test_committed_catalog_agrees_with_mcp_routing_fixture(self):
+        fixture = ROOT / "tests/scripts/fixtures/ai-navigation-routing.json"
+        for case in json.loads(fixture.read_text(encoding="utf-8")):
+            with self.subTest(task=case["task"]):
+                subsystem, _, scores = self.consumer._score_subsystems(self.committed, case["task"], [])
+                route, _, route_score = self.consumer._score_routes(self.committed, case["task"], subsystem)
+                self.assertEqual(case["subsystem"], subsystem)
+                self.assertEqual(case["subsystemScore"], scores.get(subsystem))
+                self.assertEqual(case["route"], route)
+                self.assertEqual(case["routeScore"], route_score if route else None)
 
 
 if __name__ == "__main__":
