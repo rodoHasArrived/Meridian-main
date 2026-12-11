@@ -1,11 +1,11 @@
 {
-  "total_files": 1109,
+  "total_files": 1111,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 294,
   "health_score": 84,
-  "signal_digest": "sha256:623873495dfc3b081877417df4e201460fad37010a452b04a68ecbc56de44596",
+  "signal_digest": "sha256:90f9ab8d22f0414f33f2b8d822789a8fbd0e8e8df48fdf58760c446566eeb952",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3022,6 +3022,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/strategy-builder-discovery.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/strategy-builder-research-evidence.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3970,6 +3977,13 @@
       "path": "docs/product/implementation-todo-list.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

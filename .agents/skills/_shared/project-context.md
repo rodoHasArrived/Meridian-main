@@ -204,7 +204,8 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   `get_ledger_running_balance`, `get_ledger_journal`, `get_symbol_ledger` or
   `get_run_ledger_integrity`. For the posted accounting books (keyed by `periodId`), use
   `get_posted_ledger_journal`, `get_posted_trial_balance`, `get_posted_running_balance` or
-  `get_ledger_completeness`. All are read-only and go through the workstation API. Never read journal
+  `get_ledger_completeness`. To see which accounting policy and rule posting would select for a fund
+  scope, use `explain_accounting_policy_resolution`. All are read-only and go through the workstation API. Never read journal
   files directly. The question-to-tool table is under "Ledger tool routing" in
   `src/Meridian.Mcp/README.md`.
 - Operations reads over MCP: to triage a session or investigate an exception, use
