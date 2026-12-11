@@ -1382,7 +1382,7 @@
                                     </StackPanel>
                                 </Expander>
                                 <TextBlock Text="Capital activity by subledger currency" Style="{StaticResource CardHeaderStyle}" />
-                                <DataGrid ItemsSource="{Binding CapitalAccountCurrencyRows}" Style="{StaticResource ConfigureGridStyle}" Margin="0,12,0,16" AutomationProperties.AutomationId="CapitalAccountWorkbenchCurrencyGrid">
+                                <DataGrid ItemsSource="{Binding CapitalAccountCurrencyRows}" IsReadOnly="True" Style="{StaticResource ConfigureGridStyle}" Margin="0,12,0,16" AutomationProperties.AutomationId="CapitalAccountWorkbenchCurrencyGrid">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Currency" Binding="{Binding Currency}" Width="Auto" />
                                         <DataGridTextColumn Header="Accounts" Binding="{Binding InvestorAccountCount}" Width="Auto" />
