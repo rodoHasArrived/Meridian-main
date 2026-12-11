@@ -162,13 +162,16 @@ public sealed class ArchiveHealthService
     {
         try
         {
+            ct.ThrowIfCancellationRequested();
             var config = await ConfigService.Instance.LoadConfigAsync();
+            ct.ThrowIfCancellationRequested();
             var basePath = ConfigService.Instance.ResolveDataRoot(config);
 
-            var checksumService = new StorageChecksumService();
-            var result = await checksumService.VerifyAuditChainAsync(basePath, ct);
-
-            return result;
+            return await VerifyAuditChainAsync(basePath, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -179,6 +182,13 @@ public sealed class ArchiveHealthService
                 FirstTamperPath = ex.Message
             };
         }
+    }
+
+    internal static Task<AuditChainVerifyResult> VerifyAuditChainAsync(string storageBasePath, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var checksumService = new StorageChecksumService(auditChainService: new AuditChainService());
+        return checksumService.VerifyAuditChainAsync(storageBasePath, ct);
     }
 
     private async Task<ArchiveHealthStatus> CalculateHealthStatusAsync(CancellationToken ct = default)

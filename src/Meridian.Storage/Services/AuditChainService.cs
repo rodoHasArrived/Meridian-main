@@ -261,9 +261,9 @@ public sealed class AuditChainService : IAuditChainService
 
         try
         {
-            var lines = await File.ReadAllLinesAsync(chainLogPath, ct).ConfigureAwait(false);
-
-            foreach (var line in lines)
+            ct.ThrowIfCancellationRequested();
+            using var reader = OpenChainSnapshot(chainLogPath);
+            while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
             {
                 lineNumber++;
 
@@ -398,6 +398,26 @@ public sealed class AuditChainService : IAuditChainService
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Keeps one log generation open while atomic append publishes its successor.
+    /// The byte boundary is finite even if another writer grows the open file in place.
+    /// </summary>
+    internal static StreamReader OpenChainSnapshot(string path)
+    {
+        var source = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        try
+        {
+            return new StreamReader(new CapturedReadStream(source, source.Length,
+                "Audit chain input was truncated while reading its captured bytes.", leaveOpen: false));
+        }
+        catch
+        {
+            source.Dispose();
+            throw;
+        }
     }
 
     /// <summary>

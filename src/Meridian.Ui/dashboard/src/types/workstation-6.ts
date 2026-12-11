@@ -1927,12 +1927,36 @@ export interface SecurityIdentityDrillIn {
   aliases: SecurityAliasEntry[];
 }
 
-export type {
-  SecurityMasterDeclaredExerciseStatus,
-  SecurityMasterScheduleBlocker,
-  SecurityMasterDeclaredExerciseOutcome,
-  SecurityMasterScheduleSummary,
-  SecurityMasterScheduleEvent,
-  SecurityMasterFactorPoint,
-  SecurityMasterScheduleProvenance,
-} from "./security-instrument-terms";
+export type SecurityMasterDeclaredExerciseStatus = "Resolved" | "Blocked";
+
+export interface SecurityMasterScheduleBlocker {
+  code: string;
+  reason: string;
+}
+
+/**
+ * Typed outcome of a record's declared call and put schedule. Absent for a record that declares
+ * no schedule; `blockers` is empty when the schedule resolved.
+ */
+export interface SecurityMasterDeclaredExerciseOutcome {
+  status: SecurityMasterDeclaredExerciseStatus;
+  asOf: string;
+  securityVersion: number | null;
+  windowCount: number;
+  blockers: SecurityMasterScheduleBlocker[];
+  diagnostics: string[];
+}
+
+export interface SecurityMasterScheduleSummary {
+  supportsCashflowSchedule: boolean;
+  supportsFactorHistory: boolean;
+  hasEconomicScheduleTerms: boolean;
+  currentFactor: number | null;
+  currentFactorDate: string | null;
+  nextLifecycleDate: string | null;
+  sourceSummary: string;
+  summary: string;
+  declaredExercise?: SecurityMasterDeclaredExerciseOutcome | null;
+}
+
+export type { SecurityMasterScheduleEvent, SecurityMasterFactorPoint, SecurityMasterScheduleProvenance } from "./security-master-schedule";
