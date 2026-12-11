@@ -145,7 +145,10 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 }
                 var holdingConflict = group.Any(row => row.Currency != baseline.Currency);
                 if (holdingConflict)
+                {
                     localIssues.Add("Holding and model currency differ; exposure is excluded from covered totals.");
+                    issues.Add($"Security {group.Key} has conflicting currencies; the currency population cannot be reconciled.");
+                }
                 if (group.Select(row => row.Bond!.PrincipalFactor).Distinct().Count() != 1
                     || Math.Abs(group.Sum(row => row.IsShort ? -Math.Abs(row.Bond!.CurrentFace) : row.Bond!.CurrentFace)) != baseline.CurrentFace)
                 {
@@ -158,7 +161,7 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 positions.Add(new(group.Key, refs?.IssuerName, baseline.Currency, refs?.Lifecycle?.MaturityDate,
                     face, covered ? baseline.PresentValue * sign : null, covered ? baseline.Dv01 * sign : null,
                     covered ? baseline.Cs01 * sign : null, scenarioValues, localIssues)
-                { CalculationRequest = calculation, QuoteAuthority = quoteAuthority });
+                { CalculationRequest = calculation, QuoteAuthority = quoteAuthority, HoldingTermsConflict = holdingConflict });
             }
         }
         var buckets = new List<BondPortfolioRiskBucket>();

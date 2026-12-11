@@ -33,7 +33,7 @@ public sealed partial class OrderFillProcessorTests
         var publisher = new RecordingPublisher();
         var processor = CreateProcessor(order, portfolio, publisher, persistence, out _);
 
-        await processor.ProcessAsync(session.SessionId, report, 0m);
+        await processor.ProcessAsync(session.SessionId, report, 0m, order);
 
         var stored = Assert.IsType<PaperSessionFillRecord>(store.StoredFill);
         Assert.Equal(admittedIdentity, stored.Fill.AccountingSecurityId);

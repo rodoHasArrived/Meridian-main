@@ -293,7 +293,7 @@ public sealed partial class OrderManagementSystem
         // the quantity the caller requested; never to a gateway-supplied quantity.
         await ProcessGatewayReportAsync(report, CancellationToken.None, amendment.Proposed.Quantity).ConfigureAwait(false);
         var updated = _orders.TryGetValue(orderId, out var amendedState) ? amendedState : state;
-        await RecordSessionOrderUpdateAsync(ResolveSessionId(orderId), updated, ct).ConfigureAwait(false);
+        await RecordSessionOrderUpdateAsync(updated.PaperSessionId, updated, ct).ConfigureAwait(false);
         await _executionAudit.RecordLifecycleAsync(
             action: "OrderModified",
             outcome: updated.Status.ToString(),
