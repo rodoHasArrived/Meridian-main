@@ -6,10 +6,14 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui
+
+A Security Master correction preview can open the retained research evidence for a matching
+versioned preferred or convertible input. The browser displays the scope and limits of the research
+search alongside the receipt. See the [dashboard README](dashboard/README.md).
 
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,

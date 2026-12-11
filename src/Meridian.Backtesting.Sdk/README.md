@@ -6,10 +6,14 @@ module_id: SRC-BACKTESTING-SDK
 path: src/Meridian.Backtesting.Sdk
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-10-15
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Backtesting.Sdk
+
+The composed strategy records when an expression evaluates a reference-data constant.
+Instrument-level overrides take precedence. Strategy Builder uses this distinction to
+retain which versioned preferred or convertible terms the engine evaluated.
 
 `PortfolioSnapshot.AccountingPositions` optionally retains one atomic native paper accounting
 receipt. It carries exact signed quantities and monetary basis with their account, security,

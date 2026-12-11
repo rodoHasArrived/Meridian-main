@@ -40,6 +40,77 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
     }
 
     [Fact]
+    public async Task RecordBacktest_RetainsTheVersionOfEachTermReadWhenTheMasterChangesBetweenQueries()
+    {
+        await StoreAsync("DIP", "ALPHA", AgreedDip());
+        var master = new FakeSecurityMaster();
+        var id = master.Add("DIP", classification: "Preferred");
+        master.WithPreferredTerms(id, 0.0500m, redemptionPrice: 25.125m, version: 7)
+            .WithConvertibleTerms(id, 1.5m, 40.75m, version: 8);
+        var definition = BuyTheDip() with
+        {
+            Series =
+            [
+                new() { Name = "income", Expression = "X.dividend_rate" },
+                new() { Name = "redemption", Expression = "X.redemption_price" },
+                new() { Name = "ratio", Expression = "X.conversion_ratio" },
+                new() { Name = "strike", Expression = "X.conversion_price" }
+            ]
+        };
+        var (service, saved) = await SaveAsync(definition, master);
+        var result = await service.RecordAsync("tenant", "company", "researcher", saved.DefinitionId,
+            new(StrategyBuilderEvidenceKind.Backtest, saved.Revision, Window()));
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded, result.Error);
+        var reread = await service.GetEvidenceAsync("tenant", "company", saved.DefinitionId, result.Evidence!.EvidenceId);
+        reread!.Backtest!.SecurityTermInputs.Should().Equal(
+            new StrategyBuilderSecurityTermInput(id, 7, "X", "DIP", "preferredTerms.dividendRate", "dividend_rate", "0.05", 0.05d),
+            new StrategyBuilderSecurityTermInput(id, 7, "X", "DIP", "preferredTerms.redemptionPrice", "redemption_price", "25.125", 25.125d),
+            new StrategyBuilderSecurityTermInput(id, 8, "X", "DIP", "convertibleTerms.conversionRatio", "conversion_ratio", "1.5", 1.5d),
+            new StrategyBuilderSecurityTermInput(id, 8, "X", "DIP", "convertibleTerms.conversionPrice", "conversion_price", "40.75", 40.75d));
+    }
+
+    [Theory]
+    [InlineData("X.dividend_rate > 0 && X.close < 95", false, 1, true)]
+    [InlineData("X.dividend_rate > 0 && X.close < 95", false, 0, null)]
+    [InlineData("X.close < 0 && X.dividend_rate > 0", false, 1, false)]
+    [InlineData("X.dividend_rate > 0 && X.close < 95", true, 1, false)]
+    public async Task RecordBacktest_RetainsOnlyEvaluatedVersionedTerms(string expression, bool overrideRate, long version, bool? expectedRead)
+    {
+        await StoreAsync("DIP", "ALPHA", AgreedDip());
+        var master = new FakeSecurityMaster();
+        var securityId = master.Add("DIP", classification: "Preferred");
+        master.WithPreferredTerms(securityId, 0.06250000000000000001m, version: version);
+        var original = BuyTheDip();
+        var definition = original with
+        {
+            Instruments = [original.Instruments[0] with
+            {
+                Constants = overrideRate ? new Dictionary<string, double> { ["dividend_rate"] = 0.0625d } : new Dictionary<string, double>()
+            }],
+            Rules = [original.Rules[0] with { Entry = expression }]
+        };
+        var (service, saved) = await SaveAsync(definition, master);
+        var result = await service.RecordAsync("tenant", "company", "researcher", saved.DefinitionId,
+            new(StrategyBuilderEvidenceKind.Backtest, saved.Revision, Window()));
+        result.Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded, result.Error);
+        // Reading the evidence again after the provider changes must recover the original decimal, revision and engine operand.
+        master.WithPreferredTerms(securityId, 0.07m);
+        var reread = await service.GetEvidenceAsync("tenant", "company", saved.DefinitionId, result.Evidence!.EvidenceId);
+        // A close below 95 causes the original 625-share losing round trip, unless the entry short-circuits first.
+        reread!.Backtest!.Summary.NetPnl.Should().Be(expression.StartsWith("X.close < 0", StringComparison.Ordinal) ? 0m : -625m);
+        var inputs = reread.Backtest.SecurityTermInputs;
+        if (expectedRead is null)
+            inputs.Should().BeNull();
+        else if (expectedRead.Value)
+            inputs.Should().ContainSingle().Which.Should().Be(new StrategyBuilderSecurityTermInput(
+                securityId, 1, "X", "DIP", "preferredTerms.dividendRate", "dividend_rate", "0.06250000000000000001", 0.0625d));
+        else
+            inputs.Should().BeEmpty();
+        var foreign = await service.GetEvidenceAsync("tenant", "another-company", saved.DefinitionId, result.Evidence.EvidenceId);
+        foreign.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Record_WhenTwoSourcesDisputeADipEachWay_KeepsTheCountsAndSigns_AndTheReviewAsksForJudgement()
     {
         // ALPHA closes at 80 on session 10 where BETA closes at 100, so only ALPHA's run buys:
@@ -217,12 +288,12 @@ public sealed class StrategyBuilderSourceEvidenceTests : IDisposable
         new(null, _sessions[0], _sessions[^1], InitialCash: 100_000m, MaxParticipationRate: 0m, CommissionPerShare: 0m, CommissionMinimum: 0m,
             SlippageBasisPoints: 0m, CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly);
 
-    private async Task<(StrategyBuilderEvidenceService Service, StrategyBuilderSavedDefinition Saved)> SaveAsync(StrategyDefinition definition)
+    private async Task<(StrategyBuilderEvidenceService Service, StrategyBuilderSavedDefinition Saved)> SaveAsync(StrategyDefinition definition, FakeSecurityMaster? master = null)
     {
         var clock = new FixedClock(Now);
         var definitions = new StrategyDefinitionStore(_root, clock);
         var backtests = new StrategyBuilderBacktestService(
-            _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions())), _root);
+            _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions())), _root, new StrategyBuilderReferenceService(master));
         var service = new StrategyBuilderEvidenceService(
             definitions, new StrategyBuilderEvidenceStore(_root), backtests, new StrategyBuilderResearchService(backtests), clock);
         var (status, saved) = await definitions.SaveAsync("tenant", "company", "researcher", definition, null, null);

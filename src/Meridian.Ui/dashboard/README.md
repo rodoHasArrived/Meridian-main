@@ -3151,6 +3151,22 @@ navigation nor the command palette offers it while the screen still renders a pe
 not-connected state. It stays mounted, so existing deep links and bookmarks resolve rather than
 404. Restore it to both seams — which still read their labels from the route-catalog/view-model
 seams, so discovery labels remain centralized — when the family-office endpoints are wired.
+### Trace a Security Master correction into retained research
+
+Open the instrument's Passport and inspect published corrections, or open a governed revision's impact
+preview. Select its retained receipt, then **Inspect retained research**. For each match the application
+shows the exact definition revision and evidence ID, the field and instrument alias used by the
+backtest, the stored decimal value and the numeric input supplied to the strategy engine. Open the
+record to inspect the research window and outcome fingerprint. Continue to the next page when offered.
+Published history lists accessible reviewed receipts in pages of 20, newest first.
+
+Coverage includes retained Strategy Builder backtests that evaluated a versioned preferred dividend
+rate, redemption price, convertible conversion ratio or conversion price. A matching ticker, a field
+overridden by the strategy or an unevaluated operand cannot establish use. Older research can lack
+input receipts. Unknown coverage and scan continuations are displayed separately. A match identifies
+use of the pre-correction input. Determining the effect on returns requires a separate research run.
+Opening a match does not rerun research or change the governance state of either record.
+
 Strategy workspace navigation uses canonical Strategy labels for subroutes, including the retained
 `/strategy/lab` route, so browser discovery does not expose `Research` as a visible root or
 lane name while compatibility routes continue to resolve.

@@ -76,11 +76,24 @@ public sealed class StrategyExpression
         public abstract double? Evaluate(StrategyEvaluationContext context);
     }
 
-    private sealed class Constant(double value) : Node
+    private sealed class Constant(double value, Action? onFirstUse = null) : Node
     {
         public double Value { get; } = value;
 
-        public override double? Evaluate(StrategyEvaluationContext context) => Value;
+        private Action? _onFirstUse = onFirstUse;
+
+        public Constant Negated() => new(-Value, _onFirstUse);
+        public Action? OnFirstUse => _onFirstUse;
+
+        public override double? Evaluate(StrategyEvaluationContext context)
+        {
+            if (_onFirstUse is { } observe)
+            {
+                observe();
+                _onFirstUse = null;
+            }
+            return Value;
+        }
     }
 
     private sealed class Lookup(Func<StrategyEvaluationContext, double?> read) : Node
@@ -174,13 +187,19 @@ public sealed class StrategyExpression
     /// declaration order, and it reports that day's cached value whenever it is read, so how the
     /// surrounding expression evaluates cannot skip or double-count a day.
     /// </summary>
-    internal sealed class StatefulCall(IStatefulStrategyFunctionInstance instance, Node[] inputs) : Node
+    internal sealed class StatefulCall(IStatefulStrategyFunctionInstance instance, Node[] inputs, Action? onFirstAdvance) : Node
     {
         private readonly double?[] _buffer = new double?[inputs.Length];
         private double? _current;
+        private Action? _onFirstAdvance = onFirstAdvance;
 
         public void Advance(StrategyEvaluationContext context)
         {
+            if (_onFirstAdvance is { } observe)
+            {
+                observe();
+                _onFirstAdvance = null;
+            }
             for (var i = 0; i < inputs.Length; i++)
                 _buffer[i] = inputs[i].Evaluate(context);
             _current = instance.Advance(_buffer) is { } value && double.IsFinite(value) ? value : null;
@@ -280,7 +299,7 @@ public sealed class StrategyExpression
             if (TryTake("-"))
             {
                 var operand = ParseUnary();
-                return operand is Constant constant ? new Constant(-constant.Value) : new Unary('-', operand);
+                return operand is Constant constant ? constant.Negated() : new Unary('-', operand);
             }
 
             SkipSpaces();
@@ -375,6 +394,7 @@ public sealed class StrategyExpression
 
             var valueCount = function.ValueArgumentCount;
             var constants = new double?[function.Parameters.Count - valueCount];
+            Action? parameterUse = null;
             for (var i = valueCount; i < function.Parameters.Count; i++)
             {
                 if (i >= arguments.Count)
@@ -386,6 +406,7 @@ public sealed class StrategyExpression
                 }
 
                 constants[i - valueCount] = constant.Value;
+                parameterUse += constant.OnFirstUse;
             }
 
             IStatefulStrategyFunctionInstance instance;
@@ -398,7 +419,7 @@ public sealed class StrategyExpression
                 throw Error($"'{function.Name}': {ex.Message}");
             }
 
-            var node = new StatefulCall(instance, [.. arguments.Take(valueCount)]);
+            var node = new StatefulCall(instance, [.. arguments.Take(valueCount)], parameterUse);
             scope.StatefulCalls.Add(node);
             return node;
         }
@@ -417,7 +438,10 @@ public sealed class StrategyExpression
 
                 var reference = scope.References[index];
                 if (reference.Constants.TryGetValue(fieldName, out var recorded))
-                    return new Constant(recorded);
+                {
+                    var reads = scope.EvaluatedReferenceConstants;
+                    return new Constant(recorded, () => reads.Add(name));
+                }
                 if (fieldName.StartsWith("days_to_", StringComparison.OrdinalIgnoreCase)
                     && reference.Dates.TryGetValue(fieldName["days_to_".Length..], out var date))
                 {
@@ -541,6 +565,7 @@ internal sealed class ExpressionScope
     public required IReadOnlyList<StrategyInstrumentReference> References { get; init; }
     public required IReadOnlyDictionary<string, int> Series { get; init; }
     public required IReadOnlySet<string> DeclaredLater { get; init; }
+    public required HashSet<string> EvaluatedReferenceConstants { get; init; }
     public required HashSet<string> UsedParameters { get; init; }
     public bool AllowStateful { get; init; }
     public bool AllowTradeVariables { get; init; }

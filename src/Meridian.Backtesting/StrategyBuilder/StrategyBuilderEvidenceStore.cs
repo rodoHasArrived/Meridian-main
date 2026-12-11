@@ -30,7 +30,7 @@ public sealed record StrategyBuilderResearchRecords(
 /// what was evaluated stays readable. An evidence file whose definition snapshot no longer hashes
 /// to the revision it claims is counted as unreadable instead of being trusted.
 /// </remarks>
-public sealed class StrategyBuilderEvidenceStore
+public sealed partial class StrategyBuilderEvidenceStore
 {
     /// <summary>Most evidence records kept for one definition.</summary>
     public const int MaxEvidencePerDefinition = 500;

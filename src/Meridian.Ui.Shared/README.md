@@ -6,10 +6,15 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui.Shared
+
+The research-lineage read on a retained Security Master impact preview requires both
+Security Master and Strategy access in the receipt's tenant and company. It returns matched
+backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
+eligible receipt against the caller's scope before returning a revision.
 
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal

@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import { SecurityResearchLineage } from "@/components/meridian/security-research-lineage";
 import { SecurityCashFlowDiff } from "@/components/meridian/security-cash-flow-diff";
 import { getSecurityImpactPreview, type SecurityImpactPreviewReceipt, type SecurityImpactProjection } from "@/lib/api/security-impact-preview.api";
 
-export function SecurityImpactPreview({ receiptId, onInspected }: { receiptId: string; onInspected?: (receipt: SecurityImpactPreviewReceipt) => void }) {
+export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion }: {
+  receiptId: string;
+  onInspected?: (receipt: SecurityImpactPreviewReceipt) => void;
+  expectedSecurityId?: string;
+  expectedRevisionId?: string;
+  expectedCanonicalVersion?: number;
+}) {
   const inspected = useRef(onInspected);
   inspected.current = onInspected;
   const [receipt, setReceipt] = useState<SecurityImpactPreviewReceipt | null>(null);
@@ -11,12 +18,20 @@ export function SecurityImpactPreview({ receiptId, onInspected }: { receiptId: s
     const controller = new AbortController();
     setReceipt(null); setError(null);
     getSecurityImpactPreview(receiptId, controller.signal).then(value => {
-      if (!controller.signal.aborted) { setReceipt(value); inspected.current?.(value); }
+      if (controller.signal.aborted) return;
+      if ((expectedSecurityId && value.securityId.toLowerCase() !== expectedSecurityId.toLowerCase()) ||
+        (expectedRevisionId && value.revisionId.toLowerCase() !== expectedRevisionId.toLowerCase()) ||
+        (expectedCanonicalVersion !== undefined && value.canonicalVersion !== expectedCanonicalVersion)) {
+        setError("The retained impact evidence does not match this correction.");
+        return;
+      }
+      setReceipt(value);
+      inspected.current?.(value);
     }).catch(() => { if (!controller.signal.aborted) setError("Impact evidence could not be loaded. Approval requires current evidence."); });
     return () => controller.abort();
-  }, [receiptId]);
+  }, [receiptId, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion]);
   if (error) return <p role="alert">{error}</p>;
-  if (!receipt) return <p role="status">Loading retained impact evidence…</p>;
+  if (!receipt || receipt.contentSha256 !== receiptId) return <p role="status">Loading retained impact evidence…</p>;
   return <section aria-label="Retained edit impact" className="space-y-3 rounded border p-3 text-sm">
     <p>Canonical version {receipt.canonicalVersion} · Economic date {receipt.asOf} · Captured {receipt.capturedAt}</p>
     <p>Retained fund profile: {receipt.fundProfileId ?? "Unavailable in this legacy receipt"}.</p>
@@ -31,6 +46,7 @@ export function SecurityImpactPreview({ receiptId, onInspected }: { receiptId: s
         <pre aria-label="Proposed terms" className="max-h-64 overflow-auto">{JSON.stringify(receipt.proposedTerms.assetSpecificTerms, null, 2)}</pre>
       </div> : <p>Full contractual term evidence is unavailable.</p>}
     </details>
+    <SecurityResearchLineage key={receipt.contentSha256} receipt={receipt} />
     <SecurityCashFlowDiff receiptId={receipt.contentSha256} />
     <div className="grid grid-cols-2 gap-3"><Projection label="Before" value={receipt.before} /><Projection label="Proposed" value={receipt.after} /></div>
     <ul>{[...receipt.books.issues, ...receipt.reports.issues, ...receipt.issues].map((issue, index) => <li key={`${issue.code}:${index}`}><strong>{issue.code}</strong>: {issue.reason}</li>)}</ul>
