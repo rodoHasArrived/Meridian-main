@@ -39,7 +39,7 @@ class ReadinessDashboardSourcesTests(unittest.TestCase):
     def test_pilot_source_checks_leave_missing_acceptance_evidence_as_gap(self):
         dashboard = load_dashboard("pilot-readiness")
         current = checks_by_id(dashboard, ROOT)
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             for check_id in ("readiness-handoff", "readiness-handoff-procedure"):
                 for path in current[check_id]["matched_paths"]:
