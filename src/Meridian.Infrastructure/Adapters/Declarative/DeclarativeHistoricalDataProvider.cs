@@ -109,6 +109,7 @@ public sealed class DeclarativeInstrumentUnresolvedException(string message, Dec
 /// </remarks>
 public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvider
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private const int MaxAcquisitionPages = 1000;
     private const int MaxAcquisitionBytes = 64 * 1024 * 1024;
     private const int MaxAcquisitionRows = 250_000;
@@ -289,7 +290,13 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
                     JsonDocument document;
                     try
                     {
+                        // JsonDocument can defer UTF-8 validation until a mapped field is read.
+                        StrictUtf8.GetCharCount(bodyBytes);
                         document = JsonDocument.Parse(bodyBytes, new JsonDocumentOptions { MaxDepth = 64 });
+                    }
+                    catch (DecoderFallbackException)
+                    {
+                        throw Reject("The provider response is not valid UTF-8.", symbol, providerSymbol, from, to, pages, rows.Count);
                     }
                     catch (JsonException ex)
                     {
