@@ -73,6 +73,63 @@ public sealed class SecurityMasterImportPlannerValidationTests
     }
 
     [Fact]
+    public async Task RefusedFirstRow_AllowsCorrectedRowToStageOnce()
+    {
+        var (planner, _, _) = CreatePlanner();
+        var plan = await planner.PlanAsync(Json([Row("ABC", primary: false), Row("ABC"), Row("ABC")]),
+            "json", "ops.importer", stageDraft: (_, _) => Task.FromResult(Guid.Parse("00000000-0000-0000-0000-000000000007")));
+
+        plan.Rows.Select(r => r.Disposition).Should().Equal(SecurityMasterImportRowDisposition.Refused,
+            SecurityMasterImportRowDisposition.Create, SecurityMasterImportRowDisposition.Duplicate);
+        plan.Rows.Where(r => r.PendingRevisionId.HasValue).Should().ContainSingle().Which.RowIndex.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AmbiguousFirstRow_AllowsCorrectedRowToStageOnce()
+    {
+        var (planner, store, _) = CreatePlanner();
+        var corrected = Row("ABC");
+        var conflicting = corrected with
+        {
+            Identifiers =
+            [
+                .. corrected.Identifiers,
+                new(SecurityIdentifierKind.Isin, "US0378331005", false, DateTimeOffset.UtcNow)
+            ]
+        };
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Isin, "US0378331005", null, Arg.Any<DateTimeOffset>(),
+                true, Arg.Any<CancellationToken>())
+            .Returns([new SecurityIdentityClaim(Guid.NewGuid(), false), new SecurityIdentityClaim(Guid.NewGuid(), false)]);
+        var revision = Guid.NewGuid();
+
+        var plan = await planner.PlanAsync(Json([conflicting, corrected, corrected]), "json", "ops.importer",
+            stageDraft: (_, _) => Task.FromResult(revision));
+
+        plan.Rows.Select(row => row.Disposition).Should().Equal(SecurityMasterImportRowDisposition.Ambiguous,
+            SecurityMasterImportRowDisposition.Create, SecurityMasterImportRowDisposition.Duplicate);
+        plan.Rows.Select(row => row.PendingRevisionId).Should().Equal(null, revision, null);
+    }
+
+    [Fact]
+    public async Task ClaimWithUnreadableProjection_CannotStageACreation()
+    {
+        var (planner, store, upserted) = CreatePlanner();
+        var claimant = Guid.Parse("00000000-0000-0000-0000-000000000003");
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "ABC", null, Arg.Any<DateTimeOffset>(),
+                true, Arg.Any<CancellationToken>())
+            .Returns([new SecurityIdentityClaim(claimant, false)]);
+
+        var plan = await planner.PlanAsync(Json([Row("ABC")]), "json", "ops.importer",
+            stageDraft: (_, _) => throw new InvalidOperationException("A claimed identity must never stage a creation."));
+
+        var row = plan.Rows.Single();
+        row.Disposition.Should().Be(SecurityMasterImportRowDisposition.Refused);
+        row.CandidateSecurityIds.Should().Equal(claimant);
+        row.PendingRevisionId.Should().BeNull();
+        upserted.Should().BeEmpty();
+    }
+
+    [Fact]
     public void RefusalMessages_SplitIntoCodedErrorIssues()
     {
         var issues = SecurityMasterCreateValidator.RefusalIssues(
