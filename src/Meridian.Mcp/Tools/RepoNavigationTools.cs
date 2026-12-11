@@ -16,10 +16,10 @@ public sealed class RepoNavigationTools(RepoNavigationCatalog catalog)
     private const int MaxListed = 8;
 
     [McpServerTool(Name = "route_task", ReadOnly = true, Idempotent = true)]
-    [Description("Route a development task to its owning subsystem, task route, start projects, authoritative docs and recommended skill, from the generated navigation dataset. Keyword matching, not semantic search: name the domain terms (e.g. 'backfill provider rate limit'). Read the returned docs before editing.")]
+    [Description("Route a development task to its owning subsystem, task route, start projects, authoritative docs and recommended skill, from the generated navigation dataset. Matching uses literal words and phrases. Name the domain terms (e.g. 'backfill provider rate limit') and read the returned docs before editing.")]
     public string RouteTask(
         [Description("The task in plain words, up to 2000 characters.")] string task,
-        [Description("Optional repository-relative paths the task will touch; each one inside a subsystem's projects adds strong evidence for it.")] string[]? targetFiles = null,
+        [Description("Optional repository-relative paths the task will touch. Each distinct path inside a subsystem's projects adds strong evidence for it.")] string[]? targetFiles = null,
         CancellationToken ct = default)
     {
         if (Validate(task, "task") is { } invalid)

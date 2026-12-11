@@ -5,6 +5,7 @@ using Meridian.Execution;
 using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using OrderStatus = Meridian.Execution.Sdk.OrderStatus;
@@ -893,6 +894,89 @@ public sealed class OrderManagementSystemReportStreamTests
     }
 
     [Fact]
+    public async Task StreamedTerminalFill_RetainsOriginalPaperSessionWhenClientOrderIdIsReused()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new JsonlFilePaperSessionStore(directory.FullName, NullLogger<JsonlFilePaperSessionStore>.Instance);
+            await using var persistence = new PaperSessionPersistenceService(
+                NullLogger<PaperSessionPersistenceService>.Instance, store);
+            var original = await persistence.CreateSessionAsync(new CreatePaperSessionDto("original", null, 10_000m), ct);
+            var replacement = await persistence.CreateSessionAsync(new CreatePaperSessionDto("replacement", null, 10_000m), ct);
+            const string orderId = "reused-paper-order";
+            var gateway = new StreamingGateway
+            {
+                SubmitAck = BuildReport(orderId, OrderStatus.Accepted, ExecutionReportType.New, 0m, null, orderQuantity: 1m)
+            };
+            var logger = new PauseAfterTerminalUpdateLogger();
+            await using var oms = new OrderManagementSystem(gateway, logger, sessionPersistence: persistence);
+            await oms.StartAsync(ct);
+            var request = new OrderRequest
+            {
+                Symbol = "AAPL",
+                Side = OrderSide.Buy,
+                Type = OrderType.Market,
+                Quantity = 1m,
+                ClientOrderId = orderId,
+                Metadata = new Dictionary<string, string> { ["sessionId"] = original.SessionId }
+            };
+            (await oms.PlaceOrderAsync(request, ct)).Success.Should().BeTrue();
+
+            try
+            {
+                await gateway.PublishAsync(BuildReport(orderId, OrderStatus.Filled, ExecutionReportType.Fill, 1m, 100m) with
+                {
+                    ChildOrders =
+                    [
+                        new BrokerOrder
+                        {
+                            OrderId = "original-child",
+                            Symbol = request.Symbol,
+                            Side = OrderSide.Sell,
+                            Type = OrderType.Limit,
+                            Quantity = 1m,
+                            LimitPrice = 110m,
+                            Status = OrderStatus.Accepted
+                        }
+                    ]
+                });
+                await logger.ChildRegistered.Task.WaitAsync(ct);
+                oms.GetOrder(orderId)!.Status.Should().Be(OrderStatus.Filled);
+
+                var next = await oms.PlaceOrderAsync(request with
+                {
+                    Metadata = new Dictionary<string, string> { ["sessionId"] = replacement.SessionId }
+                }, ct);
+                next.Success.Should().BeTrue();
+                next.OrderState!.Status.Should().Be(OrderStatus.Accepted);
+            }
+            finally
+            {
+                logger.ResumeFill.TrySetResult();
+            }
+
+            await WaitUntilAsync(() => persistence.GetSession(original.SessionId)!.OrderHistory!
+                .Any(order => order.OrderId == orderId && order.Status == OrderStatus.Filled),
+                "the original session must retain the terminal order after ID reuse");
+            (await store.LoadFillRecordsAsync(original.SessionId, ct)).Should().ContainSingle();
+            (await store.LoadFillRecordsAsync(replacement.SessionId, ct)).Should().BeEmpty();
+            (await store.LoadOrderHistoryAsync(original.SessionId, ct))
+                .Should().Contain(order => order.OrderId == orderId && order.Status == OrderStatus.Filled);
+            (await store.LoadOrderHistoryAsync(replacement.SessionId, ct))
+                .Should().ContainSingle().Which.Status.Should().Be(OrderStatus.Accepted);
+            persistence.GetSession(replacement.SessionId)!.OrderHistory!
+                .Should().OnlyContain(order => order.Status == OrderStatus.Accepted);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task PaperSessionClaimFailure_DoesNotAcknowledgeFillAndReplayCompletesIt()
     {
         var store = new FailFirstFillClaimStore();
@@ -1159,6 +1243,27 @@ public sealed class OrderManagementSystemReportStreamTests
         }
 
         return await oms.GetAccountingHandoffFailuresAsync();
+    }
+
+    private sealed class PauseAfterTerminalUpdateLogger : ILogger<OrderManagementSystem>
+    {
+        public TaskCompletionSource ChildRegistered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ResumeFill { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Information;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel != LogLevel.Information ||
+                !formatter(state, exception).StartsWith("Registered broker child order original-child", StringComparison.Ordinal))
+                return;
+
+            // Child registration logs after the terminal update and before the fill handoff.
+            ChildRegistered.TrySetResult();
+            ResumeFill.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        }
     }
 
     /// <summary>
