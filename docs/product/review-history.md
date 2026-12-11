@@ -188,6 +188,8 @@ finding into implementation work.
   Builder batch implemented alongside it (combination study, period study, data sources on a
   run), and the ranked remainder
 
+- [Retained strategy position evidence review (2026-12-11)](reviews/strategy-position-evidence-2026-12-11.md) — ten product journeys, six ranked proposals and the decision to explain financial field changes in run comparisons.
+
 ## Archived Product Material
 
 The 2026-09-11 archive cleanup removed the following material from the working tree. These links
