@@ -178,9 +178,13 @@ internal static class BacktestMetricsEngine
     {
         // A closing order is one outcome, even when it spans fills or relieves several lots.
         // Account and symbol are part of the identity: an order id cannot join separate books.
-        var orderByFill = fills
-            .GroupBy(fill => (Account: ResolveAccount(fill.AccountId, request), fill.FillId))
-            .ToDictionary(group => group.Key, group => group.First().OrderId);
+        var orderByFill = new Dictionary<(string Account, Guid FillId), Guid>(fills.Count);
+        foreach (var fill in fills)
+        {
+            // Match the first retained fill when an identifier repeats within an account.
+            orderByFill.TryAdd((ResolveAccount(fill.AccountId, request), fill.FillId), fill.OrderId);
+        }
+
         var outcomes = finalSnapshot.Accounts.Values
             .SelectMany(account => (account.ClosedLots ?? []).Select(lot => (
                 Account: account.AccountId.ToUpperInvariant(),

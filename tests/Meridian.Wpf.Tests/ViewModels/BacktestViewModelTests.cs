@@ -52,7 +52,7 @@ public sealed class BacktestViewModelTests
 
     private static BacktestViewModel CreateViewModel()
         => new(
-            BacktestService.Instance,
+            new BacktestService(_ => throw new InvalidOperationException("This test does not start a backtest.")),
             NavigationService.Instance,
             StrategyRunWorkspaceService.Instance,
             new BacktestDataAvailabilityService());

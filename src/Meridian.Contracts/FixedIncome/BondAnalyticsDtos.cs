@@ -146,4 +146,12 @@ public sealed record BondAnalyticsResult(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BondPricingIndependentCheckResult? IndependentCheck { get; init; }
+
+    /// <summary>
+    /// Present only when <see cref="BondAnalyticsRequest.IncludeIndependentCheck"/> was requested on an
+    /// unblocked result: the schedule-level check that rebuilds the bond from its declared terms and
+    /// compares cash flows, accrued interest and pricing measures. The Meridian figures remain authoritative.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BondScheduleIndependentCheckResult? IndependentScheduleCheck { get; init; }
 }

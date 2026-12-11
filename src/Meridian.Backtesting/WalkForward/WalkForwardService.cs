@@ -179,7 +179,13 @@ public sealed class WalkForwardService : IWalkForwardService
         IProgress<WalkForwardProgress>? progress,
         CancellationToken ct)
     {
-        var trainRequest = request.BaseRequest with { From = window.TrainFrom, To = window.TrainTo };
+        var trainRequest = request.BaseRequest with
+        {
+            From = window.TrainFrom,
+            To = window.TrainTo,
+            LedgerJournalScopeId = BatchBacktestService.ChildJournalScope(
+                request.BaseRequest.LedgerJournalScopeId, "walk-forward-training", window.Index)
+        };
 
         var batchProgress = progress is null
             ? null
@@ -251,7 +257,13 @@ public sealed class WalkForwardService : IWalkForwardService
         ct.ThrowIfCancellationRequested();
 
         var testRequest = BatchBacktestService.ApplyParameters(
-            request.BaseRequest with { From = window.TestFrom, To = window.TestTo },
+            request.BaseRequest with
+            {
+                From = window.TestFrom,
+                To = window.TestTo,
+                LedgerJournalScopeId = BatchBacktestService.ChildJournalScope(
+                    request.BaseRequest.LedgerJournalScopeId, "walk-forward-test", window.Index)
+            },
             best.Run.Parameters);
 
         try
