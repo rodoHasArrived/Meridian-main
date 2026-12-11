@@ -60,14 +60,15 @@ Useful probes:
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- --setup
 dotnet run --project src/Meridian/Meridian.csproj -- --show-config
-dotnet run --project src/Meridian/Meridian.csproj -- --check-config
+dotnet run --project src/Meridian/Meridian.csproj -- --dry-run --offline
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-config
 dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
 dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --instrument-type Bond --capability historical
 dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --fixed-income-task ExecutableQuotes --json
 ```
 
-`--check-config` is `--dry-run --offline`: it validates configuration without network checks.
+`--dry-run --offline` performs startup validation with provider connectivity checks disabled.
+See the [known CLI gaps](reference/cli-reference.md#known-help-text-gaps) for alias and dispatch behavior.
 `--quickstart`, `--setup` and `--first-run` always write `config/appsettings.json` under the current
 directory; they do not honor `--config` or `MDC_CONFIG_PATH`. Other configuration verbs
 (`--wizard`, `--auto-config`, `--generate-config`, `--generate-config-schema`, `--list-presets`,
