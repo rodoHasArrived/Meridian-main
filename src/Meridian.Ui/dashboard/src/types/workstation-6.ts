@@ -1,3 +1,4 @@
+import type { CapitalAccountWorkbenchCurrencyFields } from "./private-capital";
 import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
@@ -835,13 +836,12 @@ export interface CapitalAccountWorkbenchAuditDrillThrough {
   relatedIds: string[];
 }
 
-export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerformanceFields {
+export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerformanceFields, CapitalAccountWorkbenchCurrencyFields {
   fundProfileId: string;
   ledgerBookId?: string | null;
   projectedAtUtc: string;
   capitalAccountId?: string | null;
   investorId?: string | null;
-  currency?: string | null;
   workbenchRoute: string;
   statusLabel: string;
   statusReason: string;
@@ -850,17 +850,6 @@ export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerforma
   statementCount: number;
   restatementLineageCount: number;
   auditDrillThroughCount: number;
-  netCapitalActivity?: number | null;
-  currencySummaries?: {
-    currency: string;
-    investorAccountCount: number;
-    openingNetActivity: number;
-    netCapitalActivity: number;
-    endingNetActivity: number;
-    rollForwardDifference: number;
-    unreconciledAccountCount: number;
-    workbenchRoute: string;
-  }[];
   investorAccounts: CapitalAccountWorkbenchInvestorAccount[];
   allocationRules: CapitalAccountWorkbenchAllocationRule[];
   statementLineage: CapitalAccountWorkbenchStatementLineage[];
