@@ -1,11 +1,11 @@
 {
-  "total_files": 1115,
+  "total_files": 1116,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:d917ee4ec831429ce4835c9c5024bea02dfc027f35414a8659f21ac5eaaadf3a",
+  "signal_digest": "sha256:3dccd61c930a74a9c029e2cce73f547ee3c340af77bd9d7d614874a827ee7bb5",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3002,6 +3002,13 @@
     },
     {
       "path": "docs/engineering/repository-quality-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/runtime-performance-review-2026-12-10.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
