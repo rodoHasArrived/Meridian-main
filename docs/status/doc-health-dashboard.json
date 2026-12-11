@@ -1,11 +1,11 @@
 {
-  "total_files": 1122,
+  "total_files": 1127,
   "orphaned_count": 344,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:a08e928e7e958df87df4284ab428fe3f8ad5f773e7c9d527128be8cd7025381c",
+  "signal_digest": "sha256:cbeca8121f58a8a3fd489f4983a8586df08711810b55b29001c08f66a865707c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -946,6 +946,13 @@
     },
     {
       "path": "benchmarks/BOTTLENECK_REPORT.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/Meridian.Optimization.Probe/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2759,6 +2766,34 @@
     },
     {
       "path": "docs/engineering/live-trading-engine.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-10/acquisition-register.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-10/opportunity-portfolio.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-10/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-10/validation.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
