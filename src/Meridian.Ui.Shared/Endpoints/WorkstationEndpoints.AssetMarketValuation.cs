@@ -77,7 +77,7 @@ public static partial class WorkstationEndpoints
             var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             try
             {
-                var saved = await new AssetPositionValuationEvidenceService(store).RetainAsync(result,
+                var saved = await store.RetainAssetPositionValuationAsync(result,
                     tenant.TenantId!, tenant.CompanyId!, actor, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(saved, jsonOptions, statusCode: StatusCodes.Status201Created);
             }
@@ -105,7 +105,7 @@ public static partial class WorkstationEndpoints
             var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             try
             {
-                var results = await new AssetPositionValuationEvidenceService(store).ListAsync(securityId, positionId,
+                var results = await store.ListAssetPositionValuationsAsync(securityId, positionId,
                     ledgerBookId, accountId, tenant.TenantId!, tenant.CompanyId!, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(results, jsonOptions);
             }
@@ -132,7 +132,7 @@ public static partial class WorkstationEndpoints
             var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             try
             {
-                var result = await new AssetPositionValuationEvidenceService(store).GetAsync(securityId, positionId,
+                var result = await store.GetAssetPositionValuationAsync(securityId, positionId,
                     ledgerBookId, accountId, tenant.TenantId!, tenant.CompanyId!, calculationId, context.RequestAborted).ConfigureAwait(false);
                 return result is null ? Results.NotFound() : Results.Json(result, jsonOptions);
             }
@@ -156,9 +156,12 @@ public static partial class WorkstationEndpoints
     private static IResult InvalidValuationScope() => Results.ValidationProblem(new Dictionary<string, string[]>
     { ["scope"] = ["Exact security, position, book, account, date and positive economic-state identity/version are required."] });
     private static IResult ValuationUnavailable(string message) => Results.Problem(message, statusCode: 503);
-    private static IResult ValuationEvidenceError(Exception exception) => exception is InvalidOperationException
-        ? Results.Problem(exception.Message, statusCode: 409)
-        : ValuationUnavailable("Retained calculation storage is unavailable. Restore its configured evidence source before retrying.");
+    private static IResult ValuationEvidenceError(Exception exception) => exception switch
+    {
+        InvalidOperationException => Results.Problem(exception.Message, statusCode: 409),
+        NotSupportedException => ValuationUnavailable("The configured Evidence Vault does not support retained valuation explanations. Configure a store with this capability before saving or reopening."),
+        _ => ValuationUnavailable("Retained calculation storage is unavailable. Restore its configured evidence source before retrying.")
+    };
 
     private static AssetPositionMarketValuationService? ComposePositionValuation(HttpContext context, LedgerBookDto book, string accountId)
     {

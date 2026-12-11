@@ -106,7 +106,9 @@ public sealed partial class AssetPositionMarketValuationService(
         { Block("SecurityUnavailable", "No retained Security Master definition is eligible by the economic cutoff; a current projection is not substituted."); return Result(); }
         if (security.EffectiveFrom > asOf || security.EffectiveTo is { } securityEnd && securityEnd < asOf)
         { Block("SecurityTermsNotEffective", "The retained Security Master terms are not effective at the valuation cutoff."); return Result(); }
-        if (request.SettlementDate is not null && security.AssetClass == "Bond")
+        var requestsBondSettlement = request.SettlementDate is not null
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure;
+        if (requestsBondSettlement)
         {
             try
             {
@@ -127,7 +129,7 @@ public sealed partial class AssetPositionMarketValuationService(
         quantity = face ? state.OriginalFaceAmount : state.Quantity;
         if (quantity is null or <= 0 || state.CarryingAmount < 0)
         { Block("PositionOperandsUnavailable", face ? "A positive retained original face is required; current face or an ambiguous quantity cannot substitute or be factored twice." : "A positive retained unit quantity and a nonnegative carrying amount, when present, are required."); return Result(); }
-        if (request.SettlementDate is not null && security.AssetClass == "Bond")
+        if (requestsBondSettlement)
             return await ValueBondAsync(request, ownedBook, position, state, security, asOf, ct).ConfigureAwait(false);
         if (request.SettlementDate is not null)
         { Block("UnsupportedSettlementModel", "Settlement-aware position explanations in this batch support declared fixed-rate bullet bonds."); return Result(); }

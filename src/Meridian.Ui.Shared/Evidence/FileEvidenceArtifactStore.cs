@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Documents;
@@ -31,6 +32,21 @@ public interface IEvidenceArtifactStore
     /// <summary>Checks the durable server-intake receipt without creating or repairing authority on a read.</summary>
     Task<bool> VerifyIntakeReceiptAsync(EvidenceVaultIntakeRequestDto request, string idempotencyKey,
         string vaultId, CancellationToken ct = default) => Task.FromResult(false);
+
+    /// <summary>Retains the exact server calculation using the vault's immutable intake lifecycle.</summary>
+    Task<RetainedAssetPositionValuationDto> RetainAssetPositionValuationAsync(AssetPositionMarketValuationDto result,
+        string tenantId, string companyId, string actor, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support retained position-valuation explanations.");
+
+    /// <summary>Reopens the original explanations within one exact security, position, book and account scope.</summary>
+    Task<IReadOnlyList<RetainedAssetPositionValuationDto>> ListAssetPositionValuationsAsync(Guid securityId,
+        Guid positionId, Guid bookId, string accountId, string tenantId, string companyId, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support retained position-valuation explanations.");
+
+    /// <summary>Reopens one original explanation after verifying its server receipt, content and scope.</summary>
+    Task<RetainedAssetPositionValuationDto?> GetAssetPositionValuationAsync(Guid securityId, Guid positionId,
+        Guid bookId, string accountId, string tenantId, string companyId, string calculationId, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support retained position-valuation explanations.");
 
     Task<EvidenceManifestFile?> TryOpenManifestAsync(
         string subjectKind,

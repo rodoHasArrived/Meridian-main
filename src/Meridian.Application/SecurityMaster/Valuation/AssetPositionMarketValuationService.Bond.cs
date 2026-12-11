@@ -191,7 +191,8 @@ public sealed partial class AssetPositionMarketValuationService
 
     private static bool HasUnsupportedBondTerms(SecurityDetailDto security)
     {
-        string[] unsupported = ["callSchedule", "putSchedule", "callDate", "mandatoryPutDate", "preRefundDate",
+        string[] unsupported = [SecurityVersionedTerms.CallScheduleKey, SecurityVersionedTerms.PutScheduleKey,
+            "callDate", "mandatoryPutDate", "preRefundDate",
             "cashFlowContract", "bondWorkflow", "exCouponBusinessDays", "exCouponDays", "exCouponPeriod",
             "principalSchedule", "factorSchedule", "factorScheduleEntries", "factorSchedules", "sinkingFundSchedule",
             "sinkSchedule", "stepSchedule", "stepCouponSchedule", "couponSteps", "legs", "swapLegs", "cashFlowLegs"];

@@ -116,7 +116,9 @@ pricing service, canonical lot reads and posted journal/receipt stores. The shar
 contains exact operands, inputs, original journal-line identities/hashes, calculation model versions,
 completeness and reasons. No alternate position, price or journal store is introduced.
 
-`AssetPositionValuationEvidenceService` retains this model through the existing Evidence Vault.
+The existing `IEvidenceArtifactStore` retains and reopens this model through its typed position-valuation
+operations. `FileEvidenceArtifactStore` owns the same durable intake lifecycle and verified document
+reader used by the Evidence Vault; the Application-owned valuation identity validates the calculation.
 A cross-process lease and durable intent record the exact UTC capture time and planned vault identity
 before publication. Retries reopen only that target after a lost response. Unreadable published
 evidence and unowned orphan files require repair; existing quota recovery can reclaim its own

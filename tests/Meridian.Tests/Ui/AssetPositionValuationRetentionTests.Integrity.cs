@@ -5,7 +5,7 @@ using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Tests.SecurityMaster;
-using Meridian.Ui.Shared.Services;
+using Meridian.Ui.Shared.Evidence;
 
 namespace Meridian.Tests.Ui;
 
@@ -19,8 +19,8 @@ public sealed partial class AssetPositionValuationRetentionTests
         var upload = await CreateStore().WriteIntakeArtifactAsync(ClaimedCalculationUpload(result));
         var vaultsBefore = PublishedVaultIndexes();
 
-        var retain = () => CreateService().RetainAsync(result, Tenant, Company, Actor);
-        var reopen = () => ListAsync(CreateService());
+        var retain = () => CreateStore().RetainAssetPositionValuationAsync(result, Tenant, Company, Actor);
+        var reopen = () => ListAsync(CreateStore());
 
         await retain.Should().ThrowAsync<InvalidOperationException>().WithMessage("*server-intake intent*");
         await reopen.Should().ThrowAsync<InvalidOperationException>().WithMessage("*server-intake receipt*");
@@ -34,14 +34,14 @@ public sealed partial class AssetPositionValuationRetentionTests
     {
         using var fixture = new AssetBondValuationFixture();
         var result = await fixture.ValueAsync();
-        var original = await CreateService().RetainAsync(result, Tenant, Company, Actor);
+        var original = await CreateStore().RetainAssetPositionValuationAsync(result, Tenant, Company, Actor);
         var identity = (await CreateStore().TryGetVaultIdentityAsync(original.VaultId, Tenant, Company))!;
         var sourcePath = Path.Combine(_root, identity.Artifacts.Single(artifact => artifact.Document is not null).RelativePath);
         await File.WriteAllTextAsync(sourcePath, "{\"synthetic\":\"corrupted retained calculation\"}");
         var vaultsBefore = PublishedVaultIndexes();
 
-        var retain = () => CreateService().RetainAsync(result, Tenant, Company, Actor);
-        var reopen = () => ListAsync(CreateService());
+        var retain = () => CreateStore().RetainAssetPositionValuationAsync(result, Tenant, Company, Actor);
+        var reopen = () => ListAsync(CreateStore());
 
         await retain.Should().ThrowAsync<InvalidOperationException>();
         await reopen.Should().ThrowAsync<InvalidOperationException>();
@@ -58,9 +58,9 @@ public sealed partial class AssetPositionValuationRetentionTests
         var content = JsonSerializer.SerializeToUtf8Bytes(result, AssetPositionValuationIdentity.JsonOptions);
         var subject = "asset-position-valuation:" + Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
         { securityId = result.SecurityId, positionId = result.PositionId, bookId = result.LedgerBookId, accountId = result.AccountId }));
-        return new("instrument", result.SecurityId.ToString("D"), AssetPositionValuationEvidenceService.IntakeChannel,
+        return new("instrument", result.SecurityId.ToString("D"), FileEvidenceArtifactStore.AssetPositionValuationIntakeChannel,
             result.CalculationId + ".json", Convert.ToBase64String(content), "application/json",
-            AssetPositionValuationEvidenceService.SourceSystem, result.CalculationId, Actor, Sha256Digest.Compute(content),
+            FileEvidenceArtifactStore.AssetPositionValuationSourceSystem, result.CalculationId, Actor, Sha256Digest.Compute(content),
             Linkage: new(subject, result.CalculationId, null, null, null))
         {
             TenantId = Tenant,

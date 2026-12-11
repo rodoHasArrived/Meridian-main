@@ -4,12 +4,11 @@ using Meridian.Contracts.AssetOperations;
 using Meridian.Ledger;
 using Meridian.Tests.SecurityMaster;
 using Meridian.Ui.Shared.Evidence;
-using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.Ui;
 
-/// <summary>The shared browser/WPF evidence service must reopen the exact calculation from the real vault.</summary>
+/// <summary>The shared browser/WPF evidence store must reopen the exact calculation from the real vault.</summary>
 [Trait("Category", "Integration")]
 public sealed partial class AssetPositionValuationRetentionTests : IDisposable
 {
@@ -23,9 +22,9 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
     {
         using var fixture = new AssetBondValuationFixture();
         var original = await fixture.ValueAsync();
-        var service = CreateService();
-        var retained = await service.RetainAsync(original, Tenant, Company, Actor);
-        var retry = await service.RetainAsync(original, Tenant, Company, Actor);
+        var service = CreateStore();
+        var retained = await service.RetainAssetPositionValuationAsync(original, Tenant, Company, Actor);
+        var retry = await service.RetainAssetPositionValuationAsync(original, Tenant, Company, Actor);
         retry.VaultId.Should().Be(retained.VaultId);
         retry.DocumentId.Should().Be(retained.DocumentId);
         retry.ContentHashSha256.Should().Be(retained.ContentHashSha256);
@@ -41,10 +40,10 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
         fixture.Request = fixture.Request with { SelectionReceiptId = correctionReceipt };
         var corrected = await fixture.ValueAsync();
         corrected.UnrealizedPnl.Should().Be(20_000m);
-        await service.RetainAsync(corrected, Tenant, Company, Actor);
+        await service.RetainAssetPositionValuationAsync(corrected, Tenant, Company, Actor);
 
-        // New service and new store instances force the reopen through copied bytes on disk.
-        var reopened = await ListAsync(CreateService());
+        // A new store instance forces the reopen through copied bytes on disk.
+        var reopened = await ListAsync(CreateStore());
         reopened.Should().HaveCount(2);
         var old = reopened.Single(item => item.CalculationId == original.CalculationId);
         var current = reopened.Single(item => item.CalculationId == corrected.CalculationId);
@@ -58,7 +57,7 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
         JsonElement.DeepEquals(JsonSerializer.SerializeToElement(old.Result),
             JsonSerializer.SerializeToElement(original)).Should().BeTrue("retention is not a new valuation against today's price");
         old.ContentHashSha256.Should().Be(retained.ContentHashSha256);
-        var byIdentity = await CreateService().GetAsync(original.SecurityId, original.PositionId,
+        var byIdentity = await CreateStore().GetAssetPositionValuationAsync(original.SecurityId, original.PositionId,
             original.LedgerBookId, original.AccountId, Tenant, Company, original.CalculationId!);
         byIdentity!.Result.UnrealizedPnl.Should().Be(10_000m);
         byIdentity.ContentHashSha256.Should().Be(retained.ContentHashSha256);
@@ -71,9 +70,9 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
         fixture.Journals.RemoveAll(journal =>
             journal.Entry.Lines[0].Account.Name == LedgerAccounts.AccruedInterestReceivableAccountName);
         var result = await fixture.ValueAsync();
-        await CreateService().RetainAsync(result, Tenant, Company, Actor);
+        await CreateStore().RetainAssetPositionValuationAsync(result, Tenant, Company, Actor);
 
-        var reopened = (await ListAsync(CreateService())).Single().Result;
+        var reopened = (await ListAsync(CreateStore())).Single().Result;
 
         reopened.Status.Should().Be("Partial");
         reopened.BondExplanation!.Completeness.Should().Be("Partial");
@@ -92,9 +91,9 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
         using var fixture = new AssetBondValuationFixture(new(2026, 1, 1));
         fixture.Journals.Add(fixture.CreateJournal(3, LedgerAccounts.AccruedInterestReceivableAccountName, -15_000m));
         var result = await fixture.ValueAsync();
-        await CreateService().RetainAsync(result, Tenant, Company, Actor);
+        await CreateStore().RetainAssetPositionValuationAsync(result, Tenant, Company, Actor);
 
-        var reopened = (await ListAsync(CreateService())).Single().Result;
+        var reopened = (await ListAsync(CreateStore())).Single().Result;
 
         reopened.BondExplanation!.SettlementAccruedInterest.Should().Be(0m);
         reopened.BondExplanation.AccruedInterestCarryingAmount.Should().Be(0m);
@@ -114,10 +113,10 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
     {
         using var fixture = new AssetBondValuationFixture();
         var result = await fixture.ValueAsync();
-        await CreateService().RetainAsync(result, Tenant, Company, Actor);
+        await CreateStore().RetainAssetPositionValuationAsync(result, Tenant, Company, Actor);
         var other = Guid.Parse("60000000-0000-0000-0000-000000000099");
 
-        var reopened = await CreateService().ListAsync(
+        var reopened = await CreateStore().ListAssetPositionValuationsAsync(
             mismatch == "security" ? other : result.SecurityId,
             mismatch == "position" ? other : result.PositionId,
             mismatch == "book" ? other : result.LedgerBookId,
@@ -126,7 +125,7 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
             mismatch == "company" ? "another-company" : Company);
 
         reopened.Should().BeEmpty();
-        var byIdentity = await CreateService().GetAsync(
+        var byIdentity = await CreateStore().GetAssetPositionValuationAsync(
             mismatch == "security" ? other : result.SecurityId,
             mismatch == "position" ? other : result.PositionId,
             mismatch == "book" ? other : result.LedgerBookId,
@@ -142,14 +141,14 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
     {
         using var fixture = new AssetBondValuationFixture();
         var original = await fixture.ValueAsync();
-        var service = CreateService();
-        await service.RetainAsync(original, Tenant, Company, Actor);
+        var service = CreateStore();
+        await service.RetainAssetPositionValuationAsync(original, Tenant, Company, Actor);
         var changed = original with { UnrealizedPnl = 25_000m };
 
-        var retain = () => service.RetainAsync(changed, Tenant, Company, Actor);
+        var retain = () => service.RetainAssetPositionValuationAsync(changed, Tenant, Company, Actor);
 
         await retain.Should().ThrowAsync<InvalidOperationException>();
-        var retained = (await ListAsync(CreateService())).Single();
+        var retained = (await ListAsync(CreateStore())).Single();
         retained.CalculationId.Should().Be(original.CalculationId);
         retained.Result.UnrealizedPnl.Should().Be(10_000m);
     }
@@ -161,22 +160,19 @@ public sealed partial class AssetPositionValuationRetentionTests : IDisposable
         var original = await fixture.ValueAsync();
 
         var retained = await Task.WhenAll(
-            CreateService().RetainAsync(original, Tenant, Company, Actor),
-            CreateService().RetainAsync(original, Tenant, Company, Actor));
+            CreateStore().RetainAssetPositionValuationAsync(original, Tenant, Company, Actor),
+            CreateStore().RetainAssetPositionValuationAsync(original, Tenant, Company, Actor));
 
         retained.Select(item => item.VaultId).Distinct().Should().ContainSingle();
         retained.Select(item => item.DocumentId).Distinct().Should().ContainSingle();
-        (await ListAsync(CreateService())).Should().ContainSingle();
+        (await ListAsync(CreateStore())).Should().ContainSingle();
     }
-
-    private AssetPositionValuationEvidenceService CreateService()
-        => new(CreateStore());
 
     private FileEvidenceArtifactStore CreateStore()
         => new(_root, NullLogger<FileEvidenceArtifactStore>.Instance);
 
-    private static Task<IReadOnlyList<RetainedAssetPositionValuationDto>> ListAsync(AssetPositionValuationEvidenceService service)
-        => service.ListAsync(AssetBondValuationFixture.SecurityId, AssetBondValuationFixture.PositionId,
+    private static Task<IReadOnlyList<RetainedAssetPositionValuationDto>> ListAsync(IEvidenceArtifactStore store)
+        => store.ListAssetPositionValuationsAsync(AssetBondValuationFixture.SecurityId, AssetBondValuationFixture.PositionId,
             AssetBondValuationFixture.BookId, AssetBondValuationFixture.AccountId, Tenant, Company);
 
     public void Dispose()

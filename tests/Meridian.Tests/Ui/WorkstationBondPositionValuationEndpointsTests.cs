@@ -126,6 +126,46 @@ public sealed partial class WorkstationEndpointsTests
         evidence.ReceivedCalls().Should().BeEmpty("a changed explanation must be reviewed before any evidence write");
     }
 
+    [Theory]
+    [InlineData("save")]
+    [InlineData("list")]
+    [InlineData("get")]
+    public async Task BondPositionValuation_UnsupportedStoreCapability_ReturnsActionableUnavailable(string operation)
+    {
+        var evidence = Substitute.For<IEvidenceArtifactStore>();
+        evidence.RetainAssetPositionValuationAsync(Arg.Any<AssetPositionMarketValuationDto>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<RetainedAssetPositionValuationDto>(new NotSupportedException()));
+        evidence.ListAssetPositionValuationsAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(),
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<RetainedAssetPositionValuationDto>>(new NotSupportedException()));
+        evidence.GetAssetPositionValuationAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(),
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<RetainedAssetPositionValuationDto?>(new NotSupportedException()));
+        using var fixture = new BondValuationHttpFixture(evidence);
+        await fixture.Bond.PrepareAccountingEvidenceAsync();
+        await using var app = await CreateAppAsync(fixture.Configure,
+            currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: AssetBondValuationFixture.Tenant,
+            currentUserCompanyId: AssetBondValuationFixture.Company);
+        var client = app.GetTestClient();
+        var preview = (await client.GetFromJsonAsync<AssetPositionMarketValuationDto>(
+            BondValuationPreviewRoute(fixture.Bond.Request), ServerJsonOptions))!;
+        var pinned = fixture.Bond.Request with { SelectionReceiptId = preview.SelectionReceiptId };
+
+        using var response = operation switch
+        {
+            "save" => await client.PostAsJsonAsync(BondValuationRetainedRoute(pinned),
+                new RetainAssetPositionValuationRequest(pinned, preview.CalculationId!), ServerJsonOptions),
+            "list" => await client.GetAsync(BondValuationRetainedRoute(pinned, includeScope: true)),
+            _ => await client.GetAsync(BondValuationRetainedRoute(pinned, preview.CalculationId, includeScope: true))
+        };
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("does not support retained valuation explanations")
+            .And.Contain("Configure a store with this capability");
+    }
+
     public static IEnumerable<object[]> BondValuationDeniedRouteCases()
         => from operation in new[] { "preview", "save", "list", "get" }
            from refusal in new[] { "no-session", "no-permission", "foreign-tenant", "foreign-company", "scoped-denial" }
