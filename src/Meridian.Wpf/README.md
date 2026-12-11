@@ -18,6 +18,22 @@ chain generation while checking every source hash and predecessor. File-backed s
 a valid chain and exact second-source tampering; native interaction still requires Windows.
 See the [runtime audit review](../../docs/engineering/runtime-audit-performance-review-2026-12-10.md).
 
+The existing Security Passport editor includes **Bond position valuation and accounting
+explanation**. It loads retained positions, requires one exact book/account/state selection and an
+explicit valuation settlement date, and consumes the same authorized market-valuation endpoint as
+Asset Detail in the browser. The desktop displays clean value, settlement accrued interest, dirty
+value, principal carrying, recorded accrued-interest carrying amount, comparable carrying and the market-over-book
+difference as server-returned decimal values. It does not calculate a principal-only dirty-value
+P/L or combine native currencies. Missing values remain unavailable. Retention pins the selected
+price receipt and calculation identity; reopening shows the original evidence and accounting
+contributions after later source corrections. Position/settlement changes cancel and invalidate
+pending reads. Financial-account ownership uses the shared `BondIncomeAcquisitionOwnership`
+resolver over the retained Account owner node and account dimension; missing or conflicting
+ownership disables calculation and history. `PrimaryAccountId` remains a carrying GL mapping.
+`BondPositionValuationViewModelTests`, `WorkstationAssetValuationApiClientTests` and
+`BondPositionValuationViewTests` cover presentation, transport and native bindings. Native execution
+requires Windows; the non-Windows WPF test target is an empty stub and is not runtime evidence.
+
 Posted Ledger offers a complete-period journal CSV download over the shared journal-export route.
 The returned bytes are saved without local accounting conversion, and superseded book/period reads
 cannot open a save dialog. Strategy run replay evidence shows retained data-quality warnings,
@@ -597,8 +613,7 @@ artifact path, and exposes a retry command after the operator corrects file acce
 configuration failure no longer terminates the entire desktop process.
 
 The Accounting workspace includes a dedicated `FundStructureSetupPage` and `FundStructureSetupViewModel` for operator entity setup. It uses the shared `FundStructureSetupWorkflowService` so desktop setup validation, graph preview, review-and-create, and account handoff behavior match `/api/fund-structure`.
-Security Master open-lot rows expose the shared `IsShort` direction beside their always-positive
-quantity, keeping desktop lot review aligned with the browser and shared read model.
+Security Master open-lot rows show Long, Short, or Unknown alongside the always-positive quantity. A legacy lot whose direction cannot be recovered from its scoped position shows Unknown.
 `FundAccountingConfigure` now routes to `AccountingConfigurePage` and `AccountingConfigureViewModel`
 instead of a generic ledger page. The page opens on compact action chrome instead of a duplicate
 hero, preserving status, storage posture, active-fund context, and command readiness beside the

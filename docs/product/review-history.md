@@ -33,12 +33,16 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
+  assesses 19 opportunities and traces a retained bond screen and comparison workflow against the
+  December 10 baseline.
 - [Financial Intelligence Opportunities (2026-12-09)](reviews/financial-intelligence-opportunities-2026-12-09.md) —
   dated assessment at `8a26ac6e` with 25 scored opportunities, competitive evidence, three flagship
   hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside
   the existing Accounting comparison, preserving source scope, unknown contributions and journal
   proof. Implementation and validation receipts are bounded in the assessment; changes no registry status.
-- [Investment Discovery Review (2026-12-07)](investment-discovery-review-2026-12-07.md) records what investment information Meridian actually holds, ranks nineteen discovery opportunities, and selects point-in-time screens, explained rankings, saved screens and frozen research populations that feed the Strategy Builder universe scan. Changes no status.
+- [Investment Discovery Review, second batch (2026-12-08)](reviews/investment-discovery-review-2026-12-08.md) checks whether a discovery shortlist depends on the provider read and relates candidates to current holdings by Security Master identity, with issuer concentration. Changes no status.
+- [Investment Discovery Review (2026-12-07)](reviews/investment-discovery-review-2026-12-07.md) records what investment information Meridian actually holds, ranks nineteen discovery opportunities, and selects point-in-time screens, explained rankings, saved screens and frozen research populations that feed the Strategy Builder universe scan. Changes no status.
 - [Lot Direction and Product Development Review (2026-12-06)](reviews/lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
 - [Recurring Opportunity Review (2026-12-03)](reviews/recurring-opportunity-review-2026-12-03.md) —
   novelty-checked review against the prior 30–90 days of reviews, weighted toward quiet projects
@@ -179,6 +183,7 @@ finding into implementation work.
   operator preferences, shared browser/WPF preference contract, notifications panel, saved
   shortcuts, workstation bundle export, searchable settings, versioned config profiles), and
   guardrails keeping credentials and financial settings host-level
+- [Fund capital architecture and development opportunities (2026-12-11)](brainstorms/fund-capital-discovery.md) covers native-currency investor activity, ownership evidence and the W12 capital lifecycle.
 - [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) —
   fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
   execution, centred on routing cross-provider data trust into backtest preflight, order

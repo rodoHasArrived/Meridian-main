@@ -146,3 +146,47 @@ export const declarativeConnectorsApi = {
 };
 
 export type DeclarativeConnectorsApi = typeof declarativeConnectorsApi;
+
+export interface DeclarativeConnectorHealthSignal {
+  code: string;
+  severity: string;
+  detail: string;
+  receiptId?: string | null;
+}
+
+export interface DeclarativeConnectorHealth {
+  evidenceRetained: boolean;
+  instances: {
+    instanceId: string;
+    status: string;
+    lastAdmittedUtc: string | null;
+    unverifiableEntries: number;
+    signals: DeclarativeConnectorHealthSignal[];
+  }[];
+}
+
+export interface DeclarativeHealthReceipt {
+  receiptId: string;
+  instanceId: string;
+  instanceRevision: string;
+  definitionRevision: string;
+  requestedSymbol: string;
+  outcome: string;
+  rowsAdmitted: number;
+  receivedAtUtc: string;
+}
+
+export async function getDeclarativeConnectorHealth(options: ApiRequestOptions = {}) {
+  const result = await getJson<DeclarativeConnectorHealth>(UI_API_ROUTES.DeclarativeConnectorHealth, authoritative(options));
+  if (typeof result?.evidenceRetained !== "boolean" || !Array.isArray(result.instances) ||
+      result.instances.some(instance => !instance || typeof instance.instanceId !== "string" || !Array.isArray(instance.signals))) {
+    throw new Error("Connector health response is unavailable.");
+  }
+  return result;
+}
+
+export async function getDeclarativeHealthReceipt(instanceId: string, receiptId: string, options: ApiRequestOptions = {}) {
+  const route = UI_API_ROUTES.DeclarativeConnectorReceipts.replace("{instanceId}", encodeURIComponent(instanceId));
+  const result = await getJson<{ receipts: DeclarativeHealthReceipt[] }>(route, authoritative(options));
+  return result.receipts.find(receipt => receipt.receiptId === receiptId && receipt.instanceId.toLowerCase() === instanceId.toLowerCase()) ?? null;
+}

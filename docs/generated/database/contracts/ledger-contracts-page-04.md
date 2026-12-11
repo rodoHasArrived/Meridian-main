@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 663. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 664. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ClosePlanTemplateDto["ClosePlanTemplateDto"] {
+        +ClosePreparationCalendarDto Calendar
+        +DateTimeOffset CapturedAtUtc
+        +string CapturedBy
+        +Guid FundAccountId
+        +string FundProfileId
+        +IReadOnlyList~ClosePreparationHistoryDto~ History
+        +MaterialityPolicyDto MaterialityPolicy
+        +string Name
+        +string SourceAccountingPolicyId
+        +string SourceAccountingPolicyVersion
+        +Guid SourceLedgerBookId
+        +string SourcePeriodId
+    }
     class Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto["ClosePlanTemplateTaskDto"] {
         +CloseTaskConfigurationDto Configuration
         +CloseDeadlineRuleDto DeadlineRule
@@ -675,11 +689,9 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_FiscalYearCloseBlockerCodes["FiscalYearCloseBlockerCodes"] {
     }
-    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto["FiscalYearCloseBlockerDto"] {
-        +string Code
-        +string Message
-        +Guid? PeriodId
-    }
+    Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto
+    Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
+    Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationHistoryDto
     Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto --> Meridian_Contracts_Ledger_CloseTaskConfigurationDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingBalanceDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingGateStateDto

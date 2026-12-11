@@ -50,6 +50,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 cd "$PROJECT_ROOT"
+test_dir="$(mktemp -d)"
+trap 'rm -rf -- "$test_dir"' EXIT
 
 print_section "Setup Scripts Verification Tests"
 
@@ -67,10 +69,10 @@ fi
 
 print_test "Test 1.2: Basic execution without arguments"
 set +e
-./scripts/ai/setup-ai-agent.sh > /tmp/setup_test.log 2>&1
+./scripts/ai/setup-ai-agent.sh > "$test_dir/setup_test.log" 2>&1
 result=$?
 set -e
-if [ $result -eq 0 ] && grep -q "AI agent environment ready" /tmp/setup_test.log; then
+if [ $result -eq 0 ] && grep -q "Setup complete" "$test_dir/setup_test.log"; then
     print_pass "Script runs successfully and outputs expected message"
 else
     print_fail "Script execution failed or missing expected output"
@@ -105,14 +107,18 @@ else
 fi
 
 print_test "Test 1.7: Invalid flag handling"
-set +e
-./scripts/ai/setup-ai-agent.sh --invalid-flag > /tmp/setup_invalid.log 2>&1
-result=$?
-set -e
-if [ $result -ne 0 ] && grep -q "Unknown option" /tmp/setup_invalid.log; then
-    print_pass "Script correctly rejects invalid flags"
+# Start outside the worktree so a regression cannot install into the checkout.
+# An empty command path also prevents network, package, and SDK tools from running.
+mkdir "$test_dir/probe"
+bash_bin="$(command -v bash)"
+result=0
+(cd "$test_dir/probe" && PATH= "$bash_bin" "$PROJECT_ROOT/scripts/ai/setup-ai-agent.sh" --install-dotnet --invalid-flag) \
+    >"$test_dir/setup_invalid.log" 2>&1 || result=$?
+if [[ $result -eq 2 ]] && grep -Fq -- 'Unknown option: --invalid-flag' "$test_dir/setup_invalid.log" &&
+    [[ -z "$(ls -A "$test_dir/probe")" ]]; then
+    print_pass "Unknown flag rejected before setup"
 else
-    print_fail "Script does not properly reject invalid flags"
+    print_fail "Expected an unknown-option error before setup"
 fi
 
 # =============================================================================
@@ -129,28 +135,30 @@ fi
 
 print_test "Test 2.2: Help flag displays correctly"
 set +e
-./build/scripts/install/install.sh --help > /tmp/install_help.log 2>&1
+./build/scripts/install/install.sh --help > "$test_dir/install_help.log" 2>&1
 result=$?
 set -e
-if [ $result -eq 0 ] && grep -q "Installation Script" /tmp/install_help.log; then
+if [ $result -eq 0 ] && grep -q '^Usage:$' "$test_dir/install_help.log"; then
     print_pass "Help text displays correctly"
 else
     print_fail "Help text missing expected content"
 fi
 
 print_test "Test 2.3: All expected help options are documented"
-if grep -qE "(--docker|--native|--check|--uninstall|--help)" /tmp/install_help.log; then
-    print_pass "All installation options documented in help"
-else
-    print_fail "Some installation options missing from help"
-fi
+for option in --docker --native --check --agent-tools --help; do
+    if grep -Eq -- "[[:space:]]${option}$" "$test_dir/install_help.log"; then
+        print_pass "Help documents $option"
+    else
+        print_fail "Help missing $option"
+    fi
+done
 
 print_test "Test 2.4: Invalid flag handling"
 set +e
-./build/scripts/install/install.sh --invalid-option > /tmp/install_invalid.log 2>&1
+./build/scripts/install/install.sh --invalid-option > "$test_dir/install_invalid.log" 2>&1
 result=$?
 set -e
-if [ $result -ne 0 ] && grep -q "Unknown option" /tmp/install_invalid.log; then
+if [ $result -ne 0 ] && grep -q "Unknown option" "$test_dir/install_invalid.log"; then
     print_pass "Script correctly rejects invalid options"
 else
     print_fail "Script does not properly reject invalid options"
@@ -165,7 +173,7 @@ print_test "Test 3.1: Environment can be sourced and used"
 set +e
 result=$(bash -c "source .ai/env.sh && echo \$DOTNET_ROOT")
 set -e
-if [ -n "$result" ] && [ "$result" = "/root/.dotnet" ]; then
+if [ -n "$result" ] && [ -d "$result/host/fxr" ]; then
     print_pass "Environment setup works correctly with sourcing"
 else
     print_fail "Environment sourcing did not work as expected (got: $result)"

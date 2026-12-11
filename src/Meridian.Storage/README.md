@@ -2277,3 +2277,5 @@ its retained before/after event snapshots commit in one transaction with expecte
 idempotent event identity and authoritative instrument-target validation. Generic snapshot edits
 cannot bypass an existing lifecycle history. The scoped migration-truncate waiver covers only a
 BEFORE TRUNCATE rejection trigger; no data is removed. See [OTC lifecycle](../../docs/domain/otc-contract-lifecycle.md).
+
+`FileBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens original prepared coupon/income inputs only after exact tenant/company/account/book/event/period and retained intake/hash verification. The read adds no accounting policy or posting authority; the position explanation separately binds the actual posted coupon and acquisition receipts. See [bond position valuation](../../docs/operators/bond-position-valuation.md).

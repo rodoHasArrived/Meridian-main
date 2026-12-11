@@ -12,6 +12,37 @@ public sealed class FileBondIncomePreparationEvidenceStore(string root) : IBondI
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
 
+    public async Task<BondIncomePreparationArtifactDto> ReadVerifiedAsync(RetainedEvidenceIdentityDto expected,
+        AccountCashForecastScopeDto scope, Guid periodId, Guid eventId, long eventVersion, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(scope);
+        if (!RetainedEvidenceIdentityValidator.IsComplete(expected) || string.IsNullOrWhiteSpace(scope.TenantId)
+            || string.IsNullOrWhiteSpace(scope.CompanyId) || !Guid.TryParse(scope.AccountId, out var accountId)
+            || !Guid.TryParse(scope.BookId, out var bookId) || accountId == Guid.Empty || bookId == Guid.Empty
+            || eventId == Guid.Empty || eventVersion <= 0 || periodId == Guid.Empty)
+            throw new InvalidOperationException("Prepared income evidence needs complete exact owner and event scope.");
+        var scopeHash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        { scope.TenantId, scope.CompanyId, AccountId = accountId, LedgerBookId = bookId }));
+        if (expected.EvidenceUri != $"urn:meridian:bond-income:{scopeHash}:{eventId:D}:{eventVersion}"
+            || expected.SubjectId != eventId.ToString("D") || expected.EvidenceVersion != eventVersion)
+            throw new InvalidOperationException("Prepared income evidence lies outside the exact owner or event scope.");
+        var path = Path.Combine(Path.GetFullPath(root), scopeHash, $"{eventId:D}-{eventVersion}.json");
+        if (!File.Exists(path) || new FileInfo(path).Length > 1024 * 1024)
+            throw new InvalidOperationException("Prepared income evidence is missing or exceeds the bounded explanation input size.");
+        var envelope = JsonSerializer.Deserialize<Envelope>(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false))
+            ?? throw new InvalidOperationException("Prepared income evidence is unreadable.");
+        var artifact = envelope.Artifact;
+        if (artifact.TenantId != scope.TenantId || artifact.CompanyId != scope.CompanyId || artifact.AccountId != accountId
+            || artifact.LedgerBookId != bookId || artifact.PeriodId != periodId
+            || artifact.EventId != eventId || artifact.EventVersion != eventVersion)
+            throw new InvalidOperationException("Prepared income evidence does not match its retained accounting scope.");
+        var verified = await RetainAsync(artifact, expected.RetainedBy, expected.RetainedAtUtc, mustExist: true, ct).ConfigureAwait(false);
+        if (verified != expected)
+            throw new InvalidOperationException("Prepared income evidence does not match the posted intake identity.");
+        return artifact;
+    }
+
     public async Task VerifyAsync(RetainedEvidenceIdentityDto expected, OpenLotAmortizationInstructionDto instruction,
         Guid periodId, Guid eventId, long eventVersion, CancellationToken ct = default)
     {

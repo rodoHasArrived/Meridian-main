@@ -2,6 +2,7 @@ import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as qualityApi from "@/lib/api/data-quality-watch.api";
+import { getDeclarativeConnectorHealth } from "@/lib/api/declarative-connectors.api";
 import { DataQualityWatch } from "@/screens/data-quality-watch";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 
@@ -18,6 +19,10 @@ vi.mock("@/lib/api/data-quality-watch.api", async (importOriginal) => ({
   getStaleQualitySymbols: vi.fn()
 }));
 
+vi.mock("@/lib/api/declarative-connectors.api", () => ({
+  getDeclarativeConnectorHealth: vi.fn()
+}));
+
 const api = vi.mocked(qualityApi);
 
 afterEach(() => {
@@ -26,6 +31,7 @@ afterEach(() => {
 });
 
 function primeReads(overrides: { stale?: string[] } = {}) {
+  vi.mocked(getDeclarativeConnectorHealth).mockResolvedValue({ evidenceRetained: true, instances: [] });
   api.getQualityHealth.mockResolvedValue({
     status: "degraded",
     score: 0.812,

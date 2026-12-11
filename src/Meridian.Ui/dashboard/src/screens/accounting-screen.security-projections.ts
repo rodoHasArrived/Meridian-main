@@ -207,7 +207,7 @@ export interface SecurityOpenLotRowViewModel extends SecurityMasterOpenLot {
   rowId: string;
   tradeDateLabel: string;
   settleDateLabel: string;
-  directionLabel: "Long" | "Short";
+  directionLabel: "Long" | "Short" | "Unknown";
   quantityLabel: string;
   faceLabel: string;
   factorAdjustedLabel: string;
@@ -715,14 +715,16 @@ export function buildSecurityOpenLotRows(
 ): SecurityOpenLotRowViewModel[] {
   const detailPanelId = "security-open-lot-detail-panel";
   const rows = readModel?.lots ?? [];
-  const effectiveSelectedRowId = selectedRowId && rows.some((lot) => lot.lotId === selectedRowId)
+  const rowIds = rows.map((lot) => JSON.stringify([lot.runId, lot.portfolioId, lot.lotId]));
+  const effectiveSelectedRowId = selectedRowId && rowIds.includes(selectedRowId)
     ? selectedRowId
-    : rows[0]?.lotId ?? null;
+    : rowIds[0] ?? null;
 
-  return rows.map((lot) => {
-    const isSelected = lot.lotId === effectiveSelectedRowId;
+  return rows.map((lot, index) => {
+    const rowId = rowIds[index];
+    const isSelected = rowId === effectiveSelectedRowId;
     const scopeLabel = formatOpenLotScope(lot);
-    const directionLabel = lot.isShort ? "Short" : "Long";
+    const directionLabel = lot.directionUnconfirmed ? "Unknown" : lot.isShort ? "Short" : "Long";
     const quantityLabel = formatQuantity(lot.currentQuantity);
     const faceLabel = lot.currentFace !== null ? formatQuantity(lot.currentFace) : VALUE_STATE_LABELS.unavailable;
     const factorAdjustedLabel = lot.factorAdjustedQuantity !== null
@@ -736,7 +738,7 @@ export function buildSecurityOpenLotRows(
 
     return {
       ...lot,
-      rowId: lot.lotId,
+      rowId,
       tradeDateLabel: formatSecurityDate(lot.tradeDate),
       settleDateLabel: formatSecurityDate(lot.settleDate),
       directionLabel,
@@ -750,7 +752,7 @@ export function buildSecurityOpenLotRows(
       statusLabel: lot.lotStatus || "Unknown",
       statusTone,
       ariaLabel: `${directionLabel} open lot ${lot.lotId} for ${lot.symbol}, ${scopeLabel}, quantity ${quantityLabel}, cost ${costBasisLabel}, status ${lot.lotStatus}`,
-      selectAriaLabel: `Inspect open lot ${lot.lotId} for ${lot.symbol}`,
+      selectAriaLabel: `Inspect open lot ${lot.lotId} for ${lot.symbol} in run ${lot.runId}`,
       detailPanelId,
       isExpanded: isSelected
     };
