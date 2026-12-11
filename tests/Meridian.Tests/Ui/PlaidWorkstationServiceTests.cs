@@ -173,10 +173,10 @@ public sealed class PlaidWorkstationServiceTests
         try
         {
             var target = await LinkBankAccountAsync(fixture);
-            var payload = $$"""
+            var payload = $$$"""
                 {"accounts":[{"account_id":"plaid-account-1","type":"depository",
                   "balances":{"current":100,"iso_currency_code":"USD"}}],
-                 "item":{"item_id":{{JsonSerializer.Serialize(itemId)}} },"request_id":"balance-test"}
+                 "item":{"item_id":{{{JsonSerializer.Serialize(itemId)}}} },"request_id":"balance-test"}
                 """;
             using var vendorHttp = new HttpClient(new BalanceResponseHandler(payload));
             var service = new PlaidWorkstationService(new PlaidHttpClient(vendorHttp), fixture.Repository, fixture.CredentialStore,
