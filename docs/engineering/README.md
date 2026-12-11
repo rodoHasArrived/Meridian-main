@@ -53,6 +53,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Strategy builder research evidence](strategy-builder-research-evidence.md) *(thesis, revision-bound retained research, re-runs and the readiness review)*
 - [Strategy builder discovery](strategy-builder-discovery.md) *(point-in-time screens, explained rankings, saved screens and frozen research populations)*
 - [ETL execution ownership](etl-execution-ownership.md) *(single-run admission, guarded publication, takeover, and commit ordering)*
+- [Open-source acquisition: FIX drop copy](open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md) *(QuickFIX/n read-only drop copy, carried-forward 78-row register and 52 ranked opportunities)*
 
 Canonical ownership rule:
 
