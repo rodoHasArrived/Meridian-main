@@ -1,14 +1,11 @@
 # Repository Organization Guide
 
-**Version:** 1.0
-**Last Updated:** 2026-02-13
-**Audience:** Developers, Contributors, Maintainers
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-11
+**Audience:** Developers, contributors, and maintainers
 
-**Maintenance check (2026-10-05):** documentation placement, source-inventory routing, and validation
-entrypoints were updated. The original architecture discussion retains its dated scope; use current
-project files and the [source registry](../source/README.md) for the complete module graph.
-
-This guide establishes conventions for organizing code, documentation, and assets in the Meridian repository. Following these patterns ensures consistency, maintainability, and ease of navigation.
+Use this guide to place new work alongside the code and documentation that own its behavior.
 
 ---
 
@@ -35,7 +32,7 @@ This guide establishes conventions for organizing code, documentation, and asset
 2. **Minimal Dependencies** — Projects only reference what they absolutely need
 3. **Dependency Direction** — Follow the [layer boundary rules](../architecture/layer-boundaries.md) and architecture tests; project references alone do not authorize new coupling
 4. **No Circular Dependencies** — If project A references B, B cannot reference A
-5. **Shared Types in Contracts** — Types shared across multiple projects belong in `Contracts`
+5. **Shared contracts** — Share a DTO or interface at its existing contract boundary. Keep domain behavior with its owning module.
 
 ### Architectural Layers
 
@@ -51,48 +48,14 @@ both workstation lanes on the shared contract and read-model seams described by
 
 ### Root Directory Structure
 
-```
-Meridian/
-├── .github/           # GitHub-specific files (workflows, actions, templates)
-├── benchmarks/        # Performance benchmarking projects
-├── build/            # Build tooling and scripts
-│   ├── dotnet/       # .NET build tools (doc generators, etc.)
-│   ├── node/         # Node.js build scripts
-│   ├── python/       # Python build tools
-│   └── scripts/      # Shell/PowerShell automation scripts
-├── config/           # Configuration templates and samples
-├── deploy/           # Deployment configurations
-│   ├── docker/       # Docker and docker-compose files
-│   ├── monitoring/   # Prometheus, Grafana configs
-│   └── systemd/      # Linux service configurations
-├── docs/             # All documentation (see Documentation Organization)
-├── src/              # Source code projects
-├── tests/            # Test projects (mirrors src/ structure)
-└── [root files]      # Solution file, README, LICENSE, etc.
-```
+Use [Project Structure](../architecture/project-structure.md) to locate source, tests, deployment,
+tooling, documentation, and generated output. Each area has its own placement and retention rules.
 
 ### Source Projects Organization (`src/`)
 
-The abbreviated project map below explains common roles. The complete maintained inventory and
-ownership live in the [source registry](../source/README.md); do not infer that an omitted project
-is inactive or that this map authorizes a new dependency.
-
-```
-src/
-├── Meridian/                    # Main entry point (Program.cs)
-├── Meridian.Application/        # Application services, commands, pipeline
-├── Meridian.Contracts/          # Shared DTOs, interfaces, domain models
-├── Meridian.Core/               # Core utilities, configuration, exceptions
-├── Meridian.Domain/             # Domain logic, collectors, events
-├── Meridian.FSharp/             # F# domain logic and validation
-├── Meridian.Infrastructure/     # Provider implementations
-├── Meridian.ProviderSdk/        # Provider abstraction layer
-├── Meridian.Storage/            # Storage, archival, export
-├── Meridian.Ui/                 # Web UI entry point
-├── Meridian.Ui.Services/        # Shared UI services (desktop + web)
-├── Meridian.Ui.Shared/          # Shared host endpoints and workstation services
-└── Meridian.Wpf/                # WPF desktop application
-```
+Find the module in the [source registry](../source/README.md) and open its registered source
+README for responsibilities, consumers, validation, and TODOs. Check its project file before
+introducing a dependency.
 
 ### Standard Project Internal Structure
 
@@ -166,17 +129,9 @@ a folder name or the historical map in an old guide is not an exception to those
 
 ### Type Ownership Rules
 
-| Type Category | Belongs In | Reasoning |
-|---------------|------------|-----------|
-| **DTOs shared across layers** | `Contracts` | Prevents circular dependencies |
-| **Domain models** | `Contracts/Domain/Models/` | Shared by Domain, Infrastructure, Application |
-| **Service interfaces (cross-layer)** | `Contracts` or `ProviderSdk` | Abstractions shared by multiple layers |
-| **Service implementations** | Appropriate layer project | Business logic stays in Domain, infrastructure concerns in Infrastructure |
-| **Configuration models** | `Core/Config/` | Used everywhere, no dependencies |
-| **Exceptions** | `Core/Exceptions/` | Used everywhere |
-| **Utilities** | `Core/Utilities/` | Shared helpers |
-| **Provider abstractions** | `ProviderSdk` | Plugin API for providers |
-| **UI-specific interfaces** | `Ui.Services/Contracts/` | Desktop/web UI contracts |
+Put behavior in the module that already owns the operation. Keep wire DTOs beside their existing
+contracts and mapping at the boundary that consumes them. The [module map](../architecture/module-map.md)
+and the nearest source README identify the relevant financial, provider, or application owner.
 
 ---
 
@@ -209,62 +164,17 @@ ProjectName/
 
 ### Provider Organization
 
-All provider implementations follow this structure:
-
-```
-Infrastructure/Adapters/
-├── Core/                           # Shared provider infrastructure
-│   ├── ProviderBase.cs
-│   └── ProviderHelpers.cs
-├── Streaming/                      # Real-time providers
-│   ├── Alpaca/
-│   │   ├── AlpacaMarketDataClient.cs
-│   │   ├── AlpacaMessageHandler.cs
-│   │   └── AlpacaOptions.cs
-│   └── Polygon/
-├── Historical/                     # Backfill providers
-│   ├── Alpaca/
-│   │   └── AlpacaHistoricalDataProvider.cs
-│   └── Stooq/
-├── SymbolSearch/                   # Symbol search providers
-│   └── Alpaca/
-└── Backfill/                       # Backfill orchestration
-    └── CompositeHistoricalDataProvider.cs
-```
-
-**Naming Rules:**
-- Streaming: `{Provider}MarketDataClient.cs` (implements `IMarketDataClient`)
-- Historical: `{Provider}HistoricalDataProvider.cs` (implements `IHistoricalDataProvider`)
-- Symbol Search: `{Provider}SymbolSearchProvider.cs` (implements `ISymbolSearchProvider`)
+Concrete adapters live in provider-family folders. Use the [provider implementation guide](provider-implementation.md)
+to choose between a declarative connector and a custom adapter and to find the required runtime
+registration and tests.
 
 ### Endpoint Organization
 
-HTTP endpoints are organized by domain:
-
-```
-Application/Http/Endpoints/
-├── BackfillEndpoints.cs
-├── ConfigEndpoints.cs
-├── ProviderEndpoints.cs
-├── StatusEndpoints.cs
-└── QualityDropsEndpoints.cs
-```
-
-**Pattern:**
-```csharp
-public static class ConfigEndpoints
-{
-    public static void MapConfigEndpoints(this WebApplication app)
-    {
-        var group = app.MapGroup("/api/config").WithTags("Configuration");
-
-        group.MapGet("/", GetConfig)
-             .WithName("GetConfiguration")
-             .Produces<AppConfigDto>();
-        // ... more endpoints
-    }
-}
-```
+For a shared workstation endpoint, find a neighboring route in
+[the shared endpoint modules](../../src/Meridian.Ui.Shared/Endpoints/) and trace its
+[host registration](../../src/Meridian.Ui.Shared/Endpoints/UiEndpoints.cs).
+For example, [configuration endpoints](../../src/Meridian.Ui.Shared/Endpoints/ConfigEndpoints.cs)
+apply read permissions to the group and additional authorization to mutations.
 
 ---
 
@@ -272,25 +182,9 @@ public static class ConfigEndpoints
 
 ### Documentation Structure
 
-Use the [Documentation Ownership Contract](../documentation-ownership.md) and
-[Documentation Contribution Guide](documentation-contribution-guide.md) for placement and lifecycle
-rules. Start at [the docs front door](../README.md); this guide does not maintain a second folder tree.
-
-| Material | Home |
-| --- | --- |
-| First-run instructions | `docs/start/` |
-| Contributor entrypoints and shortest current command paths | `docs/engineering/` |
-| Detailed supporting implementation/tooling guides | `docs/development/`, linked from Engineering |
-| Product narrative and prioritization interpretation | `docs/product/` |
-| Operator procedures | `docs/operators/` |
-| API, configuration, and capability lookup | `docs/reference/` |
-| Architecture, domain vocabulary, decisions | `docs/architecture/`, `docs/domain/`, `docs/adr/` |
-| Roadmap/source truth | `docs/roadmap/data/`, `docs/source/data/` |
-| Generated views and reports | Their existing registered output paths; update inputs/generators |
-| Superseded or historical records | Kept in place with a status note and a replacement link, or deleted with explicit approval; there is no `archive/` folder (see the [retired material policy](../README.md#retired-material-policy)) |
-
-Do not recreate retired `docs/audits/` or `docs/uml/` lanes. Use the owning audience path and
-`docs/diagrams/` for current material. Repository archives are outside `docs/`.
+Choose the audience and owning lane using the [Documentation Ownership Contract](../documentation-ownership.md).
+For historical material, apply the [retired material policy](../README.md#retired-material-policy).
+The [contribution guide](documentation-contribution-guide.md) explains lifecycle labels and evidence dates.
 
 ### Documentation Naming Conventions
 
@@ -305,15 +199,8 @@ Do not recreate retired `docs/audits/` or `docs/uml/` lanes. Use the owning audi
 
 ### When to Create New Documentation
 
-| Scenario | Action | Location |
-|----------|--------|----------|
-| **Architecture decision** | Create ADR | `docs/adr/NNN-title.md` |
-| **New provider** | Document setup and capability lookup | `docs/operators/` and `docs/reference/` |
-| **New feature** | Update registry/status and canonical lane | `docs/roadmap/data/*.yml`, generated roadmap views, and `docs/product/` or `docs/engineering/` as needed |
-| **API changes** | Update reference | `docs/reference/` |
-| **Bug fix** | Update affected behavior guidance and PR evidence; leave generated changelog output to its generator | Owning audience lane |
-| **Development pattern** | Add a supporting guide and link it from Engineering | `docs/development/` |
-| **Operational procedure** | Add to operator lane | `docs/operators/` |
+Extend the guide, registry input, or ADR that owns the subject. For a new document, use the
+[contribution guide](documentation-contribution-guide.md) to select its audience, purpose, and location.
 
 ---
 
@@ -321,23 +208,10 @@ Do not recreate retired `docs/audits/` or `docs/uml/` lanes. Use the owning audi
 
 ### Test Project Structure
 
-Test projects mirror source project structure:
-
-```
-tests/
-├── Meridian.Tests/              # Cross-platform startup/composition/contracts/core tests
-│   ├── Application/
-│   │   ├── Commands/
-│   │   ├── Config/
-│   │   └── Services/
-│   ├── Domain/
-│   ├── Infrastructure/
-│   └── Storage/
-├── Meridian.FSharp.Tests/       # F# tests
-├── Meridian.Ui.Tests/           # Shared UI service tests
-├── Meridian.Wpf.Tests/          # WPF-only binding/navigation/host-wiring tests
-└── coverlet.runsettings
-```
+Find the nearest tests for the changed behavior in the [test projects](../../tests/).
+Shared UI services have platform-neutral coverage in `Meridian.Ui.Tests`. WPF bindings and desktop
+host integration belong in `Meridian.Wpf.Tests`. Use [Engineering](../engineering/README.md)
+to select the affected validation lane.
 
 ### Test File Naming
 
@@ -464,11 +338,10 @@ Ui.Shared.Services.ConfigStore            → UiConfigStore
 using Meridian.Application.Services; // ❌ Forbidden!
 ```
 
-✅ **Solution:** Move shared types to Contracts
-```csharp
-// In Contracts/Utilities/Helper.cs
-// No application layer dependencies
-```
+✅ **Solution:** Restore the dependency direction
+
+Identify the behavior's owner in the [source registry](../source/README.md). Move application
+orchestration back to Application and keep cross-layer contracts free of application dependencies.
 
 ### Pitfall 4: Mixed Concerns in Single File
 
@@ -515,7 +388,7 @@ When adding new code, ask these questions:
 - [ ] Does the file name match the primary type name?
 - [ ] Is the file in the correct project (respecting layer boundaries)?
 - [ ] Does the project reference list match dependency rules?
-- [ ] Are shared types in `Contracts` rather than duplicated?
+- [ ] Do consumers use the existing contract owner?
 - [ ] Is there a matching test file in the test project?
 - [ ] Does the test file location mirror the source file?
 - [ ] Are namespace and folder structure aligned?
@@ -524,69 +397,20 @@ When adding new code, ask these questions:
 
 ### Where Should This Code Go?
 
-| Code Type | Location | Project |
-|-----------|----------|---------|
-| Shared DTO | `Contracts/` | `Meridian.Contracts` |
-| Domain model | `Contracts/Domain/Models/` | `Meridian.Contracts` |
-| Business logic | `Domain/` | `Meridian.Domain` |
-| Provider implementation | `Infrastructure/Adapters/` | `Meridian.Infrastructure` |
-| HTTP API endpoint | `Application/Http/Endpoints/` | `Meridian.Application` |
-| UI service (desktop+web) | `Ui.Services/Services/` | `Meridian.Ui.Services` |
-| Platform-specific UI logic | `Wpf/` | `Meridian.Wpf` |
-| Configuration model | `Core/Config/` | `Meridian.Core` |
-| Shared utility | `Core/Utilities/` | `Meridian.Core` |
-| Custom exception | `Core/Exceptions/` | `Meridian.Core` |
-| Provider abstraction | `ProviderSdk/` | `Meridian.ProviderSdk` |
+Use the [source registry](../source/README.md) to find the owner, then follow its conventions for
+types, folders, and tests. For dependency direction, consult the [layer rules](../architecture/layer-boundaries.md).
 
 ### Adding a New Provider
 
-Follow this structure:
-
-1. **Create provider folder:**
-   ```
-   Infrastructure/Adapters/{Category}/{ProviderName}/
-   ```
-
-2. **Implement required interface:**
-   - Streaming: `IMarketDataClient`
-   - Historical: `IHistoricalDataProvider`
-   - Symbol Search: `ISymbolSearchProvider`
-
-3. **Add `[DataSource]` attribute:**
-   ```csharp
-   [DataSource("provider-name")]
-   public class ProviderMarketDataClient : IMarketDataClient
-   ```
-
-4. **Create configuration class:**
-   ```
-   Core/Config/{Provider}Options.cs
-   ```
-
-5. **Add tests:**
-   ```
-   tests/Meridian.Tests/Infrastructure/Adapters/{Provider}Tests.cs
-   ```
-
-6. **Document setup:**
-   ```
-   docs/operators/provider-onboarding-{provider}.md
-   ```
+Follow the [provider implementation guide](provider-implementation.md) for capability contracts,
+registration, configuration, and validation. Update the provider family's
+[adapter readiness entry](../source/data/adapter-readiness.yml) with its evidence.
 
 ### Adding a New Feature
 
-1. **Design the feature** — Write ADR if architectural
-2. **Update roadmap** — Add to appropriate phase
-3. **Implement in layers:**
-   - DTOs in `Contracts`
-   - Business logic in `Domain` or `Application`
-   - HTTP API in `Application/Http/Endpoints`
-   - UI in appropriate UI project
-4. **Add tests at each layer**
-5. **Update documentation:**
-   - User guide in `docs/start/` or `docs/operators/`
-   - API reference in `docs/reference/`
-   - Roadmap/status evidence in `docs/roadmap/`, `docs/product/`, or generated status output
+Start from the owning module and its consumers. Update the affected contracts, implementation,
+tests, and documentation together. Use the [roadmap registry](../roadmap/README.md) when the
+change affects tracked work.
 
 ---
 
@@ -619,12 +443,8 @@ for triggers and artifacts instead of duplicating its workflow catalog here.
 Documentation structure and internal-link validators already exist; extend their checks through the
 [documentation tooling guide](documentation-automation.md) rather than creating a competing validator.
 
-### Future Enforcement
-
-Potential additional tooling (evaluate against the current test/analyzer inventory before adopting):
-
-- **ArchUnitNET** — Enforce dependency rules programmatically
-- **Custom analyzer** — Detect naming violations
+The [layer boundary tests](../../tests/Meridian.Tests/Architecture/LayerBoundaryTests.cs) already
+use ArchUnitNET. Check their covered assemblies and rules when changing a project dependency.
 
 ---
 
@@ -658,7 +478,7 @@ This guide should evolve as the repository grows. To suggest improvements:
 ## Related Documentation
 
 - **Planning and Cleanup:**
-  - [Repository Cleanup Action Plan](https://github.com/rodoHasArrived/Meridian/blob/main/archive/docs/plans/repository-cleanup-action-plan.md) - Technical debt reduction plan (completed)
+  - [Repository Cleanup Action Plan](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/repository-cleanup-action-plan.md) - Technical debt reduction plan (completed)
   - [Refactor Map](./refactor-map.md) - Safe refactoring procedures
   - [Project Roadmap](../roadmap/README.md) - Project timeline and phases
 

@@ -2,11 +2,16 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 663. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 664. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto["FiscalYearCloseBlockerDto"] {
+        +string Code
+        +string Message
+        +Guid? PeriodId
+    }
     class Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto["FiscalYearCloseBookEvidenceDto"] {
         +AccountingBasisKindDto AccountingBasis
         +string AccountingPolicyId
@@ -411,8 +416,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationJsonContext["IntercompanyBalanceConfirmationJsonContext"] {
     }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto["IntercompanyBalanceConfirmationPartyDto"] {
-    }
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto
     Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto --> Meridian_Contracts_Ledger_FiscalYearClosePlanDto
@@ -439,8 +443,6 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueUpdateRequestDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto
 ```

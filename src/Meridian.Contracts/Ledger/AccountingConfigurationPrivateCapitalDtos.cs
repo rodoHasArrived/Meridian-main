@@ -577,13 +577,26 @@ public sealed record CapitalAccountWorkbenchAuditDrillThroughDto(
     IReadOnlyList<string> EvidenceLinks,
     IReadOnlyList<string> RelatedIds);
 
+/// <summary>Native-currency activity of the matching investor subledgers at projection time.</summary>
+public sealed record CapitalAccountWorkbenchCurrencySummaryDto(
+    string Currency,
+    int InvestorAccountCount,
+    decimal OpeningNetActivity,
+    decimal NetCapitalActivity,
+    decimal EndingNetActivity,
+    int UnreconciledAccountCount,
+    string WorkbenchRoute)
+{
+    public decimal RollForwardDifference => EndingNetActivity - OpeningNetActivity - NetCapitalActivity;
+}
+
 public sealed record CapitalAccountWorkbenchDto(
     string FundProfileId,
     Guid? LedgerBookId,
     DateTimeOffset ProjectedAtUtc,
     string? CapitalAccountId,
     string? InvestorId,
-    string Currency,
+    string? Currency,
     string WorkbenchRoute,
     string StatusLabel,
     string StatusReason,
@@ -592,7 +605,7 @@ public sealed record CapitalAccountWorkbenchDto(
     int StatementCount,
     int RestatementLineageCount,
     int AuditDrillThroughCount,
-    decimal NetCapitalActivity,
+    decimal? NetCapitalActivity,
     IReadOnlyList<CapitalAccountWorkbenchInvestorAccountDto> InvestorAccounts,
     IReadOnlyList<CapitalAccountWorkbenchAllocationRuleDto> AllocationRules,
     IReadOnlyList<CapitalAccountWorkbenchStatementLineageDto> StatementLineage,
@@ -601,6 +614,8 @@ public sealed record CapitalAccountWorkbenchDto(
     IReadOnlyList<string>? LiveCapabilities = null,
     IReadOnlyList<string>? PlannedCapabilities = null)
 {
+    public IReadOnlyList<CapitalAccountWorkbenchCurrencySummaryDto> CurrencySummaries { get; init; } = [];
+
     public IReadOnlyList<string> LiveCapabilities { get; init; } =
         LiveCapabilities ?? [];
 

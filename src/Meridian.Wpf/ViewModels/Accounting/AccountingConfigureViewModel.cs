@@ -643,6 +643,8 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
 
     public ObservableCollection<AccountingWorkbenchRow> ManualJournalEntryTypeRows { get; } = [];
 
+    public ObservableCollection<CapitalAccountWorkbenchCurrencySummaryDto> CapitalAccountCurrencyRows { get; } = [];
+
     public ObservableCollection<AccountingWorkbenchRow> CapitalAccountInvestorRows { get; } = [];
 
     public ObservableCollection<AccountingWorkbenchRow> CapitalAccountAllocationRuleRows { get; } = [];
@@ -2008,6 +2010,7 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
 
     private void ClearCapitalAccountWorkbenchRows()
     {
+        CapitalAccountCurrencyRows.Clear();
         CapitalAccountInvestorRows.Clear();
         CapitalAccountAllocationRuleRows.Clear();
         CapitalAccountStatementLineageRows.Clear();
