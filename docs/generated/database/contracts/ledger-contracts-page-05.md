@@ -2,11 +2,30 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 666. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 668. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_FinalizeFiscalYearCloseRequestDto["FinalizeFiscalYearCloseRequestDto"] {
+        +Guid CommandId
+        +string ExpectedPlanHashSha256
+        +string Reason
+        +Guid? SupersedesReceiptId
+    }
+    class Meridian_Contracts_Ledger_FinancialStatementPackageDto["FinancialStatementPackageDto"] {
+        +ReportCertificationDto? Certification
+        +AccountingCertificationStateDto CertificationState
+        +LedgerDimensionSetDto Dimensions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +IReadOnlyList~ReportLineProvenanceDto~ LineProvenance
+        +string PackageId
+        +string PeriodId
+        +RestatementWorkflowDto? Restatement
+        +IReadOnlyList~string~ StatementIds
+    }
     class Meridian_Contracts_Ledger_FiscalYearCloseBalanceDto["FiscalYearCloseBalanceDto"] {
         +string AccountName
         +string AccountType
@@ -397,30 +416,6 @@ classDiagram
         +string? Reason
         +Guid RequestId
     }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto["IntercompanyBalanceConfirmationDto"] {
-        +Guid AccountingArrangementId
-        +DateOnly AsOf
-        +string BalanceDigest
-        +string? CompanyId
-        +Guid ConfirmationId
-        +IReadOnlyList~IntercompanyBalanceConfirmationEventDto~ Events
-        +Guid IntercompanyAgreementId
-        +decimal NetTransactionBalance
-        +IntercompanyBalanceConfirmationSideDto PartyOne
-        +string? PartyOneCompanyId
-        +IntercompanyBalanceConfirmationSideDto PartyTwo
-        +string? PartyTwoCompanyId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto["IntercompanyBalanceConfirmationEventDto"] {
-        +IntercompanyBalanceConfirmationActionDto Action
-        +string Actor
-        +string BalanceDigest
-        +Guid EventId
-        +IntercompanyBalanceConfirmationPartyDto? Party
-        +string? Reason
-        +DateTimeOffset RecordedAt
-        +Guid RequestId
-    }
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBalanceDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto
@@ -449,6 +444,4 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueUpdateRequestDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
 ```

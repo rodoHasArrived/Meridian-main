@@ -4,6 +4,7 @@ import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { Button } from "@/components/ui/button";
 import { FormRow } from "@/components/ui/form";
 import { Select } from "@/components/ui/select";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { formatTaxAmount as formatAmount } from "@/lib/ledger-tax-results-format";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { workstationRouteWithQuery } from "@/lib/workspace";
@@ -106,7 +107,7 @@ function BookWorkpaper({ fundProfileId, initialBook }: { fundProfileId: string; 
           { id: "status", label: "Posting state", exportValue: row => row.status, render: row => row.status },
           { id: "activity", label: "Activity amount", exportValue: row => row.activityAmount ?? "", exportType: "decimal", render: row => formatAmount(row.activityAmount ?? null, row.currency ?? "") },
           { id: "ledger", label: "Ledger amount", exportValue: row => row.ledgerAmount ?? "", exportType: "decimal", render: row => formatAmount(row.ledgerAmount ?? null, row.currency ?? "") },
-          { id: "issue", label: "Exception", exportValue: row => row.issue ?? "", render: row => row.issue ?? "—" },
+          { id: "issue", label: "Exception", exportValue: row => row.issue ?? "", render: row => row.issue ?? VALUE_STATE_LABELS.unavailable },
           { id: "evidence", label: "Journal evidence", exportValue: row => [row.draftId, row.journalEntryId].filter(Boolean).join(" / "), render: row => <div className="grid gap-1">
             {row.draftId && <Link className="text-primary underline" to={workstationRouteWithQuery("accountingJournalEntryDetail", { fundProfileId: result.fundProfileId, ledgerBookId: result.ledgerBookId, journalEntryId: row.draftId })}>Draft {row.draftId}</Link>}
             {row.journalEntryId && (row.periodId ? <Link className="text-primary underline" to={workstationRouteWithQuery("accountingJournalEntryDetail", { ledgerBookId: result.ledgerBookId, journalEntryId: row.journalEntryId, periodId: row.periodId })}>Journal {row.journalEntryId}</Link> : row.journalEntryId)}

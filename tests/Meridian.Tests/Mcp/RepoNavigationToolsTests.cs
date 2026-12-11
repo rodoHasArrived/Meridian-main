@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Mcp.Resources;
 using Meridian.Mcp.Services;
@@ -18,7 +19,7 @@ public sealed class RepoNavigationToolsTests : IDisposable
       "generatedAt": "2026-01-02T03:04:05Z",
       "subsystems": [
         { "id": "ledger", "title": "Ledger", "summary": "Books.", "projects": ["Meridian.Ledger"],
-          "projectPaths": ["src/Meridian.Ledger"], "keyContracts": ["src/Meridian.Ledger/ILedger.cs"],
+          "projectPaths": ["src/Meridian.Ledger", ".github/agents"], "keyContracts": ["src/Meridian.Ledger/ILedger.cs"],
           "keywords": ["ledger", "journal"] },
         { "id": "providers", "title": "Providers", "summary": "Data in.", "projects": ["Meridian.Infrastructure"],
           "projectPaths": ["src/Meridian.Infrastructure"], "keywords": ["provider", "backfill"] }
@@ -86,6 +87,25 @@ public sealed class RepoNavigationToolsTests : IDisposable
     }
 
     [Fact]
+    public void RouteTask_EquivalentDotDirectoryPathsScoreOnce()
+    {
+        var result = _tools.RouteTask("check context",
+            [".github/agents/review.md", @".\.github\agents\review.md", "/.github/agents/review.md"]);
+
+        result.Should().Contain("**Subsystem:** Ledger (`ledger`, score 15)");
+    }
+
+    [Fact]
+    public void RouteTask_InvalidPathsAndSiblingPrefixesDoNotScore()
+    {
+        var result = _tools.RouteTask("check context",
+            ["src/Meridian.Ledger.Other/file.cs", "src/Meridian.Ledger/../file.cs",
+                @"C:\src\Meridian.Ledger\file.cs", "//src/Meridian.Ledger/file.cs"]);
+
+        result.Should().Contain("No subsystem or task route matched");
+    }
+
+    [Fact]
     public void RouteTask_NoMatch_SaysSoInsteadOfGuessing()
     {
         var result = _tools.RouteTask("paint the bikeshed");
@@ -140,6 +160,7 @@ public sealed class RepoNavigationToolsTests : IDisposable
         _tools.FindSubsystem("journal entries").Should().Contain("### Ledger (`ledger`, score 3)").And.NotContain("Providers");
         _tools.FindSubsystem("weather").Should().Contain("Known subsystems: `ledger`, `providers`");
         _tools.FindAuthoritativeDocs("ledger posting").Should().Contain("`docs/ledger.md` — Posting rules. (score 2)");
+        _tools.FindAuthoritativeDocs("ledgerwood reposting").Should().Contain("Start from `docs/README.md`");
         _tools.FindAuthoritativeDocs("weather").Should().Contain("Start from `docs/README.md`");
     }
 
@@ -150,7 +171,8 @@ public sealed class RepoNavigationToolsTests : IDisposable
         _tools.RouteTask("ledger").Should().Contain("is not valid JSON").And.Contain("no navigation answer was produced");
 
         File.Delete(_catalog.FullPath);
-        _tools.FindSubsystem("ledger").Should().Contain("was not found").And.Contain("regen --fix");
+        _tools.FindSubsystem("ledger").Should().Contain("was not found")
+            .And.Contain("docs/ai/navigation/README.md#refreshing-the-repo-map");
         new RepoNavigationResources(_catalog).GetCatalog().Should().Contain("was not found");
     }
 
@@ -185,21 +207,48 @@ public sealed class RepoNavigationToolsTests : IDisposable
             .And.Contain("| `ledger-work` | Meridian.Ledger | docs/ledger.md | meridian-accounting |");
     }
 
-    // Expected ids are what build/scripts/ai/context-budget.py --task "<task>" --summary returns
-    // for the committed dataset, so the MCP tool and the Python workflow agree.
-    [Theory]
-    [InlineData("implement a new historical backfill provider adapter", "providers-data", "provider-work")]
-    [InlineData("fix the trial balance posting in the ledger", "domain-ledger-fsharp", "ledger-mcp-reads")]
-    [InlineData("wpf desktop viewmodel parity", "workstation-ui", "wpf-workflow")]
-    public void CommittedDataset_AgreesWithThePythonTaskContextRouting(string task, string subsystem, string route)
+    public static TheoryData<string, string?, int?, string?, int?> CommittedRoutingCases()
     {
-        var real = new RepoNavigationTools(new RepoNavigationCatalog(new RepoPathService(McpGuidanceDriftTests.FindRealRepoRoot())));
-
-        var result = real.RouteTask(task);
-
-        result.Should().Contain($"(`{subsystem}`, score").And.Contain($"(`{route}`, score");
-        real.FindRelatedProjects("Meridian.Contracts").Should().Contain("Referenced by").And.NotContain("Referenced by (0)");
+        var fixture = Path.Combine(McpGuidanceDriftTests.FindRealRepoRoot(),
+            "tests", "scripts", "fixtures", "ai-navigation-routing.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(fixture));
+        var cases = new TheoryData<string, string?, int?, string?, int?>();
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            cases.Add(item.GetProperty("task").GetString()!,
+                item.GetProperty("subsystem").GetString(), ReadScore(item, "subsystemScore"),
+                item.GetProperty("route").GetString(), ReadScore(item, "routeScore"));
+        }
+        return cases;
     }
+
+    private static int? ReadScore(JsonElement row, string name) =>
+        row.GetProperty(name) is { ValueKind: JsonValueKind.Number } score ? score.GetInt32() : null;
+
+    [Theory]
+    [MemberData(nameof(CommittedRoutingCases))]
+    public void CommittedDataset_AgreesWithThePythonTaskContextRouting(
+        string task, string? subsystem, int? subsystemScore, string? route, int? routeScore)
+    {
+        var result = ToolsForCommittedCatalog().RouteTask(task);
+
+        if (subsystem is null)
+            result.Should().Contain("No subsystem or task route matched").And.NotContain("**Subsystem:**");
+        else
+            result.Should().MatchRegex($@"\*\*Subsystem:\*\* [^\r\n]+ \(`{subsystem}`, score {subsystemScore}\)");
+        if (route is null)
+            result.Should().NotContain("**Route:**");
+        else
+            result.Should().MatchRegex($@"\*\*Route:\*\* [^\r\n]+ \(`{route}`, score {routeScore}\)");
+    }
+
+    [Fact]
+    public void CommittedDataset_ListsConsumersOfMeridianContracts() =>
+        ToolsForCommittedCatalog().FindRelatedProjects("Meridian.Contracts")
+            .Should().Contain("Referenced by").And.NotContain("Referenced by (0)");
+
+    private static RepoNavigationTools ToolsForCommittedCatalog() =>
+        new(new RepoNavigationCatalog(new RepoPathService(McpGuidanceDriftTests.FindRealRepoRoot())));
 
     public void Dispose()
     {

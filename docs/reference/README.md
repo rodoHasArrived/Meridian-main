@@ -60,6 +60,11 @@ Provider-selection claims belong in capability and validation matrices, not date
 
 Do not treat old rate-limit, entitlement, or data-quality statements as current without checking live provider documentation or current validation evidence.
 
+Configuration-defined daily-bar instances have a separate [connector contract and evidence guide](../development/declarative-connectors.md).
+It covers the definition and instance revision, credential references, eligible-source routing,
+admitted observations and retained receipts. For setup on an installation, use
+[Provider Credential Operations](../operators/provider-credentials.md).
+
 ## Storage And Streaming Lookup Rule
 
 Stable lookup details for storage and streaming should live in reference, generated API/source views, or current source READMEs. Use dated evaluations only for rationale. Active lookup claims for file formats, WAL behavior, retention tiers, provider ID ranges, SLO thresholds, dedupe keys, schema versions, or alert names must be backed by current source, generated output, or validation evidence.

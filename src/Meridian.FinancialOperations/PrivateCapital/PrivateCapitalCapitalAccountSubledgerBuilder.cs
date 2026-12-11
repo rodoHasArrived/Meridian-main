@@ -54,8 +54,11 @@ public static class PrivateCapitalCapitalAccountSubledgerBuilder
             .ToArray();
         var entries = subledgerEntries
             .Where(item => MatchesKey(item.CapitalAccountId, item.InvestorId, item.Currency, key))
+            // Use the chronology that BuildCapitalAccountSubledgerEntries used for RunningNetActivity.
             .OrderBy(static item => item.EffectiveDate)
-            .ThenBy(static item => item.SubledgerEntryId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static item => item.UpdatedAtUtc)
+            .ThenBy(static item => item.FundEventId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static item => item.JournalEntryId)
             .ToArray();
         var impacts = ledgerImpacts
             .Where(item => MatchesKey(item.CapitalAccountId, item.InvestorId, item.Currency, key))

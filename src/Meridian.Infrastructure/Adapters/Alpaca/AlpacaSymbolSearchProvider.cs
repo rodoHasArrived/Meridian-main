@@ -126,6 +126,10 @@ public sealed class AlpacaSymbolSearchProvider : BaseSymbolSearchProvider
         return $"{BaseUrl}/assets/{symbol}";
     }
 
+    /// <inheritdoc />
+    protected override bool IsConfirmedEmptyAutocomplete(JsonElement response)
+        => response.ValueKind == JsonValueKind.Array && response.GetArrayLength() == 0;
+
     protected override IEnumerable<SymbolSearchResult> DeserializeSearchResults(string json, string query)
         => MapSearchResults(DeserializeJson<List<AlpacaAsset>>(json), query);
 

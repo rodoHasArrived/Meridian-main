@@ -202,7 +202,14 @@ public sealed record AccountingChartAccountChangeDto(
     string AccountPath,
     AccountingChartAccountChangeKindDto Change,
     string? BaselineAccountType,
-    string? CandidateAccountType);
+    string? CandidateAccountType)
+{
+    public AccountingChartBindingDto? BaselineBinding { get; init; }
+    public AccountingChartBindingDto? CandidateBinding { get; init; }
+}
+
+/// <summary>Chart identity and scope constraints compared during a synthetic rehearsal.</summary>
+public sealed record AccountingChartBindingDto(string AccountName, string? Symbol, string? FinancialAccountId);
 
 [JsonConverter(typeof(JsonStringEnumConverter<AccountingScenarioImpactKindDto>))]
 public enum AccountingScenarioImpactKindDto
@@ -218,7 +225,9 @@ public enum AccountingScenarioImpactKindDto
     /// <summary>The baseline did not produce a postable journal; the candidate does.</summary>
     NewlyPostable = 4,
     /// <summary>Neither configuration produces a postable journal.</summary>
-    BlockedInBoth = 5
+    BlockedInBoth = 5,
+    /// <summary>Generated amounts are equal but a referenced account classification or binding changed.</summary>
+    AccountMappingChanged = 6
 }
 
 /// <summary>
@@ -249,7 +258,11 @@ public sealed record AccountingScenarioImpactDto(
     string? CandidateSelectedRuleVersion,
     bool CandidatePostable,
     IReadOnlyList<string> CandidateBlockingIssueCodes,
-    IReadOnlyList<AccountingScenarioLineDifferenceDto> LineDifferences);
+    IReadOnlyList<AccountingScenarioLineDifferenceDto> LineDifferences)
+{
+    /// <summary>Changes to classifications or bindings referenced by this synthetic event.</summary>
+    public IReadOnlyList<AccountingChartAccountChangeDto> AffectedAccountMappings { get; init; } = [];
+}
 
 /// <summary>
 /// Read-only comparison of the current (usually draft) configuration with a retained activated

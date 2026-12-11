@@ -34,27 +34,60 @@ public static class LedgerTaxLotBasisAdjuster
             .ThenBy(static adjustment => adjustment.Reference, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        // Per-lot amortization creates many unrelated targets. Keep named targets separate from
+        // shared/security-scoped adjustments without regrouping their economic application order.
+        // Reverse linking preserves each sorted ordinal, including equal keys and duplicates.
+        var lotHeads = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var nextOrdinal = new int[ordered.Count];
+        var sharedHead = -1;
+        for (var ordinal = ordered.Count - 1; ordinal >= 0; ordinal--)
+        {
+            var lotId = ordered[ordinal].LotId;
+            if (string.IsNullOrWhiteSpace(lotId))
+            {
+                nextOrdinal[ordinal] = sharedHead;
+                sharedHead = ordinal;
+            }
+            else
+            {
+                nextOrdinal[ordinal] = lotHeads.TryGetValue(lotId, out var head) ? head : -1;
+                lotHeads[lotId] = ordinal;
+            }
+        }
+
         var effective = new List<LedgerTaxLot>(openLots.Count);
         foreach (var lot in openLots)
         {
-            // An adjustment for another lot cannot discard this lot's exact monetary basis or
-            // round its retained quantity/unit cost merely because they shared one relief input.
-            if (!ordered.Any(adjustment => adjustment.AppliesTo(lot)))
-            {
-                effective.Add(lot);
-                continue;
-            }
+            ArgumentNullException.ThrowIfNull(lot);
+            var sharedOrdinal = sharedHead;
+            var lotOrdinal = lotHeads.TryGetValue(lot.LotId, out var head) ? head : -1;
+            var applied = false;
 
             var quantity = lot.Quantity;
             var unitCost = lot.UnitCost;
             var exactBasis = lot.CostBasis;
             var holdingPeriodStart = lot.HoldingPeriodStartDate;
 
-            foreach (var adjustment in ordered)
+            while (sharedOrdinal >= 0 || lotOrdinal >= 0)
             {
+                // Merge by original ordinal: basis floors make scope-by-scope application unsafe.
+                int ordinal;
+                if (lotOrdinal < 0 || (sharedOrdinal >= 0 && sharedOrdinal < lotOrdinal))
+                {
+                    ordinal = sharedOrdinal;
+                    sharedOrdinal = nextOrdinal[ordinal];
+                }
+                else
+                {
+                    ordinal = lotOrdinal;
+                    lotOrdinal = nextOrdinal[ordinal];
+                }
+
+                var adjustment = ordered[ordinal];
                 if (!adjustment.AppliesTo(lot))
                     continue;
 
+                applied = true;
                 // Exact current money is independent of a rounded per-unit cost. Apply the same
                 // transform in monetary units, using the quantity after earlier adjustments.
                 if (exactBasis is { } basis)
@@ -70,6 +103,13 @@ public static class LedgerTaxLotBasisAdjuster
                 {
                     holdingPeriodStart = carryDate;
                 }
+            }
+
+            // Rejected candidates cannot discard exact basis or round an unaffected lot.
+            if (!applied)
+            {
+                effective.Add(lot);
+                continue;
             }
 
             quantity = RoundQuantity(quantity);

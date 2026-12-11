@@ -2,11 +2,33 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-666 of 666. References crossing pages remain available in the dependency manifest.
+Objects 641-668 of 668. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ReopenClosePeriodRequestDto["ReopenClosePeriodRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string ApprovalReference
+        +string? CorrelationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +long ExpectedWorkflowVersion
+        +string ImpactSummary
+        +string IncidentId
+        +string Justification
+        +string Rationale
+        +string Role
+        +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_ReopenLedgerPeriodRequest["ReopenLedgerPeriodRequest"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string ApprovalReference
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Reason
+        +string ReopenedBy
+        +string Role
+    }
     class Meridian_Contracts_Ledger_ReportCertificationDto["ReportCertificationDto"] {
         +string Actor
         +string CertificationId

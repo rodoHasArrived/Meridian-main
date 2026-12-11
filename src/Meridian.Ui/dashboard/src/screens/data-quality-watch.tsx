@@ -8,6 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DeclarativeConnectorQuality } from "@/screens/data-quality-watch.declarative";
 import { QualityGapInspector } from "@/screens/data-quality-watch.gap-inspector";
 import { Button } from "@/components/ui/button";
 import { Activity } from "lucide-react";
@@ -211,6 +212,8 @@ export function DataQualityWatch() {
         {staleView.notice ? (
           <StatusBanner role="status" tone="warning" title="Symbols have stopped reporting" detail={staleView.notice} />
         ) : null}
+
+        <DeclarativeConnectorQuality />
 
         {showTable(unhealthy) && <Section title="Unhealthy symbols" count={unhealthy?.length}>
           <DenseDataTable
