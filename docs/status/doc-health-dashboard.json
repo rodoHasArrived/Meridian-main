@@ -1,11 +1,11 @@
 {
-  "total_files": 1121,
-  "orphaned_count": 343,
+  "total_files": 1122,
+  "orphaned_count": 344,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:9014e4cb68f68cde5a8877889deaa71c3175421293e10e805dc2dbd5bd7752fd",
+  "signal_digest": "sha256:a08e928e7e958df87df4284ab428fe3f8ad5f773e7c9d527128be8cd7025381c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -303,6 +303,7 @@
     "docs/ai/claude/CLAUDE.roadmap-learning-log.md",
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
+    "docs/development/short-maintenance-scenario-assessment.md",
     "docs/docfx/api/index.md",
     "docs/engineering/security-master-review-2026-12-08.md",
     "docs/engineering/security-master-review-2026-12-11.md",
@@ -2177,6 +2178,13 @@
     },
     {
       "path": "docs/development/shared-workstation-components.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/short-maintenance-scenario-assessment.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
