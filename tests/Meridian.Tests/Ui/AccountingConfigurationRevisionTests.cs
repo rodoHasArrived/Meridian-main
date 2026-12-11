@@ -206,6 +206,120 @@ public sealed class AccountingConfigurationRevisionTests
         (await service.ListConfigurationRevisionsAsync(Fund)).Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData("Expense", "Investments", null, AccountingChartAccountChangeKindDto.AccountTypeChanged)]
+    [InlineData("Asset", "Investments", "restricted-custody", AccountingChartAccountChangeKindDto.BindingChanged)]
+    [InlineData("Asset", "Equity holdings", null, AccountingChartAccountChangeKindDto.BindingChanged)]
+    public async Task Impact_identifies_a_used_chart_mapping_change_even_when_purchase_amounts_match(
+        string draftType, string draftName, string? custodyAccount, AccountingChartAccountChangeKindDto expectedChange)
+    {
+        var (service, _) = CreateService();
+        await SeedAsync(service);
+        await ActivateAsync(service);
+        var investment = Chart().Single(node => node.NodeId == "investments");
+        await service.UpsertChartNodeAsync(new(Fund,
+            investment with { AccountType = draftType, AccountName = draftName, FinancialAccountId = custodyAccount }, "maker"));
+
+        var impact = await service.AssessConfigurationImpactAsync(new(Fund, "reviewer"));
+
+        var purchase = impact.Scenarios.Single(item => item.ScenarioId == "purchase-10000");
+        purchase.Impact.Should().Be(AccountingScenarioImpactKindDto.AccountMappingChanged);
+        purchase.LineDifferences.Should().BeEmpty();
+        purchase.AffectedAccountMappings.Should().ContainSingle().Which.Should().Be(
+            new AccountingChartAccountChangeDto("Assets:Investments", expectedChange, "Asset", draftType)
+            {
+                BaselineBinding = new("Investments", null, null),
+                CandidateBinding = new(draftName, null, custodyAccount),
+            });
+        var coupon = impact.Scenarios.Single(item => item.ScenarioId == "coupon-collection-500");
+        coupon.Impact.Should().Be(AccountingScenarioImpactKindDto.Unchanged);
+        coupon.AffectedAccountMappings.Should().BeEmpty();
+        impact.ChangedScenarioCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Reclassifying_an_investment_with_an_enum_ordinal_blocks_purchase_rehearsal_and_activation()
+    {
+        var (service, _) = CreateService();
+        await SeedAsync(service);
+        var active = await ActivateAsync(service);
+        var investment = Chart().Single(node => node.NodeId == "investments");
+        await service.UpsertChartNodeAsync(new(Fund, investment with { AccountType = "0" }, "maker"));
+
+        var preview = await service.PreviewTemplateAsync(new(Fund, "template-cash-transfer", "reviewer"));
+        preview.ValidationIssues.Should().Contain(issue =>
+            issue.Code == "posting-candidate.account-type-unsupported" &&
+            issue.Severity == AccountingConfigurationValidationSeverityDto.Critical);
+
+        var impact = await service.AssessConfigurationImpactAsync(new(Fund, "reviewer"));
+        var purchase = impact.Scenarios.Single(item => item.ScenarioId == "purchase-10000");
+        purchase.Impact.Should().Be(AccountingScenarioImpactKindDto.NewlyBlocked);
+        purchase.CandidateBlockingIssueCodes.Should().Contain("posting-candidate.account-type-unsupported");
+        var activate = async () => await ActivateAsync(service);
+        await activate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*critical validation issues*");
+
+        var retained = await service.GetConfigurationRevisionAsync(Fund, active.ConfigurationVersion);
+        retained!.ChartOfAccounts.Single(node => node.NodeId == "investments").AccountType.Should().Be("Asset");
+        (await service.ListConfigurationRevisionsAsync(Fund)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Active_and_historical_nodes_sharing_a_cash_path_block_rule_and_template_review(bool archivedDuplicate)
+    {
+        var (service, _) = CreateService();
+        await SeedAsync(service);
+        await service.UpsertChartNodeAsync(new(Fund,
+            new ChartOfAccountsNodeDto("other-cash", " assets:CASH ", "Other cash", "Asset", IsArchived: archivedDuplicate),
+            "maker"));
+
+        var preview = await service.PreviewTemplateAsync(new(Fund, "template-cash-transfer", "reviewer"));
+        preview.ValidationIssues.Should().Contain(issue =>
+            issue.Code == "posting-candidate.account-ambiguous" && issue.TargetId == "debit-cash");
+        var purchase = await service.DryRunPostingRuleAsync(PurchaseEvent(10_000m));
+        purchase.ValidationIssues.Should().Contain(issue =>
+            issue.Code == "posting-candidate.account-ambiguous" && issue.TargetId == "credit-cash");
+        purchase.IsPostingBalanced.Should().BeFalse();
+
+        var activate = async () => await ActivateAsync(service);
+        await activate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*critical validation issues*");
+        (await service.ListConfigurationRevisionsAsync(Fund)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Desktop_amortization_template_preserves_the_manual_contra_asset_classification()
+    {
+        var (service, _) = CreateService();
+        await SeedAsync(service);
+        const string expense = "Expenses:Amortization Expense";
+        const string contraAsset = "Assets:Accumulated Amortization";
+        const string eventType = "ManualJournalEntry.Amortization";
+        const string templateId = "desktop-amortization-v1";
+        await service.UpsertChartNodeAsync(new(Fund,
+            new ChartOfAccountsNodeDto("expense", expense, "Amortization expense", "Expense"), "maker"));
+        await service.UpsertChartNodeAsync(new(Fund,
+            new ChartOfAccountsNodeDto("accumulated", contraAsset, "Accumulated amortization", "ContraAsset"), "maker"));
+        await service.UpsertTemplateAsync(new(Fund, new(templateId, "Amortization", "Desktop preset",
+        [
+            new("amortization-debit", expense, AccountingTemplateLineSideDto.Debit, 1m),
+            new("amortization-credit", contraAsset, AccountingTemplateLineSideDto.Credit, 1m),
+        ]), "maker"));
+        await UpsertRuleAsync(service, new("manual-amortization-policy-v1", "Amortization policy", eventType, templateId));
+
+        var preview = await service.PreviewTemplateAsync(new(Fund, templateId, "reviewer"));
+        preview.IsBalanced.Should().BeTrue();
+        var rehearsal = await service.DryRunPostingRuleAsync(new(Fund, eventType, 1m, "USD", new DateOnly(2026, 5, 31), "reviewer"));
+        rehearsal.IsPostingBalanced.Should().BeTrue();
+        rehearsal.GeneratedPostingLines.Select(line => (line.AccountPath, line.Side, line.Amount))
+            .Should().BeEquivalentTo(new[]
+            {
+                (expense, AccountingTemplateLineSideDto.Debit, 1m),
+                (contraAsset, AccountingTemplateLineSideDto.Credit, 1m),
+            });
+        (await ActivateAsync(service)).Status.Should().Be(AccountingConfigurationStatusDto.Active);
+    }
+
     [Fact]
     public async Task Fixture_D_a_conflicting_draft_rule_is_reported_newly_blocked_by_ambiguity()
     {

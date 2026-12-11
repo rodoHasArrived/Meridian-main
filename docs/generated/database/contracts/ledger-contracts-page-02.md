@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 2 of 9
 
-Objects 81-160 of 664. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -297,10 +297,17 @@ classDiagram
     class Meridian_Contracts_Ledger_AccountingChartAccountChangeDto["AccountingChartAccountChangeDto"] {
         +string AccountPath
         +string? BaselineAccountType
+        +AccountingChartBindingDto? BaselineBinding
         +string? CandidateAccountType
+        +AccountingChartBindingDto? CandidateBinding
         +AccountingChartAccountChangeKindDto Change
     }
     class Meridian_Contracts_Ledger_AccountingChartAccountChangeKindDto["AccountingChartAccountChangeKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingChartBindingDto["AccountingChartBindingDto"] {
+        +string AccountName
+        +string? FinancialAccountId
+        +string? Symbol
     }
     class Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto["AccountingCloseReadinessItemDto"] {
         +int BlockingIssueCount
@@ -545,20 +552,6 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_AccountingReadinessStateDto["AccountingReadinessStateDto"] {
     }
-    class Meridian_Contracts_Ledger_AccountingReportPackageBundleDto["AccountingReportPackageBundleDto"] {
-        +ReportCertificationDto Certification
-        +IReadOnlyList~AccountingCloseReadinessItemDto~ CloseReadinessItems
-        +Guid? CloseWorkflowId
-        +string? CompanyId
-        +ReportDimensionScopeDto? DimensionScope
-        +IReadOnlyList~ReportExportArtifactDto~ ExportArtifacts
-        +FinancialStatementPackageDto FinancialStatements
-        +IReadOnlyList~InvestorCapitalStatementDto~ InvestorCapitalStatements
-        +NavPackageDto NavPackage
-        +RealizedGainLossReportDto RealizedGainLoss
-        +string? TenantId
-        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
-    }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
     Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto
@@ -595,6 +588,7 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingBookContextDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingChartAccountChangeDto --> Meridian_Contracts_Ledger_AccountingChartAccountChangeKindDto
+    Meridian_Contracts_Ledger_AccountingChartAccountChangeDto --> Meridian_Contracts_Ledger_AccountingChartBindingDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingReadinessStateDto
     Meridian_Contracts_Ledger_AccountingConfigurationImpactDto --> Meridian_Contracts_Ledger_AccountingChartAccountChangeDto
@@ -629,6 +623,4 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingIntentDto
     Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto --> Meridian_Contracts_Ledger_AccountingPostingEvidenceKindDto
-    Meridian_Contracts_Ledger_AccountingReportPackageBundleDto --> Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto
-    Meridian_Contracts_Ledger_AccountingReportPackageBundleDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
 ```
