@@ -12,6 +12,12 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Wpf
 
+Archive Health composes the shared `AuditChainService` for its configured storage root and
+preserves requested cancellation through the audit action. The verifier streams a finite retained
+chain generation while checking every source hash and predecessor. File-backed service tests cover
+a valid chain and exact second-source tampering; native interaction still requires Windows.
+See the [runtime audit review](../../docs/engineering/runtime-audit-performance-review-2026-12-10.md).
+
 The existing Security Passport editor includes **Bond position valuation and accounting
 explanation**. It loads retained positions, requires one exact book/account/state selection and an
 explicit valuation settlement date, and consumes the same authorized market-valuation endpoint as

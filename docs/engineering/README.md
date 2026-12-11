@@ -80,6 +80,9 @@ cross-blueprint contracts that stop two independently written designs from colli
 
 Prefer the narrowest proof lane for the files you change.
 
+- [Runtime audit performance review, 2026-12-10](runtime-audit-performance-review-2026-12-10.md): finite archive verification, synthetic measurements, financial/evidence invariants and validation limits.
+- [Runtime performance opportunity portfolio, 2026-12-10](runtime-performance-opportunities-2026-12-10.md): 25 source-backed opportunities, independent investigative passes and ranked follow-up work.
+
 For a short edit/test loop, use the read-only recommendations and launcher diagnostics:
 
 ```powershell
