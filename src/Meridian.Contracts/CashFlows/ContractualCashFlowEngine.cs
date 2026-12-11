@@ -120,10 +120,14 @@ public static partial class ContractualCashFlowEngine
 
     public static ContractualCashFlowResult Replay(ContractualCashFlowRun run)
     {
-        var source = new ReplayCalendarSource(run.Result.Evidence.Calendars);
+        var source = ReplayCalendars(run.Result.Evidence.Calendars);
         return Calculate(run.Contract, run.Request, source, run.Result.Evidence.Curves,
             run.Result.Evidence.SourceVersion, run.Result.Evidence.SourceTermsHash, run.Result.Evidence.PrepaymentVersion);
     }
+
+    /// <summary>Reuses retained calendar answers without consulting installed calendar files.</summary>
+    internal static IBusinessDayCalendarSource ReplayCalendars(IReadOnlyList<CashFlowCalendarSnapshot> snapshots)
+        => new ReplayCalendarSource(snapshots);
 
     public static bool Verify(ContractualCashFlowRun run)
     {

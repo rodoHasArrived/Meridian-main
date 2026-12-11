@@ -6,10 +6,24 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui/dashboard
+
+## Portable arrangement evidence
+
+Portfolio → Loan book's financial arrangement builder recalculates the submitted terms, downloads
+complete calculated evidence and reopens it through the shared replay endpoint. The download preserves server-issued bytes;
+opening a file sends its original JSON text without converting financial numbers in JavaScript.
+The inspector displays reproduced principal, interest and fees, component cash flows, capabilities,
+methodology identity, source calculation culture and the complete retained terms. Contract diagnostics, calculation warnings,
+assumptions and the explicit or default UTC knowledge-cutoff policy remain visible beside the amounts.
+Imported definitions remain separate from
+the limited authoring form, so explicit schedules, conventions, fixings, calls and revisions cannot
+be silently dropped. A changed form cancels stale downloads; switching files cancels stale replay
+results. Refused evidence never supplies verified financial amounts. Reproduction establishes
+internal consistency, not source authenticity, contractual approval or financial authority.
 
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,

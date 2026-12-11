@@ -6,7 +6,7 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Contracts
@@ -405,6 +405,15 @@ and neither a grant reference nor a synthetic mark substitutes for durable autho
 `BondContractualEconomics` owns declared per-100 coupon cash, reference-period stub fractions, accrued interest and discounting time. `BondExerciseEconomics` shares fixed-price whole-redemption dates and cash across analytics and cash forecasts. `BondFloatingRateEvidence` freezes each observed or forecast reset with explicit units, source, spread, cap/floor, principal and accrual fraction. New declared lot previews use `canonical-lot-amortization-v5`; v1–v3 retain their original arithmetic and dispatch. The interim v4 declared model was removed before any instruction was produced and is refused as an unsupported version.
 
 `CashFlows/` owns the versioned calculation-only cash-flow contracts, exercise/notice resolution, standard make-whole formulas, structured coupon/principal walks, deterministic CPR/SMM/PSA prepayments, and replay verification. The `cashFlowContract` companion reads ahead of existing write ceilings; undeclared terms and existing call/put element shapes remain unchanged. See [contractual projection](../../docs/domain/contractual-cash-flow-projection.md).
+
+`CashFlows/Arrangements/FinancialArrangementEvidence` exports complete hypothetical arrangement
+packets and reproduces them with retained calendars and immutable curve snapshots. The packet binds
+fees, component totals, capabilities and assumptions in addition to the engine output. Decimal
+strings preserve exact operands; strict schema/version/shape/dependency checks refuse incomplete or
+altered evidence. Reproduction establishes consistency, not source authenticity, approval or posting
+authority. No new economic calculator or server store is introduced. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md) and the independent
+fixtures in `Meridian.Contracts.UnitTests/FinancialArrangementEvidenceTests`.
 
 Canonical amortization v3 is an explicit opt-in for remaining-face treatment and automatic
 yield-to-worst comparison. Durable quantities retain booked face: v3 applies current/booked factor
