@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Read-only FIX drop-copy connectivity over QuickFIX/n (QuickFIX Software License 1.0).
+       Session layer, sequence recovery and FIX 4.4 message parsing are upstream code used
+       unmodified; Meridian owns admission, idempotency and the brokerage activity projection.
+       This project must never send application messages (orders) - see FixDropCopyApplication.
+       Provenance: THIRD-PARTY-NOTICES.md. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Meridian.Connectivity.Fix</RootNamespace>
+    <AssemblyName>Meridian.Connectivity.Fix</AssemblyName>
+    <Description>Read-only FIX drop-copy brokerage activity source built on QuickFIX/n</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QuickFIXn.Core" />
+    <PackageReference Include="QuickFIXn.FIX44" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Meridian.Execution.Sdk\Meridian.Execution.Sdk.csproj" />
+  </ItemGroup>
+
+  <!-- The FIX 4.4 data dictionary ships as package content, not as an assembly resource. Copy it
+       beside the assembly so QuickFIX/n can validate inbound structure (see FixDropCopyEngine). -->
+  <ItemGroup>
+    <None Include="$(PkgQuickFIXn_FIX44)/DataDictionary/FIX44.xml" Link="FIX44.xml" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Meridian.Connectivity.Fix.Tests" />
+  </ItemGroup>
+
+</Project>
