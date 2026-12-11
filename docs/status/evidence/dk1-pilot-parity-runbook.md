@@ -94,6 +94,10 @@ when all test steps pass.
    - Confirm `operatorSignoff.status` is `signed`, `signedOwners` contains all three required owners, and `missingOwners` is empty before claiming DK1 exit.
 6. **Publish parity packet**
    - Add links to output artifacts in the weekly DK1 review note and in the dashboard row.
+   - In the authenticated workstation, inspect the DK1 trust gate at
+     `GET /api/workstation/trading/readiness`. If the packet is unavailable, use the gate's detail
+     and configured evidence root to diagnose it. For a returned packet path, inspect that packet
+     for blockers and pending operator sign-off.
 
 ### Operator sign-off file shape
 

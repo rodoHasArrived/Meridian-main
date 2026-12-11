@@ -95,3 +95,18 @@ process; a local mocked browser test or source documentation is not production a
 - [Security domain and evidence boundaries](../domain/security.md)
 - [Governed reporting operations](governed-reporting-operations.md)
 - [Terms-contract rollout](security-master-terms-contract-rollout.md)
+
+### Inspect the identity behind a fund-scoped open lot
+
+In the Security Master open-lot detail, inspect **Source reason**. A retained
+security ID follows the lot across symbol changes. A lot carrying another ID is
+excluded even if its symbol matches. For older lots without an ID, the
+workbench compares the symbol with the selected security's identifiers, enabled aliases and display name.
+That result is provisional when a ticker has been reused. The inspection reads
+the retained run snapshot and does not assign an ID to the original lot.
+
+A scoped lot can retain its recorded basis while unrealized P&L is unavailable.
+Check whether the run retained a position for that account and whether its
+symbol-level position includes a lot identified as another instrument.
+If the snapshot also lacks an explicit short flag and a usable signed position,
+the open-lot detail shows the direction as **Unknown**.

@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-09T09:50:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-11T05:49:10Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -123,9 +123,9 @@ Trace report generation, retained ledger evidence, and shared reporting reads wh
 
 ## Project Index
 
-Every project under `src/` (47) and `tests/` (20). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
+Every project under `src/` (48) and `tests/` (22). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
-13 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
+14 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
 ### Source projects
 
@@ -136,6 +136,7 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian.Audit` | `src/Meridian.Audit` | _uncatalogued_ |
 | `Meridian.Backtesting` | `src/Meridian.Backtesting` | `backtesting-research` |
 | `Meridian.Backtesting.Sdk` | `src/Meridian.Backtesting.Sdk` | `backtesting-research` |
+| `Meridian.Connectivity.Fix` | `src/Meridian.Connectivity.Fix` | _uncatalogued_ |
 | `Meridian.Contracts` | `src/Meridian.Contracts` | `host-shell` |
 | `Meridian.Core` | `src/Meridian.Core` | `host-shell` |
 | `Meridian.DataIntegration` | `src/Meridian.DataIntegration` | _uncatalogued_ |
@@ -184,6 +185,7 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | Project | Path | Covers |
 |---|---|---|
 | `Meridian.Backtesting.Tests` | `tests/Meridian.Backtesting.Tests` | `Meridian.Backtesting`, `Meridian.Backtesting.Sdk`, `Meridian.Infrastructure` |
+| `Meridian.Connectivity.Fix.Tests` | `tests/Meridian.Connectivity.Fix.Tests` | `Meridian.Connectivity.Fix` |
 | `Meridian.Contracts.UnitTests` | `tests/Meridian.Contracts.UnitTests` | `Meridian.Contracts` |
 | `Meridian.Core.UnitTests` | `tests/Meridian.Core.UnitTests` | `Meridian.Core` |
 | `Meridian.Demo.Tests` | `tests/Meridian.Demo.Tests` | `Meridian` |
@@ -194,6 +196,7 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian.FundStructure.Tests` | `tests/Meridian.FundStructure.Tests` | `Meridian.Application`, `Meridian.Contracts`, `Meridian.DataIntegration`, `Meridian.Entities`, `Meridian.Ui.Shared`, `Meridian.Workflow` |
 | `Meridian.Lifecycle.Tests` | `tests/Meridian.Lifecycle.Tests` | `Meridian.Application`, `Meridian.Contracts`, `Meridian.Storage` |
 | `Meridian.LifecycleSupervisor.Tests` | `tests/Meridian.LifecycleSupervisor.Tests` | `Meridian.Contracts`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor` |
+| `Meridian.Optimization.Tests` | `tests/Meridian.Optimization.Tests` | `Meridian.Optimization` |
 | `Meridian.ProcessTestHelper` | `tests/Meridian.ProcessTestHelper` | `Meridian.Application`, `Meridian.Documents`, `Meridian.Storage`, `Meridian.Storage.Accounting` |
 | `Meridian.QuantScript.Tests` | `tests/Meridian.QuantScript.Tests` | `Meridian.QuantScript`, `Meridian.QuantScript.Worker` |
 | `Meridian.Rehearsal.Tests` | `tests/Meridian.Rehearsal.Tests` | `Meridian` |
@@ -228,6 +231,7 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian` | `Meridian.Application` | Meridian references Meridian.Application directly via project reference. |
 | `Meridian` | `Meridian.Audit` | Meridian references Meridian.Audit directly via project reference. |
 | `Meridian` | `Meridian.Backtesting` | Meridian references Meridian.Backtesting directly via project reference. |
+| `Meridian` | `Meridian.Connectivity.Fix` | Meridian references Meridian.Connectivity.Fix directly via project reference. |
 | `Meridian` | `Meridian.Contracts` | Meridian references Meridian.Contracts directly via project reference. |
 | `Meridian` | `Meridian.Core` | Meridian references Meridian.Core directly via project reference. |
 | `Meridian` | `Meridian.Domain` | Meridian references Meridian.Domain directly via project reference. |
@@ -244,7 +248,6 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian.Application` | `Meridian.Core` | Meridian.Application references Meridian.Core directly via project reference. |
 | `Meridian.Application` | `Meridian.DataIntegration` | Meridian.Application references Meridian.DataIntegration directly via project reference. |
 | `Meridian.Application` | `Meridian.Domain` | Meridian.Application references Meridian.Domain directly via project reference. |
-| `Meridian.Application` | `Meridian.Entities` | Meridian.Application references Meridian.Entities directly via project reference. |
 
 ## What Changed Recently
 
@@ -252,19 +255,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.QuantScript/Api/PortfolioBuilder.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/Compilation/RoslynScriptCompiler.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/Meridian.QuantScript.csproj` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/README.md` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/Meridian.Optimization.csproj` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/OptimizationEngine.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/OptimizationProblem.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/OptimizationResult.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/SolutionVerifier.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.FinancialOperations/Ledger/AccountingPolicyRuleSelector.cs` | Accounting preparation, reconciliation, and close | `56225036` (2026-12-10T22:32:07-07:00) | 2 |
+| `src/Meridian.Execution/README.md` | Execution, Risk, and Strategies | `64896a6b` (2026-12-10T22:16:57-07:00) | 3 |
+| `src/Meridian.Risk/README.md` | Execution, Risk, and Strategies | `64896a6b` (2026-12-10T22:16:57-07:00) | 2 |
+| `src/Meridian.Backtesting/GlobalUsings.cs` | Backtesting and Strategy Analytics | `0287feb1` (2026-12-10T22:16:03-07:00) | 2 |
+| `src/Meridian.Backtesting/Metrics/BacktestMetricsEngine.cs` | Backtesting and Strategy Analytics | `0287feb1` (2026-12-10T22:16:03-07:00) | 2 |
+| `src/Meridian.Backtesting/BatchBacktestService.cs` | Backtesting and Strategy Analytics | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Backtesting/WalkForward/WalkForwardService.cs` | Backtesting and Strategy Analytics | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/Features/Strategy/StrategyFeatureModule.cs` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/README.md` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/Services/BacktestService.cs` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/ViewModels/BacktestViewModel.cs` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.tsx` | Desktop and UI Workflows | `86f5f6e3` (2026-12-10T21:46:38-07:00) | 3 |
+| `src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.test.tsx` | Desktop and UI Workflows | `86f5f6e3` (2026-12-10T21:46:38-07:00) | 2 |
+| `src/Meridian.Contracts/FixedIncome/AssetLiabilityDtos.cs` | Host and Composition | `7ce40e04` (2026-12-10T21:46:26-07:00) | 2 |
 

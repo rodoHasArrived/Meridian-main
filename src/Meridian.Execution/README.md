@@ -52,6 +52,19 @@ journals also retain `execution.accountingRunId.v1`, which must match the `strat
 for trusted ownership; historical labels alone remain unavailable. Retained prepared intents and
 receipts replay unchanged.
 
+Fill processing takes the accepted order snapshot from the OMS state transition. The order's
+paper-session binding travels with that snapshot into fill persistence and order history, including
+when an ID is reused by a replacement order or a child leg is registered from the snapshot.
+A broker child leg inherits the parent's percent-of-par pricing when its symbol matches the
+parent or the broker omits the leg symbol.
+Native session reservation binds to the current pending state of the registered incarnation.
+A cancellation refusal can update that state before dispatch without stranding its reservation.
+The account, security and sizing travel with the existing fill checkpoint through retries.
+Locally refused and withdrawn requests remain
+visible in order history without supplying admitted fill economics. Gateway-provided
+sizing and security evidence retain their existing precedence, and retry and journal
+formats are unchanged.
+
 Market-data input evidence is captured with the pricing observation and follows the retained
 execution report, accepted-fill WAL and journal metadata. Source snapshots retain provider/event,
 backfill receipt and quality assessment identity without treating an unassessed input as clean.
@@ -977,7 +990,7 @@ Keep live actions explicitly gated and paper-first unless roadmap acceptance evi
 
 ## Related docs
 
-- `docs/plans/paper-trading-cockpit-reliability-sprint.md`
+- [Wave 2 Cockpit Reliability Evidence Runbook](../../docs/testing/wave2-cockpit-reliability-evidence-runbook.md)
 - `docs/source/generated/source-roadmap-traceability.md`
 
 Both paper gateway implementations retain their aggregate-query constructor signatures and optional

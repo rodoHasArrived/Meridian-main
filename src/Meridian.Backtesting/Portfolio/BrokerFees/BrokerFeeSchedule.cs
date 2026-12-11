@@ -108,7 +108,9 @@ public static class BrokerFeeScheduleCatalog
         new TradeStationFeeSchedule(usResident: false),
         new TastytradeFeeSchedule(),
         new WebullFeeSchedule(),
-        new AlpacaFeeSchedule()
+        new AlpacaFeeSchedule(),
+        new PublicCryptoFeeSchedule(),
+        new BinanceSpotFeeSchedule()
     ];
 
     public static IBrokerFeeSchedule? Find(string id)

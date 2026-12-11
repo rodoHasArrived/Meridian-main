@@ -1,6 +1,5 @@
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Ledger;
-using Meridian.Ledger;
 
 namespace Meridian.FinancialOperations.Ledger;
 
@@ -55,28 +54,6 @@ public sealed partial class AccountingPostingCandidateService
             message,
             targetId,
             "Align the typed assertion with the authoritative and legacy candidate fields before retrying."));
-    }
-
-    private static Dictionary<string, ChartOfAccountsNodeDto> BuildChartByPath(
-        IReadOnlyList<ChartOfAccountsNodeDto> chart)
-        => chart
-            .Where(static node => !string.IsNullOrWhiteSpace(node.Path))
-            .GroupBy(static node => node.Path.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Where(static group => group.Count() == 1)
-            .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.OrdinalIgnoreCase);
-
-    private static bool TryMapLedgerAccountType(string? accountType, out LedgerAccountType ledgerAccountType)
-    {
-        if (Enum.TryParse(accountType?.Trim(), ignoreCase: true, out ledgerAccountType))
-        {
-            return ledgerAccountType is LedgerAccountType.Asset
-                or LedgerAccountType.Liability
-                or LedgerAccountType.Equity
-                or LedgerAccountType.Revenue
-                or LedgerAccountType.Expense;
-        }
-
-        return false;
     }
 
     private static PostingRuleJournalCandidateIssueDto ToCandidateIssue(

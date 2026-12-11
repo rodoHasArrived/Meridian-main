@@ -1539,6 +1539,7 @@ public static partial class LedgerEndpoints
                 return ServiceUnavailable();
             }
 
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var workbench = await service.GetWorkbenchAsync(
                     fundProfileId,
                     ledgerBookId,
@@ -1546,7 +1547,9 @@ public static partial class LedgerEndpoints
                     capitalAccountId,
                     investorId,
                     currency,
-                    context.RequestAborted)
+                    context.RequestAborted,
+                    tenantContext.TenantId,
+                    tenantContext.CompanyId)
                 .ConfigureAwait(false);
             if ((NormalizeOptional(fundEventId) is not null ||
                  NormalizeOptional(capitalAccountId) is not null ||

@@ -841,7 +841,7 @@ export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerforma
   projectedAtUtc: string;
   capitalAccountId?: string | null;
   investorId?: string | null;
-  currency: string;
+  currency?: string | null;
   workbenchRoute: string;
   statusLabel: string;
   statusReason: string;
@@ -850,7 +850,17 @@ export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerforma
   statementCount: number;
   restatementLineageCount: number;
   auditDrillThroughCount: number;
-  netCapitalActivity: number;
+  netCapitalActivity?: number | null;
+  currencySummaries?: {
+    currency: string;
+    investorAccountCount: number;
+    openingNetActivity: number;
+    netCapitalActivity: number;
+    endingNetActivity: number;
+    rollForwardDifference: number;
+    unreconciledAccountCount: number;
+    workbenchRoute: string;
+  }[];
   investorAccounts: CapitalAccountWorkbenchInvestorAccount[];
   allocationRules: CapitalAccountWorkbenchAllocationRule[];
   statementLineage: CapitalAccountWorkbenchStatementLineage[];

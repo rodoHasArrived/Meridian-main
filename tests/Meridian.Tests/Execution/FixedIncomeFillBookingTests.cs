@@ -169,6 +169,47 @@ public sealed class FixedIncomeFillBookingTests
     }
 
     [Fact]
+    public async Task ReusedTerminalClientOrderId_UsesOnlyTheNewOrdersEconomics()
+    {
+        var accountId = Guid.NewGuid();
+        var portfolio = new PaperTradingPortfolio(200_000m);
+        var publisher = new RecordingTradeEventPublisher();
+        await using var oms = new OrderManagementSystem(new FaceValuePaperGateway(),
+            NullLogger<OrderManagementSystem>.Instance, portfolioState: portfolio, tradeEventPublisher: publisher);
+        await oms.StartAsync();
+
+        var bond = new OrderRequest
+        {
+            Symbol = "912797AB1",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 100_000m,
+            LimitPrice = 101.25m,
+            ClientOrderId = "reuse",
+            FundAccountId = accountId,
+            Metadata = new Dictionary<string, string> { ["asset_class"] = "treasury" }
+        };
+        (await oms.PlaceOrderAsync(bond)).Success.Should().BeTrue();
+        (await oms.PlaceOrderAsync(bond with
+        {
+            Symbol = "AAPL",
+            Quantity = 10m,
+            LimitPrice = 150m,
+            FundAccountId = null,
+            Metadata = null
+        })).Success.Should().BeTrue();
+
+        var events = publisher.AcceptedEvents.ToArray();
+        events.Should().HaveCount(2);
+        events[0].FinancialAccountId.Should().Be(accountId.ToString("D"));
+        events[0].GrossValue.Should().Be(101_250m);
+        events[1].FinancialAccountId.Should().BeNull();
+        events[1].UsesFaceValuePercentageOfPar.Should().BeFalse();
+        events[1].GrossValue.Should().Be(1_500m);
+        portfolio.Cash.Should().Be(97_250m);
+    }
+
+    [Fact]
     public async Task OptionRoundTrip_PublishesGrossValueInTheSameMoneyTermsAsRealizedPnl()
     {
         // The portfolio books option cash and realized P&L with the contract multiplier, so the

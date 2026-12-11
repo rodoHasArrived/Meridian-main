@@ -3,7 +3,12 @@ using Meridian.Contracts.AssetOperations;
 namespace Meridian.Contracts.FixedIncome;
 
 public sealed record BondComparisonRequest(string RunId, BondCalculationContext Context,
-    IReadOnlyList<BondWorkflowRequest> Bonds);
+    IReadOnlyList<BondWorkflowRequest> Bonds)
+{
+    /// <summary>Researcher-supplied selection context. The bond requests fix the selected IDs.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BondScreeningQuery? ScreeningCriteria { get; init; }
+}
 public sealed record BondComparisonResult(string RunId, string ModelVersion, BondCalculationContext Context,
     IReadOnlyList<BondWorkflowResult> Bonds, IReadOnlyList<string> Issues, bool IsComplete);
 public sealed record BondComparisonSnapshotDto(BondComparisonRequest Request, BondComparisonResult Result);
@@ -22,6 +27,9 @@ public sealed record BondPortfolioRiskPosition(Guid SecurityId, string? Issuer, 
     public BondWorkflowRequest? CalculationRequest { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BondCalculationInput? QuoteAuthority { get; init; }
+    /// <summary>The accepted currency or face cannot be reconciled with the instrument economics.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HoldingTermsConflict { get; init; }
 }
 public sealed record BondPortfolioScenarioValue(string Scenario, decimal? PresentValue, decimal? Change);
 public sealed record BondPortfolioRiskBucket(string Dimension, string Key, string Currency, int Holdings,

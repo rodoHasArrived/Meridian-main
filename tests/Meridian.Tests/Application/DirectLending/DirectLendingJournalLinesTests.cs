@@ -59,6 +59,22 @@ public sealed class DirectLendingJournalLinesTests
     }
 
     [Fact]
+    public void MixedPayment_CollectsAccruedInterestAndPrincipalWithoutAdditionalIncome()
+    {
+        using var payload = JsonDocument.Parse("""
+            {"amount":1200,"resolution":{"excessToPrincipal":0,"breakdown":{"toInterest":200,"toPrincipal":1000}}}
+            """);
+
+        var lines = DirectLendingJournalLines.ForEvent(
+            "loan.mixed-payment-applied", payload.RootElement, "ad778ace-276a-46e4-b38b-53461a966dbc");
+
+        lines.Select(line => (line.AccountRole, line.AccountType, line.Debit, line.Credit)).Should().Equal(
+            ((LedgerAccountRole?)LedgerAccountRole.Cash, LedgerAccountType.Asset, 1200m, 0m),
+            ((LedgerAccountRole?)LedgerAccountRole.LoanAccruedInterestReceivable, LedgerAccountType.Asset, 0m, 200m),
+            ((LedgerAccountRole?)LedgerAccountRole.LoanPrincipal, LedgerAccountType.Asset, 0m, 1000m));
+    }
+
+    [Fact]
     public void CompatibilityAccrualProjection_UsesDefinitionsWithoutPostingScope()
     {
         using var payload = JsonDocument.Parse("""{"interestAmount":100,"prepaidInterestConsumed":20}""");

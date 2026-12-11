@@ -44,13 +44,14 @@ public sealed partial class OrderManagementSystem
                 continue;
             }
 
+            var sameInstrument = string.IsNullOrWhiteSpace(child.Symbol)
+                || string.Equals(child.Symbol, parent.Symbol, StringComparison.OrdinalIgnoreCase);
             var childState = new OrderState
             {
                 OrderId = childOrderId,
                 Symbol = string.IsNullOrWhiteSpace(child.Symbol) ? parent.Symbol : child.Symbol,
-                AccountingSecurityId = string.IsNullOrWhiteSpace(child.Symbol)
-                    || string.Equals(child.Symbol, parent.Symbol, StringComparison.OrdinalIgnoreCase)
-                        ? parent.AccountingSecurityId : null,
+                AccountingSecurityId = sameInstrument ? parent.AccountingSecurityId : null,
+                UsesFaceValuePercentageOfPar = sameInstrument && parent.UsesFaceValuePercentageOfPar,
                 AccountingRunId = parent.AccountingRunId,
                 Side = child.Side,
                 Type = child.Type,
@@ -65,10 +66,13 @@ public sealed partial class OrderManagementSystem
                 // Links the exit legs to their entry so position controls can treat sibling
                 // legs as one-cancels-other instead of two independent working orders.
                 ParentOrderId = parentOrderId,
+                PaperSessionId = parent.PaperSessionId,
                 // The parent's scope, deliberately: a bracket's exit legs settle into the same
                 // fund account and derivative identity the entry was admitted under.
                 FundAccountId = parent.FundAccountId,
+                IsUnadmittedOrder = parent.IsUnadmittedOrder,
                 ContractMultiplier = parent.ContractMultiplier,
+                UseLegacyNewOrderMultiplierFloor = parent.UseLegacyNewOrderMultiplierFloor,
                 SecurityId = parent.SecurityId,
                 OptionContract = parent.OptionContract
             };
@@ -81,28 +85,6 @@ public sealed partial class OrderManagementSystem
             if (!string.IsNullOrWhiteSpace(child.OrderId))
             {
                 _brokerIdentities.Confirm(childOrderId, child.OrderId);
-            }
-
-            // The same per-order side tables the parent got at registration, so child fills book
-            // into the right session, fund account, and contract scale.
-            if (_orderSessionIds.TryGetValue(parentOrderId, out var parentSessionId))
-            {
-                _orderSessionIds[childOrderId] = parentSessionId;
-            }
-
-            if (_orderFinancialAccountIds.TryGetValue(parentOrderId, out var parentFinancialAccountId))
-            {
-                _orderFinancialAccountIds[childOrderId] = parentFinancialAccountId;
-            }
-
-            if (_orderSecurityIds.TryGetValue(parentOrderId, out var parentSecurityId))
-            {
-                _orderSecurityIds[childOrderId] = parentSecurityId;
-            }
-
-            if (_orderContractMultipliers.TryGetValue(parentOrderId, out var parentMultiplier))
-            {
-                _orderContractMultipliers[childOrderId] = parentMultiplier;
             }
 
             if (_recoveryJournal.IsDispatched(parentOrderId))
