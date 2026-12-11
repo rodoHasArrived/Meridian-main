@@ -1,0 +1,189 @@
+{
+  "scope": "Local synthetic development validation. Focused financial hosts use the actual complete Ledger project with cached dependencies described in dependencies.json. This does not certify a clean full graph, PostgreSQL, Windows, browser interaction or production workloads.",
+  "financial": {
+    "before": {
+      "passed": 241,
+      "failed": 0,
+      "skipped": 0
+    },
+    "after": {
+      "passed": 241,
+      "failed": 0,
+      "skipped": 0
+    },
+    "new_cases_in_each_run": 16
+  },
+  "build_profile": {
+    "configuration": "Release",
+    "sdk": "10.0.100",
+    "runtime": "10.0.0",
+    "DOTNET_PROCESSOR_COUNT": "1",
+    "DOTNET_GCHeapHardLimit": "0x60000000",
+    "DOTNET_GCConserveMemory": "9",
+    "DOTNET_gcServer": "0",
+    "DOTNET_gcConcurrent": "0"
+  },
+  "commands": [
+    {
+      "command": "dotnet build src/Meridian.Ledger/Meridian.Ledger.csproj -c Release --no-restore --nologo -m:1 -p:BuildProjectReferences=false -p:UseSharedCompilation=false -p:OutDir=/workspace/scratch/83927a10422e/Meridian-main/artifacts/runtime-bin/",
+      "status": "passed before and after",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "command": "dotnet build artifacts/tax-lot-host/TaxLotBenchmarks.csproj -c Release --nologo -m:1 -p:BuildProjectReferences=false -p:UseSharedCompilation=false -p:OutDir=/workspace/scratch/83927a10422e/Meridian-main/artifacts/runtime-bin/",
+      "status": "passed",
+      "warnings": "7 existing duplicate QLNet NU1506 restore warnings",
+      "errors": 0
+    },
+    {
+      "command": "dotnet test artifacts/tax-lot-test-host/TaxLotTests.csproj -c Release --nologo -m:1 -p:BuildProjectReferences=false -p:UseSharedCompilation=false -p:OutDir=/workspace/scratch/83927a10422e/Meridian-main/artifacts/runtime-bin/ --logger trx;LogFileName=before.trx --results-directory artifacts/tax-lot-tests",
+      "status": "passed 241/241, zero failed/skipped",
+      "shell_note": "Quote the complete logger value containing the semicolon."
+    },
+    {
+      "command": "dotnet test artifacts/tax-lot-test-host/TaxLotTests.csproj -c Release --no-build --no-restore --nologo -p:BuildProjectReferences=false -p:OutDir=/workspace/scratch/83927a10422e/Meridian-main/artifacts/runtime-bin/ --logger trx;LogFileName=after.trx --results-directory artifacts/tax-lot-tests",
+      "status": "passed 241/241, zero failed/skipped",
+      "shell_note": "Quote the complete logger value containing the semicolon."
+    },
+    {
+      "command": "dotnet format whitespace . --folder --verify-no-changes --verbosity minimal --include src/Meridian.Ledger/LedgerTaxLotBasisAdjuster.cs benchmarks/Meridian.Benchmarks/LedgerTaxLotBasisBenchmarks.cs benchmarks/Meridian.Benchmarks/LedgerTaxLotBasisWorkload.cs tests/Meridian.Tests/Ledger/LedgerTaxLotBasisAdjusterTests.Scoping.cs",
+      "status": "passed; measured source unchanged"
+    },
+    {
+      "command": "python build/scripts/docs/validate-doc-hashes.py --write-module SRC-LEDGER --summary",
+      "status": "passed; only selected owner refreshed"
+    },
+    {
+      "command": "python build/scripts/docs/run-docs-automation.py --profile core --summary-output docs/status/docs-automation-summary.md --json-output docs/status/docs-automation-summary.json",
+      "status": "passed; 31 selected scripts",
+      "standalone_elapsed_seconds": 122.964302,
+      "standalone_peak_child_rss_KiB": 415808
+    },
+    {
+      "command": "python build/python/cli/buildctl.py regen --fix",
+      "status": "capacity blocked; child killed, exit247"
+    },
+    {
+      "command": "python build/python/cli/buildctl.py regen --fix --docs-only",
+      "status": "initial normal attempt capacity blocked; child killed, exit247"
+    },
+    {
+      "command": "python build/scripts/run-maintained-generation.py --docs-only --max-passes 1",
+      "status": "initial direct attempt capacity blocked137; identical script then passed under runpy with allocator trimming",
+      "successful_runtime_wrapper": {
+        "PYTHONMALLOC": "malloc",
+        "MALLOC_ARENA_MAX": "1",
+        "MALLOC_TRIM_THRESHOLD_": "0",
+        "MALLOC_MMAP_THRESHOLD_": "131072",
+        "mechanism": "Execute unchanged script with sys.argv matching the command via runpy.run_path(run_name=__main__); daemon thread calls glibc malloc_trim(0) every250ms to release only already-free allocator pages. All snapshots, steps and guards retained."
+      }
+    },
+    {
+      "command": "NODE_OPTIONS=--max-old-space-size=1536 npm --prefix src/Meridian.Ui/dashboard run build",
+      "status": "blocked137 during TypeScript compilation; asset verification77files and workstation governance0newviolations passed; browser build did not pass"
+    }
+  ],
+  "generation": {
+    "successful": true,
+    "converged": true,
+    "passes": 1,
+    "required_steps_passed": 18,
+    "optional_failure": [
+      {
+        "name": "Render UML diagrams",
+        "return_code": 127
+      }
+    ],
+    "protection_violations": []
+  },
+  "additional_capacity_limitations": [
+    "Full 42-project benchmark graph failed while copying assemblies due disk capacity; later Contracts compiler attempts exited137 or reported out-of-memory.",
+    "Parallel initial restore failed; serial restore succeeded with6existing duplicateQLNetwarnings.",
+    "No clean whole-solution or complete Meridian.Tests run is claimed."
+  ],
+  "not_executed": [
+    "Complete verify-fast/quality-gate local aggregate",
+    "PostgreSQL/durable persistence restart tests",
+    "Windows native UI timing",
+    "Interactive browser performance",
+    "Production or live-account benchmarks",
+    "PowerShell scanner (runtime unavailable; scope did not include Ledger)"
+  ],
+  "publication_lane_outcomes": "Final verify-docs, normal pre-push and hosted-check outcomes are recorded in the draft PR, not inferred from focused financial evidence.",
+  "prepublication_static_checks": [
+    {
+      "command": "python build/scripts/ci/check-evidence-footprint.py",
+      "status": "passed"
+    },
+    {
+      "command": "python build/scripts/ci/check-file-size.py",
+      "status": "passed"
+    },
+    {
+      "command": "python build/scripts/ci/check-inline-sha256.py",
+      "status": "passed"
+    },
+    {
+      "command": "python build/scripts/ci/check-test-skip-register.py",
+      "status": "passed"
+    }
+  ],
+  "documentation_links": {
+    "resolved_relative_links": 63,
+    "missing": 0,
+    "measured_optimized_source_sha256_unchanged": true
+  },
+  "integration": {
+    "main": "56225036574dff2cc9522ec7ccd7361342f56f70",
+    "measurement_baseline": "c9cad46c210f6d324387c26e2ce2b04bb81ffbb9",
+    "incoming_commits": [
+      "0287feb1e95186c862bcff6c7ab9c9ddb8df788c",
+      "64896a6baeb43703394cfab61ba13e23850e05f2",
+      "56225036574dff2cc9522ec7ccd7361342f56f70"
+    ],
+    "unchanged_source_scopes": [
+      "src/Meridian.Ledger",
+      "src/Meridian.Contracts",
+      "src/Meridian.Core",
+      "src/Meridian.Domain",
+      "src/Meridian.ProviderSdk",
+      "src/Meridian.FSharp.Ledger",
+      "Directory.Packages.props"
+    ],
+    "resolution": "Preserved both independent performance-review links in engineering index; canonical resolver seeded two generated documentation-health conflicts from incoming main for subsequent regeneration."
+  },
+  "integrated_generation_first_pass": {
+    "command": "python -u build/scripts/run-maintained-generation.py --docs-only --max-passes 1",
+    "exit_code": 1,
+    "successful": false,
+    "converged": false,
+    "required_failures": [],
+    "protection_violations": [],
+    "changed_outputs": {
+      "added": [],
+      "modified": [
+        "docs/generated/repository-structure.md",
+        "docs/status/example-validation.md",
+        "docs/status/paper-replay-reliability-dashboard.json",
+        "docs/status/paper-replay-reliability-dashboard.md"
+      ],
+      "deleted": []
+    },
+    "reason": "All required steps completed; declared machine outputs changed, so another pass is required. This is not reported as convergence.",
+    "environment": {
+      "LD_PRELOAD": "/usr/lib/x86_64-linux-gnu/libjemalloc.so.2",
+      "PYTHONMALLOC": "malloc",
+      "MALLOC_CONF": "abort_conf:true,narenas:1,dirty_decay_ms:0,muzzy_decay_ms:0,background_thread:true",
+      "jemalloc_version": "5.3.0-0-g54eaed1d8b56b1aa528be3bdd1877e59c56fa90c"
+    },
+    "scope": "Validation only; not used for financial measurements or shipped runtime."
+  },
+  "reviewed_hash_reconciliation": {
+    "command": "python build/scripts/merge-reviewed-doc-hashes.py --ancestor c9cad46c210f6d324387c26e2ce2b04bb81ffbb9 --head HEAD --base origin/main --apply",
+    "exit_code": 1,
+    "review_required_entries": 21,
+    "selected_owner": "SRC-LEDGER matched head_parent",
+    "scope": "Other flagged source/README scopes are unchanged from incoming main. Their inherited review attestations were not refreshed."
+  }
+}

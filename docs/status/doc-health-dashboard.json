@@ -1,11 +1,11 @@
 {
-  "total_files": 1127,
+  "total_files": 1129,
   "orphaned_count": 344,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:cbeca8121f58a8a3fd489f4983a8586df08711810b55b29001c08f66a865707c",
+  "signal_digest": "sha256:a3bfeb6b0e2819d0e1d1fdcac15a0fc4a59ef80e244ae634c1305000d1f45e46",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3066,6 +3066,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/runtime-performance-tax-lot-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -5489,6 +5496,13 @@
     },
     {
       "path": "docs/testing/evidence/next-work-20261029/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/testing/evidence/runtime-tax-lot-2026-12-10/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
