@@ -1,11 +1,11 @@
 {
-  "total_files": 1116,
+  "total_files": 1117,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:3dccd61c930a74a9c029e2cce73f547ee3c340af77bd9d7d614874a827ee7bb5",
+  "signal_digest": "sha256:efb7825e5a00909bc84e3e46e775c919f1948e4bc013b84173878c6d15ae10c9",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2693,6 +2693,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -5229,7 +5236,7 @@
     {
       "path": "docs/start/README.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -7889,7 +7896,7 @@
     {
       "path": "README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
