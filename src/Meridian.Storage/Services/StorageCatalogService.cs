@@ -821,7 +821,8 @@ public sealed partial class StorageCatalogService : IStorageCatalogService
             long uncompressedSize = 0;
 
             await using var fileStream = OpenCatalogRead(filePath);
-            using var snapshot = new CatalogReadWindow(fileStream, entry.SizeBytes);
+            using var snapshot = new CapturedReadStream(fileStream, entry.SizeBytes,
+                "Catalog input was truncated while reading its captured bytes.");
             Stream readStream = entry.IsCompressed
                 ? new GZipStream(snapshot, CompressionMode.Decompress)
                 : snapshot;
@@ -897,7 +898,8 @@ public sealed partial class StorageCatalogService : IStorageCatalogService
         var length = info.Length;
         var modified = info.LastWriteTimeUtc;
         await using var stream = OpenCatalogRead(filePath);
-        using var snapshot = new CatalogReadWindow(stream, length);
+        using var snapshot = new CapturedReadStream(stream, length,
+            "Catalog input was truncated while reading its captured bytes.");
         var checksum = await Sha256Digest.ComputeAsync(snapshot, ct);
         EnsureReadSnapshotUnchanged(filePath, length, modified);
         return checksum;
