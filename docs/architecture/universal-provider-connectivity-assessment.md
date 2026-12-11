@@ -351,6 +351,35 @@ Still open:
 - Health does not yet feed Quality Watch or routing.
 - The conformance kit does not cover OAuth, intraday or other capabilities.
 
+## Bounded historical acquisitions at December 11 baseline
+
+At `e6a5f794`, the configuration-only vertical slice in batches 1–4 already ran through
+`DeclarativeConnectorRuntime.Discover`, activation, `IHistoricalDataProvider.GetDailyBarsAsync`
+and retained receipt inspection. The construction limitation described in section 1 predates
+those batches. Compiled provider families and declarative historical instances still have
+different configuration paths. The broader operational-record manifest runtime stages
+evidence for review through a separate workflow.
+
+This batch advances resource governance, admission and reproducibility (passes G, I and K).
+In `DeclarativeHistoricalDataProvider.AcquireAsync`, exhausting a page budget previously
+cleared the cursor, allowing a truncated series to appear complete. Effective-dated identifier
+changes could also start extra requests after budget exhaustion. Per-page size limits did
+not bound the aggregate source rows held for cross-page conflict detection.
+
+The daily-bar consumer returns bars without a completeness flag. Returning a truncated
+prefix with only an advisory receipt could therefore feed incomplete data to an existing
+consumer. The connector now rejects the acquisition before returning bars, records the
+reason and retains existing routing behavior on provider failure. Whole-acquisition limits
+preserve cross-page duplicate and conflict checks. Streaming admission would reduce
+peak memory but requires a design for retracting a previously seen session when a later
+page conflicts. Independent review should assess the ceilings against licensed bulk datasets.
+
+Related work includes merged capability reporting (#4043), shared quota reservations
+(#3695), and source pricing (#4047). Drafts #4125 (provider reliability), #4108
+(simulation certification) and #4113 (retained session evidence) cover adjacent work.
+Open issues #2657 (ingress), #2649 (credentials) and #2729 (versioned lineage) remain
+relevant to the roadmap. This change adds no credential or network privileges.
+
 ## 7. Roadmap
 
 | Phase | Initiative | Depends on | Outcome | Acceptance | Review focus |

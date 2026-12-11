@@ -210,12 +210,34 @@ public sealed class DeclarativeHistoricalDataProviderTests
         using var runtime = Runtime(handler, ("acme-api-key", "k"));
         using var provider = Activate(runtime, Instance("acme-us"));
 
-        var acquisition = await provider.AcquireAsync("AAPL", From, new DateOnly(2026, 1, 31));
+        await FluentActions.Awaiting(() => provider.GetDailyBarsAsync("AAPL", From, new DateOnly(2026, 1, 31)))
+            .Should().ThrowAsync<DeclarativeResponseRejectedException>();
+        var acquisition = provider.LastAcquisition!;
 
         acquisition.PagesRequested.Should().Be(5, "the definition bounds pagination at five pages");
-        acquisition.Bars.Should().HaveCount(5);
+        acquisition.Bars.Should().BeEmpty();
+        acquisition.Rejections.Should().ContainSingle(r => r.Code == "page-limit");
         handler.Requests.Skip(1).Select(r => r.Uri.Query).Should().OnlyContain(q => q.Contains("cursor=cursor-"));
         handler.Requests.Should().OnlyContain(r => r.Uri.Host == "api.acme.example");
+    }
+
+    [Fact]
+    public async Task AggregateRowLimit_AppliesAcrossIndividuallyPermittedPages()
+    {
+        var rows = string.Join(",", Enumerable.Repeat("null", 125_001));
+        using var handler = new StubHandler(request => StubHandler.Ok(
+            Page(request.RequestUri!.Query.Contains("cursor=", StringComparison.Ordinal) ? null : "second", rows)));
+        using var runtime = Runtime(handler, ("acme-api-key", "k"));
+        using var provider = Activate(runtime, Instance("acme-us"));
+
+        await FluentActions.Awaiting(() => provider.GetDailyBarsAsync("AAPL", From, To))
+            .Should().ThrowAsync<DeclarativeResponseRejectedException>();
+
+        var acquisition = provider.LastAcquisition!;
+        acquisition.Outcome.Should().Be("rejected");
+        acquisition.Rejections.Should().ContainSingle(r => r.Code == "acquisition-row-limit");
+        acquisition.RowsReceived.Should().Be(250_002);
+        acquisition.Bars.Should().BeEmpty();
     }
 
     [Theory]

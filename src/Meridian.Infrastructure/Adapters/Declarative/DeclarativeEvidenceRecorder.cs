@@ -69,9 +69,6 @@ public sealed class DeclarativeEvidenceRecorder
         foreach (var rejection in acquisition.Rejections)
             byCode[rejection.Code] = byCode.TryGetValue(rejection.Code, out var count) ? count + 1 : 1;
 
-        var outcome = acquisition.Outcome is "unresolved" or "failed" ? acquisition.Outcome
-            : acquisition.Bars.Count == 0 && acquisition.HasRefusedRows ? "rejected"
-            : acquisition.Outcome;
         var receipt = new DeclarativeAcquisitionReceipt(
             DeclarativeConnectorEvidence.ReceiptSchemaVersion,
             string.Empty,
@@ -85,7 +82,7 @@ public sealed class DeclarativeEvidenceRecorder
             acquisition.ProviderSymbol,
             acquisition.From,
             acquisition.To,
-            outcome,
+            acquisition.Outcome,
             acquisition.PagesRequested,
             acquisition.RowsReceived,
             acquisition.Bars.Count,
