@@ -571,9 +571,13 @@ public sealed class StrategyBuilderDiscoveryService(
         try
         {
             // The same layout the backtest engine replays: a folder per symbol, or the root.
-            var root = Path.GetFullPath(Path.Combine(dataRoot, symbol));
-            if (!Directory.Exists(root))
-                root = Path.GetFullPath(dataRoot);
+            var root = Path.GetFullPath(dataRoot);
+            if (StrategyBuilderDividendStore.IsValidSymbol(symbol))
+            {
+                var directory = Path.Combine(root, symbol);
+                if (Directory.Exists(directory))
+                    root = directory;
+            }
             var replayer = new JsonlReplayer(root, new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [symbol] = 0 });
             await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
             {
