@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 652. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 653. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -397,6 +397,15 @@ classDiagram
         +string? Route
         +string Summary
     }
+    class Meridian_Contracts_Ledger_CapitalAccountWorkbenchCurrencySummaryDto["CapitalAccountWorkbenchCurrencySummaryDto"] {
+        +string Currency
+        +decimal EndingNetActivity
+        +int InvestorAccountCount
+        +decimal NetCapitalActivity
+        +decimal OpeningNetActivity
+        +int UnreconciledAccountCount
+        +string WorkbenchRoute
+    }
     class Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto["CapitalAccountWorkbenchDto"] {
         +IReadOnlyList~CapitalAccountWorkbenchAllocationRuleDto~ AllocationRules
         +int AuditDrillThroughCount
@@ -404,12 +413,12 @@ classDiagram
         +string? CapitalAccountId
         +DateOnly? CertifiedCapitalAsOf
         +string? CertifiedCapitalRunId
-        +string Currency
+        +string? Currency
+        +IReadOnlyList~CapitalAccountWorkbenchCurrencySummaryDto~ CurrencySummaries
         +int FundEventCount
         +IReadOnlyList~PrivateCapitalPerformanceDto~ FundPerformance
         +string FundProfileId
         +int InvestorAccountCount
-        +IReadOnlyList~CapitalAccountWorkbenchInvestorAccountDto~ InvestorAccounts
     }
     class Meridian_Contracts_Ledger_CapitalAccountWorkbenchInvestorAccountDto["CapitalAccountWorkbenchInvestorAccountDto"] {
         +string AccountKey
@@ -654,20 +663,6 @@ classDiagram
         +string SourceOwner
         +string TargetOwner
     }
-    class Meridian_Contracts_Ledger_ClosePreparationPreviewDto["ClosePreparationPreviewDto"] {
-        +ClosePreparationCalendarDto Calendar
-        +bool CanCreate
-        +DateTimeOffset CreatedAtUtc
-        +DateTimeOffset ExpiresAtUtc
-        +IReadOnlyList~ClosePreparationIssueDto~ Issues
-        +bool PolicyChanged
-        +Guid PreviewId
-        +Guid SourceWorkflowId
-        +LedgerBookDto TargetBook
-        +LedgerPeriodDto TargetPeriod
-        +IReadOnlyList~ClosePreparationTaskDto~ Tasks
-        +Guid TemplateId
-    }
     Meridian_Contracts_Ledger_AccountingRuleFormulaDto --> Meridian_Contracts_Ledger_AccountingRuleFormulaKindDto
     Meridian_Contracts_Ledger_AccountingRuleTestSuiteResultDto --> Meridian_Contracts_Ledger_AccountingRuleTestCaseResultDto
     Meridian_Contracts_Ledger_AccountingRulesStudioDto --> Meridian_Contracts_Ledger_AccountingRulesStudioPromotionQueueItemDto
@@ -689,6 +684,7 @@ classDiagram
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchAllocationRuleDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchAllocationInputDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchAllocationRuleDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchAuditDrillThroughDto
+    Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchCurrencySummaryDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchInvestorAccountDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchRestatementChangedLineDto
@@ -714,6 +710,4 @@ classDiagram
     Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingBalanceDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingGateStateDto
-    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
-    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationIssueDto
 ```

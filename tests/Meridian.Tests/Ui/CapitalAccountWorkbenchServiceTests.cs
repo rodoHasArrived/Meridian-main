@@ -1,12 +1,149 @@
 using FluentAssertions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ui.Shared.Services;
 
 namespace Meridian.Tests.Ui;
 
 public sealed class CapitalAccountWorkbenchServiceTests
 {
+    [Fact]
+    public async Task GetWorkbenchAsync_SubmittedFundEvents_TraceNativeCurrencyActivityToUnpostedRecords()
+    {
+        var day = new DateOnly(2026, 6, 30);
+        var recorded = new DateTimeOffset(2026, 6, 30, 12, 0, 0, TimeSpan.Zero);
+        ManualJournalEntryDraftDto Draft(int number, ManualJournalEntryTypeDto type, string currency, decimal amount)
+        {
+            var eventId = $"fund-event:{4 - number}";
+            var updated = recorded.AddMinutes(number);
+            return new ManualJournalEntryDraftDto(
+                new Guid(number, 0, 0, new byte[8]), ManualJournalEntryStatusDto.Submitted, "fund-alpha", null,
+                AccountingBasisKindDto.Primary, day, "2026-06", null, null, currency, eventId,
+                "synthetic-operator", recorded, updated, 1, [], [$"vault://synthetic/{number}"], [],
+                TotalDebits: amount, TotalCredits: amount, EntryType: type,
+                TreasuryContext: new TreasuryLedgerContextDto(day, eventId, eventId, type.ToString(), "account-a", "investor-a"));
+        }
+
+        var activity = PrivateCapitalActivityProjectionBuilder.Build(new PrivateCapitalActivityProjectionInput(
+            "fund-alpha", null,
+            [
+                Draft(1, ManualJournalEntryTypeDto.Subscription, "USD", 10000m),
+                Draft(2, ManualJournalEntryTypeDto.Redemption, "USD", 2500m),
+                Draft(3, ManualJournalEntryTypeDto.Subscription, "EUR", 3000m)
+            ], [], [], null));
+        var source = new StubManualJournalEntryWorkbenchService(activity);
+        var service = new CapitalAccountWorkbenchService(source);
+
+        var all = await service.GetWorkbenchAsync("fund-alpha", tenantId: "synthetic-tenant", companyId: "synthetic-company");
+
+        source.RequestedScope.Should().Be(("synthetic-tenant", "synthetic-company"));
+
+        all.CurrencySummaries.Select(summary => summary.NetCapitalActivity).Should().Equal(3000m, 7500m);
+        all.NetCapitalActivity.Should().BeNull();
+        var usd = await service.GetWorkbenchAsync("fund-alpha", capitalAccountId: "account-a", currency: "USD");
+        var account = usd.InvestorAccounts.Should().ContainSingle().Subject;
+        account.FundEventCount.Should().Be(2);
+        account.PostedFundEventCount.Should().Be(0);
+        account.SubledgerEntries.Select(entry => entry.FundEventId).Should().Equal("fund-event:3", "fund-event:2");
+        account.SubledgerEntries.Select(entry => entry.RunningNetActivity).Should().Equal(10000m, 7500m);
+        var summary = usd.CurrencySummaries.Should().ContainSingle().Subject;
+        summary.OpeningNetActivity.Should().Be(0m);
+        summary.EndingNetActivity.Should().Be(7500m);
+        summary.UnreconciledAccountCount.Should().Be(0);
+        usd.NetCapitalActivity.Should().Be(7500m);
+    }
+
+    [Fact]
+    public async Task GetWorkbenchAsync_MultipleCurrencies_ReconcilesEachAccountBeforeSummarizingByCurrency()
+    {
+        var activity = BuildActivity(BuildPublishedReportOutput());
+        var seed = activity.CapitalAccountSubledgers.Single();
+        PrivateCapitalCapitalAccountSubledgerDto Row(string id, string currency, decimal opening, decimal net, decimal ending)
+            => seed with
+            {
+                CapitalAccountId = id, InvestorId = "synthetic-investor", Currency = currency,
+                OpeningNetActivity = opening, NetCapitalActivity = net, EndingNetActivity = ending,
+                FundEventRecords = [], ReportOutputs = [], EvidenceCategories = [], LedgerImpacts = [], SubledgerEntries = []
+            };
+
+        activity = activity with
+        {
+            CapitalAccountSubledgers =
+            [
+                Row("account-a", "USD", 1000m, 250m, 1251m),
+                Row("account-b", "EUR", 800m, -100m, 700m),
+                Row("account-c", "usd", 350m, -50m, 299m)
+            ]
+        };
+        var service = new CapitalAccountWorkbenchService(new StubManualJournalEntryWorkbenchService(activity));
+
+        var all = await service.GetWorkbenchAsync("fund-alpha", investorId: "synthetic-investor");
+
+        all.NetCapitalActivity.Should().BeNull();
+        all.Currency.Should().BeNull();
+        all.WorkbenchRoute.Should().NotContain("currency=");
+        all.CurrencySummaries.Select(row => row.Currency).Should().Equal("EUR", "USD");
+        var usd = all.CurrencySummaries.Single(row => row.Currency == "USD");
+        usd.InvestorAccountCount.Should().Be(2);
+        usd.OpeningNetActivity.Should().Be(1350m);
+        usd.NetCapitalActivity.Should().Be(200m);
+        usd.EndingNetActivity.Should().Be(1550m);
+        usd.RollForwardDifference.Should().Be(0m);
+        usd.UnreconciledAccountCount.Should().Be(2);
+        all.ValidationIssues.Should().Contain(issue => issue.Code == "capital-account-roll-forward-difference");
+        usd.WorkbenchRoute.Should().Contain("currency=USD").And.Contain("investorId=synthetic-investor");
+
+        var european = await service.GetWorkbenchAsync("fund-alpha", investorId: "synthetic-investor", currency: "eur");
+
+        european.NetCapitalActivity.Should().Be(-100m);
+        european.Currency.Should().Be("EUR");
+        european.InvestorAccounts.Should().ContainSingle().Which.CapitalAccountId.Should().Be("account-b");
+        var euro = european.CurrencySummaries.Should().ContainSingle().Subject;
+        euro.EndingNetActivity.Should().Be(700m);
+        euro.UnreconciledAccountCount.Should().Be(0);
+        euro.WorkbenchRoute.Should().Be(european.WorkbenchRoute);
+    }
+
+    [Theory]
+    [InlineData("10.000001", 0)]
+    [InlineData("9.999999", 0)]
+    [InlineData("10.000002", 1)]
+    [InlineData("9.999998", 1)]
+    public async Task GetWorkbenchAsync_ObservedZeroActivity_PreservesResidualAtLedgerTolerance(string endingValue, int expectedExceptions)
+    {
+        var activity = BuildActivity(BuildPublishedReportOutput());
+        var ending = decimal.Parse(endingValue, System.Globalization.CultureInfo.InvariantCulture);
+        var row = activity.CapitalAccountSubledgers.Single() with
+        {
+            OpeningNetActivity = 10m, NetCapitalActivity = 0m, EndingNetActivity = ending
+        };
+        var source = new StubManualJournalEntryWorkbenchService(activity with { CapitalAccountSubledgers = [row] });
+
+        var result = await new CapitalAccountWorkbenchService(source).GetWorkbenchAsync("fund-alpha");
+
+        result.NetCapitalActivity.Should().Be(0m);
+        var summary = result.CurrencySummaries.Should().ContainSingle().Subject;
+        summary.RollForwardDifference.Should().Be(ending - 10m);
+        summary.UnreconciledAccountCount.Should().Be(expectedExceptions);
+    }
+
+    [Fact]
+    public async Task GetWorkbenchAsync_MissingCurrencyOnOneSubledger_PreservesKnownTotalsAndFlagsUnknownScope()
+    {
+        var activity = BuildActivity(BuildPublishedReportOutput());
+        var known = activity.CapitalAccountSubledgers.Single();
+        var unknown = known with { Currency = "", CapitalAccountId = "unclassified" };
+        var source = new StubManualJournalEntryWorkbenchService(activity with { CapitalAccountSubledgers = [known, unknown] });
+
+        var result = await new CapitalAccountWorkbenchService(source).GetWorkbenchAsync("fund-alpha");
+
+        result.NetCapitalActivity.Should().BeNull();
+        result.CurrencySummaries.Should().ContainSingle().Which.NetCapitalActivity.Should().Be(125m);
+        result.InvestorAccounts.Should().HaveCount(2);
+        result.ValidationIssues.Should().Contain(issue => issue.Code == "capital-account-missing-currency");
+    }
+
     [Fact]
     public async Task GetWorkbenchAsync_WhenReportPackWasRestated_ProjectsStatementLineageAndAuditDrillThrough()
     {
@@ -151,6 +288,8 @@ public sealed class CapitalAccountWorkbenchServiceTests
         workbench.CapitalAccountId.Should().Be("capital-account:fund-alpha:missing");
         workbench.InvestorId.Should().Be("investor:missing");
         workbench.Currency.Should().Be("USD");
+        workbench.NetCapitalActivity.Should().BeNull();
+        workbench.CurrencySummaries.Should().BeEmpty();
         workbench.InvestorAccountCount.Should().Be(0);
         workbench.FundEventCount.Should().Be(0);
         workbench.StatementCount.Should().Be(0);
@@ -408,8 +547,13 @@ public sealed class CapitalAccountWorkbenchServiceTests
         public Task<ManualJournalEntryWorkbenchDto> GetWorkbenchAsync(string? fundProfileId = null, Guid? ledgerBookId = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null)
             => Task.FromResult(new ManualJournalEntryWorkbenchDto("fund-alpha", ledgerBookId, DateTimeOffset.UtcNow, [], [], [], [], _activity));
 
+        public (string? TenantId, string? CompanyId) RequestedScope { get; private set; }
+
         public Task<PrivateCapitalActivityProjectionDto> GetPrivateCapitalActivityAsync(string? fundProfileId = null, Guid? ledgerBookId = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null)
-            => Task.FromResult(_activity);
+        {
+            RequestedScope = (tenantId, companyId);
+            return Task.FromResult(_activity);
+        }
 
         public Task<ManualJournalEntryDraftDto> SaveDraftAsync(SaveManualJournalEntryDraftRequest request, CancellationToken ct = default)
             => throw new NotSupportedException();
