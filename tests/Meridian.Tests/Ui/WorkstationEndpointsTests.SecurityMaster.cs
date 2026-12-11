@@ -648,6 +648,96 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task SecurityMasterTrustSnapshot_UsesRetainedLotIdentityAcrossTickerChangesAndReuse()
+    {
+        var securityId = Guid.Parse("67676767-6767-6767-6767-676767676767");
+        var otherId = Guid.Parse("68686868-6868-6868-6868-686868686868");
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(
+            CreateSecuritySummary(securityId, "Example Holdings", "EXM"),
+            CreateSecurityDetail(securityId, "Example Holdings", "EXM"));
+
+        await using var app = await CreateAppAsync(services =>
+            RegisterSecurityMasterWorkbenchServices(services, query, new StubSecurityMasterConflictService([])));
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var startedAt = new DateTimeOffset(2026, 5, 14, 14, 0, 0, TimeSpan.Zero);
+        const string fund = "alpha-credit";
+
+        async Task RecordLotAsync(string runId, string symbol, Guid? retainedId, bool omitAccountPosition = false)
+        {
+            var run = BuildRun(runId, "identity", "Identity", RunType.Backtest, startedAt, fundProfileId: fund);
+            var result = BuildBacktestResultWithOpenLots(
+                symbol, 100, 97m, "investment-account", "Investment Account", lotSecurityId: retainedId,
+                omitAccountPosition: omitAccountPosition);
+            await store.RecordRunAsync(run.Complete(result));
+        }
+
+        await RecordLotAsync("renamed", "OLD", securityId);
+        await RecordLotAsync("reused", "EXM", otherId);
+        await RecordLotAsync("legacy", "EXM", null, omitAccountPosition: true);
+
+        var response = await app.GetTestClient().GetAsync(
+            $"/api/workstation/security-master/securities/{securityId}/trust-snapshot?fundProfileId={fund}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var snapshot = await response.Content.ReadFromJsonAsync<SecurityMasterTrustSnapshotDto>(ServerJsonOptions);
+        var lots = snapshot!.OpenLotReadModel!;
+        lots.Lots.Select(lot => (lot.RunId, lot.Symbol, lot.SourceReason)).Should().BeEquivalentTo(
+            new[]
+            {
+                ("renamed", "OLD", "Matched by the security ID retained on the lot."),
+                ("legacy", "EXM", "Matched by symbol because the lot has no retained security ID.")
+            });
+        var legacy = lots.Lots.Single(lot => lot.RunId == "legacy");
+        legacy.CostBasis.Should().Be(9_700m);
+        legacy.DirectionUnconfirmed.Should().BeTrue();
+        legacy.DirectionLabel.Should().Be("Unknown");
+        legacy.UnrealizedPnl.Should().BeNull();
+        lots.Lots.Single(lot => lot.RunId == "renamed").DirectionLabel.Should().Be("Long");
+        lots.Lots.Select(lot => lot.SourceRecordId).Should().OnlyHaveUniqueItems();
+        lots.ProvenanceHistory.Select(source => source.RunId).Should().BeEquivalentTo("renamed", "legacy");
+    }
+
+    [Theory]
+    [InlineData("OLD", "67676767-6767-6767-6767-676767676767", 1)]
+    [InlineData("EXM", "68686868-6868-6868-6868-686868686868", 0)]
+    [InlineData("EXM", null, 1)]
+    public async Task SecurityMasterTrustSnapshot_AttributesPortfolioAndLedgerImpactBySuppliedIdentity(
+        string symbol, string? resolvedId, int expectedExposureCount)
+    {
+        var securityId = Guid.Parse("67676767-6767-6767-6767-676767676767");
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(
+            CreateSecuritySummary(securityId, "Example Holdings", "EXM"),
+            CreateSecurityDetail(securityId, "Example Holdings", "EXM"));
+        var lookup = new StubSecurityReferenceLookup();
+        var id = resolvedId is null ? (Guid?)null : Guid.Parse(resolvedId);
+        if (id.HasValue)
+        {
+            lookup.Register(symbol, new WorkstationSecurityReference(
+                id.Value, "Resolved instrument", "Equity", "USD", SecurityStatusDto.Active, symbol));
+        }
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterSecurityMasterWorkbenchServices(services, query, new StubSecurityMasterConflictService([]));
+            services.AddSingleton<ISecurityReferenceLookup>(lookup);
+        });
+        var result = BuildBacktestResultWithOpenLots(
+            symbol, 100, 97m, "investment-account", "Investment Account", lotSecurityId: id);
+        var run = BuildRun("identity-impact", "identity", "Identity", RunType.Backtest,
+            new DateTimeOffset(2026, 5, 14, 14, 0, 0, TimeSpan.Zero), fundProfileId: "alpha-credit").Complete(result);
+        await app.Services.GetRequiredService<IStrategyRepository>().RecordRunAsync(run);
+
+        var response = await app.GetTestClient().GetAsync(
+            $"/api/workstation/security-master/securities/{securityId}/trust-snapshot?fundProfileId=alpha-credit");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var snapshot = await response.Content.ReadFromJsonAsync<SecurityMasterTrustSnapshotDto>(ServerJsonOptions);
+        snapshot!.DownstreamImpact.PortfolioExposureCount.Should().Be(expectedExposureCount);
+        snapshot.DownstreamImpact.LedgerExposureCount.Should().Be(expectedExposureCount);
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_SecurityMasterTrustSnapshot_ShouldFlagUnsupportedSchemaCompatibilityInSummary()
     {
         var securityId = Guid.Parse("57575757-5757-5757-5757-575757575757");

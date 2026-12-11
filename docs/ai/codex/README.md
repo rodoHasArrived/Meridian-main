@@ -350,7 +350,7 @@ task-stop evidence checks.
   working tree changes while a task is in flight.
 - Route documentation rebuild and migration work through `docs/README.md`,
   `docs/documentation-ownership.md`, and `docs/documentation-inventory.md` before editing older
-  folders such as `docs/plans/`, `docs/status/`, `docs/development/`, or `docs/operations/`.
+  folders such as `docs/status/`, `docs/development/`, or `docs/operations/`.
 - Keep root `AGENTS.md` compact. It should route to canonical docs, not duplicate command catalogs,
   repo maps, or long validation tables.
 - For prompt, profile, skill, rubric, or agent-memory improvements, use

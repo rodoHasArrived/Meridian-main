@@ -369,9 +369,9 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         SecurityDetailDto detail,
         ISet<string> normalizedIdentifiers)
     {
-        if (securityId.HasValue && securityId.Value == detail.SecurityId)
+        if (securityId.HasValue)
         {
-            return true;
+            return securityId.Value == detail.SecurityId;
         }
 
         if (string.IsNullOrWhiteSpace(symbol))

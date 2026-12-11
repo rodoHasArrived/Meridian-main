@@ -44,7 +44,7 @@ const run: MarginStressRun = {
       currencyTotals: [{ currency: "USD", accountCount: 1, completeCoverageAccountCount: 1, baselineEquity: 100000, stressedEquity: 70000, equityChange: -30000, modeledBreachCount: 0, headroomUnavailableCount: 0 }]
     },
     {
-      scenario: { name: "Equity -60%", equityPriceChangePercent: -60, horizonDays: 30, dayCountBasis: 360 },
+      scenario: { name: "Equity -60%", shortMaintenanceRatePercent: 135.25, equityPriceChangePercent: -60, horizonDays: 30, dayCountBasis: 360 },
       accounts: [account({
         coverage: "Partial", stressedEquity: 10000, equityChange: -90000, equityChangePercent: -90,
         stressedModeledHeadroom: -5000, modeledBreach: true,
@@ -73,13 +73,14 @@ describe("MarginStressPanel", () => {
     const { container } = renderWithRouter(<MarginStressPanel />);
     expect(await screen.findByText("No stress runs are retained yet.")).toBeInTheDocument();
 
+    await user.type(screen.getAllByLabelText("Short maintenance %")[0], "150");
     await user.click(screen.getByLabelText("Retain this run"));
     await user.click(screen.getByRole("button", { name: "Run scenarios" }));
 
     await waitFor(() => expect(api.runMarginStress).toHaveBeenCalledTimes(1));
     const request = vi.mocked(api.runMarginStress).mock.calls[0][0];
     expect(request.retain).toBe(true);
-    expect(request.scenarios[0]).toMatchObject({ name: "Equity -20%", equityPriceChangePercent: -20, baseFinancingRatePercent: null, stressedFinancingRatePercent: null, longMaintenanceRatePercent: null });
+    expect(request.scenarios[0]).toMatchObject({ name: "Equity -20%", equityPriceChangePercent: -20, baseFinancingRatePercent: null, stressedFinancingRatePercent: null, longMaintenanceRatePercent: null, shortMaintenanceRatePercent: 150 });
     expect(request.scenarios[1]).toMatchObject({ baseFinancingRatePercent: 5, stressedFinancingRatePercent: 7.5, horizonDays: 30, dayCountBasis: 360 });
 
     const table = await screen.findByRole("table", { name: "Stress results by scenario and account" });
@@ -110,6 +111,37 @@ describe("MarginStressPanel", () => {
     expect(zzz).toHaveTextContent("Not revalued");
     expect(zzz).not.toHaveTextContent("$0.00");
     expect(screen.getByLabelText("Stress warnings")).toHaveTextContent("no reported market value");
+  });
+
+  it("warns when a v1 option uses foreign currency and shows the native mark", async () => {
+    const user = userEvent.setup();
+    const symbol = "SPY250620P00500000";
+    const legacy: MarginStressRun = {
+      ...run, modelVersion: "1",
+      baselines: [{
+        providerId: "ib-flex", accountId: "U1", currency: "USD", asOf: run.executedAtUtc,
+        evidencePath: "synthetic", marginRegime: "RegulationT", reportedEquity: 40000, reportedCash: 30000,
+        providerMarginLoan: null, providerMaintenanceMargin: null, providerExcessLiquidity: null, fingerprint: "synthetic",
+        positions: [{ symbol, quantity: -1, marketValue: -2000, currency: "EUR", treatment: "OptionNotModeled" }]
+      }],
+      scenarios: [{ ...run.scenarios[0], accounts: [account({ positions: [{
+        symbol, treatment: "OptionNotModeled", baselineMarketValue: -2000, priceChangePercent: null,
+        stressedMarketValue: null, valueChange: null, stressedModeledMaintenance: 2600
+      }] })] }]
+    };
+    vi.mocked(api.getMarginStressRun).mockResolvedValue(legacy);
+    vi.mocked(api.listMarginStressRuns).mockResolvedValue([{
+      runId: legacy.runId, executedAtUtc: legacy.executedAtUtc, executedBy: null, modelVersion: "1",
+      note: null, scenarioNames: ["Equity -20%"], accountCount: 1, modeledBreachCount: 0
+    }]);
+    renderWithRouter(<MarginStressPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Open" }));
+    expect(await screen.findByText(/This retained model v1 result includes a foreign-currency option/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /ib-flex · U1/ }));
+    const positions = screen.getByRole("table", { name: "Position-level stress effects" });
+    expect(positions).toHaveTextContent("EUR");
+    expect(positions).toHaveTextContent("€2,000.00");
   });
 
   it("blocks a run whose inputs are not numbers or would take prices below zero", async () => {
@@ -143,6 +175,9 @@ describe("MarginStressPanel", () => {
     await user.click(await screen.findByRole("button", { name: "Open" }));
     expect(await screen.findByRole("table", { name: "Stress results by scenario and account" })).toBeInTheDocument();
     expect(api.getMarginStressRun).toHaveBeenCalledWith(run.runId);
+    await user.click(screen.getByText("Scenario assumptions used in this run"));
+    expect(screen.getByLabelText("Assumptions for Equity -60%")).toHaveTextContent("Short maintenance 135.25%");
+    expect(screen.getByLabelText("Assumptions for Equity -20%")).toHaveTextContent("Short maintenance uses account regime default, if available");
 
     await user.click(screen.getByRole("button", { name: "Verify" }));
     const verification = await screen.findByLabelText("Stress run verification");
@@ -152,7 +187,7 @@ describe("MarginStressPanel", () => {
 });
 
 describe("parseDrafts", () => {
-  const base: ScenarioDraft = { key: 1, name: "S", priceChange: "-10", symbolShocks: "", longMaintenance: "", baseRate: "", stressedRate: "", horizonDays: "30", basis: "360" };
+  const base: ScenarioDraft = { key: 1, name: "S", priceChange: "-10", symbolShocks: "", longMaintenance: "", shortMaintenance: "", baseRate: "", stressedRate: "", horizonDays: "30", basis: "360" };
 
   it("parses overrides and keeps blank rates null", () => {
     const { scenarios, errors } = parseDrafts([{ ...base, symbolShocks: "xyz=-35, ABC = -10", longMaintenance: "30", basis: "365" }]);
@@ -161,6 +196,16 @@ describe("parseDrafts", () => {
       symbolShocks: [{ symbol: "XYZ", priceChangePercent: -35 }, { symbol: "ABC", priceChangePercent: -10 }],
       longMaintenanceRatePercent: 30, baseFinancingRatePercent: null, dayCountBasis: 365
     });
+  });
+
+  it.each([["", null], ["0", 0], ["500", 500]])("preserves short override %s", (text, expected) => {
+    const { errors, scenarios } = parseDrafts([{ ...base, shortMaintenance: String(text) }]);
+    expect(errors).toEqual([]);
+    expect(scenarios[0].shortMaintenanceRatePercent).toBe(expected);
+  });
+
+  it.each(["-0.01", "500.01"])("rejects a short maintenance rate outside the model bounds (%s)", (rate) => {
+    expect(parseDrafts([{ ...base, shortMaintenance: rate }]).errors).toContain("S: short maintenance must be between 0% and 500%.");
   });
 
   it("requires a name, a price change and a whole-day horizon", () => {

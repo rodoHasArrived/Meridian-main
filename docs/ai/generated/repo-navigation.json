@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-11T01:36:44Z",
+  "generatedAt": "2026-12-11T05:49:10Z",
   "generatorVersion": "1.2",
-  "repositoryRoot": "mr4124",
+  "repositoryRoot": "Meridian-main",
   "subsystems": [
     {
       "id": "host-shell",
@@ -2593,6 +2593,17 @@
       ]
     },
     {
+      "name": "Meridian.Optimization.Tests",
+      "path": "tests/Meridian.Optimization.Tests",
+      "area": "test",
+      "projectReferences": [
+        "Meridian.Optimization"
+      ],
+      "covers": [
+        "Meridian.Optimization"
+      ]
+    },
+    {
       "name": "Meridian.ProcessTestHelper",
       "path": "tests/Meridian.ProcessTestHelper",
       "area": "test",
@@ -2817,6 +2828,18 @@
         "lifecycle",
         "startup receipt",
         "verified outcome"
+      ]
+    },
+    {
+      "path": "CLAUDE.md",
+      "title": "Root project context",
+      "area": "root-context",
+      "whenToConsult": "Before any substantial change for commands, architecture, and repo-wide conventions.",
+      "keywords": [
+        "overview",
+        "commands",
+        "architecture",
+        "conventions"
       ]
     },
     {
@@ -4468,323 +4491,323 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-10T18:32:16-07:00",
-      "lastCommit": "b4c642ce",
-      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
-      "touches": 6
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-10T18:32:16-07:00",
-      "lastCommit": "b4c642ce",
-      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
+      "path": "src/Meridian.FinancialOperations/Ledger/AccountingPolicyRuleSelector.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-10T22:32:07-07:00",
+      "lastCommit": "56225036",
+      "lastSummary": "Reuse the shared optional-text normalizer in accounting rule selection (#4148)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Contracts/Ledger/LedgerBookIdentityRevisionDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-10T18:32:16-07:00",
-      "lastCommit": "b4c642ce",
-      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/LedgerBookIdentityRules.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-10T18:32:16-07:00",
-      "lastCommit": "b4c642ce",
-      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_091__ledger_book_identity_revisions.sql",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-10T18:32:16-07:00",
-      "lastCommit": "b4c642ce",
-      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookIdentity.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-10T18:32:16-07:00",
-      "lastCommit": "b4c642ce",
-      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-10T18:32:16-07:00",
-      "lastCommit": "b4c642ce",
-      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
-      "touches": 7
-    },
-    {
-      "path": "src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "path": "src/Meridian.Execution/README.md",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T22:16:57-07:00",
+      "lastCommit": "64896a6b",
+      "lastSummary": "Repository consolidation: retire legacy replay planning redirects (#4126)",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "path": "src/Meridian.Risk/README.md",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T22:16:57-07:00",
+      "lastCommit": "64896a6b",
+      "lastSummary": "Repository consolidation: retire legacy replay planning redirects (#4126)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/GlobalUsings.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-10T22:16:03-07:00",
+      "lastCommit": "0287feb1",
+      "lastSummary": "Reduce native backtest closing-order lookup allocations (#4122)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/Metrics/BacktestMetricsEngine.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-10T22:16:03-07:00",
+      "lastCommit": "0287feb1",
+      "lastSummary": "Reduce native backtest closing-order lookup allocations (#4122)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/BatchBacktestService.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/README.md",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/Features/Strategy/StrategyFeatureModule.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/README.md",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/Services/BacktestService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/BacktestViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:38-07:00",
+      "lastCommit": "86f5f6e3",
+      "lastSummary": "Inspect capability prerequisites and recover unavailable setup readiness (#4133)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:38-07:00",
+      "lastCommit": "86f5f6e3",
+      "lastSummary": "Inspect capability prerequisites and recover unavailable setup readiness (#4133)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/FixedIncome/AssetLiabilityDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/FixedIncome/BondPortfolioWorkflowDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs",
       "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
-      "touches": 3
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/bond-analytics.types.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Contracts/FixedIncome/BondScheduleIndependentCheck.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs",
+      "path": "src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs",
       "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-10T18:29:55-07:00",
-      "lastCommit": "db573815",
-      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
-      "touches": 1
-    },
-    {
-      "path": "src/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian/Meridian.csproj",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
       "touches": 2
     },
     {
-      "path": "src/Meridian/UiServer.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "path": "src/Meridian.Instruments/FixedIncome/BondPortfolioWorkflowServices.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyActivitySource.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-asset-liability-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyApplication.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-asset-liability-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyBook.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Ui/dashboard/src/types/asset-liability.types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyEngine.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution.Sdk/Meridian.Execution.Sdk.csproj",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyJournal.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution.Sdk/Models.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyOptions.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagement/OrderFillContext.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyServiceCollectionExtensions.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagement/OrderFillProcessor.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopySession.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagement/OrderStateTable.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixDropCopyStatus.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagementSystem.ChildOrders.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixExecutionRecord.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagementSystem.Modifications.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/FixExecutionReportAdmission.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagementSystem.Recovery.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/Meridian.Connectivity.Fix.csproj",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagementSystem.Retention.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagementSystem.RiskOutcomes.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-10T18:27:17-07:00",
-      "lastCommit": "0a529142",
-      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
-      "touches": 1
+      "path": "src/Meridian.Execution/OrderManagementSystem.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
     },
     {
       "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
-      "touches": 27
-    },
-    {
-      "path": "src/Meridian.Mcp/README.md",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
-      "touches": 7
-    },
-    {
-      "path": "src/Meridian.Mcp/Services/LedgerApiClient.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 4
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs",
+      "path": "src/Meridian.Application/Scheduling/BackfillExecutionLog.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Storage/Backfill/BackfillBatchStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/BackfillScheduleEndpoints.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Ledger/AccountingJournalDraftService.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.FinancialOperations/Ledger/AccountingPolicyService.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/provider-management.api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.FinancialOperations/Ledger/AccountingPostingCandidateService.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.FinancialOperations/Ledger/ConfiguredLedgerAccountResolver.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-10T18:14:01-07:00",
-      "lastCommit": "223124b7",
-      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.backfill-batch-receipts.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     }
   ],

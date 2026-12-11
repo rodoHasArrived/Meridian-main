@@ -56,7 +56,7 @@ The external financial connectivity reviews that used to live here moved to [`..
 | [Adversarial Review 2026-08 Remediation Plan](adversarial-review-2026-08-remediation-plan.md) | Every 2026-08 review finding as a tracked, code-ready todo |
 | [Production-Readiness Backlog (2026-08)](production-readiness-backlog-2026-08.md) | Ten-item production-readiness ordering |
 
-When a newer determination or slate supersedes one of these, update this index. Archive the old
-file under [`archive/docs/plans/`](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/README.md) once active evidence
-references no longer require its path; otherwise label it superseded and explain why it remains.
-Update the register when a document is added, moved, or retired.
+When a newer determination or slate supersedes one of these, update this index and the Plans and
+Blueprints Register. Label retained files superseded and link their replacements. For approved
+retirements, link the last copy by commit SHA as described in
+[Documentation Ownership](../../documentation-ownership.md).

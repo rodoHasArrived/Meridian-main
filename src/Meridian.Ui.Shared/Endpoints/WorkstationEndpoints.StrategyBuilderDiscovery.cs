@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
+using Meridian.Strategies.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -57,6 +58,61 @@ public static partial class WorkstationEndpoints
         .Produces<StrategyBuilderDiscoveryCompareResponse>(200)
         .Produces<StrategyBuilderDiscoveryCompareResponse>(400)
         .Produces(501);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDiscoverySourceStability), async (HttpContext context, CancellationToken ct) =>
+        {
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryStabilityRequest).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (context.RequestServices.GetService<StrategyBuilderDiscoveryService>() is not { } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+
+            var result = await StrategyBuilderDiscoverySourceStability.CheckAsync(service, request, ct).ConfigureAwait(false);
+            return Results.Json(result, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryStabilityResponse,
+                statusCode: result.Rows is null ? StatusCodes.Status400BadRequest : StatusCodes.Status200OK);
+        })
+        .WithName("CheckStrategyBuilderDiscoverySourceStability")
+        .DeclareNonMutating("Reads stored daily bars and the Security Master through read-only paths and evaluates the posted screen once per stored source in memory; nothing is stored, no source is chosen and no trading authority is granted.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderDiscoveryStabilityResponse>(200)
+        .Produces<StrategyBuilderDiscoveryStabilityResponse>(400)
+        .Produces(501);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDiscoveryPortfolioContext), async (HttpContext context, CancellationToken ct) =>
+        {
+            // Holdings are trade data: the caller must be able to read trades, and sees only the
+            // accounts that authority is scoped to, exactly as the portfolio exposure view does.
+            if (!HasPermission(context, UserPermission.ViewTrades))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryPortfolioRequest).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (context.RequestServices.GetService<StrategyBuilderDiscoveryService>() is not { } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+            if (context.RequestServices.GetService<IAggregatePortfolioService>() is not { } aggregator)
+                return StrategyBuilderProblem(StatusCodes.Status503ServiceUnavailable, "Holdings are not available on this host, so candidates cannot be related to them.");
+
+            var scoped = await FilterToAuthorizedAccountsAsync(context, aggregator.GetAggregatedPositions()).ConfigureAwait(false);
+            var holdings = scoped
+                .SelectMany(position => position.Contributions.Select(contribution =>
+                    new StrategyBuilderDiscoveryHolding(position.Symbol, contribution.Quantity,
+                        ContributionGross(contribution), contribution.CostBasisCurrency)))
+                .ToArray();
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var result = await StrategyBuilderDiscoveryPortfolioContext.AssessAsync(service, request, holdings, clock.GetUtcNow(), ct).ConfigureAwait(false);
+            return Results.Json(result, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryPortfolioResponse,
+                statusCode: result.Rows is null ? StatusCodes.Status400BadRequest : StatusCodes.Status200OK);
+        })
+        .WithName("GetStrategyBuilderDiscoveryPortfolioContext")
+        .DeclareNonMutating("Reads the caller's account-scoped current holdings and the Security Master through read-only paths and relates the posted candidates to them in memory; nothing is stored, ordered, staged or reserved.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderDiscoveryPortfolioResponse>(200)
+        .Produces<StrategyBuilderDiscoveryPortfolioResponse>(400)
+        .Produces(403)
+        .Produces(501)
+        .Produces(503);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDiscoverySavedScreens), async (HttpContext context) =>
         {
