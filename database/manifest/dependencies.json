@@ -10768,6 +10768,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingChartBindingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto"
     },
     {
@@ -31918,6 +31924,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingChartBindingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto"
     },
     {
@@ -49851,6 +49863,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingChartBindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingCloseReadinessItemDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingConfigurationValidationIssueDto"
     },
@@ -50399,6 +50417,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingRulesStudioRuleRowDto",
       "target": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingScenarioImpactDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeDto"
     },
     {
       "kind": "contract-reference",
@@ -79646,7 +79670,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "03789463d11c712a80c67831f85c18f1a3d54b32e49fcf497689719563df24c6",
+  "fingerprint": "ef83a41051572e229ed94116f064453bef20bb6f2c68df4b9287cf22591918d2",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -90462,6 +90486,12 @@
       "id": "contract:Meridian.Contracts.Ledger.AccountingChartAccountChangeKindDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingChartAccountChangeKindDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingChartBindingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingChartBindingDto"
     },
     {
       "classification": "dto",
@@ -117135,11 +117165,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4885,
-    "contract_set_memberships": 6524,
-    "edges": 13234,
+    "contract_references": 4887,
+    "contract_set_memberships": 6526,
+    "edges": 13238,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6507
+    "nodes": 6508
   }
 }

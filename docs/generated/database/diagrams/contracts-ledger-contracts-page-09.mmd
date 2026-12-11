@@ -1,5 +1,19 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_RuleDryRunResultDto["RuleDryRunResultDto"] {
+        +string Currency
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +IReadOnlyList~AccountingJournalPreviewLineDto~ GeneratedLines
+        +IReadOnlyList~GeneratedPostingLineDto~ GeneratedPostingLines
+        +bool IsPostingBalanced
+        +Guid? LedgerBookId
+        +IReadOnlyList~AccountingRuleDryRunMatchDto~ RuleMatches
+        +string? SelectedRuleId
+        +string SourceEventType
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
+    }
     class Meridian_Contracts_Ledger_RulePromotionApprovalDto["RulePromotionApprovalDto"] {
         +string ApprovalId
         +ManualJournalEntryStatusDto ApprovalState

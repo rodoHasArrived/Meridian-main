@@ -14,6 +14,14 @@ This slice is internal-grade. Regulatory and allocator outputs remain filing-pre
 
 ---
 
+## Reviewing a posting account mapping
+
+Generated posting lines support Asset, Liability, Equity, Revenue and Expense. Manual journal templates also support their existing Income, ContraAsset and ContraLiability aliases. Names are case-insensitive and permit surrounding whitespace. A numeric enum value or comma-separated list has no accounting meaning here. Affected lines report the critical issue `posting-candidate.account-type-unsupported`. A balanced pair of amounts can still fail this check. A referenced path shared by multiple nodes, including an archived node, produces `posting-candidate.account-ambiguous`. Correct the chart classification or select the intended account, rehearse the rule again, then follow the existing promotion and activation workflow.
+
+The impact endpoint associates used account type and binding changes with individual synthetic events in `affectedAccountMappings`. When both evaluations are postable and side, path, currency and amounts agree, `AccountMappingChanged` identifies a change to a referenced account class, ledger account name, instrument or financial-account binding. For example, a purchase that still debits 10,000 to the same path is affected if that path changes from Asset to Expense. A coupon collection using other paths is unaffected by that edit. Consumers that deserialize the impact discriminator as a closed enum need the updated contract.
+
+Impact assessment evaluates retained configuration and the draft using the installed evaluator. It describes a rehearsal. Original journals and their recorded evidence remain the authority for historical postings.
+
 ## Shared Contract Families
 
 The shared ledger contract family is defined in `Meridian.Contracts.Ledger`:

@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 652. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 653. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ClosePreparationPreviewDto["ClosePreparationPreviewDto"] {
+        +ClosePreparationCalendarDto Calendar
+        +bool CanCreate
+        +DateTimeOffset CreatedAtUtc
+        +DateTimeOffset ExpiresAtUtc
+        +IReadOnlyList~ClosePreparationIssueDto~ Issues
+        +bool PolicyChanged
+        +Guid PreviewId
+        +Guid SourceWorkflowId
+        +LedgerBookDto TargetBook
+        +LedgerPeriodDto TargetPeriod
+        +IReadOnlyList~ClosePreparationTaskDto~ Tasks
+        +Guid TemplateId
+    }
     class Meridian_Contracts_Ledger_ClosePreparationTaskDto["ClosePreparationTaskDto"] {
         +CloseDeadlineRuleDto DeadlineRule
         +IReadOnlyList~CloseTaskDependencyConfigurationDto~ Dependencies
@@ -680,8 +694,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IAccountingAuditChainVerifier["IAccountingAuditChainVerifier"] {
     }
-    class Meridian_Contracts_Ledger_IAccountingAuditPendingMarkerStore["IAccountingAuditPendingMarkerStore"] {
-    }
+    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationTaskDto
     Meridian_Contracts_Ledger_ClosePreparationTaskDto --> Meridian_Contracts_Ledger_CloseTaskDependencyConfigurationDto
     Meridian_Contracts_Ledger_ClosePreparationTaskDto --> Meridian_Contracts_Ledger_CloseTaskSignOffRequirementConfigurationDto
     Meridian_Contracts_Ledger_CloseTaskConfigurationDto --> Meridian_Contracts_Ledger_CloseTaskDependencyConfigurationDto

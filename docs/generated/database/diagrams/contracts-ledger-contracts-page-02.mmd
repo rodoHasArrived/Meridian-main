@@ -290,10 +290,17 @@ classDiagram
     class Meridian_Contracts_Ledger_AccountingChartAccountChangeDto["AccountingChartAccountChangeDto"] {
         +string AccountPath
         +string? BaselineAccountType
+        +AccountingChartBindingDto? BaselineBinding
         +string? CandidateAccountType
+        +AccountingChartBindingDto? CandidateBinding
         +AccountingChartAccountChangeKindDto Change
     }
     class Meridian_Contracts_Ledger_AccountingChartAccountChangeKindDto["AccountingChartAccountChangeKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingChartBindingDto["AccountingChartBindingDto"] {
+        +string AccountName
+        +string? FinancialAccountId
+        +string? Symbol
     }
     class Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto["AccountingCloseReadinessItemDto"] {
         +int BlockingIssueCount
@@ -555,15 +562,6 @@ classDiagram
         +RulePromotionApprovalDto? PromotionApproval
         +bool RequiresPromotionApproval
     }
-    class Meridian_Contracts_Ledger_AccountingRuleDryRunMatchDto["AccountingRuleDryRunMatchDto"] {
-        +string DisplayName
-        +IReadOnlyList~string~ Explanations
-        +bool IsMatched
-        +int Priority
-        +string RuleId
-        +string RuleVersion
-        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
-    }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
     Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto
@@ -600,6 +598,7 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingBookContextDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingChartAccountChangeDto --> Meridian_Contracts_Ledger_AccountingChartAccountChangeKindDto
+    Meridian_Contracts_Ledger_AccountingChartAccountChangeDto --> Meridian_Contracts_Ledger_AccountingChartBindingDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingReadinessStateDto
     Meridian_Contracts_Ledger_AccountingConfigurationImpactDto --> Meridian_Contracts_Ledger_AccountingChartAccountChangeDto
@@ -632,4 +631,3 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingRuleDefinitionChangeDto --> Meridian_Contracts_Ledger_AccountingRuleDefinitionChangeKindDto
     Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionDto
     Meridian_Contracts_Ledger_AccountingRuleDefinitionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto
-    Meridian_Contracts_Ledger_AccountingRuleDryRunMatchDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto

@@ -2,11 +2,20 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 652. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 653. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AccountingRuleDryRunMatchDto["AccountingRuleDryRunMatchDto"] {
+        +string DisplayName
+        +IReadOnlyList~string~ Explanations
+        +bool IsMatched
+        +int Priority
+        +string RuleId
+        +string RuleVersion
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
+    }
     class Meridian_Contracts_Ledger_AccountingRuleFormulaDto["AccountingRuleFormulaDto"] {
         +string Currency
         +string? Description
@@ -106,6 +115,7 @@ classDiagram
         +int RulesMissingCurrentVersionRegressionTests
     }
     class Meridian_Contracts_Ledger_AccountingScenarioImpactDto["AccountingScenarioImpactDto"] {
+        +IReadOnlyList~AccountingChartAccountChangeDto~ AffectedAccountMappings
         +IReadOnlyList~string~ BaselineBlockingIssueCodes
         +bool BaselinePostable
         +string? BaselineSelectedRuleId
@@ -117,7 +127,6 @@ classDiagram
         +string Currency
         +string DisplayName
         +DateOnly EffectiveDate
-        +decimal EventAmount
     }
     class Meridian_Contracts_Ledger_AccountingScenarioImpactKindDto["AccountingScenarioImpactKindDto"] {
     }
@@ -654,20 +663,6 @@ classDiagram
         +string SourceOwner
         +string TargetOwner
     }
-    class Meridian_Contracts_Ledger_ClosePreparationPreviewDto["ClosePreparationPreviewDto"] {
-        +ClosePreparationCalendarDto Calendar
-        +bool CanCreate
-        +DateTimeOffset CreatedAtUtc
-        +DateTimeOffset ExpiresAtUtc
-        +IReadOnlyList~ClosePreparationIssueDto~ Issues
-        +bool PolicyChanged
-        +Guid PreviewId
-        +Guid SourceWorkflowId
-        +LedgerBookDto TargetBook
-        +LedgerPeriodDto TargetPeriod
-        +IReadOnlyList~ClosePreparationTaskDto~ Tasks
-        +Guid TemplateId
-    }
     Meridian_Contracts_Ledger_AccountingRuleFormulaDto --> Meridian_Contracts_Ledger_AccountingRuleFormulaKindDto
     Meridian_Contracts_Ledger_AccountingRuleTestSuiteResultDto --> Meridian_Contracts_Ledger_AccountingRuleTestCaseResultDto
     Meridian_Contracts_Ledger_AccountingRulesStudioDto --> Meridian_Contracts_Ledger_AccountingRulesStudioPromotionQueueItemDto
@@ -714,6 +709,4 @@ classDiagram
     Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingBalanceDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingGateStateDto
-    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
-    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationIssueDto
 ```
