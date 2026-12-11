@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-11
 **Governance:** Level 2 (financially consequential: commission schedules and simulation results)
 
 This is the technical integration assessment for reusing code from QuantConnect LEAN and
@@ -10,6 +10,8 @@ NautilusTrader in Meridian, and the record of the first three implementation bat
 limit orders across engines, is §5a; batch 3, stop orders, is §5b). It covers what was
 inspected, what was adopted and how, what was rejected and why, and how to extend the integration
 without creating a second provider, accounting or execution architecture.
+
+See the [December 11 assessment and implementation](#december-11-assessment-and-implementation) for the latest baseline, two additional LEAN fee models, source review, opportunity gates, and measured worker overhead.
 
 ## 1. Executive summary
 
@@ -62,7 +64,7 @@ agrees with the independent expectation exactly. NautilusTrader stop-limit order
 on bars they were observed filling outside the bar's traded range (a buy at 101.00 on a bar that
 traded 101.10–101.40), so there is no rule to compare them against yet.
 
-## 2. Current Meridian baseline
+## 2. Meridian baseline for the December 7 investigation
 
 | Item | Value |
 |---|---|
@@ -424,8 +426,8 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 2 | Cross-engine reconciliation with attribution | Meridian-authored | Backtesting | Native | M / low | MIT | Manual diffing | 82 | ✓ |
 | 3 | NautilusTrader isolated backtest worker | `nautilus_trader` 1.231.0 public API | Scenario contract | Isolated process | M / medium (version pins) | LGPL, unmodified | None | 78 | ✓ |
 | 4 | Reproducibility manifests for engine runs | Meridian-authored | Research evidence | Native | S / low | MIT | Logs | 76 | ✓ |
-| 5 | Exchange hours / holidays seed data | LEAN `Data/market-hours/market-hours-database.json` | Security Master, calendars | Data import with attribution | M / medium | Apache-2.0 data | Manual calendars | 74 | R |
-| 6 | Symbol properties (tick, lot, multiplier) seed data | LEAN `Data/symbol-properties/symbol-properties-database.csv` | Security Master trading parameters | Data import | M / medium | Apache-2.0 data | Provider lookups | 72 | R |
+| 5 | Exchange hours / holidays seed data | LEAN `Data/market-hours/market-hours-database.json` | Security Master, calendars | Data import with attribution | M / medium | Verify dataset redistribution rights | Manual calendars | 74 | R |
+| 6 | Symbol properties (tick, lot, multiplier) seed data | LEAN `Data/symbol-properties/symbol-properties-database.csv` | Security Master trading parameters | Data import | M / medium | Verify dataset redistribution rights | Provider lookups | 72 | R |
 | 7 | Fee schedule selection in backtest presets (`BacktestCommissionKind.BrokerSchedule` + schedule id) | Uses #1 | `CostAndFillSettings`, preset store, UI | Native wiring | M / low | — | CLI only | 71 | R |
 | 8 | Volume-share and market-impact slippage ports | LEAN `Common/Orders/Slippage/{VolumeShare,MarketImpact}SlippageModel.cs` | `IFillModel` | Source port | S / low | Apache-2.0 | Existing `MarketImpactFillModel` | 63 | R |
 | 9 | L2/L3 book simulation via NautilusTrader worker | `crates/execution/src/matching_engine/*`, `crates/model/src/orderbook/*` | `OrderBookFillModel` comparison | Isolated process | L / medium | LGPL | Queue-ahead fraction | 66 | R |
@@ -590,3 +592,123 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 3. Participation-limited fills (#38), day/IOC time in force (#41), characterise NautilusTrader
    stop-limit (#40), then L2 book scenarios through the worker for matching-engine comparison (#9).
 4. Indicator registry over Skender, then selective LEAN indicator ports with upstream tests (#21, #20).
+## December 11 assessment and implementation
+
+The available checkout was on `work` at `86a1689f20a6590c1e7f8310d742fd2bc1dd72ed`. The implementation branch starts from a fresh checkout of `origin/main` at `e6a5f794be583abea1ecffafd88c94f31b9f84e2`. PRs #4062 and #4075 delivered the engine bridge and order scenarios. Open #4094 covers volume-limited fills and #4110 shares backtest engine construction. The change here advances portfolio items 30 and 33 without modifying either workstream. Sections 2–14 above retain the earlier investigation and validation in their original time context.
+
+### Research workflow and financial interpretation
+
+Use the fee quote before choosing trading-cost assumptions. Supply invariant decimal numbers with a period and no thousands separators. The price is a research input. For the Public.com schedule supply the security price when the order is priced. For a Binance market sell supply the bid, and for a limit sell supply the order's limit price.
+
+```bash
+dotnet run --project src/Meridian -- --fee-quote --schedule lean.public.crypto --instrument Crypto --quantity 0.25 --price 2000.04 --currency USD
+dotnet run --project src/Meridian -- --fee-quote --schedule lean.binance.spot-tier1 --instrument Crypto --quantity 0.125 --price 51200 --side buy --base-currency BTC --currency USDT
+```
+
+The first quote prices $500.01 at **$6.250125**. Exactly $500 costs **$6.29**. LEAN's percentage branch produces this discontinuity. Meridian preserves precision for subsequent analysis. The second quote charges **0.000125 BTC**. Changing the side to sell charges **6.4 USDT**. Comparing those amounts requires an attributed exchange rate and common valuation time. These models represent whole orders. Applying the flat fee separately to each partial fill changes the economics.
+
+Both implementations reuse the existing `IBrokerFeeSchedule`, component catalog and CLI. The request contains hypothetical economics and has no account, settlement, booking or dispatch capability. A user chooses the schedule explicitly. No model selects a Security Master record or claims an observed market price. Account discounts, venue eligibility, live terms, taxes and rebates require separate evidence. Public.com equity needs a validated calendar and order time. Binance derivatives need different settlement semantics. Requests for those classes receive unsupported outcomes.
+
+### Source review and upgrade constraints
+
+| Candidate and mechanisms considered | Finding and decision |
+|---|---|
+| LEAN crypto fees, commit `58c3d0e53eae4e39b51afab36c58bba6a5fdd680` | `Common/Orders/Fees/PublicFeeModel.cs::GetCryptoFee` and `BinanceFeeModel.cs::GetOrderFee/GetFee` have upstream fixtures in `Tests/Common/Orders/Fees/{Public,Binance}FeeModelTests.cs`. Copy the Public tier branches and adapt Binance's received-asset branches. The default maker and taker rates coincide. A fee-only package would bring LEAN Security, Order and currency models into a pure decimal quote. The adaptation adds no runtime package. |
+| LEAN indicator vs Nautilus indicator | LEAN `Indicators/KaufmanEfficiencyRatio.cs` returns one on a flat ready window and requires period+1 inputs. Nautilus `crates/indicators/src/ratio/efficiency_ratio.rs::update_raw` returns zero when total movement is zero, uses f64, and can mark initialized after period inputs. LEAN tests use a golden series and Nautilus tests include reset and window properties. Defer shared Strategy Designer metadata until it can express these differences. LEAN's indicator project itself references Python.NET, MathNet, Common and Logging. |
+| Nautilus microstructure and data, inspected `5fee30b05c2407882806470aa00aed9617c5caab` | `crates/backtest/src/exchange.rs` maintains separate latency, fill and liquidity-consumption settings. A bar cannot establish resting queue rank. `crates/adapters/databento/src/decode/market_data.rs` assigns `ts_recv` to `ts_event` in several paths. An ingestion pilot must preserve raw exchange and receipt times before converting to canonical events. Use the existing provider SDK for observation admission. Gate on synthetic gap, symbol mismatch and timestamp-order tests. |
+| LEAN brokerage plugins | Alpaca `f399fee68f35e3fc14a15f349210b83335e3b46d` and InteractiveBrokers `d93840df96a18d63b706c3d9d0582c7363369694` implement `GetOpenOrders`, `GetAccountHoldings` and `PlaceOrder` in their brokerage class. Both project files reference floating LEAN engine/brokerage packages. IB adds IBAutomater. Alpaca adds Polly and MessagePack. Both have brokerage test projects. IB includes a root Apache license. Alpaca's class carries an Apache header but the inspected checkout lacks a root LICENSE. Before distribution review individual SDKs and bundled assets. Prefer Meridian's existing gateway for these venues. |
+| Other brokerage candidates | QuantConnect organization inventory includes Kraken, Binance, Coinbase, Tradier, OANDA, ByBit, TradeStation and Tastytrade. Nautilus has Rust adapter directories for Bybit, Deribit, OKX, IB, Kraken and Coinbase. Directory presence establishes a candidate only. Require supported order and recovery semantics, pinned dependency closure, upstream tests and venue terms before recommending any for execution. |
+| Optional runtime and licensing | Installed wheel 1.231.0 declares LGPL-3.0-or-later. Its upstream release tag resolves to `27a8e54e7ac3c57d6cbf8891f0283dfbaee97317`. The newer inspected Rust workspace declares LGPL-3.0-only. Audit each artifact on upgrade. The operator-installed worker boundary contains dependency failures. Running arbitrary user strategies would additionally require credential-free sandboxing, filesystem and network permissions, cancellation and resource limits. |
+
+For further work, prioritize an observation-only Databento mapping fixture and then a per-indicator conformance fixture. Both should use existing admission and research interfaces. Hold live brokerage reuse until an ambiguous submission, reconnect or unknown external ID provably leaves durable dispatch evidence and requires explicit recovery authority.
+
+### Assessment gates for the 41 opportunities in §7
+
+Use each row with the same numbered candidate's source, simpler alternative, engineering estimate and weighted judgment. The last column defines a proposed test for reconsideration or acceptance.
+
+| Item | Operational benefit and financial risk | Prerequisite and acceptance test |
+|---|---|---|
+| 1 | Study turnover costs, subject to rate drift | Pin tier and test minimum, cap and unsupported branch. |
+| 2 | Explain return differences obscured by aggregate P&L | Retain order identity. Perturb one assumption and attribute the delta. |
+| 3 | Repeat a simulation independently of the host runtime | Pin worker. Exercise missing interpreter, timeout and deterministic repeat. |
+| 4 | Recover a study after a software upgrade | Hash contents. Modify one bar and require a new fingerprint. |
+| 5 | Price session-sensitive orders across DST | Validate data rights and dates. Verify special sessions against independent observations. |
+| 6 | Prevent historical multiplier or tick errors | Stage dated property changes. Require governed admission to Security Master. |
+| 7 | Reproduce GUI-selected costs | Round-trip old presets and an explicit versioned schedule. |
+| 8 | Quantify volume sensitivity without inventing liquidity | Specify volume units. Test missing and zero volume separately. |
+| 9 | Study matching sensitivity with incomplete queue information | Synthetic sequenced book with cancellations. Verify volume conservation and limit protection. |
+| 10 | Distinguish order latency from decision time | Seed clock and delay model. A late cancellation must leave an earlier fill intact. |
+| 11 | Detect currency-scale assumption drift | Retain effective fees. Change one rounding rule and identify affected fills. |
+| 12 | Diagnose readiness before launch | Render missing, incompatible, failed and ready states from the actual worker probe. |
+| 13 | Acquire attributed depth and definitions | Entitlement and mapping fixtures. Reject wrong currency or security and preserve both clocks. |
+| 14 | Investigate crypto book gaps | Validate sequence on licensed or synthetic events. Invalidate book until snapshot. |
+| 15 | Stress collateral requirements | Declare account, venue and margin policy. Hand-check a margin boundary. |
+| 16 | Compare wealth across currencies | Dated directed FX rates. Reject a missing rate and reconcile cash by currency first. |
+| 17 | Distinguish touch from crossing | Select named bar convention. Verify touch/gap cases and the limit bound. |
+| 18 | Independently verify option valuation | Compare expiry payoffs and limiting cases with independent calculations before adding a wrapper. |
+| 19 | Discover additional research indicators | Identify a gap after checking Skender and measure deployment dependency closure. |
+| 20 | Add a missing statistic with explicit semantics | Check reset, missing observations, plateau and readiness against version-specific expectations. |
+| 21 | Select indicators without guessing valid inputs | Persist required input type, period definition and readiness policy in a saved strategy. |
+| 22 | Reuse LEAN algorithms without trusting arbitrary imports | Isolated runtime, stripped credentials and bounded resources. Test kill and deny network access. |
+| 23 | Reuse Python strategies without exposing host resources | Validate manifest and dataset permissions. Exercise timeout and read-only result admission. |
+| 24 | Increase venue coverage while retaining dispatch control | Durable identity. Replay duplicate acknowledgements and ambiguous submissions. |
+| 25 | Accelerate brokerage onboarding | Pin the plugin closure and review SDK terms. Demonstrate read-only account and order snapshots first. |
+| 26 | Improve recovery casework despite incomplete open-order snapshots | Test late fills, missing broker ID and duplicate reports through Meridian's recovery gateway. |
+| 27 | Detect missing price adjustments | Carry source, basis and effective date. Verify importing a factor creates no accounting posting. |
+| 28 | Compare historical continuous futures series | Preserve raw instrument IDs. Reproduce a roll using information available at decision time. |
+| 29 | Price futures fees by venue | Verify dated product mapping and settlement currency. Reject unmapped roots. |
+| 30 | Price fractional crypto trades without mixing currencies | Assert tier boundaries, fee denomination and unsupported derivative outcomes. |
+| 31 | Attribute trading costs by broker | Blotter with per-row fee currencies. Require an FX observation before conversion. |
+| 32 | Reduce large replay transport cost | Round-trip decimal scale, timestamps and nulls. Compare full transport cost with JSON. |
+| 33 | Identify simulation integration overhead | Exercise normal entry points and verify fills before timing. Repeat on large books before throughput decisions. |
+| 34 | Reduce serialization at the cost of native fault exposure | Demonstrate an end-to-end bottleneck and review linkage obligations before a native build. |
+| 35 | Explain differences in limit execution | Verify a trade-through and a gap against hand-calculated fills. |
+| 36 | Quantify convention sensitivity | Bind each outcome to its convention and compare against a common reference. |
+| 37 | Price conditional execution | Verify trigger timing, gap activation and stop-limit protection independently. |
+| 38 | Prevent overfills across competing orders | Coordinate with #4094 and enforce a shared volume cap across fills. |
+| 39 | Offer explicit LEAN parity without changing old studies | Add a versioned choice and replay legacy presets. |
+| 40 | Identify stop-limit prices inconsistent with observed bars | Retain a pinned reproducer. Continue explicit rejection until the behavior is understood. |
+| 41 | Account for expiry and unfilled IOC remainder | Dated calendar. Test remainder cancellation and DAY expiry on early closes. |
+
+### Authority, comparison and performance evidence
+
+ADR-023 describes host-wide provider credentials and the existing capability catalog. A read-only external observation belongs on the provider seam. Meridian's current position lookup is `IBrokerageGateway.GetPositionsAsync`. A null `IBrokerageOrderRecoveryGateway.GetOrderForRecoveryAsync` leaves recovery unresolved. Nautilus `crates/execution/src/reconciliation/orders.rs::generate_reconciliation_order_snapshot_events` can derive state transitions from an external snapshot. Feeding those directly into the ledger or treating them as dispatch authority would bypass Meridian's evidence requirements. LEAN's `CorporateFactorProvider.GetSplitsAndDividends` derives corporate events from factor rows and exchange hours. `MapFile.GetMappedSymbol` resolves historical names by date. Both supply research or reconciliation evidence subject to data rights.
+
+On the existing four-bar synthetic round trip, native ending USD cash was 100051.50 and NautilusTrader ending cash was 100188.00. Next-bar midpoint versus submission-close prices explain $137.50 of gross difference. The external engine applied one cent per share instead of half a cent, reducing the difference by $1.00 across 200 shares. No crypto schedule was applied to the equity run. The CLI retained the two manifests and the attributed discrepancy report with scenario hash `7ce6f8bc4ad5b6bd9b15cd56ac13556c14cabc7d02f275498165ad4feda934eb`.
+
+From the repository root, set `MERIDIAN_NAUTILUS_PYTHON` to the pinned interpreter and run `dotnet run --file tools/interop/benchmark-engines.cs`. The benchmark warms each runner once and records five four-bar, two-fill wall-clock samples. Native median **8.655 ms** (3.766–15.183). NautilusTrader median **2585.879 ms** (1363.760–2797.905). The external measurement includes JSON and process startup on every measured run. The shared Linux environment had concurrent build activity. These samples characterize small-job overhead only. L2 replay throughput, memory and scaling remain unmeasured.
+
+### Brokerage source inventory
+
+Each link pins the inspected plugin class. The checkouts contain venue-specific test projects and public methods for order snapshots, holdings, cash, submission, update, cancellation, history and subscriptions. Method presence alone is insufficient for capability discovery. In Kraken, UpdateOrder throws NotSupportedException. Coinbase restricts edits to limit orders. Meridian must never implement an unsupported edit by silently cancelling and resubmitting. No venue tests requiring accounts were run.
+
+| Repository under QuantConnect | Root license observation | Source |
+|---|---|---|
+| Lean.Brokerages.Tradier | Apache License | [QuantConnect.TradierBrokerage/TradierBrokerage.cs](https://github.com/QuantConnect/Lean.Brokerages.Tradier/blob/8c07543cb79dd96842f242237c0f30337d403b83/QuantConnect.TradierBrokerage/TradierBrokerage.cs) |
+| Lean.Brokerages.TradeStation | No root LICENSE found | [QuantConnect.TradeStationBrokerage/TradeStationBrokerage.cs](https://github.com/QuantConnect/Lean.Brokerages.TradeStation/blob/b53faf9bc31917494de7a5c192c1ad74f6767a8a/QuantConnect.TradeStationBrokerage/TradeStationBrokerage.cs) |
+| Lean.Brokerages.Tastytrade | No root LICENSE found | [QuantConnect.TastytradeBrokerage/TastytradeBrokerage.Brokerage.cs](https://github.com/QuantConnect/Lean.Brokerages.Tastytrade/blob/0f36ccc1e844bd95667c2912b4deaa58042ac577/QuantConnect.TastytradeBrokerage/TastytradeBrokerage.Brokerage.cs) |
+| Lean.Brokerages.OANDA | Apache License | [QuantConnect.OandaBrokerage/OandaRestApiV20.cs](https://github.com/QuantConnect/Lean.Brokerages.OANDA/blob/87c6e6e2891faecd455dce07158499a47db1bc76/QuantConnect.OandaBrokerage/OandaRestApiV20.cs) |
+| Lean.Brokerages.Kraken | Apache License | [QuantConnect.KrakenBrokerage/KrakenBrokerage.cs](https://github.com/QuantConnect/Lean.Brokerages.Kraken/blob/6ef2f791a455eecaae46869e31b9fcbb2ded238a/QuantConnect.KrakenBrokerage/KrakenBrokerage.cs) |
+| Lean.Brokerages.Coinbase | Apache License | [QuantConnect.CoinbaseBrokerage/CoinbaseBrokerage.cs](https://github.com/QuantConnect/Lean.Brokerages.Coinbase/blob/3b3ffb38f49fa91ad7331ff139d038719e1027d4/QuantConnect.CoinbaseBrokerage/CoinbaseBrokerage.cs) |
+| Lean.Brokerages.Binance | Apache License | [QuantConnect.BinanceBrokerage/BinanceBrokerage.cs](https://github.com/QuantConnect/Lean.Brokerages.Binance/blob/822022e527af1e100e6b5dc236668531f367887d/QuantConnect.BinanceBrokerage/BinanceBrokerage.cs) |
+| Lean.Brokerages.ByBit | No root LICENSE found | [QuantConnect.BybitBrokerage/BybitBrokerage.Brokerage.cs](https://github.com/QuantConnect/Lean.Brokerages.ByBit/blob/5e053287b71e014d59f818b81f06059412105272/QuantConnect.BybitBrokerage/BybitBrokerage.Brokerage.cs) |
+
+The similarly named Schwab and Webull plugin checkouts could not be obtained. Their LEAN fee models do not establish plugin availability. Nautilus Deribit and OKX each separate data.rs, execution.rs, HTTP and WebSocket transport under crates/adapters. Account access, venue terms, SDK licenses and recovery behavior remain venue-specific prerequisites.
+
+### Integration mechanism selection
+
+| Mechanism | Deployment, failure and maintenance implications |
+|---|---|
+| NuGet, selective source or plugin assembly | Lowest startup and serialization costs. NuGet imports its closure into the host. Selective source needs targeted upstream diff review. Plugins can be installed separately but execute with host authority. Use pure calculations with auditable inputs. |
+| External executable or Python worker over stdio | Independent upgrades and process cleanup on Linux and Windows. Requires a compatible runtime and wheel and adds process and copy cost. Keep the small versioned request protocol and reject unsupported features before the run. |
+| Long-lived typed RPC | May amortize cold start but introduces restart, cancellation, stale state, transport permissions and protocol compatibility work. First demonstrate this dominates a representative multi-run workload. |
+| Rust native library | Avoids IPC copies but adds ABI, architecture, native memory, packaging and LGPL review obligations. A native crash can end the host process. Defer pending a measured bottleneck. |
+| Arrow IPC or Parquet files | Preserve typed columns and amortize conversion at volume. Check timestamp units, decimal scale, nullability and artifact hashes. Files add disk and cleanup costs. Benchmark on realistic depth before replacing small JSON requests. |
+| Containerized strategy runtime | Useful for untrusted code where platform isolation, denied credentials, bounded resources and network restrictions can be enforced. Image distribution increases startup, storage, dependency auditing and LGPL obligations. A local child process by itself cannot enforce the same policy. |
+
+### Verification on the December 11 branch
+
+- The Linux .NET 10 application host compiled. The complete Backtesting.Tests project passed 1,397 tests. Its 240 interop tests also ran as a focused suite with the pinned optional Python interpreter. The worker's 11 Python tests passed with the package installed.
+- Application CLI smoke checks verified both denominations, the Public.com tier cliff, invalid multiplier, malformed number, missing currency and unknown side. With the Python interpreter deliberately absent, discovery still listed the schedules and reported an actionable worker error.
+- Two executions of the round trip produced identical assumption hashes, reproducibility keys and financial result hashes for each engine. [Retained synthetic manifests and comparison](../testing/evidence/external-engine-interop-2026-12-11/)
+- The NuGet vulnerability query for Meridian.Backtesting including transitive packages reported no vulnerable packages against the configured feed. A debug NuGet package and the host output included the notice, and the license body compared byte-for-byte with pinned LEAN. Eleven Golden Path workflow validation tests passed. These checks do not exercise live services, PostgreSQL migrations or Windows desktop rendering.

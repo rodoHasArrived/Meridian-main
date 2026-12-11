@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Meridian.Application.Commands;
 using Meridian.Backtesting.Interop;
 using Meridian.Backtesting.Portfolio.BrokerFees;
@@ -98,23 +99,46 @@ internal static class ExternalEngineCli
             return 2;
         }
 
+        var currency = CliArguments.GetValue(args, "--currency");
+        if (CliArguments.HasFlag(args, "--currency") && (string.IsNullOrWhiteSpace(currency) || currency.StartsWith("--", StringComparison.Ordinal)))
+        {
+            Console.Error.WriteLine("--currency requires a currency code.");
+            return 2;
+        }
+
         if (!Enum.TryParse<FeeInstrumentClass>(CliArguments.GetValue(args, "--instrument") ?? "Equity", ignoreCase: true, out var instrument)
-            || !decimal.TryParse(CliArguments.GetValue(args, "--quantity"), NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity)
-            || !decimal.TryParse(CliArguments.GetValue(args, "--price"), NumberStyles.Number, CultureInfo.InvariantCulture, out var price))
+            || !TryParseFeeNumber(CliArguments.GetValue(args, "--quantity"), out var quantity)
+            || !TryParseFeeNumber(CliArguments.GetValue(args, "--price"), out var price))
         {
             Console.Error.WriteLine($"Usage: --fee-quote --schedule <id> --instrument <{string.Join('|', Enum.GetNames<FeeInstrumentClass>())}> --quantity <n> --price <p> [--market usa] [--currency USD] [--side buy|sell] [--multiplier 1] [--maker] [--opening true|false] [--underlying SPX] [--base-currency BTC]");
             return 2;
         }
 
+        var sideText = CliArguments.GetValue(args, "--side");
+        var side = string.Equals(sideText, "sell", StringComparison.OrdinalIgnoreCase) ? FeeOrderSide.Sell : FeeOrderSide.Buy;
+        if (CliArguments.HasFlag(args, "--side") && side == FeeOrderSide.Buy && !string.Equals(sideText, "buy", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine("--side requires buy or sell.");
+            return 2;
+        }
+
         bool? opening = CliArguments.GetValue(args, "--opening") is { } openingText && bool.TryParse(openingText, out var parsed) ? parsed : null;
+        var multiplier = 1m;
+        if (CliArguments.HasFlag(args, "--multiplier") &&
+            !TryParseFeeNumber(CliArguments.GetValue(args, "--multiplier"), out multiplier))
+        {
+            Console.Error.WriteLine("--multiplier requires a decimal number.");
+            return 2;
+        }
+
         var request = new BrokerFeeRequest(
             instrument,
             CliArguments.GetValue(args, "--market") ?? "usa",
-            string.Equals(CliArguments.GetValue(args, "--side"), "sell", StringComparison.OrdinalIgnoreCase) ? FeeOrderSide.Sell : FeeOrderSide.Buy,
+            side,
             quantity,
             price,
-            (CliArguments.GetValue(args, "--currency") ?? "USD").ToUpperInvariant(),
-            decimal.TryParse(CliArguments.GetValue(args, "--multiplier"), NumberStyles.Number, CultureInfo.InvariantCulture, out var multiplier) ? multiplier : 1m,
+            (currency ?? "USD").ToUpperInvariant(),
+            multiplier,
             CliArguments.HasFlag(args, "--maker"),
             opening,
             CliArguments.GetValue(args, "--underlying"),
@@ -130,6 +154,18 @@ internal static class ExternalEngineCli
         Console.WriteLine($"{schedule.Id} [{outcome.ScheduleVersion}]: {CanonicalDecimal.Format(outcome.Amount!.Value)} {outcome.Currency}");
         Console.WriteLine($"  Source: {schedule.Provenance.UpstreamRepository}/{schedule.Provenance.UpstreamPath} ({schedule.Provenance.License}, modified by Meridian)");
         return 0;
+    }
+
+    private static bool TryParseFeeNumber(string? text, out decimal value)
+    {
+        // NumberStyles.Number alone also accepts malformed grouping, including "1,25" as 125.
+        if (text?.Contains(',') == true && !Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?[+-]?$",
+                RegexOptions.CultureInvariant | RegexOptions.NonBacktracking))
+        {
+            value = default;
+            return false;
+        }
+        return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value);
     }
 
     private static async Task<int> CrossEngineCheckAsync(string[] args, CancellationToken ct)
