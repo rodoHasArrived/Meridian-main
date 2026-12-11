@@ -68,6 +68,7 @@ class ValidateDocsStructureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             docs_dir = Path(tmp) / "docs"
             write_text(Path(tmp), "docs/providers/README.md", "# Providers\n")
+            write_text(Path(tmp), "docs/plans/README.md", "# Plans\n")
 
             output = io.StringIO()
             with redirect_stdout(output):
@@ -76,9 +77,10 @@ class ValidateDocsStructureTests(unittest.TestCase):
                     github_actions=False,
                 )
 
-            self.assertEqual(1, len(errors))
+            self.assertEqual(2, len(errors))
             self.assertEqual([], warnings)
-            self.assertIn("Unexpected top-level docs folder", output.getvalue())
+            self.assertIn("Unexpected top-level docs folder docs/providers/", output.getvalue())
+            self.assertIn("Unexpected top-level docs folder docs/plans/", output.getvalue())
 
     def test_scoped_top_level_front_matter_checks_ignore_other_folders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

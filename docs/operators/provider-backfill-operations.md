@@ -58,8 +58,18 @@ earliest eligible start in UTC. Queued and scheduled jobs both follow the provid
 The workstation keeps an execution receipt with the submission estimate, observed providers,
 throttling events, and request and duration variance where measured. Expand the job under
 **Workstation backfill receipts**. Live waits appear as **Throttled**.
-Completed jobs also show retained batch revisions with provider and session counts. Each revision
-identifies the full evidence retained under the host's data root.
+In the Data operations workspace (also reachable through the existing backfills link),
+expand **Retained batch receipts** and choose **Inspect sessions** for the instrument and
+provider in question. The inspector keeps the batch interval, serving provider, calendar,
+revision and content hash beside its dates. **Missing** lists expected dates absent from this
+batch. **Additional** lists observations outside the retained schedule. **Observed** lists all
+received dates. Equal counts can still contain different dates. When the expected schedule is
+unavailable, use the observed dates alone. A missing date in one batch can be present in another
+batch or provider. Check archive coverage before deciding whether to submit a new backfill.
+
+Opening historical evidence reads the exact revision referenced by that execution. If storage
+cannot verify it, the summary remains available. Files above the interactive verification
+limit require inspection on the host. Reading a receipt consumes no provider quota.
 
 The workstation queue is retained on the single host that owns the data root. Pending jobs survive
 a restart. Jobs interrupted during execution are marked failed so operators can inspect partial
@@ -197,6 +207,7 @@ The values above are a synthetic example, not any vendor's price list.
 - `POST /api/backfill/cost-estimate`
 - `POST /api/backfill/run`
 - `GET /api/backfill/executions`
+- `GET /api/backfill/executions/{executionId}/receipts/{revisionId}`
 - `GET /api/backfill/statistics`
 
 Use [preflight authentication](preflight-checklist.md#authenticated-evidence-collection) for API

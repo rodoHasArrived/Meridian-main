@@ -32,11 +32,37 @@ public sealed class BackfillBatchStore(string directory)
         return batch.Receipt;
     }
 
-    public async Task<BackfillBatchRevision?> ReadAsync(string revisionId, CancellationToken ct = default)
+    public Task<BackfillBatchRevision?> ReadAsync(string revisionId, CancellationToken ct = default) =>
+        ReadAsync(revisionId, null, ct);
+
+    /// <summary>Caps one interactive verification, including the retained per-row digests.</summary>
+    public async Task<BackfillBatchRevision?> ReadAsync(string revisionId, int? maximumBytes, CancellationToken ct)
     {
         try
         {
-            var json = await File.ReadAllTextAsync(PathFor(revisionId), ct).ConfigureAwait(false);
+            await using var stream = new FileStream(PathFor(revisionId), FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            string json;
+            if (maximumBytes is int limit)
+            {
+                var length = stream.Length;
+                if (length > limit)
+                    throw new BackfillBatchReadLimitException();
+
+                // Even a non-cooperating writer extending the file cannot exceed the caller's budget.
+                var bytes = new byte[(int)length];
+                await stream.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
+                if (stream.Length != length)
+                    throw new InvalidDataException("The retained batch changed during verification.");
+                using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
+                json = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                using var reader = new StreamReader(stream);
+                json = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            }
+            ct.ThrowIfCancellationRequested();
             var batch = JsonSerializer.Deserialize(json, BackfillStatusStoreJsonContext.Default.BackfillBatchRevision)
                 ?? throw new InvalidDataException("The backfill batch receipt is empty.");
             batch.Validate();
@@ -58,6 +84,9 @@ public sealed class BackfillBatchStore(string directory)
         ? Path.Combine(_directory, revisionId + ".json")
         : throw new ArgumentException("A canonical SHA-256 backfill revision is required.", nameof(revisionId));
 }
+
+/// <summary>The revision exceeds the caller's read budget and has not been verified.</summary>
+public sealed class BackfillBatchReadLimitException() : IOException("The retained batch exceeds the interactive verification limit.");
 
 /// <summary>Retained row digests establish that the replayed bar belongs to the pinned revision.</summary>
 public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchReceipt Receipt, IReadOnlyList<string> RowHashes)
