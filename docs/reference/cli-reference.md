@@ -2,7 +2,9 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-10
+
+This update reviewed backfill, statement dispatch and diagnostic command precedence.
 
 This page lists the command families of the `src/Meridian` host executable, grouped by task. It is
 a lookup page: setup procedures live in [Start](../start/README.md) and [Operators](../operators/README.md),
@@ -73,8 +75,7 @@ Topic help: `--help demo`.
 | `--list-presets`, `--preset <name>` | List or apply configuration presets. A preset backs up the existing file first. |
 | `--show-config` | Print the effective configuration summary. |
 | `--validate-config [--config <path>]` | Validate configuration without starting. |
-| `--check-config` | Alias for `--dry-run --offline`: configuration validation with no network checks. |
-| `--dry-run [--offline]` | Full startup validation without starting collection. |
+| `--dry-run [--offline]` | Startup validation without starting collection. `--offline` disables provider connectivity checks. |
 
 Topic help: `--help config`. Variable names and precedence: [Environment Variables](environment-variables.md).
 
@@ -105,14 +106,14 @@ Credential checks and connectivity tests do not establish entitlement or live ac
 | `--symbols-add <list>` / `--symbols-remove <list>` | Change monitored symbols. With `--symbols-add`: `--no-trades`, `--no-depth`, `--depth-levels <n>`, `--update`. |
 | `--symbol-status <symbol>` | Status for one symbol. |
 | `--symbols-import <file>` / `--symbols-export <file>` | Import or export the symbol list. |
-| `--backfill --backfill-symbols <list> --backfill-from <date> --backfill-to <date>` | Historical backfill. `--backfill-provider <name>` (default `stooq`), `--backfill-granularity` (`Daily`, `Hourly`, `1Min`, `5Min`, `15Min`, `30Min`, `4Hour`), `--resume` from the last checkpoint. |
+| `--backfill --backfill-symbols <list> --backfill-from <date> --backfill-to <date>` | Historical backfill. `--backfill-provider <name>` overrides `Backfill.Provider` (the sample selects `composite`; the request defaults to `stooq` when the backfill section is absent), `--backfill-granularity` (`Daily`, `Hourly`, `1Min`, `5Min`, `15Min`, `30Min`, `4Hour`), `--resume` from the last checkpoint. |
 | `--import-bars-csv <file> --import-bars-symbol <symbol>` | All-or-nothing import of daily OHLCV bars. `--import-bars-price-basis` (`raw`, `split-adjusted`, `dividend-adjusted`, `fully-adjusted`, default `unknown`), `--import-bars-source`, `--import-bars-data-root`. |
 | `--import-bars-preview`, then `--import-bars-append --import-bars-plan-hash <hash>` | Extend a stored series; `--import-bars-new-sessions-only` keeps revisions unapplied. Stored bars are never rewritten. |
 | `--replay <path>` | Replay events from a JSONL file. |
 | `--query "<command>" [--from <date>] [--to <date>]` | Quick query of stored data (`last`, `count`, `summary`, `symbols`, `range`). |
 | `--catalog [--symbol <s>] [--type <t>] [--from] [--to] [--take <n>]` | Browse the storage catalog. |
 | `--check-schemas [--max-files <n>] [--fail-fast]` | Check stored-data schema compatibility. `--validate-schemas` and `--strict-schemas` apply the check at startup. |
-| `--wal-repair [--workload collector\|backfill] [--dry-run]` | Rewrite WAL files keeping only valid records. |
+| `--wal-repair [--workload collector\|backfill]` | Repair sealed WAL segments, preserving rewritten originals in quarantine. Follow the [storage write-error procedure](../operators/operator-runbook.md#storage-write-errors). |
 
 Bar-import rules (price basis, revisions, receipts) are described in [HELP](../HELP.md#analysis-ready-exports).
 Provider behavior is in [Provider Backfill Operations](../operators/provider-backfill-operations.md).
@@ -134,25 +135,37 @@ Topic help: `--help package`.
 
 | Flag | Effect |
 | --- | --- |
-| `--security-master-ingest <file>` | Import securities from CSV or JSON. Requires `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider nasdaq-trader` (`--scope preferred\|equity`, default `preferred`; `--dry-run`; see [Nasdaq Trader symbol directory](nasdaq-trader-symbol-directory.md)), `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`, `--dry-run`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`, `--dry-run`) it ingests from that source instead. |
+| `--security-master-ingest <file>` | Import securities from CSV or JSON. Requires `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider nasdaq-trader` (`--scope preferred\|equity`, default `preferred`; see [Nasdaq Trader symbol directory](nasdaq-trader-symbol-directory.md)), `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`) it ingests from that source instead. |
 | `--security-master-normalize-corporate-actions [--apply]` | Normalize stored corporate-action event types; reports without `--apply`, rewrites with it. |
-| `--statement-validate` / `--statement-import` / `--statement-reconcile` | Statement intake: `--statement-source-kind`, `--statement-source-path`, or `--statement-broker` with `--statement-date`; `--statement-selector` picks one camt.053 statement; `--statement-tolerance-profile-id` names a governed tolerance profile. |
-| `--statement-orchestrate --statement-account-id <guid> [--statement-resume]` | Run intake through reconciliation for one account, resumable from its checkpoint. |
+| `--statement-validate` / `--statement-import` with `--statement-source-path` and `--statement-broker`, `--statement-date` or `--statement-selector` | Connector-backed validation or import. Validation reports available statement choices. Importing a selected statement requires the external and fund account IDs. `--statement-tolerance-profile-id` applies to import. |
+| `--statement-validate` / `--statement-import` with only the source kind and path, or `--statement-reconcile --statement-source-kind <kind> --statement-source-path <file>` | File-based path. Supported kinds include `local`, `broker`, `custodian`, `sample-broker` and `ib-flex`. Reconcile prints match and unresolved counts. Use the governed statement procedure for canonical queue publication. |
+| `--statement-orchestrate --statement-account-id <guid> --statement-source-kind <kind> --statement-source-path <path> [--statement-resume]` | Run intake through reconciliation for one account. Supply the source kind and path when starting or resuming from its checkpoint. |
 | `ledger -f <journal> balance\|register\|print\|accounts` | Read a Ledger-compatible text journal and report in memory; the file is never rewritten. |
-| `--runbook-list`, `--runbook-create <name> --runbook-steps <kind:payload,…>`, `--runbook-run <id> [--dry-run]` | Saved workflow runbooks. |
+| `--runbook-list`, `--runbook-create <name> --runbook-steps <kind:payload,…>`, `--runbook-run <id>` | Saved workflow runbooks. |
 | `--fund-tenant-backfill --action preview\|apply` | Retained fund-tenant evidence repair; follow [Fund Structure Tenant Backfill](../operators/fund-structure-tenant-backfill.md). |
 | `--simulate-execution --symbols <list> --sim-from <date> --sim-to <date> [--dry-run]` | Execution simulation writing fill tape and order-lifecycle artifacts labelled as inferred; see [HELP](../HELP.md#execution-simulation). |
 
-Statement procedures: [Statement Reconciliation Report Operations](../operators/statement-reconciliation-report-operations.md).
+Standalone reconcile supplies no mapping profile. For the generic source kind `local`, it
+returns zero rows for matching.
+A successful CLI exit establishes the command outcome. Check the authenticated
+[Statement Reconciliation Report workflow](../operators/statement-reconciliation-report-operations.md)
+for the resolved account, primary book, open period and queue handoff.
 Topic help: `--help security-master`, `--help statements`, `--help ledger`, `--help runbooks`.
 
 ## Known help-text gaps
 
-These differences between `--help` output and source were found on 2026-12-08 and are not fixed in
-code yet:
+The following gaps affect the current host command paths.
 
 - `--recommend-providers` is listed in `--help` but has no handler. The flag is parsed and ignored,
   so the host continues into normal startup. Use `--detect-providers`.
+- The advertised `--check-config` alias is parsed, but has no registered command handler.
+  Use `--validate-config` for configuration checks or the explicit `--dry-run --offline`
+  command for startup preflight without provider connectivity checks.
+- The dispatcher selects the first matching handler. The generic `--dry-run` handler takes
+  precedence when that flag is supplied with `--wal-repair`, `--runbook-run` or
+  `--security-master-ingest`. The result is generic startup validation, which can attempt provider
+  connectivity without `--offline`. Treat these commands as mutating operations and follow the
+  owning procedure for diagnosis and authorization.
 - The main `--help` lists `--mode <desktop|headless>` and omits `workstation`, the mode the
   installed runtime uses.
 - The main help-topic list omits `security-master`, `runbooks` and `statements`, although

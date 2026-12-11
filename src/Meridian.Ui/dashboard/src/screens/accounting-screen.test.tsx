@@ -5819,6 +5819,16 @@ describe("AccountingScreen", () => {
       aliases: []
     });
 
+    const openLots = securityTrustSnapshot.openLotReadModel!;
+    const firstLot = openLots.lots[0];
+    vi.mocked(api.getSecurityTrustSnapshot).mockResolvedValueOnce({
+      ...securityTrustSnapshot,
+      openLotReadModel: {
+        ...openLots,
+        lots: [firstLot, { ...firstLot, runId: "run-73", sourceRecordId: "separate-run-source" }]
+      }
+    });
+
     await renderAccountingScreen(data, "/accounting/security-master");
 
     enterAppleSecuritySearch();
@@ -5844,8 +5854,13 @@ describe("AccountingScreen", () => {
     await user.click(screen.getByRole("tab", { name: /^Lots\b/i }));
 
     expect(screen.getByRole("treegrid", { name: "Open lot summary for sec-1" })).toHaveTextContent("lot-1");
-    expect(screen.getByRole("row", { name: "Inspect open lot lot-1 for AAPL" })).toHaveAttribute("aria-controls", "security-open-lot-detail-panel");
+    expect(screen.getByRole("row", { name: "Inspect open lot lot-1 for AAPL in run run-42" })).toHaveAttribute("aria-controls", "security-open-lot-detail-panel");
     expect(screen.getByRole("region", { name: "Open lot detail for lot-1 on AAPL" })).toHaveTextContent("85,500");
+    const otherRunLot = screen.getByRole("row", { name: "Inspect open lot lot-1 for AAPL in run run-73" });
+    otherRunLot.focus();
+    await user.keyboard("{Enter}");
+    expect(otherRunLot).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Open lot detail for lot-1 on AAPL" })).toHaveTextContent("separate-run-source");
   });
 
   it("renders corporate actions as selectable dense evidence with a detail panel", async () => {

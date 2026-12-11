@@ -32,7 +32,7 @@ namespace Meridian.Risk.Scenarios;
 public static partial class LinearAccountStressModel
 {
     public const string ModelId = "meridian-linear-account-stress";
-    public const string ModelVersion = "1";
+    public const string ModelVersion = "2";
 
     public const int MaxScenarios = 8;
     public const int MaxSymbolShocks = 200;
@@ -115,16 +115,17 @@ public static partial class LinearAccountStressModel
         // Missing first: an option or foreign row without a value is unknown, not worth zero.
         if (marketValue == 0m && quantity != 0m)
             return MarginStressPositionTreatments.Unvalued;
+        if (IsOtherCurrency(positionCurrency, accountCurrency))
+            return MarginStressPositionTreatments.ForeignCurrencyNotModeled;
         if (IsOccOptionSymbol(symbol))
             return MarginStressPositionTreatments.OptionNotModeled;
-        if (!string.IsNullOrWhiteSpace(positionCurrency) &&
-            !string.Equals(positionCurrency.Trim(), accountCurrency?.Trim(), StringComparison.OrdinalIgnoreCase))
-        {
-            return MarginStressPositionTreatments.ForeignCurrencyNotModeled;
-        }
 
         return MarginStressPositionTreatments.Linear;
     }
+
+    private static bool IsOtherCurrency(string? positionCurrency, string accountCurrency)
+        => !string.IsNullOrWhiteSpace(positionCurrency)
+           && !string.Equals(positionCurrency.Trim(), accountCurrency?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// SHA-256 over exactly the baseline fields the model reads, in a fixed order and invariant
@@ -198,6 +199,19 @@ public static partial class LinearAccountStressModel
                 continue;
             }
 
+            // Retained v1 baselines can classify a foreign option as OptionNotModeled.
+            // Check its units before including any value in account-currency arithmetic.
+            if (position.Treatment == MarginStressPositionTreatments.ForeignCurrencyNotModeled ||
+                IsOtherCurrency(position.Currency, baseline.Currency))
+            {
+                foreignCount++;
+                maintenanceBaseline = null;
+                maintenanceStressed = null;
+                var reportedValue = string.Equals(position.Currency, "MIXED", StringComparison.OrdinalIgnoreCase) ? null : value;
+                positions.Add(new MarginStressPositionResultDto(position.Symbol, MarginStressPositionTreatments.ForeignCurrencyNotModeled, reportedValue));
+                continue;
+            }
+
             var rate = rates is null ? (decimal?)null : value.Value < 0m ? rates.Value.Short : rates.Value.Long;
             if (position.Treatment == MarginStressPositionTreatments.Linear)
             {
@@ -223,15 +237,6 @@ public static partial class LinearAccountStressModel
                 positions.Add(new MarginStressPositionResultDto(
                     position.Symbol, position.Treatment, value.Value, change,
                     Money(stressed), Money(delta), Money(positionMaintenance)));
-            }
-            else if (position.Treatment == MarginStressPositionTreatments.ForeignCurrencyNotModeled)
-            {
-                // Its value is in another currency: it cannot be added to account-currency
-                // maintenance, gross exposure or totals without an FX assumption.
-                foreignCount++;
-                maintenanceBaseline = null;
-                maintenanceStressed = null;
-                positions.Add(new MarginStressPositionResultDto(position.Symbol, position.Treatment, value.Value));
             }
             else
             {

@@ -47,7 +47,7 @@ public sealed record EngineAvailability(
 /// </summary>
 public sealed class NautilusWorkerClient
 {
-    public const string AdapterVersion = "1.2.0";
+    public const string AdapterVersion = "1.3.0";
     private const string RequestSchema = "meridian.engine-run-request/v1";
     private const string ResultSchema = "meridian.engine-run-result/v1";
 
@@ -88,6 +88,12 @@ public sealed class NautilusWorkerClient
             }
             if (order.Quantity != decimal.Truncate(order.Quantity))
                 unsupported.Add($"Order at bar {order.BarIndex}: fractional quantity {CanonicalDecimal.Format(order.Quantity)}; whole shares only.");
+            if (order.Type is (ScenarioOrderType.Limit or ScenarioOrderType.StopMarket) && order.BarIndex >= 0 && order.BarIndex < scenario.Bars.Count
+                && scenario.Bars.Skip(order.BarIndex).Any(b => order.Quantity > BarLiquidityConventions.QuarterPrintSizes(Math.Max(b.Volume, 0)).Quarter))
+            {
+                unsupported.Add($"Order at bar {order.BarIndex}: a {order.Type} order of {CanonicalDecimal.Format(order.Quantity)} is larger than a quarter "
+                    + "of a bar's volume; NautilusTrader's split fills for such orders are not characterised.");
+            }
         }
 
         return unsupported;
@@ -465,6 +471,24 @@ public sealed class NautilusWorkerClient
                     : "unknown";
             assumptions["nautilus.stopTriggerType"] = triggerType ?? "unknown";
             assumptions["nautilus.rejectStopOrders"] = engineAssumptions?["rejectStopOrders"]?.ToJsonString() ?? "unknown";
+        }
+
+        if (scenario.HasOrdersAboveQuarterBarVolume)
+        {
+            // Declared only when a bar's volume can change fills, so earlier evidence keeps its hashes.
+            // The rule was characterised for exactly these settings; anything else stays "unknown".
+            var liquidityModel = engineAssumptions?["barLiquidityModel"]?.GetValue<string>();
+            var bookType = engineAssumptions?["bookType"]?.GetValue<string>();
+            var liquidityConsumption = engineAssumptions?["liquidityConsumption"]?.ToJsonString();
+            var adaptiveOrdering = engineAssumptions?["barAdaptiveHighLowOrdering"]?.ToJsonString();
+            assumptions[EngineAssumptionKeys.BarLiquidityConvention] =
+                liquidityModel == "l1-bar-last-print-size-then-one-tick-through" && bookType == "L1_MBP"
+                && liquidityConsumption == "false" && adaptiveOrdering == "false"
+                    ? BarLiquidityConventions.LastPrintSizeThenOneTickThrough
+                    : "unknown";
+            assumptions["nautilus.bookType"] = bookType ?? "unknown";
+            assumptions["nautilus.liquidityConsumption"] = liquidityConsumption ?? "unknown";
+            assumptions["nautilus.barAdaptiveHighLowOrdering"] = adaptiveOrdering ?? "unknown";
         }
 
         return new EngineRunResult(identity, EngineRunStatus.Completed, fills, cash, positions, assumptions, warnings, [], []);
