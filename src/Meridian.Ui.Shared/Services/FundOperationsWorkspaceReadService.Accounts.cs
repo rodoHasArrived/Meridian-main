@@ -63,18 +63,33 @@ public sealed partial class FundOperationsWorkspaceReadService
             .ToArray();
     }
 
-    private async Task<IReadOnlyList<AccountWorkspaceProjection>> GetAccountProjectionsAsync(
+    /// <summary>Reads account summaries through the fund-scoped account service and its reconciliation read cut.</summary>
+    public static async Task<IReadOnlyList<FundAccountSummary>> ReadFundAccountSummariesAsync(
+        IFundAccountService fundAccountService,
+        Guid fundId,
+        CancellationToken ct = default)
+    {
+        var projections = await GetAccountProjectionsAsync(fundAccountService, fundId, ct).ConfigureAwait(false);
+        return projections.Select(static projection => projection.Summary).ToArray();
+    }
+
+    private Task<IReadOnlyList<AccountWorkspaceProjection>> GetAccountProjectionsAsync(Guid fundId, CancellationToken ct)
+        => GetAccountProjectionsAsync(_fundAccountService, fundId, ct);
+
+    private static async Task<IReadOnlyList<AccountWorkspaceProjection>> GetAccountProjectionsAsync(
+        IFundAccountService fundAccountService,
         Guid fundId,
         CancellationToken ct)
     {
-        var grouped = await _fundAccountService.GetFundAccountsAsync(fundId, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var grouped = await fundAccountService.GetFundAccountsAsync(fundId, ct).ConfigureAwait(false);
         var accounts = grouped.CustodianAccounts
             .Concat(grouped.BankAccounts)
             .Concat(grouped.BrokerageAccounts)
             .Concat(grouped.OtherAccounts)
             .ToArray();
 
-        return await BuildAccountWorkspaceProjectionsAsync(accounts, ct).ConfigureAwait(false);
+        return await BuildAccountWorkspaceProjectionsAsync(fundAccountService, accounts, ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<AccountWorkspaceProjection>> GetAllAccountProjectionsAsync(CancellationToken ct)
@@ -83,20 +98,21 @@ public sealed partial class FundOperationsWorkspaceReadService
             .QueryAccountsAsync(new AccountStructureQuery(ActiveOnly: true), ct)
             .ConfigureAwait(false);
 
-        return await BuildAccountWorkspaceProjectionsAsync(accounts, ct).ConfigureAwait(false);
+        return await BuildAccountWorkspaceProjectionsAsync(_fundAccountService, accounts, ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<AccountWorkspaceProjection>> BuildAccountWorkspaceProjectionsAsync(
+    private static async Task<IReadOnlyList<AccountWorkspaceProjection>> BuildAccountWorkspaceProjectionsAsync(
+        IFundAccountService fundAccountService,
         IReadOnlyList<AccountSummaryDto> accounts,
         CancellationToken ct)
     {
-        var reconciliationCut = await ReadAccountReconciliationCutAsync(accounts, ct).ConfigureAwait(false);
+        var reconciliationCut = await ReadAccountReconciliationCutAsync(fundAccountService, accounts, ct).ConfigureAwait(false);
         var projections = new List<AccountWorkspaceProjection>(accounts.Count);
         foreach (var account in accounts)
         {
             ct.ThrowIfCancellationRequested();
 
-            var latestSnapshot = await _fundAccountService
+            var latestSnapshot = await fundAccountService
                 .GetLatestBalanceSnapshotAsync(account.AccountId, ct)
                 .ConfigureAwait(false);
             var reconciliationRuns = reconciliationCut.Runs[account.AccountId];
@@ -141,88 +157,17 @@ public sealed partial class FundOperationsWorkspaceReadService
             .ToArray();
     }
 
-    private async Task<FundAccountHeadlineDto> BuildAccountHeadlineAsync(
-        FundOperationsWorkspaceQuery query,
-        string fundProfileId,
-        int selectedLedgerCount,
-        string currency,
-        DateTimeOffset asOf,
-        IReadOnlyList<AccountWorkspaceProjection> accounts,
-        CancellationToken ct)
-    {
-        const int interpretationVersion = 1;
-        const string accountSource = "AccountBalanceSnapshot";
-        var headline = new FundAccountHeadlineDto(
-            interpretationVersion, accountSource, fundProfileId, query.ScopeKind, query.ScopeId,
-            asOf, currency, Amount: null, UnavailableReason: null, Observations: []);
+    private Task<IReadOnlyList<BankAccountSnapshot>> GetBankSnapshotsAsync(Guid fundId, CancellationToken ct)
+        => ReadFundBankSnapshotsAsync(_fundAccountService, fundId, ct);
 
-        if (selectedLedgerCount > 0 || query.ScopeKind != FundLedgerScope.Consolidated)
-        {
-            return headline with
-            {
-                Source = "Unestablished",
-                UnavailableReason = "This ledger selection has no declared financial-account balance scope."
-            };
-        }
-
-        var date = DateOnly.FromDateTime(asOf.UtcDateTime);
-        var observations = new List<FundAccountHeadlineObservationDto>();
-        var amount = 0m;
-        var missingRequiredComponent = false;
-        foreach (var account in accounts.DistinctBy(static projection => projection.Summary.AccountId))
-        {
-            ct.ThrowIfCancellationRequested();
-            var snapshot = account.LatestSnapshot;
-            if (snapshot is not null && snapshot.AsOfDate > date)
-            {
-                var history = await _fundAccountService
-                    .GetBalanceHistoryAsync(account.Summary.AccountId, toDate: date, ct: ct)
-                    .ConfigureAwait(false);
-                snapshot = history
-                    .OrderByDescending(static balance => balance.AsOfDate)
-                    .ThenByDescending(static balance => balance.RecordedAt)
-                    .FirstOrDefault();
-            }
-
-            var observedCurrency = snapshot?.Currency ?? account.Summary.BaseCurrency;
-            if (!string.Equals(observedCurrency, currency, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (snapshot is null ||
-                (snapshot.SecuritiesMarketValue is null && account.Summary.AccountType != AccountTypeDto.Bank))
-            {
-                missingRequiredComponent = true;
-            }
-
-            if (snapshot is not null)
-            {
-                observations.Add(new FundAccountHeadlineObservationDto(
-                    snapshot.AccountId, snapshot.SnapshotId, snapshot.AsOfDate, snapshot.Source));
-                amount += snapshot.CashBalance + snapshot.SecuritiesMarketValue.GetValueOrDefault();
-            }
-        }
-
-        var reason = missingRequiredComponent
-            ? $"A linked {currency} account lacks a balance observation or required securities value as of the requested date."
-            : observations.Count == 0
-                ? $"No linked accounts have a retained {currency} balance observation as of the requested date."
-                : null;
-
-        return headline with
-        {
-            Amount = reason is null ? amount : null,
-            UnavailableReason = reason,
-            Observations = observations.ToArray()
-        };
-    }
-
-    private async Task<IReadOnlyList<BankAccountSnapshot>> GetBankSnapshotsAsync(
+    /// <summary>Reads the legacy bank view, including the authoritative statement closing balance fallback.</summary>
+    public static async Task<IReadOnlyList<BankAccountSnapshot>> ReadFundBankSnapshotsAsync(
+        IFundAccountService fundAccountService,
         Guid fundId,
-        CancellationToken ct)
+        CancellationToken ct = default)
     {
-        var grouped = await _fundAccountService.GetFundAccountsAsync(fundId, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var grouped = await fundAccountService.GetFundAccountsAsync(fundId, ct).ConfigureAwait(false);
         var bankingAccounts = grouped.BankAccounts
             .Concat(grouped.BrokerageAccounts.Where(static account => account.BankDetails is not null))
             .ToArray();
@@ -232,10 +177,10 @@ public sealed partial class FundOperationsWorkspaceReadService
         {
             ct.ThrowIfCancellationRequested();
 
-            var latestSnapshot = await _fundAccountService
+            var latestSnapshot = await fundAccountService
                 .GetLatestBalanceSnapshotAsync(account.AccountId, ct)
                 .ConfigureAwait(false);
-            var bankLines = await _fundAccountService
+            var bankLines = await fundAccountService
                 .GetBankStatementLinesAsync(account.AccountId, ct: ct)
                 .ConfigureAwait(false);
             var latestLine = BankStatementClosingBalanceAuthority.SelectLatestLine(bankLines, account.BaseCurrency);
@@ -266,11 +211,47 @@ public sealed partial class FundOperationsWorkspaceReadService
         IReadOnlyList<StrategyRunEntry> runs,
         CancellationToken ct)
     {
-        // Totals cover the reporting currency only; other currencies stay in their own positions.
-        var cashBasis = TreasuryCashBasis.Build(
-            accountProjections.Select(static projection => projection.Summary).ToArray(),
-            currency);
-        decimal? financing = 0m; // null once any contributing run's financing is unavailable
+        var runSources = new List<PortfolioReportingRunSource>();
+        var portfolios = new List<PortfolioSummary>();
+        foreach (var run in runs)
+        {
+            ct.ThrowIfCancellationRequested();
+            var portfolio = await _portfolioReadService.BuildSummaryAsync(run, ct).ConfigureAwait(false);
+            if (portfolio is null)
+            {
+                continue;
+            }
+
+            portfolios.Add(portfolio);
+            runSources.Add(new PortfolioReportingRunSource(
+                run.RunId,
+                run.StrategyId,
+                run.StrategyName,
+                run.FundProfileId,
+                run.FundDisplayName,
+                portfolio));
+        }
+
+        var accounts = accountProjections.Select(static projection => projection.Summary).ToArray();
+        var summary = await BuildTreasurySummaryAsync(currency, accounts, portfolios, _brokerageSync, ct)
+            .ConfigureAwait(false);
+        return new CashFinancingBuildResult(summary, runSources);
+    }
+
+    /// <summary>
+    /// Projects already scoped account and run inputs. Account and margin dates come from the latest
+    /// retained observations. The calling workspace selects the runs independently of those dates.
+    /// </summary>
+    public static async Task<CashFinancingSummary> BuildTreasurySummaryAsync(
+        string currency,
+        IReadOnlyList<FundAccountSummary> accounts,
+        IReadOnlyList<PortfolioSummary?> portfolios,
+        BrokeragePortfolioSyncService? brokerageSync,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var cashBasis = TreasuryCashBasis.Build(accounts, currency);
+        decimal? financing = 0m;
         var realized = 0m;
         var unrealized = 0m;
         var longMarketValue = 0m;
@@ -279,12 +260,10 @@ public sealed partial class FundOperationsWorkspaceReadService
         var netExposure = 0m;
         var totalEquity = 0m;
         var contributingRunCount = 0;
-        var runSources = new List<PortfolioReportingRunSource>();
 
-        foreach (var run in runs)
+        foreach (var portfolio in portfolios)
         {
             ct.ThrowIfCancellationRequested();
-            var portfolio = await _portfolioReadService.BuildSummaryAsync(run, ct).ConfigureAwait(false);
             if (portfolio is null)
             {
                 continue;
@@ -299,20 +278,13 @@ public sealed partial class FundOperationsWorkspaceReadService
             grossExposure += portfolio.GrossExposure;
             netExposure += portfolio.NetExposure;
             totalEquity += portfolio.TotalEquity;
-            runSources.Add(new PortfolioReportingRunSource(
-                run.RunId,
-                run.StrategyId,
-                run.StrategyName,
-                run.FundProfileId,
-                run.FundDisplayName,
-                portfolio));
         }
 
         var highlights = new List<string>
         {
-            accountProjections.Count == 0
+            accounts.Count == 0
                 ? "No linked fund accounts have been configured yet."
-                : $"{accountProjections.Count} fund account(s) are contributing banking and custody balances.",
+                : $"{accounts.Count} fund account(s) are contributing banking and custody balances.",
             contributingRunCount == 0
                 ? "No recorded fund-scoped runs are contributing portfolio posture yet."
                 : $"{contributingRunCount} recorded run(s) are contributing capital posture.",
@@ -324,17 +296,15 @@ public sealed partial class FundOperationsWorkspaceReadService
         };
         highlights.AddRange(cashBasis.Highlights);
 
-        // Margin debit is each broker's own statement from the last retained sync. Without broker
-        // sync there is no source, and the summary carries no margin positions at all.
+        // A null margin position list means the host has no retained broker sync reader.
         TreasuryMarginBasisResult? marginBasis = null;
-        if (_brokerageSync is not null)
+        if (brokerageSync is not null)
         {
             var marginAccounts = new List<TreasuryMarginAccount>();
-            foreach (var account in accountProjections.Select(static projection => projection.Summary)
-                .Where(static summary => TreasuryMarginBasis.CanCarryMargin(summary.AccountType)))
+            foreach (var account in accounts.Where(static account => TreasuryMarginBasis.CanCarryMargin(account.AccountType)))
             {
                 ct.ThrowIfCancellationRequested();
-                var state = await _brokerageSync.GetReportedAccountStateAsync(account.AccountId, ct).ConfigureAwait(false);
+                var state = await brokerageSync.GetReportedAccountStateAsync(account.AccountId, ct).ConfigureAwait(false);
                 marginAccounts.Add(new TreasuryMarginAccount(account.AccountId, account.BaseCurrency, state));
             }
 
@@ -342,24 +312,22 @@ public sealed partial class FundOperationsWorkspaceReadService
             highlights.AddRange(marginBasis.Highlights);
         }
 
-        return new CashFinancingBuildResult(
-            new CashFinancingSummary(
-                Currency: currency,
-                TotalCash: cashBasis.ReportingCash,
-                PendingSettlement: cashBasis.ReportingPendingSettlement,
-                FinancingCost: financing,
-                MarginBalance: marginBasis?.ReportingMarginDebit ?? 0m,
-                RealizedPnl: realized,
-                UnrealizedPnl: unrealized,
-                LongMarketValue: longMarketValue,
-                ShortMarketValue: shortMarketValue,
-                GrossExposure: grossExposure,
-                NetExposure: netExposure,
-                TotalEquity: totalEquity,
-                Highlights: highlights,
-                CashPositions: cashBasis.Positions,
-                MarginPositions: marginBasis?.Positions),
-            runSources);
+        return new CashFinancingSummary(
+            Currency: currency,
+            TotalCash: cashBasis.ReportingCash,
+            PendingSettlement: cashBasis.ReportingPendingSettlement,
+            FinancingCost: financing,
+            MarginBalance: marginBasis?.ReportingMarginDebit ?? 0m,
+            RealizedPnl: realized,
+            UnrealizedPnl: unrealized,
+            LongMarketValue: longMarketValue,
+            ShortMarketValue: shortMarketValue,
+            GrossExposure: grossExposure,
+            NetExposure: netExposure,
+            TotalEquity: totalEquity,
+            Highlights: highlights,
+            CashPositions: cashBasis.Positions,
+            MarginPositions: marginBasis?.Positions);
     }
 
     private sealed record CashFinancingBuildResult(
