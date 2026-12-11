@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "build/scripts/run-maintained-generation.py"
@@ -80,6 +81,100 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertEqual(b"untracked value\n", state["new file.txt"])
         self.assertNotIn("ignored/scratch.txt", state)
         self.assertFalse(any(path.startswith(".git/") for path in state))
+
+    def test_snapshot_reuse_detects_same_length_edit_with_restored_mtime(self) -> None:
+        self.write(BASELINE, '{"reviewed": "first"}\n')
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo, self.policy)
+        original = dict(before)
+        baseline = self.repo / BASELINE
+        original_stat = baseline.stat()
+        self.write(BASELINE, '{"reviewed": "other"}\n')
+        os.utime(baseline, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        self.assertEqual(original_stat.st_size, baseline.stat().st_size)
+        self.assertEqual(original_stat.st_mtime_ns, baseline.stat().st_mtime_ns)
+
+        after = generation.snapshot(self.repo, self.policy, reuse_from=before)
+
+        self.assertIsNot(before, after)
+        self.assertEqual(b'{"reviewed": "other"}\n', after[BASELINE])
+        self.assertEqual(b'{"reviewed": "first"}\n', before[BASELINE])
+        self.assertEqual(original, before)
+        self.assertEqual(
+            {"added": [], "modified": [BASELINE], "deleted": []},
+            generation.changes(before, after),
+        )
+        self.assertEqual([BASELINE], generation.validate_changes(before, after, self.policy))
+
+    def test_snapshot_reuse_rereads_unchanged_file_before_sharing_bytes(self) -> None:
+        self.write("source.txt", "unchanged protected source\n")
+        source = self.repo / "source.txt"
+        before = generation.snapshot(self.repo, self.policy)
+        read_bytes = Path.read_bytes
+        reads = []
+
+        def observe_read(path: Path) -> bytes:
+            reads.append(path)
+            return read_bytes(path)
+
+        with patch.object(Path, "read_bytes", new=observe_read):
+            after = generation.snapshot(self.repo, self.policy, reuse_from=before)
+
+        self.assertEqual(1, reads.count(source), "reusable content must still be read from disk")
+        self.assertIsNot(before, after)
+        self.assertEqual(before, after)
+        self.assertEqual(b"unchanged protected source\n", after["source.txt"])
+        self.assertIs(before["source.txt"], after["source.txt"])
+
+    def test_snapshot_reuse_propagates_read_failure_instead_of_returning_old_bytes(self) -> None:
+        self.write("source.txt", "retained source bytes\n")
+        source = self.repo / "source.txt"
+        before = generation.snapshot(self.repo, self.policy)
+        original = dict(before)
+        read_bytes = Path.read_bytes
+        failure = PermissionError("injected source reread failure")
+        failed_reads = []
+
+        def fail_source_read(path: Path) -> bytes:
+            if path == source:
+                failed_reads.append(path)
+                raise failure
+            return read_bytes(path)
+
+        with patch.object(Path, "read_bytes", new=fail_source_read):
+            with self.assertRaises(PermissionError) as raised:
+                generation.snapshot(self.repo, self.policy, reuse_from=before)
+
+        self.assertIs(failure, raised.exception)
+        self.assertEqual([source], failed_reads)
+        self.assertEqual(original, before)
+        self.assertEqual(b"retained source bytes\n", before["source.txt"])
+
+    def test_snapshot_reuse_preserves_additions_deletions_and_shares_unchanged_large_bytes(self) -> None:
+        large_content = bytes(range(256)) * 4096
+        (self.repo / "large.bin").write_bytes(large_content)
+        self.write("removed.txt", "retained deleted-file bytes\n")
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo, self.policy)
+        original = dict(before)
+        (self.repo / "removed.txt").unlink()
+        added_content = b"new binary source\x00\xff\n"
+        (self.repo / "added.bin").write_bytes(added_content)
+
+        after = generation.snapshot(self.repo, self.policy, reuse_from=before)
+
+        self.assertIsNot(before, after)
+        self.assertEqual({HELP, "large.bin", "added.bin"}, set(after))
+        self.assertEqual(added_content, after["added.bin"])
+        self.assertEqual(large_content, after["large.bin"])
+        self.assertIs(before["large.bin"], after["large.bin"])
+        self.assertEqual(original, before)
+        self.assertEqual(b"retained deleted-file bytes\n", before["removed.txt"])
+        self.assertNotIn("added.bin", before)
+        self.assertEqual(
+            {"added": ["added.bin"], "modified": [], "deleted": ["removed.txt"]},
+            generation.changes(before, after),
+        )
 
     def test_changes_report_additions_modifications_and_tracked_deletions(self) -> None:
         self.write(OLD_ASSET, "old bundle\n")
