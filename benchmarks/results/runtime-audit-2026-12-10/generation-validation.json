@@ -1,0 +1,34 @@
+{
+  "command": "python3 build/python/cli/buildctl.py regen --fix --docs-only",
+  "successful": true,
+  "converged": true,
+  "passes": 2,
+  "required_steps_passed": 36,
+  "failed_steps": [
+    {
+      "name": "Render UML diagrams",
+      "command": [
+        "bash",
+        "-e",
+        "-c",
+        "docker run --rm --user \"$(id -u):$(id -g)\" -v \"$PWD/docs/diagrams/uml:/data\" plantuml/plantuml@sha256:9b5071ab56a4192aac458ab4b0d42261c22c8109695894ae5be6013c3be6cac1 -tpng /data/*.puml\ndocker run --rm --user \"$(id -u):$(id -g)\" -v \"$PWD/docs/diagrams/uml:/data\" plantuml/plantuml@sha256:9b5071ab56a4192aac458ab4b0d42261c22c8109695894ae5be6013c3be6cac1 -tsvg /data/*.puml"
+      ],
+      "return_code": 127,
+      "optional": true,
+      "status": "failed",
+      "log": "artifacts/maintained-generation/logs/render-uml-diagrams.log",
+      "pass": 1
+    }
+  ],
+  "protection_violations": [],
+  "changed_outputs": {
+    "added": [],
+    "modified": [
+      "docs/generated/repository-structure.md"
+    ],
+    "deleted": []
+  },
+  "elapsed_seconds": 413.388,
+  "maximum_child_rss_kib": 417772,
+  "notes": "Normal unmodified producer catalog and write policy. Docker unavailable: optional UML render exited 127. Memory includes descendants and is not a controlled end-to-end performance comparison. This records the first successful optimized run; final publication stamp is generated again after reporting edits."
+}
