@@ -6,10 +6,16 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Contracts
+
+The strategy run diff carries retained observations for each side of a position change, the
+field names that changed and unresolved matches. A missing observation on an added or removed
+position indicates absence from that snapshot. Observation decimals are written to JSON as
+strings to preserve precision. Existing numeric quantity and total P&L fields remain available
+to earlier clients.
 
 `Ledger/PostedBalanceExplanationDtos.cs` adds a selected-account explanation to the existing
 posted-period comparison. Exact decimal operands, recorded driver labels, journal/line identity,

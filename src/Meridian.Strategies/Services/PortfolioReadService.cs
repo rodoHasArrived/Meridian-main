@@ -105,7 +105,7 @@ public sealed class PortfolioReadService
                 MarkFreshness: new MarkFreshnessAssessmentDto(position.Symbol, null, scope.AccountId,
                     DateOnly.FromDateTime(latestSnapshot.Timestamp.UtcDateTime), null, null,
                     "Unassessed", "ReviewRequired",
-                    "The retained position has no mark observation date; snapshot time is not mark evidence.")))
+                    "The retained position has no mark observation date; snapshot time is not mark evidence.")) { ExactQuantity = position.ExactQuantity })
             .ToArray();
 
         var longMarketValue = latestSnapshot.LongMarketValue;
@@ -144,6 +144,7 @@ public sealed class PortfolioReadService
             VehicleScopeId: scope.VehicleId,
             VehicleScopeDisplayName: scope.VehicleDisplayName)
         {
+            LedgerCurrency = latestSnapshot.FunctionalCurrency,
             AccountingPositions = BuildAccountingPositions(latestSnapshot),
             HasRetainedAccountingPositionPopulation = latestSnapshot.AccountingPositions is not null,
             FinancingCoverageStatus = result.EngineMetadata?.FinancingCoverageStatus,

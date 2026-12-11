@@ -5,7 +5,6 @@ import { appendRouteQuery, evidenceWorkbenchPath, workspacePath } from "@/lib/wo
 import {
   countBy,
   distinctFormattedValues,
-  formatCount,
   formatNullableNumber,
   formatOptionalNotes,
   formatPromotionState,
@@ -17,6 +16,8 @@ import {
   parseDecimalToken,
   parsePercentToken
 } from "@/screens/strategy-screen.formatters";
+import { buildPositionDiffDetail, formatPositionEvidence, formatPositionQuantity } from "./strategy-screen.position-evidence";
+export { formatPositionObservation } from "./strategy-screen.position-evidence";
 import { buildStrategyStatusAnnouncement } from "@/screens/strategy-screen.status-announcement";
 import type {
   EquityCurveSummary,
@@ -380,6 +381,7 @@ export interface StrategyDiffChangeRow {
   key: string;
   symbolText: string;
   changeTypeText: string;
+  evidence: PositionDiffEntry;
   baseQuantityText: string;
   targetQuantityText: string;
   quantityText: string;
@@ -406,6 +408,7 @@ export interface StrategyParameterChangeRow {
 }
 
 export interface StrategyDiffDetailState {
+  observations?: Array<{ label: string; base: string; target: string }>;
   id: string;
   panelId: string;
   ariaLabel: string;
@@ -437,6 +440,7 @@ export interface StrategyDiffPanelState {
   metrics: StrategyDiffMetricRow[];
   compatibilityWarnings: string[];
   artifactCompletenessSummary: string;
+  unresolvedPositions: NonNullable<RunDiff["unresolvedPositions"]>;
   positionChanges: StrategyDiffChangeRow[];
   parameterChanges: StrategyParameterChangeRow[];
   positionTable: StrategyResultTableState<StrategyDiffChangeRow>;
@@ -1948,7 +1952,7 @@ export function buildPlotToolState({
   const diffCue = runDiff
     ? !hasBothPortfolioSnapshots(runDiff)
       ? `${runDiff.parameterChanges.length} parameter changes. Position comparison unavailable.`
-      : `${runDiff.parameterChanges.length} parameter changes and ${runDiff.addedPositions.length + runDiff.removedPositions.length + runDiff.modifiedPositions.length} position changes linked.`
+      : `${runDiff.parameterChanges.length} parameter changes and ${runDiff.addedPositions.length + runDiff.removedPositions.length + runDiff.modifiedPositions.length} position changes linked.${runDiff.unresolvedPositions?.length ? ` Unresolved symbol matches: ${runDiff.unresolvedPositions.length}.` : ""}`
     : "Load a diff to attach position and parameter drift.";
   const chartStudyLabel = companionName ? `${studyName} vs ${companionName}` : studyName;
   const latestObservation = plotToolSampleRows[0];
@@ -2382,6 +2386,7 @@ export function buildDiffPanel(
       metrics: [],
       compatibilityWarnings: [],
       artifactCompletenessSummary: "No artifact completeness loaded.",
+      unresolvedPositions: [],
       positionChanges: [],
       parameterChanges: [],
       positionTable: {
@@ -2418,7 +2423,7 @@ export function buildDiffPanel(
 
   const positionsComparable = hasBothPortfolioSnapshots(runDiff);
   const positionEmptyText = positionsComparable
-    ? "No position changes returned for this diff."
+    ? runDiff.unresolvedPositions?.length ? "No unambiguous position changes returned." : "No position changes returned for this diff."
     : "Position comparison unavailable. Both runs need a retained portfolio snapshot.";
   const positionChanges = (positionsComparable ? [
     ...runDiff.addedPositions,
@@ -2454,6 +2459,7 @@ export function buildDiffPanel(
     metrics: buildDiffMetricRows(runDiff.metrics),
     compatibilityWarnings: runDiff.compatibilityWarnings ?? [],
     artifactCompletenessSummary: buildRunDiffArtifactCompletenessSummary(runDiff),
+    unresolvedPositions: runDiff.unresolvedPositions ?? [],
     positionChanges: selectedPositionRows,
     parameterChanges: selectedParameterRows,
     positionTable: {
@@ -2570,17 +2576,20 @@ function buildPositionDiffRow(
   const symbolText = formatText(item.symbol);
   const changeTypeText = formatText(item.changeType);
   const key = `${symbolText}-${changeTypeText}`;
-  const quantityDelta = item.targetQuantity - item.baseQuantity;
-  const pnlDelta = item.targetPnl - item.basePnl;
-  const baseQuantityText = formatCount(item.baseQuantity);
-  const targetQuantityText = formatCount(item.targetQuantity);
-  const quantityText = `Qty ${formatCountValue(quantityDelta, { signed: true, fallback: VALUE_STATE_LABELS.unavailable })}`;
-  const basePnlText = formatRunDiffAmount(item.basePnl);
-  const targetPnlText = formatRunDiffAmount(item.targetPnl);
-  const pnlText = `P&L ${formatRunDiffAmount(pnlDelta, true)}`;
+  const baseQuantity = item.baseObservation?.quantity ?? item.baseQuantity;
+  const targetQuantity = item.targetObservation?.quantity ?? item.targetQuantity;
+  const baseAbsent = item.changeType === "Added";
+  const targetAbsent = item.changeType === "Removed";
+  const baseQuantityText = baseAbsent ? "Absent" : formatPositionQuantity(baseQuantity, item.baseObservation?.quantityUnit);
+  const targetQuantityText = targetAbsent ? "Absent" : formatPositionQuantity(targetQuantity, item.targetObservation?.quantityUnit);
+  const quantityText = `${baseQuantityText} → ${targetQuantityText}`;
+  const basePnlText = baseAbsent ? "Absent" : formatPositionEvidence(item.baseObservation?.totalPnl ?? item.basePnl);
+  const targetPnlText = targetAbsent ? "Absent" : formatPositionEvidence(item.targetObservation?.totalPnl ?? item.targetPnl);
+  const pnlText = `${basePnlText} → ${targetPnlText}`;
 
   return {
     key,
+    evidence: item,
     symbolText,
     changeTypeText,
     baseQuantityText,
@@ -2591,7 +2600,7 @@ function buildPositionDiffRow(
     pnlText,
     text: `${symbolText} ${changeTypeText}`,
     badgeVariant: badgeVariantForPositionChange(item.changeType),
-    ariaLabel: `${symbolText} ${changeTypeText}. ${quantityText}. ${pnlText}.`,
+    ariaLabel: `${symbolText} ${changeTypeText}. Quantity ${baseQuantityText} to ${targetQuantityText}. Reported P&L ${basePnlText} to ${targetPnlText}.`,
     rowSelectAriaLabel: `Inspect ${symbolText} ${changeTypeText.toLowerCase()} position diff`,
     detailPanelId: STRATEGY_DIFF_POSITION_DETAIL_PANEL_ID,
     detailExpanded: key === selectedKey
@@ -2628,28 +2637,6 @@ function resolveSelectedDiffKey<T extends { key: string }>(
   }
 
   return rows[0]?.key ?? null;
-}
-
-function buildPositionDiffDetail(row: StrategyDiffChangeRow): StrategyDiffDetailState {
-  return {
-    id: row.key,
-    panelId: STRATEGY_DIFF_POSITION_DETAIL_PANEL_ID,
-    ariaLabel: `Selected position diff detail for ${row.symbolText}`,
-    eyebrow: "Selected position",
-    title: row.symbolText,
-    subtitle: row.changeTypeText,
-    description: `${row.symbolText} ${row.changeTypeText.toLowerCase()} between the base and target Strategy runs.`,
-    statusLabel: row.changeTypeText,
-    statusVariant: row.badgeVariant,
-    fields: [
-      { label: "Base quantity", value: row.baseQuantityText },
-      { label: "Target quantity", value: row.targetQuantityText },
-      { label: "Quantity delta", value: row.quantityText },
-      { label: "Base P&L", value: row.basePnlText },
-      { label: "Target P&L", value: row.targetPnlText },
-      { label: "P&L delta", value: row.pnlText }
-    ]
-  };
 }
 
 function buildParameterDiffDetail(row: StrategyParameterChangeRow): StrategyDiffDetailState {

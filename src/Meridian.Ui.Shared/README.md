@@ -6,10 +6,14 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui.Shared
+
+The strategy run diff compares retained position quantities, average cost bases and the
+realized and unrealized components of P&L. Ambiguous matches carry the original observations
+and a reason. The comparison uses the run-read scope for both inputs.
 
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal
