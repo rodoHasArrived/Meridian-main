@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 663. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 664. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerAgreementDimensions["LedgerAgreementDimensions"] {
+    }
     class Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto["LedgerBasisDifferenceAttributionDto"] {
         +decimal ComparisonAmount
         +IReadOnlyList~Guid~ ComparisonJournalEntryIds
@@ -660,8 +662,6 @@ classDiagram
         +string? RecordedBy
         +string Status
         +string Summary
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
     }
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto

@@ -1,11 +1,11 @@
 {
-  "total_files": 1116,
+  "total_files": 1117,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:3dccd61c930a74a9c029e2cce73f547ee3c340af77bd9d7d614874a827ee7bb5",
+  "signal_digest": "sha256:99f201dbac692c0cda4de66f8a883c660bbc3c20d998d626075c41ee63dec6cf",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3898,6 +3898,13 @@
     },
     {
       "path": "docs/product/brainstorms/functionality-deepening-brainstorm-2026-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/brainstorms/fund-capital-discovery.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

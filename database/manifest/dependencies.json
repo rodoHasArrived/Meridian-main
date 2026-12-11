@@ -11332,6 +11332,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchDto"
     },
     {
@@ -32548,6 +32554,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchDto"
     },
     {
@@ -50891,6 +50903,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchDto",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
     },
     {
       "kind": "contract-reference",
@@ -79995,7 +80013,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c76b2ba540e1d8e75b114a00ab9cd233497b3c4e462ff3aec5155cfb7f11537d",
+  "fingerprint": "12eb0ad4ccba7aa5162dc4a7e9b7504ffcb8d63243e38bd6a9ea061050223fa2",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -91375,6 +91393,12 @@
       "id": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.CapitalAccountWorkbenchAuditDrillThroughDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalAccountWorkbenchCurrencySummaryDto"
     },
     {
       "classification": "dto",
@@ -117615,11 +117639,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4910,
-    "contract_set_memberships": 6550,
-    "edges": 13292,
+    "contract_references": 4911,
+    "contract_set_memberships": 6552,
+    "edges": 13295,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6530
+    "nodes": 6531
   }
 }
