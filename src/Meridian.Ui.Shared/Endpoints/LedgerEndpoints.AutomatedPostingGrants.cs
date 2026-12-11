@@ -66,9 +66,14 @@ public static partial class LedgerEndpoints
                     return Results.BadRequest(new { error = "The grant requires an exact policy effective for its entire period." });
                 foreach (var source in new[] { "execution.trade-fill", "execution.trade-commission", "execution.trade-fee" })
                 {
-                    var rules = policy.RulePack?.Rules.Where(rule => rule.SourceEventType == source).ToArray() ?? [];
-                    if (rules.Length != 1 || !rules[0].AllowsAutoPosting || rules[0].RequiresApproval || !rules[0].RequiresEvidence)
+                    try
+                    {
+                        AccountingPolicyRuleSelector.RequireAutomaticPostingRule(policy, source);
+                    }
+                    catch (InvalidOperationException)
+                    {
                         return Results.BadRequest(new { error = $"Policy must explicitly allow evidence-backed automatic posting for '{source}'." });
+                    }
                 }
                 // Tenant, company and actor come from the authenticated session, never the body.
                 var result = await store.ActivateWithPolicyAsync(request with { CompanyId = tenant.CompanyId }, policy, actor,

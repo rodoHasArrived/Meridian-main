@@ -23,7 +23,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertSuccessorAmortizationAsync(bool premium)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium);
+        await using var fixture = await AmortFixture.CreateAsync(premium, AccountingBasisKindDto.Gaap);
         var source = await fixture.Store.AppendAssetPostingAsync(fixture.Command());
         var exchange = await fixture.Store.AppendAssetPostingAsync(await SuccessorCommandAsync(fixture, false));
         var lot = exchange.Mutations.Single(item => item.LotBefore is null).LotAfter;
@@ -62,7 +62,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task SuccessorAmortization_ForgedReceiptAndStaleTargetRefuseWithoutWriting()
     {
-        await using var fixture = await AmortFixture.CreateAsync(true);
+        await using var fixture = await AmortFixture.CreateAsync(true, accountingBasis: AccountingBasisKindDto.Gaap);
         await fixture.Store.AppendAssetPostingAsync(fixture.Command());
         var exchange = await fixture.Store.AppendAssetPostingAsync(await SuccessorCommandAsync(fixture, false));
         var lot = exchange.Mutations.Single(item => item.LotBefore is null).LotAfter;
@@ -87,7 +87,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task SuccessorAmortization_MissingPredecessorReceiptCannotPrepareContinuation()
     {
-        await using var fixture = await AmortFixture.CreateAsync(true);
+        await using var fixture = await AmortFixture.CreateAsync(true, accountingBasis: AccountingBasisKindDto.Gaap);
         var amortization = await fixture.Store.AppendAssetPostingAsync(fixture.Command());
         var exchange = await fixture.Store.AppendAssetPostingAsync(await SuccessorCommandAsync(fixture, false));
         var lot = exchange.Mutations.Single(item => item.LotBefore is null).LotAfter;
@@ -101,7 +101,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task SuccessorAmortization_LateFailureRollsBackThenRetriesExactly()
     {
-        await using var fixture = await AmortFixture.CreateAsync(true);
+        await using var fixture = await AmortFixture.CreateAsync(true, accountingBasis: AccountingBasisKindDto.Gaap);
         await fixture.Store.AppendAssetPostingAsync(fixture.Command());
         var exchange = await fixture.Store.AppendAssetPostingAsync(await SuccessorCommandAsync(fixture, false));
         var lot = exchange.Mutations.Single(item => item.LotBefore is null).LotAfter;
@@ -137,7 +137,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task SuccessorAmortization_ReversalRestoresBirthBasisAndRebookRetainsTheSchedule()
     {
-        await using var fixture = await AmortFixture.CreateAsync(true);
+        await using var fixture = await AmortFixture.CreateAsync(true, accountingBasis: AccountingBasisKindDto.Gaap);
         await fixture.Store.AppendAssetPostingAsync(fixture.Command());
         var exchange = await fixture.Store.AppendAssetPostingAsync(await SuccessorCommandAsync(fixture, false));
         var lot = exchange.Mutations.Single(item => item.LotBefore is null).LotAfter;
