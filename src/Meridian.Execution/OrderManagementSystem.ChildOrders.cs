@@ -44,13 +44,14 @@ public sealed partial class OrderManagementSystem
                 continue;
             }
 
+            var sameInstrument = string.IsNullOrWhiteSpace(child.Symbol)
+                || string.Equals(child.Symbol, parent.Symbol, StringComparison.OrdinalIgnoreCase);
             var childState = new OrderState
             {
                 OrderId = childOrderId,
                 Symbol = string.IsNullOrWhiteSpace(child.Symbol) ? parent.Symbol : child.Symbol,
-                AccountingSecurityId = string.IsNullOrWhiteSpace(child.Symbol)
-                    || string.Equals(child.Symbol, parent.Symbol, StringComparison.OrdinalIgnoreCase)
-                        ? parent.AccountingSecurityId : null,
+                AccountingSecurityId = sameInstrument ? parent.AccountingSecurityId : null,
+                UsesFaceValuePercentageOfPar = sameInstrument && parent.UsesFaceValuePercentageOfPar,
                 AccountingRunId = parent.AccountingRunId,
                 Side = child.Side,
                 Type = child.Type,

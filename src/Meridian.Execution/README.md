@@ -55,6 +55,8 @@ receipts replay unchanged.
 Fill processing takes the accepted order snapshot from the OMS state transition. The order's
 paper-session binding travels with that snapshot into fill persistence and order history, including
 when an ID is reused by a replacement order or a child leg is registered from the snapshot.
+A broker child leg inherits the parent's percent-of-par pricing when its symbol matches the
+parent or the broker omits the leg symbol.
 Native session reservation binds to the current pending state of the registered incarnation.
 A cancellation refusal can update that state before dispatch without stranding its reservation.
 The account, security and sizing travel with the existing fill checkpoint through retries.
