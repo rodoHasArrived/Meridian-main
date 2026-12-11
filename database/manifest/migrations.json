@@ -1609,7 +1609,7 @@
       "ordinal": null,
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_091__ledger_book_identity_revisions.sql",
       "schema": "ledger",
-      "sha256": "5537c89fcbde2c8bea9198941a35f8ffc2769ab3d9be4e245d634ab4e96d8ffa"
+      "sha256": "63c9c9a2518c0cf5b3aa31ba194d68146276c6c3cc9bd2ae7376370b43b6dec2"
     },
     {
       "filename": "001_fund_structure.sql",
@@ -2000,7 +2000,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "aa022f0708cd14aad4ebdb88c66613b8a5aa29093ab13dd9755b7b842331ae37",
+  "fingerprint": "60407aa460bdf5bd5948cffd89b7d469bf0e45cf91472391a4c8fdaedf630679",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {

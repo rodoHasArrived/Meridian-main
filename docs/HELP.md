@@ -64,6 +64,7 @@ dotnet run --project src/Meridian/Meridian.csproj -- --dry-run --offline
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-config
 dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
 dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --instrument-type Bond --capability historical
+dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --fixed-income-task ExecutableQuotes --json
 ```
 
 `--dry-run --offline` performs startup validation with provider connectivity checks disabled.

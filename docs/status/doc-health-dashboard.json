@@ -1,11 +1,11 @@
 {
-  "total_files": 1117,
+  "total_files": 1120,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:efb7825e5a00909bc84e3e46e775c919f1948e4bc013b84173878c6d15ae10c9",
+  "signal_digest": "sha256:8efdd36d3ad63123af0e38e88bc2e41028f087bd93fc8b66252b0756505557f2",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3624,6 +3624,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/bond-position-valuation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/bond-workflows.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4009,13 +4016,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/investment-discovery-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
       "todo_count": 6,
@@ -4135,6 +4135,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/bond-opportunity-origination-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-05-statement-selection.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4185,6 +4192,20 @@
     },
     {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
