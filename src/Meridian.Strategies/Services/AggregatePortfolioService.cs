@@ -63,7 +63,7 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
                     // through a shared execution account all land under one account id, so
                     // without this the contribution names a book rather than an owner —
                     // and every consumer that scopes or nets by fund is guessing.
-                    foreach (var contribution in SplitByOwner(runId, account.AccountId, pos))
+                    foreach (var contribution in SplitByOwner(runId, account.AccountId, pos, portfolio.CostBasisCurrency))
                     {
                         list.Add(contribution);
                     }
@@ -170,7 +170,8 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
     private static IEnumerable<RunPositionContribution> SplitByOwner(
         string runId,
         string accountId,
-        Meridian.Execution.Sdk.IPosition position)
+        Meridian.Execution.Sdk.IPosition position,
+        string? costBasisCurrency)
     {
         var owners = position.OwnerQuantities;
         var multiplier = position.ContractMultiplier;
@@ -178,7 +179,8 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
         if (owners.Count == 0)
         {
             yield return new RunPositionContribution(
-                runId, accountId, position.ExactQuantity, position.AverageCostBasis, position.UnrealizedPnl, multiplier, quotation);
+                runId, accountId, position.ExactQuantity, position.AverageCostBasis, position.UnrealizedPnl, multiplier, quotation)
+            { CostBasisCurrency = costBasisCurrency };
             yield break;
         }
 
@@ -200,7 +202,8 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
                 // figure here, while quantity is what every risk projection reads.
                 position.ExactQuantity == 0m ? 0m : position.UnrealizedPnl * (quantity / position.ExactQuantity),
                 multiplier,
-                quotation);
+                quotation)
+            { CostBasisCurrency = costBasisCurrency };
         }
 
         // Against the unrounded aggregate: a rounded one turns a fractional holding into a
@@ -215,7 +218,8 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
                 position.AverageCostBasis,
                 position.ExactQuantity == 0m ? 0m : position.UnrealizedPnl * (residual / position.ExactQuantity),
                 multiplier,
-                quotation);
+                quotation)
+            { CostBasisCurrency = costBasisCurrency };
         }
     }
 }
