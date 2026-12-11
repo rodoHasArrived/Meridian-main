@@ -29,7 +29,7 @@ public sealed partial class AssetPositionBondValuationPostgresTests
         using var fixture = new AssetBondValuationFixture();
         await using var database = await BondDatabase.CreateAsync(fixture, ct);
         foreach (var journal in fixture.Journals)
-            await database.AppendAsync(journal, ct);
+            await database.SeedHistoricalJournalAsync(journal, ct);
         var originalRequest = fixture.Request;
 
         var original = await database.CreateValuationService().ValueAsync(originalRequest, fixture.Book, ct);
@@ -80,10 +80,10 @@ public sealed partial class AssetPositionBondValuationPostgresTests
         var ct = timeout.Token;
         using var fixture = new AssetBondValuationFixture(new(2026, 1, 1));
         await using var database = await BondDatabase.CreateAsync(fixture, ct);
-        await database.AppendAsync(fixture.Journals[0], ct);
-        await database.AppendAsync(fixture.CreateJournal(10, LedgerAccounts.AccruedInterestReceivableAccountName,
+        await database.SeedHistoricalJournalAsync(fixture.Journals[0], ct);
+        await database.SeedHistoricalJournalAsync(fixture.CreateJournal(10, LedgerAccounts.AccruedInterestReceivableAccountName,
             15_000m, effectiveDate: new(2026, 1, 2)), ct);
-        await database.AppendAsync(fixture.CreateJournal(11, LedgerAccounts.AccruedInterestReceivableAccountName,
+        await database.SeedHistoricalJournalAsync(fixture.CreateJournal(11, LedgerAccounts.AccruedInterestReceivableAccountName,
             15_000m, positionId: Guid.Parse("60000000-0000-0000-0000-000000000099")), ct);
 
         var missing = await database.CreateValuationService().ValueAsync(fixture.Request, fixture.Book, ct);
@@ -94,8 +94,8 @@ public sealed partial class AssetPositionBondValuationPostgresTests
         missing.UnrealizedPnl.Should().BeNull("neither a future balance nor another position supplies missing evidence");
         missing.BondExplanation.AccountingContributions.Should().ContainSingle();
 
-        await database.AppendAsync(fixture.Journals[1], ct);
-        await database.AppendAsync(fixture.CreateJournal(3, LedgerAccounts.AccruedInterestReceivableAccountName, -15_000m), ct);
+        await database.SeedHistoricalJournalAsync(fixture.Journals[1], ct);
+        await database.SeedHistoricalJournalAsync(fixture.CreateJournal(3, LedgerAccounts.AccruedInterestReceivableAccountName, -15_000m), ct);
         database.RestartServices();
         var measuredZero = await database.CreateValuationService().ValueAsync(fixture.Request, fixture.Book, ct);
         measuredZero.BondExplanation!.AccruedInterestCarryingAmount.Should().Be(0m);
@@ -155,7 +155,7 @@ public sealed partial class AssetPositionBondValuationPostgresTests
             var events = new PostgresSecurityMasterEventStore(_securityOptions);
             var store = new PostgresSecurityMasterStore(_securityOptions);
             _securities = new(events, store, new SecurityMasterAggregateRebuilder(events, new PostgresSecurityMasterSnapshotStore(_securityOptions)));
-            Ledger = new(_ledgerOptions, postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
+            Ledger = new(_ledgerOptions);
             _positions = new(_assetOptions, Ledger);
             Prices = new(_securityOptions);
             Pricing = new(Prices, _securities, NullLogger<SecurityMasterPricingService>.Instance);
@@ -164,12 +164,9 @@ public sealed partial class AssetPositionBondValuationPostgresTests
         public AssetPositionMarketValuationService CreateValuationService()
             => _fixture.CreateService(Ledger, Pricing, _positions, _securities);
 
-        public async Task AppendAsync(LedgerJournalEntryRecord journal, CancellationToken ct)
+        public async Task SeedHistoricalJournalAsync(LedgerJournalEntryRecord journal, CancellationToken ct)
         {
-            await Ledger.AppendAsync(new(journal.Entry, journal.AggregateId, journal.PeriodId,
-                AccountingBasis: journal.AccountingBasis, AccountingPolicyId: journal.AccountingPolicyId,
-                AccountingPolicyVersion: journal.AccountingPolicyVersion, SourceEventId: journal.SourceEventId,
-                LedgerBookId: AssetBondValuationFixture.BookId), ct);
+            await InsertHistoricalJournalAsync(journal, ct);
             if (journal.Entry.JournalEntryId == _fixture.Birth.Journal.Entry.JournalEntryId)
                 await SeedHistoricalAcquisitionAsync(ct);
             foreach (var receipt in _fixture.CouponReceipts.Where(item => item.JournalEntryId == journal.Entry.JournalEntryId))
@@ -182,10 +179,23 @@ public sealed partial class AssetPositionBondValuationPostgresTests
             await Ledger.SavePeriodAsync(_fixture.Period with { Version = 0 }, expectedVersion: 0, ct: ct);
             var at = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
             var empty = JsonSerializer.SerializeToElement(new { });
+            var common = JsonSerializer.SerializeToElement(new
+            {
+                displayName = "Synthetic six-percent bullet bond",
+                currency = "USD"
+            });
+            var provenance = JsonSerializer.SerializeToElement(new
+            {
+                sourceSystem = "SyntheticRegistrar",
+                sourceRecordId = "synthetic-six-percent-bullet",
+                asOf = at,
+                updatedBy = "synthetic-registrar",
+                reason = "Deterministic historical security for the posted-bond valuation fixture."
+            });
             var security = new SecurityProjectionRecord(AssetBondValuationFixture.SecurityId, "Bond", SecurityStatusDto.Active,
                 "Synthetic six-percent bullet bond", "USD", "InternalCode", AssetBondValuationFixture.Symbol,
-                empty, SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(AssetBondValuationFixture.Terms())),
-                empty, 1, at, null, [], []);
+                common, SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(AssetBondValuationFixture.Terms())),
+                provenance, 1, at, null, [], []);
             // The fixture explicitly declares historical recording time; current wall-clock time cannot
             // make a newly seeded security unavailable at the independently fixed April 2026 cutoff.
             await new PostgresSecurityMasterEventStore(_securityOptions).AppendAsync(security.SecurityId, 0,

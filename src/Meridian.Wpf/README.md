@@ -16,7 +16,7 @@ The existing Security Passport editor includes **Bond position valuation and acc
 explanation**. It loads retained positions, requires one exact book/account/state selection and an
 explicit valuation settlement date, and consumes the same authorized market-valuation endpoint as
 Asset Detail in the browser. The desktop displays clean value, settlement accrued interest, dirty
-value, principal carrying, compatible accrued carrying, comparable carrying and the market-over-book
+value, principal carrying, recorded accrued-interest carrying amount, comparable carrying and the market-over-book
 difference as server-returned decimal values. It does not calculate a principal-only dirty-value
 P/L or combine native currencies. Missing values remain unavailable. Retention pins the selected
 price receipt and calculation identity; reopening shows the original evidence and accounting

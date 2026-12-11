@@ -86,7 +86,7 @@ internal static partial class AssetPositionValuationAccounting
                             throw new InvalidOperationException("The posted coupon receipt does not prove its original receivable account mapping.");
                         accruedNames.Add(receivable.LedgerName);
                     }
-                    catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or JsonException or IOException)
+                    catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or ArgumentException or JsonException or IOException or InvalidDataException)
                     { Block("AccruedBasisUnavailable", "The original posted coupon account mapping could not be verified. Restore its retained source and receipt before comparing."); }
                 }
             if (principalNames.Overlaps(accruedNames))
@@ -174,7 +174,7 @@ internal static partial class AssetPositionValuationAccounting
         }
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or ArgumentException or JsonException or LedgerValidationException)
         { Block("AccruedBasisUnavailable", "Compatible carrying evidence is unavailable: " + ex.Message); }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException)
         { Block("AccruedBasisUnavailable", "Retained accounting evidence is unreadable or corrupt. Restore its original source before comparing; observed amounts are not substituted."); }
         return Result();
     }

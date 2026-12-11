@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -60,7 +61,78 @@ public sealed class AssetPositionBondValuationTests
         await fixture.Ledger.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
         var json = JsonSerializer.SerializeToElement(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         json.GetProperty("bondExplanation").GetProperty("marketOverBookDifference").ValueKind.Should().Be(JsonValueKind.String);
-        json.GetProperty("bondExplanation").GetProperty("marketOverBookDifference").GetString().Should().Be("10000");
+        json.GetProperty("bondExplanation").GetProperty("marketOverBookDifference").GetString().Should().Be("10000.00");
+    }
+
+    [Fact]
+    public async Task ValueAsync_ReserializedNativeTerms_PreservesCompatibleEconomicsAndOriginalEvidence()
+    {
+        using var fixture = new AssetBondValuationFixture();
+        using var common = JsonDocument.Parse("{ \"currency\": \"USD\", \"displayName\": \"Synthetic six-percent bullet bond\" }");
+        using var terms = JsonDocument.Parse(JsonSerializer.Serialize(fixture.Security.AssetSpecificTerms,
+            new JsonSerializerOptions { WriteIndented = true }));
+        fixture.Security = fixture.Security with
+        { CommonTerms = common.RootElement.Clone(), AssetSpecificTerms = terms.RootElement.Clone() };
+        await fixture.PrepareAccountingEvidenceAsync();
+        var sourcePath = Directory.EnumerateFiles(fixture.IncomeEvidenceDirectory, "*.json", SearchOption.AllDirectories).Single();
+        var originalBytes = await File.ReadAllBytesAsync(sourcePath);
+        using var envelope = JsonDocument.Parse(originalBytes);
+        var retained = envelope.RootElement.GetProperty("Artifact").Deserialize<BondIncomePreparationArtifactDto>()!;
+        var retainedSecurity = retained.Instruction.Security;
+        BondSecurityTermsDigest.Compute(retainedSecurity.CommonTerms, retainedSecurity.AssetSpecificTerms)
+            .Should().NotBe(BondSecurityTermsDigest.Compute(fixture.Security.CommonTerms, fixture.Security.AssetSpecificTerms),
+                "the original raw-text digest contract preserves storage whitespace");
+        JsonElement.DeepEquals(retainedSecurity.CommonTerms, fixture.Security.CommonTerms).Should().BeTrue();
+        JsonElement.DeepEquals(retainedSecurity.AssetSpecificTerms, fixture.Security.AssetSpecificTerms).Should().BeTrue();
+        _ = OpenLotAmortization.Project(retained.Instruction);
+
+        var result = await fixture.ValueAsync();
+
+        result.Status.Should().Be("Ready", string.Join("; ", result.Blockers.Select(blocker => blocker.Reason)));
+        result.BondExplanation!.CleanMarketValue.Should().Be(980_000m);
+        result.BondExplanation.SettlementAccruedInterest.Should().Be(15_000m);
+        result.BondExplanation.DirtyMarketValue.Should().Be(995_000m);
+        result.BondExplanation.ComparableCarryingValue.Should().Be(985_000m);
+        result.UnrealizedPnl.Should().Be(10_000m);
+        (await File.ReadAllBytesAsync(sourcePath)).Should().Equal(originalBytes);
+    }
+
+    [Theory]
+    [InlineData("coupon")]
+    [InlineData("schema")]
+    [InlineData("nested-convention")]
+    public async Task ValueAsync_SameVersionChangedTerms_RefusesComparisonWithoutRewritingNativeProof(string change)
+    {
+        using var fixture = new AssetBondValuationFixture();
+        await fixture.PrepareAccountingEvidenceAsync();
+        var sourcePath = Directory.EnumerateFiles(fixture.IncomeEvidenceDirectory, "*.json", SearchOption.AllDirectories).Single();
+        var originalBytes = await File.ReadAllBytesAsync(sourcePath);
+        var originalSourceHash = fixture.Journals[1].Entry.Metadata.EvidenceReferences.Single().ContentHash;
+        var changed = JsonNode.Parse(fixture.Security.AssetSpecificTerms.GetRawText())!;
+        if (change == "coupon")
+            changed["couponRate"] = 7m;
+        else if (change == "schema")
+            changed["schemaVersion"] = 1;
+        else
+            changed["scheduleConventions"]!["couponCashBasis"] = "Level";
+        fixture.Security = fixture.Security with { AssetSpecificTerms = JsonSerializer.SerializeToElement(changed) };
+        fixture.Security.Version.Should().Be(fixture.PreparedIncome!.Security.Version);
+
+        var result = await fixture.ValueAsync();
+
+        result.Status.Should().Be("Partial");
+        result.BondExplanation!.Completeness.Should().Be("Partial");
+        result.BondExplanation.CleanMarketValue.Should().Be(980_000m);
+        // A seven-percent coupon earns 1,000,000 * .07 * 90/360 = 17,500.
+        result.BondExplanation.SettlementAccruedInterest.Should().Be(change == "coupon" ? 17_500m : 15_000m);
+        result.BondExplanation.DirtyMarketValue.Should().Be(change == "coupon" ? 997_500m : 995_000m);
+        result.BondExplanation.PrincipalCarryingAmount.Should().Be(970_000m);
+        result.BondExplanation.AccruedInterestCarryingAmount.Should().Be(15_000m);
+        result.BondExplanation.ComparableCarryingValue.Should().BeNull();
+        result.UnrealizedPnl.Should().BeNull();
+        result.Blockers.Should().Contain(blocker => blocker.Code == "AccruedBasisUnavailable");
+        fixture.Journals[1].Entry.Metadata.EvidenceReferences.Single().ContentHash.Should().Be(originalSourceHash);
+        (await File.ReadAllBytesAsync(sourcePath)).Should().Equal(originalBytes);
     }
 
     [Theory]
@@ -302,10 +374,28 @@ public sealed class AssetPositionBondValuationTests
 
         result.Status.Should().Be("Partial");
         result.BondExplanation!.DirtyMarketValue.Should().Be(995_000m);
-        result.BondExplanation.AccruedInterestCarryingAmount.Should().Be(15_000m, "the observed ledger amount remains distinguishable from an unverified basis");
+        result.BondExplanation.Completeness.Should().Be("Partial");
+        if (failure == "missing-lot")
+        {
+            result.BondExplanation.PrincipalCarryingAmount.Should().BeNull();
+            result.BondExplanation.AccruedInterestCarryingAmount.Should().BeNull(
+                "without canonical lot authority the acquisition's other asset leg cannot be excluded from balance completeness");
+            result.Blockers.Should().Contain(blocker => blocker.Code == "UnclassifiedPositionAsset")
+                .And.Contain(blocker => blocker.Code == "PrincipalCarryingUnavailable")
+                .And.Contain(blocker => blocker.Code == "AccruedCarryingUnavailable");
+            result.BondExplanation.AccountingContributions.Should().ContainSingle(line =>
+                line.EntryId == fixture.Journals[1].Entry.Lines[0].EntryId
+                && line.Component == "AccruedInterest" && line.Debit == 15_000m && line.Credit == 0m,
+                "an individually observed line remains evidence without becoming a complete balance");
+        }
+        else
+        {
+            result.BondExplanation.AccruedInterestCarryingAmount.Should().Be(15_000m,
+                "the scoped observed balance remains available when its recorded role is known but compatibility cannot be verified");
+            result.Blockers.Should().Contain(blocker => blocker.Code == "AccruedBasisUnavailable");
+        }
         result.BondExplanation.ComparableCarryingValue.Should().BeNull();
         result.UnrealizedPnl.Should().BeNull();
-        result.Blockers.Should().Contain(blocker => blocker.Code == "AccruedBasisUnavailable");
     }
 
     [Fact]
@@ -327,19 +417,34 @@ public sealed class AssetPositionBondValuationTests
         JsonElement.DeepEquals(JsonSerializer.SerializeToElement(fixture.Journals[1]), journalBefore).Should().BeTrue();
     }
 
-    [Fact]
-    public async Task ValueAsync_NativeReceiptIntegrityFailure_ReportsActionableUnavailableBasis()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ValueAsync_NativeReceiptIntegrityFailure_ReportsActionableUnavailableBasis(int failingRead)
     {
         using var fixture = new AssetBondValuationFixture();
         await fixture.PrepareAccountingEvidenceAsync();
+        var receiptReads = 0;
+        var retainedReceipt = fixture.CouponReceipts.Single();
         ((IBondCouponRecognitionStore)fixture.Ledger).GetCouponRecognitionReceiptAsync(
                 Arg.Any<AccountCashForecastScopeDto>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<BondCouponRecognitionReceiptDto?>(new InvalidDataException("Synthetic coupon receipt integrity failure.")));
+            .Returns(_ => ++receiptReads == failingRead
+                ? Task.FromException<BondCouponRecognitionReceiptDto?>(new InvalidDataException("Synthetic coupon receipt integrity failure."))
+                : Task.FromResult<BondCouponRecognitionReceiptDto?>(retainedReceipt));
 
         var result = await fixture.ValueAsync();
 
         result.MarketValue.Should().Be(995_000m);
         result.UnrealizedPnl.Should().BeNull();
+        result.BondExplanation!.ComparableCarryingValue.Should().BeNull();
+        if (failingRead == 2)
+        {
+            result.BondExplanation.PrincipalCarryingAmount.Should().Be(970_000m);
+            result.BondExplanation.AccruedInterestCarryingAmount.Should().Be(15_000m,
+                "the later compatibility check cannot erase a verified observed native balance");
+        }
+        receiptReads.Should().Be(failingRead,
+            "the fixture must reach the intended original-mapping or later compatibility read");
         result.Status.Should().Be("Partial");
         result.Blockers.Should().Contain(blocker => blocker.Code == "AccruedBasisUnavailable"
             && !string.IsNullOrWhiteSpace(blocker.Reason));

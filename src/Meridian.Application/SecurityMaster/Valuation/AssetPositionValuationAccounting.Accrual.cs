@@ -123,8 +123,12 @@ internal static partial class AssetPositionValuationAccounting
                 || income.CurrentProjection.OriginalFace != lot.OpenQuantity || income.CurrentProjection.IsBlocked
                 || latest.IncomeInstruction.Security.SecurityId != security.SecurityId
                 || latest.IncomeInstruction.Security.Version != security.Version
-                || BondSecurityTermsDigest.Compute(latest.IncomeInstruction.Security.CommonTerms, latest.IncomeInstruction.Security.AssetSpecificTerms)
-                    != BondSecurityTermsDigest.Compute(security.CommonTerms, security.AssetSpecificTerms)
+                // Typed evidence and PostgreSQL jsonb can change JSON whitespace/property order.
+                // Compare the exact-version economics using the existing continuation convention;
+                // the native model below still validates original retained security evidence hashes.
+                || !JsonElement.DeepEquals(latest.IncomeInstruction.Security.CommonTerms, security.CommonTerms)
+                || !JsonElement.DeepEquals(SecurityTermsEnvelope.WithoutRedundantDeclaredFormat(latest.IncomeInstruction.Security.AssetSpecificTerms),
+                    SecurityTermsEnvelope.WithoutRedundantDeclaredFormat(security.AssetSpecificTerms))
                 || !income.CurrentProjection.CashFlows.Any(flow => flow.AccrualStart == accrualStart && flow.AccrualEnd == accrualEnd)
                 || income.CurrentProjection.HasDetachedCoupon == true || income.CurrentProjection.HasPaidActiveCoupon == true
                 || income.CurrentProjection.DeferredCouponInterest is not (null or 0m) || income.TerminalEntitlement is not null

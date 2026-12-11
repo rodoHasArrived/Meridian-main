@@ -56,7 +56,7 @@ public sealed class BondPositionValuationViewTests
         {
             var child = VisualTreeHelper.GetChild(root, index);
             if (child is T item) yield return item;
-            foreach (var item in Descendants<T>(child)) yield return item;
+            foreach (var descendant in Descendants<T>(child)) yield return descendant;
         }
     }
 }

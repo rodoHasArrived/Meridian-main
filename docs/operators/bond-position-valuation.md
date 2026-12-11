@@ -22,9 +22,11 @@ currencies, or certify a portfolio NAV.
    is never substituted. The retained economic state must identify the valuation date exactly.
 3. Calculate. Review the security, position, account, book, policy, economic-state version, valuation
    and settlement dates, native currency, pricing receipt, terms and accounting evidence.
-4. Check completeness and any action shown for an unavailable measure. The recorded accrued balance
-   remains observable when its compatibility cannot be established; comparable carrying and the
-   difference remain unavailable in that case.
+4. Check completeness and any action shown for an unavailable measure. An independently complete
+   recorded accrued balance remains observable when compatibility cannot be established. If the
+   original account roles or balance population are incomplete, the aggregate is unavailable even
+   when individual journal contributions remain visible. Comparable carrying and the difference
+   remain unavailable in either case.
 5. Save the reviewed explanation. Saving pins the preview's receipt and calculation identity and
    rechecks its inputs. If an input changed, recalculate and review the new result.
 6. Use retained history to reopen the original explanation. Reopening verifies the retained bytes and
@@ -99,6 +101,14 @@ An observed net zero from actual offsetting lines remains zero. It does not, by 
 compatible current-period basis. Market values remain available when the carrying proof is partial,
 while comparable carrying and market-over-book difference remain null.
 
+The exact security and version must agree. Terms use the existing continuation comparison: JSON
+formatting and object-property order may change across PostgreSQL and file serialization, while
+field values, schema declarations, nested contents and array order remain significant. Only the
+repository's existing redundant-format declaration rule is applied. Original raw digests and
+retained evidence identities are preserved, and the native income model independently validates
+its security evidence and accounting targets. An unreadable or corrupt native receipt leaves the
+comparison unavailable with a restoration action; it does not substitute a calculated balance.
+
 ## Retention, recovery and scope
 
 `AssetPositionMarketValuationService` reuses the existing schedule and contractual-economics kernels,
@@ -143,8 +153,10 @@ Focused regression ownership: `AssetPositionBondValuationTests`,
 `AssetPositionBondValuationPostgresTests`, `AssetPositionValuationRetentionTests`, the asset valuation
 HTTP tests, browser asset valuation tests and `e2e-bond-position-valuation.mjs`, and WPF
 `BondPositionValuationViewModelTests`, `WorkstationAssetValuationApiClientTests`, and
-`BondPositionValuationViewTests`. PostgreSQL fixtures seed deterministic historical acquisition and
-coupon receipts; they exercise real read/reopen persistence rather than claim new posting coverage.
+`BondPositionValuationViewTests`. PostgreSQL fixtures seed deterministic historical journals, lots,
+acquisition and coupon receipts, retaining the normal balance, seal and immutability constraints.
+They exercise real reads and fresh service/store instances, not new posting-command approval or
+recovery from a PostgreSQL process crash.
 Native WPF tests require Windows; a Linux stub build is not desktop proof.
 
 ## Next bounded batch
