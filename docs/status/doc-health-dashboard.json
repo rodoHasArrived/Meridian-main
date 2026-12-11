@@ -1,11 +1,11 @@
 {
-  "total_files": 1114,
+  "total_files": 1118,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 294,
+  "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:cfd6d13009bfbb12f6469393291222a63d42fd948cacde55e87234269f550b82",
+  "signal_digest": "sha256:362896b0f1297c98652ac26da551c4366d1c77bd63ed61ae375b3bfd6f4a3fa2",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2750,6 +2750,20 @@
     },
     {
       "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-schedule-check.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -7918,6 +7932,20 @@
       "path": "src/Meridian.Backtesting/README.md",
       "has_heading": true,
       "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/README.md",
+      "has_heading": true,
+      "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
