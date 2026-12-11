@@ -76,7 +76,10 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
     AlmLiabilityProfileDto Profile, AlmResolvedDiscount? Discount, IReadOnlyList<AlmAssetPositionDto> Assets,
     IReadOnlyList<AlmOpeningLiquidityDto> OpeningLiquidity, AlmBucketFrequency Frequency, decimal ParallelShiftBps,
     IReadOnlyList<BondWorkflowRatePillar> SteepeningPillars, decimal Dv01MatchTolerancePercent,
-    IReadOnlyList<string> Issues, DateTimeOffset GeneratedAt);
+    IReadOnlyList<string> Issues, DateTimeOffset GeneratedAt)
+{
+    public bool HoldingsPopulationIncomplete { get; init; }
+}
 
 /// <summary>
 /// Pure asset-liability analysis: a native-currency funding ladder, economic liability valuation on
@@ -85,7 +88,7 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
 /// </summary>
 public static class AssetLiabilityEngine
 {
-    public const string MethodologyVersion = "alm-analysis-v1";
+    public const string MethodologyVersion = "alm-analysis-v2";
     public const int MaxLiabilityFlows = 5000;
 
     private static readonly string[] ParallelScenarios = ["parallel-up", "parallel-down"];
@@ -172,6 +175,7 @@ public static class AssetLiabilityEngine
             "Liability valuation uses only the selected discount basis; asset yields are never substituted. Scenario repricing applies the bond model's continuously compounded zero-rate shift (ACT/365) to both sides.",
             "First-order surplus change is a DV01 approximation; scenario rows are full revaluations of both sides.",
             "Asset receipts are scheduled contractual flows of accepted holdings; calls, puts and prepayments are not assumed, and no reinvestment of receipts is modeled.",
+            "Reserve checks use end-of-day liquidity. Same-day receipts and payments are netted; intraday settlement order is unknown. Opening settled cash precedes start-date liability payments and includes any settled start-date asset receipts.",
             "Currencies are never netted or converted; each currency is funded only by its own settled cash and receipts.",
             "Meeting every immunization check does not eliminate credit, reinvestment, liquidity, basis or liability-assumption risk.",
             "This analysis is hypothetical: it creates no order, transfer, journal or mandate change."
@@ -276,18 +280,36 @@ public static class AssetLiabilityEngine
             issues.Add($"No settled {currency} opening liquidity was supplied; cumulative {currency} liquidity is unavailable. Supply 0 when none is held.");
         else if (openings.Length > 1)
             issues.Add($"More than one {currency} opening liquidity row was supplied.");
-        var assetFlows = inputs.Assets.Where(a => a.Currency == currency).SelectMany(a => a.CashFlows)
-            .Where(f => f.Currency == currency && f.PaymentDate > start && f.PaymentDate <= inputs.HorizonEnd).ToArray();
+        var assets = inputs.Assets.Where(a => a.Currency == currency).ToArray();
+        if (inputs.HoldingsPopulationIncomplete)
+            issues.Add("The accepted holdings population is unavailable or contains exclusions. Complete currency funding cannot be established.");
+        var missingSchedules = assets.Count(a => a.CashFlowsUnavailable);
+        if (missingSchedules > 0)
+            issues.Add($"{missingSchedules} {currency} asset schedule(s) are unavailable; net flows and cumulative liquidity cannot be determined.");
         var liabilityFlows = inputs.Profile.Flows.Where(f => f.Currency == currency).ToArray();
         var overdue = liabilityFlows.Count(f => f.PaymentDate < start);
         if (overdue > 0)
-            issues.Add($"{overdue} {currency} liability flow(s) dated before the analysis start are treated as payable in the first bucket; confirm whether they were settled.");
+            issues.Add($"{overdue} {currency} liability flow(s) dated before the analysis start are treated as payable on the start date; confirm whether they were settled.");
         var beyond = liabilityFlows.Count(f => f.PaymentDate > inputs.HorizonEnd);
 
+        // Include a start-date observation even when the first movement is much later.
+        var movements = assets.SelectMany(a => a.CashFlows)
+            .Where(f => f.Currency == currency && f.PaymentDate > start && f.PaymentDate <= inputs.HorizonEnd)
+            .Select(f => new LadderMovement(f.PaymentDate, f.IsForecast ? 0m : f.Total, f.IsForecast ? f.Total : 0m, 0m, 0))
+            .Concat(liabilityFlows.Where(f => f.PaymentDate <= inputs.HorizonEnd)
+                .Select(f => new LadderMovement(f.PaymentDate < start ? start : f.PaymentDate, 0m, 0m, f.Amount ?? 0m, f.Amount is null ? 1 : 0)))
+            .Append(new LadderMovement(start, 0m, 0m, 0m, 0))
+            .GroupBy(m => m.Date)
+            .OrderBy(g => g.Key)
+            .Select(g => new LadderMovement(g.Key, g.Sum(m => m.Contractual), g.Sum(m => m.Forecast), g.Sum(m => m.KnownPayments), g.Sum(m => m.MissingPayments)))
+            .ToArray();
+        var movementIndex = 0;
         var buckets = new List<AlmLadderBucketDto>();
-        var closing = opening;
+        var assetFlowsComplete = missingSchedules == 0 && !inputs.HoldingsPopulationIncomplete;
+        var closing = assetFlowsComplete ? opening : null;
         var bucketStart = start;
         DateOnly? firstShortfall = null;
+        DateOnly? firstShortfallBucketEnd = null;
         decimal? largest = null;
         // Anchored grid from the analysis start, rolled by the shared schedule kernel so month-end
         // clamping never accumulates; each bucket ends the day before the next grid date.
@@ -298,33 +320,42 @@ public static class AssetLiabilityEngine
             var end = grid.MoveNext() ? grid.Current.AddDays(-1) : inputs.HorizonEnd;
             if (end > inputs.HorizonEnd)
                 end = inputs.HorizonEnd;
-            var first = buckets.Count == 0;
-            var inBucket = assetFlows.Where(f => f.PaymentDate >= bucketStart && f.PaymentDate <= end).ToArray();
-            var payable = liabilityFlows.Where(f => (first ? f.PaymentDate <= end : f.PaymentDate >= bucketStart && f.PaymentDate <= end)).ToArray();
-            var contractual = inBucket.Where(f => !f.IsForecast).Sum(f => f.Total);
-            var forecast = inBucket.Where(f => f.IsForecast).Sum(f => f.Total);
-            var known = payable.Where(f => f.Amount is not null).Sum(f => f.Amount!.Value);
-            var unavailable = payable.Count(f => f.Amount is null);
-            decimal? net = unavailable == 0 ? contractual + forecast - known : null;
-            closing = closing is { } c && net is { } n ? c + n : null;
-            var below = closing is { } value && value < minimum;
-            if (below)
+            decimal contractual = 0m, forecast = 0m, known = 0m;
+            var unavailable = 0;
+            while (movementIndex < movements.Length && movements[movementIndex].Date <= end)
             {
-                firstShortfall ??= end;
-                largest = Math.Max(largest ?? 0m, minimum - closing!.Value);
+                var movement = movements[movementIndex++];
+                contractual += movement.Contractual;
+                forecast += movement.Forecast;
+                known += movement.KnownPayments;
+                unavailable += movement.MissingPayments;
+                closing = movement.MissingPayments == 0 ? closing + movement.Contractual + movement.Forecast - movement.KnownPayments : null;
+                if (closing is { } balance && balance < minimum)
+                {
+                    firstShortfall ??= movement.Date;
+                    firstShortfallBucketEnd ??= end;
+                    largest = Math.Max(largest ?? 0m, minimum - balance);
+                }
             }
+            decimal? net = unavailable == 0 && assetFlowsComplete ? contractual + forecast - known : null;
+            var below = closing is { } value && value < minimum;
             buckets.Add(new(bucketStart, end, Money(contractual, currency)!.Value, Money(forecast, currency)!.Value, Money(known, currency)!.Value, unavailable,
                 Money(net, currency), Money(closing, currency), below));
+            if (end == inputs.HorizonEnd)
+                break;
             bucketStart = end.AddDays(1);
         }
         var unavailableFlows = buckets.Sum(b => b.UnavailableLiabilityFlows);
         if (unavailableFlows > 0)
-            issues.Add($"{unavailableFlows} {currency} liability payment(s) within the horizon have no amount; liquidity after the first is unavailable and shortfalls cover only earlier buckets.");
+            issues.Add($"{unavailableFlows} {currency} liability payment(s) within the horizon have no amount; liquidity after the first is unavailable and shortfalls cover only earlier dates.");
         if (beyond > 0)
             issues.Add($"{beyond} {currency} liability flow(s) fall after the horizon and are valued but not laddered.");
-        return new(currency, opening, buckets, firstShortfall, Money(largest, currency), buckets.LastOrDefault()?.ClosingLiquidity, beyond,
-            opening is not null && unavailableFlows == 0 && openings.Length == 1, issues);
+        return new(currency, opening, buckets, firstShortfallBucketEnd, Money(largest, currency), buckets.LastOrDefault()?.ClosingLiquidity, beyond,
+            opening is not null && unavailableFlows == 0 && assetFlowsComplete, issues)
+        { FirstShortfallDate = firstShortfall };
     }
+
+    private sealed record LadderMovement(DateOnly Date, decimal Contractual, decimal Forecast, decimal KnownPayments, int MissingPayments);
 
     private static IEnumerable<AlmImmunizationCheckDto> Immunization(AlmEngineInputs inputs, string currency,
         AlmCurrencyLadderDto ladder, AlmEconomicPositionDto position)
@@ -360,18 +391,21 @@ public static class AssetLiabilityEngine
                     $"Revalued surplus {row.Surplus} (change {row.SurplusChange}).");
         }
 
-        yield return !ladder.IsComplete
-            ? new(currency, "Every interim payment funded", AlmCheckStatus.Unavailable, "The funding ladder is incomplete.")
-            : ladder.FirstShortfallBucketEnd is { } shortfall
-                ? new(currency, "Every interim payment funded", AlmCheckStatus.NotMet,
-                    $"Liquidity first falls below the reserve in the bucket ending {shortfall:yyyy-MM-dd}; largest shortfall {ladder.LargestShortfall}.")
-                : new(currency, "Every interim payment funded", AlmCheckStatus.Met, "No bucket falls below the minimum reserve within the horizon.");
+        yield return ladder.FirstShortfallDate is { } shortfall
+            ? new(currency, "Every interim payment funded", AlmCheckStatus.NotMet,
+                $"End-of-day liquidity first falls below the reserve on {shortfall:yyyy-MM-dd}; largest known shortfall {ladder.LargestShortfall}.")
+            : !ladder.IsComplete
+                ? new(currency, "Every interim payment funded", AlmCheckStatus.Unavailable, "The funding ladder is incomplete.")
+                : new(currency, "Every interim payment funded", AlmCheckStatus.Met, "End-of-day liquidity meets the minimum reserve throughout the horizon.");
 
         var optional = assets.Where(a => a.HasEmbeddedOptionality).Select(a => a.SecurityId.ToString("D")).ToArray();
-        yield return optional.Length == 0
-            ? new(currency, "No embedded asset optionality", AlmCheckStatus.Met, "Asset cash flows carry no call, put or exercise schedule.")
-            : new(currency, "No embedded asset optionality", AlmCheckStatus.NotMet,
+        if (optional.Length > 0)
+            yield return new(currency, "No embedded asset optionality", AlmCheckStatus.NotMet,
                 $"Securities {string.Join(", ", optional)} carry exercise rights; their scheduled flows and DV01 are not option-adjusted.");
+        else if (inputs.HoldingsPopulationIncomplete || assets.Any(a => a.CashFlowsUnavailable))
+            yield return new(currency, "No embedded asset optionality", AlmCheckStatus.Unavailable, "Holdings or asset schedules are incomplete.");
+        else
+            yield return new(currency, "No embedded asset optionality", AlmCheckStatus.Met, "Asset cash flows carry no call, put or exercise schedule.");
 
         var projected = flows.Count(f => f.Basis == AlmLiabilityBasis.Projected);
         yield return projected == 0
