@@ -429,6 +429,11 @@ public sealed partial class AccountingPostingCandidateService :
                     SourceJournalEntryId: request.SourceJournalEntryId,
                     FundProfileId: request.FundProfileId,
                     PolicyId: request.PolicyId,
+                    // A typed rule-pack reference names the exact policy rule Rules Studio selected; its
+                    // pack membership is validated above. Pass it so the draft stamps that rule, not
+                    // whichever rule shares its treatment and source event type (for example a
+                    // reversal rule). With no reference, selection falls back to treatment and source.
+                    RuleId: request.RulePackReference?.SelectedRuleId,
                     TreatmentKind: request.TreatmentKind,
                     SourceEventType: request.SourceEventType,
                     LedgerBookId: request.LedgerBookId,
@@ -438,7 +443,8 @@ public sealed partial class AccountingPostingCandidateService :
                     EvidenceLinks: request.EvidenceLinks,
                     PostingRuleId: dryRun.SelectedRuleId,
                     PostingRuleVersion: selectedRuleVersion,
-                    DryRunCorrelationId: request.CorrelationId?.ToString("D")),
+                    DryRunCorrelationId: request.CorrelationId?.ToString("D"),
+                    RuleIdFromValidatedRulePackReference: request.RulePackReference is not null),
                 ct)
             .ConfigureAwait(false);
 

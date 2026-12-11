@@ -106,6 +106,42 @@ public sealed class BookedBacktestMetricsTests
         metrics.NetPnl.Should().Be(4m);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PartialExitWithDuplicateOrAbsentFillLink_PreservesBookedOutcomeIdentity(bool hasDuplicate)
+    {
+        var request = Request();
+        var portfolio = Portfolio(request);
+        var closeOrder = Guid.NewGuid();
+        var entry = Fill("SPY", 2, 100m, 2m);
+        var losingSlice = Fill("SPY", -1, 90m, 2m, minute: 1, order: closeOrder);
+        var winningSlice = Fill("SPY", -1, 120m, 2m, minute: 2, order: closeOrder);
+        Apply(portfolio, [entry, losingSlice, winningSlice]);
+
+        // A repeated fill identifier must keep the first order link after account normalization.
+        // A legacy retained closure whose fill was omitted uses the closure's own fill ID.
+        var conflictingLink = winningSlice with { OrderId = Guid.NewGuid() };
+        var normalizedLink = winningSlice with { AccountId = $" {request.DefaultBrokerageAccountId.ToUpperInvariant()} " };
+        var metrics = Compute(portfolio, hasDuplicate
+            ? [entry, losingSlice, normalizedLink, conflictingLink]
+            : [entry, losingSlice], request);
+
+        metrics.TotalTrades.Should().Be(hasDuplicate ? 1 : 2);
+        metrics.WinningTrades.Should().Be(1);
+        metrics.LosingTrades.Should().Be(hasDuplicate ? 0 : 1);
+        metrics.WinRate.Should().Be(hasDuplicate ? 1d : 0.5d);
+        if (hasDuplicate)
+            metrics.ProfitFactor.Should().Be(double.PositiveInfinity);
+        else
+            metrics.ProfitFactor.Should().Be((double)(17m / 13m));
+
+        metrics.NetPnl.Should().Be(4m);
+        metrics.GrossPnl.Should().Be(10m);
+        metrics.TotalCommissions.Should().Be(6m);
+        metrics.SymbolAttribution["SPY"].RealizedPnl.Should().Be(10m);
+    }
+
     [Fact]
     public void BreakevenClosure_CountsAsACompletedTrade()
     {

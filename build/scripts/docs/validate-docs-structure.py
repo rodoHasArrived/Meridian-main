@@ -83,7 +83,7 @@ SUPPORTING_TOP_LEVEL_DIRS = {
 
 # Compatibility lanes that still have active tool, test, or strong-link consumers. They remain
 # allowed but warn so new durable guidance is not added there.
-TRANSITIONAL_TOP_LEVEL_DIRS = {"operations", "plans"}
+TRANSITIONAL_TOP_LEVEL_DIRS = {"operations"}
 
 # Directories that are exempt from README requirement (meta files at top level)
 README_EXEMPT_FILES = {"README.md", "HELP.md", "DEPENDENCIES.md", "toc.yml"}
@@ -226,8 +226,8 @@ def check_top_level_model(docs_dir: Path, github_actions: bool) -> tuple[list[st
         if subdir.name not in allowed:
             msg = (
                 f"Unexpected top-level docs folder docs/{subdir.name}/. "
-                "Choose a documented canonical or supporting lane from docs/documentation-inventory.md, "
-                "or use archive/docs for historical material."
+                "Choose a documented lane from docs/documentation-inventory.md and follow "
+                "docs/documentation-ownership.md for historical material."
             )
             emit("error", str(rel), msg, github_actions)
             errors.append(msg)
