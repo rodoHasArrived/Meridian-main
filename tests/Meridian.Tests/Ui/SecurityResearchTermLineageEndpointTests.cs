@@ -166,7 +166,8 @@ public sealed class SecurityResearchTermLineageEndpointTests : IDisposable
         };
         return receipt with
         {
-            Scope = Scope, PreviousTerms = previous,
+            Scope = Scope,
+            PreviousTerms = previous,
             ProposedTerms = previous with { AssetSpecificTerms = JsonSerializer.SerializeToElement(new { preferredTerms = new { dividendRate = 0.06m } }) }
         };
     }

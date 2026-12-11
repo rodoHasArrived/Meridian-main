@@ -93,8 +93,12 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
         var previews = Substitute.For<ISecurityMasterImpactPreviewService>();
         previews.GetAsync(scope, receipt.ContentSha256, Arg.Any<CancellationToken>()).Returns(receipt);
         var revisions = Substitute.For<ISecurityMasterRevisionStore>();
-        var published = revision with { State = SecurityMasterRevisionStateDto.Published,
-            ReviewedImpactReceiptId = receipt.ContentSha256, ReviewedCanonicalVersion = 7 };
+        var published = revision with
+        {
+            State = SecurityMasterRevisionStateDto.Published,
+            ReviewedImpactReceiptId = receipt.ContentSha256,
+            ReviewedCanonicalVersion = 7
+        };
         var denied = published with { RevisionId = Guid.NewGuid(), ReviewedImpactReceiptId = new string('b', 64) };
         var mismatch = published with { RevisionId = Guid.NewGuid() };
         revisions.GetAsync(published.RevisionId, Arg.Any<CancellationToken>()).Returns(published);
