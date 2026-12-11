@@ -4090,6 +4090,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeAccrual"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeBasis"
     },
     {
@@ -43419,6 +43425,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowLine",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeAccrual"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementComparisonRow",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowTotals"
     },
@@ -43451,6 +43463,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFee",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeAccrual",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeAccrual",
+      "target": "contract:Meridian.Contracts.SecurityMaster.DayCountConvention"
     },
     {
       "kind": "contract-reference",
@@ -79995,7 +80019,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c76b2ba540e1d8e75b114a00ab9cd233497b3c4e462ff3aec5155cfb7f11537d",
+  "fingerprint": "10c8a458fed9a61a3d82b89847222c5835032ebbb5b52b59073f13f0cb836133",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -84133,6 +84157,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFee",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementFee"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeAccrual",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeAccrual"
     },
     {
       "classification": "enum",
@@ -117615,11 +117645,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4910,
-    "contract_set_memberships": 6550,
-    "edges": 13292,
+    "contract_references": 4913,
+    "contract_set_memberships": 6551,
+    "edges": 13296,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6530
+    "nodes": 6531
   }
 }
