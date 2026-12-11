@@ -184,6 +184,8 @@ DEFAULT_TEST_PROJECTS = [
     ("directlending", "tests/Meridian.DirectLending.Tests/Meridian.DirectLending.Tests.csproj", None),
     ("fundstructure", "tests/Meridian.FundStructure.Tests/Meridian.FundStructure.Tests.csproj", None),
     ("quantscript", "tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj", None),
+    ("optimization", "tests/Meridian.Optimization.Tests/Meridian.Optimization.Tests.csproj", None),
+    ("connectivity-fix", "tests/Meridian.Connectivity.Fix.Tests/Meridian.Connectivity.Fix.Tests.csproj", None),
     ("designmodules", "tests/Meridian.DesignModules.Tests/Meridian.DesignModules.Tests.csproj", None),
     ("lifecycle", "tests/Meridian.Lifecycle.Tests/Meridian.Lifecycle.Tests.csproj", None),
 ]

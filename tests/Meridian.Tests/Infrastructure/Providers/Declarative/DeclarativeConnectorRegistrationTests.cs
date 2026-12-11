@@ -152,8 +152,10 @@ public sealed class DeclarativeConnectorRegistrationTests : IDisposable
             provider.Dispose();
     }
 
-    [Fact]
-    public async Task ConfigurationOnlyProvider_IsServedByTheExistingFactoryAndCompositeFailover()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfigurationOnlyProvider_IsServedByTheExistingFactoryAndCompositeFailover(bool invalidContinuation)
     {
         // A previously unknown provider is added purely through files and configuration.
         var definitionPath = Path.Combine(_root, "acme.json");
@@ -163,9 +165,11 @@ public sealed class DeclarativeConnectorRegistrationTests : IDisposable
                 Environment: "sandbox", BaseUrlOverride: "https://sandbox.acme.example"),
             new DeclarativeConnectorInstanceConfig("acme-us", definitionPath, Priority: 2, SecretReference: "acme-prod-key"),
             new DeclarativeConnectorInstanceConfig("acme-disabled", definitionPath, Enabled: false));
-        // The sandbox host simulates an upstream schema change; production answers normally.
+        var refusedPage = invalidContinuation
+            ? GoodPage.Replace("\"next\":null", "\"next\":true", StringComparison.Ordinal)
+            : "{\"error\":\"maintenance\"}";
         using var handler = new StubHandler(r => r.RequestUri!.Host.StartsWith("sandbox", StringComparison.Ordinal)
-            ? StubHandler.Ok("{\"error\":\"maintenance\"}")
+            ? StubHandler.Ok(refusedPage)
             : StubHandler.Ok(GoodPage));
         using var services = Services(handler, ("acme-sandbox-key", "sbx"), ("acme-prod-key", "prd"));
         var factory = new ProviderFactory(config, new EnvironmentCredentialResolver(), services: services);

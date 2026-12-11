@@ -1596,7 +1596,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         };
     }
 
-    private static bool TryMapLedgerAccountType(string? value, out LedgerAccountType accountType)
+    internal static bool TryMapLedgerAccountType(string? value, out LedgerAccountType accountType)
     {
         switch (value?.Trim().Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal).ToUpperInvariant())
         {

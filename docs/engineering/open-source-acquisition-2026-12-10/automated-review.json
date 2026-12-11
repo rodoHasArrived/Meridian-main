@@ -1,0 +1,112 @@
+{
+  "reviewer": "independent automated subagent /root/reliability_acquisition",
+  "reviewed_at_utc": "2026-12-11T05:23:32.869202+00:00",
+  "baseline_head": "b4c642ce4ae16a7c7e3a678830e0eb335618fa66",
+  "branch": "codex/oss-acquisition-numerical-verification",
+  "scope": [
+    "Directory.Packages.props",
+    "Meridian.sln",
+    "build/scripts/ci/run-dotnet-ci-tests.py",
+    "src/Meridian.Optimization",
+    "tests/Meridian.Optimization.Tests",
+    "benchmarks/Meridian.Optimization.Probe"
+  ],
+  "conclusion": "No concrete consequential defect identified in reviewed source, test, benchmark or CI changes.",
+  "scope_tracked_diff_sha256": "cd8fdebc6670bb9cbc4b98f611baea5ef1aabd65577cef1b1662f7f4d8dc678a",
+  "source_manifest_sha256": "85a374f66068613e7eb73005ec7d305828bdd12c58bc02a4264c9e1828d45326",
+  "files_sha256": {
+    "Directory.Packages.props": "07d3a648dc2d4f01bbe50ffe29008f9a486c994508d819ce40bb0862b64f3901",
+    "Meridian.sln": "8363eb827ce27410efdad0d673fdb48e563c5a54c4c9995c2452634ab6f7d623",
+    "benchmarks/Meridian.Optimization.Probe/Meridian.Optimization.Probe.csproj": "1f4acae4528e0b370e319384bece9fa92d143d570b89838759d01e3038290858",
+    "benchmarks/Meridian.Optimization.Probe/Program.cs": "4670b5bac80c7f29287983a2b45187fef240f390afcd8078be888d7969b6bf18",
+    "benchmarks/Meridian.Optimization.Probe/README.md": "c3455ee985160bd69567b35665f34c0101722a55e2733afb92836910d0c885eb",
+    "build/scripts/ci/run-dotnet-ci-tests.py": "38094942b467d682e7ba789f27c050b58827a48b58a7fe470ca423c556a9910c",
+    "build/scripts/ci/test_evidence.py": "21f496e8fc3dadfc3307770e68ca58895565821cff92773aaf5695bb849fb559",
+    "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs": "cdf691401126617dae791c05577e0895fded72a749572b35dd26bb8ad76c969b",
+    "src/Meridian.Optimization/Meridian.Optimization.csproj": "cd14e9ebe296b1a517c3ab4d98a06be0f459f18c58304778dfa47cb73c670a63",
+    "src/Meridian.Optimization/OptimizationEngine.cs": "a633314ed8f7632c5b48ba5a7f71b11191dccc40ee6a3cc7fb90860f4da8e379",
+    "src/Meridian.Optimization/OptimizationProblem.cs": "049ebe9441c626b45bc4680d0561242fbce8f52a89f5370f24314c9cc7fe9628",
+    "src/Meridian.Optimization/OptimizationResult.cs": "77554b05c37a53f8e1e7894d440072a76c5a901092d33e078a502e484371d16a",
+    "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs": "ea917a2aa2c87e0b14ddd503ee2d016889e15240f6ee6a1baa147c1705f15490",
+    "src/Meridian.Optimization/QuadraticMatrixAnalysis.cs": "dc4bbd2824b092d8e55bc81be3a08551f142bba8c36aea56a3058019665ad4d6",
+    "src/Meridian.Optimization/README.md": "032b526a9ef9432f1065c429c0209e82dd9061621377f475972e682c0842393e",
+    "src/Meridian.Optimization/SolutionVerifier.cs": "ca0338cf5f64659b3cafe0875b77636a9a3ff38afa9545e35a10b9147f8f10cb",
+    "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs": "a782ec364b90404bd86d340bdbd1fc5ff04197269d271f181b2132382f9a5645",
+    "src/Meridian.Optimization/THIRD-PARTY-NOTICES.MathNet.txt": "e7bccbc2a6caaf80ef241a63f010b8d503ca4e7b4619518f90e1bc318351cb6e",
+    "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md": "e42c0c57b4299c00707adecd68d23ca7e59f9ab532e0fb759aaeaff19a390e85",
+    "src/Meridian.QuantScript/Api/MinimumVariancePortfolioBuilder.cs": "b7ef3363b7704116fc23353dbcfe1eb27f09849f364e6d6fc10c3c5c9f90f804",
+    "src/Meridian.QuantScript/Runtime/QuantScriptWorkerJsonContext.cs": "3ee44ff4b432865670c7c203199809af66307c0d9777683fce45a7ff39044871",
+    "tests/Meridian.Optimization.Tests/GlobalUsings.cs": "96552aff8a81a645867f70433f197034af6c6fecae44ad134d94dae0d52eb85e",
+    "tests/Meridian.Optimization.Tests/Meridian.Optimization.Tests.csproj": "d97d026a95193c17669aeae85cf089c0e53c52d65663322b35d3258f5acca5fe",
+    "tests/Meridian.Optimization.Tests/OptimizationNumericalSafetyTests.cs": "289e9083ea75b5cb8e06184aea71ec27b113d908020b6bbeb25b6b654a4c75f8",
+    "tests/Meridian.Optimization.Tests/QuadraticMatrixAnalysisTests.cs": "2d1e4eb584c68fdced702c1f51143e06abd1143d9a437bc8ebc2e5161949229f",
+    "tests/Meridian.QuantScript.Tests/Optimization/CashFlowMatchingOptimizerTests.cs": "c9e32185b245049f12b09c582a4a476316b2be29d42fc35f8f9aab651b3b214d",
+    "tests/Meridian.QuantScript.Tests/Optimization/OptimizationEngineTests.cs": "333fa7105cea2febe17902f2e65b9ffd293b71180d832d459eabc4c59c510a63"
+  },
+  "retained_test_evidence": {
+    "path": "/workspace/scratch/f56a4ac020fe/final-test-results/optimization.trx",
+    "sha256": "a61b8974d099e1d22afd17debf42b88a83f9d0a0da1b9e1a28a81c824f40d24c",
+    "counters": {
+      "total": "75",
+      "executed": "75",
+      "passed": "75",
+      "failed": "0",
+      "error": "0",
+      "timeout": "0",
+      "aborted": "0",
+      "inconclusive": "0",
+      "passedButRunAborted": "0",
+      "notRunnable": "0",
+      "notExecuted": "0",
+      "disconnected": "0",
+      "warning": "0",
+      "completed": "0",
+      "inProgress": "0",
+      "pending": "0"
+    },
+    "times": {
+      "creation": "2026-12-11T05:18:51.7092741+00:00",
+      "queuing": "2026-12-11T05:18:51.7092741+00:00",
+      "start": "2026-12-11T05:18:49.2505950+00:00",
+      "finish": "2026-12-11T05:18:51.9658812+00:00"
+    },
+    "reviewer_executed_tests": false
+  },
+  "no_human_approval": true,
+  "source_edits_performed": false,
+  "integrated_base_ci_expectation_followup": {
+    "reviewed_at_utc": "2026-12-11T05:35:40.741116+00:00",
+    "integrated_head": "64896a6baeb43703394cfab61ba13e23850e05f2",
+    "file": "tests/scripts/test_run_dotnet_ci_tests.py",
+    "sha256": "9ce93b2c678cd20fd76646ea235323606131f2fd4d400945b546414b13fc17ff",
+    "conclusion": "Two expected-value updates correctly include the new optimization roster entry and exact unique-root count of 17. No test weakening.",
+    "independent_readonly_observation": {
+      "unique_default_build_projects": 17,
+      "optimization_registrations": 1,
+      "optimization_filter": null
+    },
+    "previously_reviewed_production_test_benchmark_source_changed": false,
+    "previously_reviewed_manifest_changed_files": [
+      "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md"
+    ],
+    "tests_executed_by_reviewer": false
+  },
+  "publication_whitespace_followup": {
+    "by": "implementation owner",
+    "base": "56225036574dff2cc9522ec7ccd7361342f56f70",
+    "tool": "dotnet format whitespace --folder",
+    "files": {
+      "src/Meridian.Optimization/OptimizationEngine.cs": {
+        "before_sha256": "a633314ed8f7632c5b48ba5a7f71b11191dccc40ee6a3cc7fb90860f4da8e379",
+        "after_sha256": "5b5d62ff186a4fcd09e3ba14ccf38d0b4a59ada3fc6ae78fd1d672dcf52b7de6",
+        "non_whitespace_characters_unchanged": true
+      },
+      "src/Meridian.Optimization/QuadraticMatrixAnalysis.cs": {
+        "before_sha256": "dc4bbd2824b092d8e55bc81be3a08551f142bba8c36aea56a3058019665ad4d6",
+        "after_sha256": "0805f26d8202690dff35ef171898d203310d984ab8b0de3732a08768479987ae",
+        "non_whitespace_characters_unchanged": true
+      }
+    },
+    "note": "Formatter-only edit after agent review; non-whitespace sequence checked unchanged. This is not new human approval."
+  }
+}

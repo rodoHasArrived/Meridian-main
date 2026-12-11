@@ -12,7 +12,13 @@ screens, and 27 native desktop manual frames. [Capture provenance](capture-manif
 the retained file hashes, source commits, browser paths, native page observations, actual capture
 intervals, and Windows Actions artifact identities. The images use synthetic fixtures. The browser set includes three 1024px variants of existing routes.
 
-The browser catalog was refreshed locally on 2026-11-21 from `50bef8a8f01e`. [Its original raw capture manifest](provenance/web-2026-11-21-manifest.json) records successful route observations and the capture interval; [a separate same-environment runtime observation](provenance/web-2026-11-21-runtime.json) records installed Playwright and Chromium versions. The current native catalog is byte-bound to its Windows Actions artifact and logged request/save intervals, but its raw observed-page/frame records were not retained. Manual frames retain their original raw workflow observations. These gaps are explicit in the provenance manifest; retained PNGs alone do not establish route/state acceptance.
+The browser files were refreshed in [PR #4100](https://github.com/rodoHasArrived/Meridian-main/pull/4100)
+from [Web Screenshot Capture run 48343063154](https://github.com/rodoHasArrived/Meridian-main/actions/runs/48343063154)
+on 2026-12-09 (workflow source `2444bc6a1b95`). The PR updated a subset of PNGs. Use the run and
+the PR diff for those files. The committed provenance manifest records the earlier browser
+catalog and remains a historical evidence snapshot.
+
+That earlier browser catalog was captured locally on 2026-11-21 from `50bef8a8f01e`. [Its original raw capture manifest](provenance/web-2026-11-21-manifest.json) records successful route observations and the capture interval; [a separate same-environment runtime observation](provenance/web-2026-11-21-runtime.json) records installed Playwright and Chromium versions. The current native catalog is byte-bound to its Windows Actions artifact and logged request/save intervals, but its raw observed-page/frame records were not retained. Manual frames retain their original raw workflow observations. These gaps are explicit in the provenance manifest; retained PNGs alone do not establish route/state acceptance.
 
 Generated local screenshot runs should stay under ignored artifact locations
 unless a reviewer explicitly chooses a new screenshot as durable documentation
@@ -91,7 +97,7 @@ The capture script also reads each route's rendered main content and fails the r
 any of these (`findCaptureContentIssues`):
 
 | Rule | Fails on |
-|---|---|
+| --- | --- |
 | `opaque-identifier` | a GUID-shaped identifier |
 | `singular-count-plural-noun` | a count of one before a phrase-ending plural noun ("1 rows") |
 | `api-path` | a request path such as `/api/ledger/...` |

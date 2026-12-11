@@ -263,13 +263,7 @@ public sealed partial class AccountingPostingCandidateService :
 
         var workspace = await _configurationService.GetWorkspaceAsync(request.FundProfileId, request.LedgerBookId, ct, request.TenantId, request.CompanyId)
             .ConfigureAwait(false);
-        var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
-        var duplicatePaths = workspace.ChartOfAccounts
-            .Where(static node => !string.IsNullOrWhiteSpace(node.Path))
-            .GroupBy(static node => node.Path.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Where(static group => group.Count() > 1)
-            .Select(static group => group.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         LedgerTaxLotRecord? predecessorLot = null;
         if (request.AssetLotMutation?.CorporateAction is { } successorInstruction)
         {
@@ -326,18 +320,7 @@ public sealed partial class AccountingPostingCandidateService :
         for (var index = 0; index < dryRun.GeneratedPostingLines.Count; index++)
         {
             var line = dryRun.GeneratedPostingLines[index];
-            if (duplicatePaths.Contains(line.AccountPath.Trim()))
-            {
-                issues.Add(Issue(
-                    "posting-candidate.account-ambiguous",
-                    AccountingConfigurationValidationSeverityDto.Critical,
-                    $"Generated posting line '{line.LineId}' references ambiguous account path '{line.AccountPath}'.",
-                    line.LineId,
-                    "Keep chart account paths unique before building a posting candidate."));
-                continue;
-            }
-
-            if (!chartByPath.TryGetValue(line.AccountPath.Trim(), out var chartNode))
+            if (string.IsNullOrWhiteSpace(line.AccountPath) || !chartByPath.TryGetValue(line.AccountPath.Trim(), out var chartNode))
             {
                 issues.Add(Issue(
                     "posting-candidate.account-missing",
@@ -345,6 +328,17 @@ public sealed partial class AccountingPostingCandidateService :
                     $"Generated posting line '{line.LineId}' references missing account path '{line.AccountPath}'.",
                     line.LineId,
                     "Map generated postings to active chart accounts before building a posting candidate."));
+                continue;
+            }
+
+            if (chartNode is null)
+            {
+                issues.Add(Issue(
+                    "posting-candidate.account-ambiguous",
+                    AccountingConfigurationValidationSeverityDto.Critical,
+                    $"Generated posting line '{line.LineId}' references ambiguous account path '{line.AccountPath}'.",
+                    line.LineId,
+                    "Keep chart account paths unique before building a posting candidate."));
                 continue;
             }
 
@@ -359,7 +353,7 @@ public sealed partial class AccountingPostingCandidateService :
                 continue;
             }
 
-            if (!TryMapLedgerAccountType(chartNode.AccountType, out var accountType))
+            if (!PostingChartAccounts.TryResolveType(chartNode.AccountType, out var accountType))
             {
                 issues.Add(Issue(
                     "posting-candidate.account-type-unsupported",
@@ -435,6 +429,11 @@ public sealed partial class AccountingPostingCandidateService :
                     SourceJournalEntryId: request.SourceJournalEntryId,
                     FundProfileId: request.FundProfileId,
                     PolicyId: request.PolicyId,
+                    // A typed rule-pack reference names the exact policy rule Rules Studio selected; its
+                    // pack membership is validated above. Pass it so the draft stamps that rule, not
+                    // whichever rule shares its treatment and source event type (for example a
+                    // reversal rule). With no reference, selection falls back to treatment and source.
+                    RuleId: request.RulePackReference?.SelectedRuleId,
                     TreatmentKind: request.TreatmentKind,
                     SourceEventType: request.SourceEventType,
                     LedgerBookId: request.LedgerBookId,
@@ -444,7 +443,8 @@ public sealed partial class AccountingPostingCandidateService :
                     EvidenceLinks: request.EvidenceLinks,
                     PostingRuleId: dryRun.SelectedRuleId,
                     PostingRuleVersion: selectedRuleVersion,
-                    DryRunCorrelationId: request.CorrelationId?.ToString("D")),
+                    DryRunCorrelationId: request.CorrelationId?.ToString("D"),
+                    RuleIdFromValidatedRulePackReference: request.RulePackReference is not null),
                 ct)
             .ConfigureAwait(false);
 

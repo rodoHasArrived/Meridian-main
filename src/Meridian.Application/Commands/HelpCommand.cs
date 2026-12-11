@@ -343,6 +343,7 @@ FIRST-TIME SETUP:
     --wizard                Interactive configuration wizard (step-by-step)
     --auto-config           Auto-configure from environment variables
     --provider-capabilities Provider capabilities by instrument type, with credential presence
+                            Use --fixed-income-task <task> for adapter declarations by financial input.
     --detect-providers      Show available providers and their status
     --generate-config       Generate a config template
     --generate-config-schema Generate JSON Schema for appsettings.json
@@ -504,6 +505,7 @@ FAILOVER:
 
 DETECTION:
     --provider-capabilities Capabilities by instrument type, with credential presence
+                            Use --fixed-income-task <task> for adapter declarations by financial input.
                             (--instrument-type <type>, --capability <name>, --json)
     --detect-providers      Show available providers and their status
     --validate-credentials  Validate all configured API keys

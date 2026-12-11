@@ -12,10 +12,16 @@
 
   <ItemGroup>
     <PackageReference Include="Highs.Native" />
+    <PackageReference Include="MathNet.Numerics" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="THIRD-PARTY-NOTICES.MathNet.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Meridian.QuantScript.Tests" />
+    <InternalsVisibleTo Include="Meridian.Optimization.Tests" />
   </ItemGroup>
 
 </Project>

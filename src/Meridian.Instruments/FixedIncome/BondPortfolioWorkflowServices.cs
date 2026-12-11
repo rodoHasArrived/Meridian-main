@@ -16,6 +16,16 @@ public sealed class BondComparisonService(IBondWorkflowService bonds) : IBondCom
             || request.Context.KnownAt.Value.Offset != TimeSpan.Zero || request.Context.KnownAt > DateTimeOffset.UtcNow
             || request.Context.AsOf > DateTimeOffset.UtcNow)
             throw new ArgumentException("A comparison identity, explicit settlement/knowledge cutoffs and one to 100 rows are required.");
+        if (request.ScreeningCriteria is { } criteria)
+        {
+            BondScreeningService.ValidateCriteria(criteria, DateTimeOffset.UtcNow);
+            if (criteria.Cursor is not null || criteria.AsOf != DateOnly.FromDateTime(request.Context.AsOf.UtcDateTime)
+                || criteria.KnownAtUtc != request.Context.KnownAt || request.Bonds.Count is < 2 or > 10
+                || request.Bonds.Any(row => row is null || row.SecurityId == Guid.Empty)
+                || request.Bonds.Select(row => row.SecurityId).Distinct().Count() != request.Bonds.Count)
+                throw new ArgumentException("Screened comparisons require cursor-free criteria with matching cutoffs and two to 10 distinct security IDs.");
+        }
+        ct.ThrowIfCancellationRequested();
         var results = new List<BondWorkflowResult>();
         var issues = new List<string>();
         foreach (var row in request.Bonds)
@@ -30,6 +40,7 @@ public sealed class BondComparisonService(IBondWorkflowService bonds) : IBondCom
             else
                 results.Add(result);
         }
+        ct.ThrowIfCancellationRequested();
         return new(request.RunId, "bond-comparison-v1", request.Context, results, issues,
             issues.Count == 0 && results.All(row => !row.IsBlocked && row.Metrics.All(metric => metric.Available)));
     }
@@ -134,7 +145,10 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 }
                 var holdingConflict = group.Any(row => row.Currency != baseline.Currency);
                 if (holdingConflict)
+                {
                     localIssues.Add("Holding and model currency differ; exposure is excluded from covered totals.");
+                    issues.Add($"Security {group.Key} has conflicting currencies; the currency population cannot be reconciled.");
+                }
                 if (group.Select(row => row.Bond!.PrincipalFactor).Distinct().Count() != 1
                     || Math.Abs(group.Sum(row => row.IsShort ? -Math.Abs(row.Bond!.CurrentFace) : row.Bond!.CurrentFace)) != baseline.CurrentFace)
                 {
@@ -147,7 +161,7 @@ public sealed class BondPortfolioRiskService(IAccountBondHoldingsSource holdings
                 positions.Add(new(group.Key, refs?.IssuerName, baseline.Currency, refs?.Lifecycle?.MaturityDate,
                     face, covered ? baseline.PresentValue * sign : null, covered ? baseline.Dv01 * sign : null,
                     covered ? baseline.Cs01 * sign : null, scenarioValues, localIssues)
-                { CalculationRequest = calculation, QuoteAuthority = quoteAuthority });
+                { CalculationRequest = calculation, QuoteAuthority = quoteAuthority, HoldingTermsConflict = holdingConflict });
             }
         }
         var buckets = new List<BondPortfolioRiskBucket>();

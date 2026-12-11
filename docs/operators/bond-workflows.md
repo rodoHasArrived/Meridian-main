@@ -15,8 +15,8 @@ account activation remain separate. Analysis does not establish execution or pos
 
 ## Scope and entry points
 
-In **Accounting → Security Master**, select a bond and open its evidence/details for retained bond
-calculations, screening/comparison and accounting-income panels. The **Portfolio cash ladder**
+Open **Accounting → Security Master → Screen bond opportunities** to start a screen before selecting a bond.
+A selected bond's evidence/details also provides retained calculations, screening, comparison and accounting income. The **Portfolio cash ladder**
 contains **Account bond income planning**, reviewed holding imports, risk and performance tools.
 Legacy analytics panels keep their explicit calculation versions.
 
@@ -94,8 +94,27 @@ readiness.
 
 Screen retained bonds by issuer substring, maturity range, currency, coupon kind, call protection and
 agency-specific rating labels. Reference knowledge-time limitations and missing evidence remain
-visible; an absent rating is not an assumed grade. Compare each bond's own quote at the same original
-face and settlement, keeping incompatible currencies separate.
+visible. An absent rating remains unavailable, and a screen that requires an exact rating shows
+missing and conflicting evidence in its coverage gaps.
+
+- **Save filters in this browser** stores one filter configuration for the signed-in operator's
+  workstation session profile. **Restore saved filters** restores the configuration without making
+  a request. A blank knowledge cutoff resolves to the time of each run.
+- Select two to ten bonds and open the comparison. The first selected bond is the primary. The
+  selection and effective criteria stay fixed when the screen is rerun. The date-only screen feeds
+  an economic instant at 23:59:59 UTC for prior dates and the current UTC instant for today.
+  The screen's knowledge cutoff is preserved exactly.
+- Enter each peer's clean quote per 100 of current face, quote basis, and fees in its transaction
+  currency. Peer quotes use comparison settlement. The primary can use a manual assumption or an
+  eligible retained quote with its own original settlement.
+  Values use the same original face and comparison settlement, and remain in each bond's currency.
+- **Retain calculated comparison** uses the authorized account and book to calculate and save the
+  inputs, result and researcher-supplied screening criteria. The account result can differ from an
+  unscoped preview. An account-scoped preview must be saved to that same account and book. Reopen
+  the comparison with the retained ID to inspect the original members and criteria.
+  The stored request preserves the selected membership even if an individual calculation becomes
+  unavailable. The criteria describe the researcher's selection and the reference screen cannot
+  verify when its terms were recorded.
 
 Call protection considers future European and Bermudan exercise dates relative to the screening
 date. An expired discrete exercise does not remain an eligible call. Continuous rights, unmatched
@@ -335,7 +354,7 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 ## Compare assets with liabilities
 
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
-accepted bond holdings with a liability profile you supply. Methodology `alm-analysis-v1`:
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v2`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
@@ -346,8 +365,14 @@ accepted bond holdings with a liability profile you supply. Methodology `alm-ana
   here; the analysis does not deduplicate against direct-lending or financing records.
 - **Funding ladder.** Per currency, settled opening cash (one sourced row per currency with an
   optional `minimumReserve`) plus scheduled asset receipts minus liability payments, in monthly,
-  quarterly or annual buckets. The first and largest shortfall are reported even when later receipts
-  restore liquidity. Floating coupons projected from curves are shown as forecast receipts. Calls,
+  quarterly or annual buckets. Reserve checks use each dated end-of-day balance, including the
+  analysis start. Receipts and payments on the same date net together. The calculation cannot
+  resolve intraday settlement order. Earlier unpaid liabilities are included on the start date.
+  A 40 payment on December 30 followed by a 40 coupon on January 1 leaves zero closing cash
+  from a zero opening, yet requires 40 of funding on December 30, even in one annual bucket.
+  The first shortfall date and peak known reserve gap survive subsequent recovery. A missing
+  asset schedule makes the currency ladder incomplete. Retained version 1 runs report only
+  bucket-close breaches and keep their original results. Floating coupons projected from curves are shown as forecast receipts. Calls,
   puts and prepayments are not assumed and receipts are not reinvested. Currencies are never netted or
   converted. An unavailable payment makes every later closing balance unavailable.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
@@ -500,3 +525,7 @@ evidence is not production certification.
 Legacy floating-v3 observed-fixing receipt pins remain replayable through floating-v3 analytics.
 The new workflow explicitly refuses those receipt pins and uses retained typed bond-market inputs;
 no selected receipt silently becomes a latest observation.
+
+## Position valuation and accounting explanation
+
+For a retained positive fixed-rate bullet position, use the asset financial summary or WPF Security Passport to calculate, save and reopen clean/accrued/dirty market values and a compatible posted carrying comparison. Read [the supported scope, independent fixture and recovery procedure](bond-position-valuation.md).

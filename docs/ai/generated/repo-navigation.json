@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T09:50:44Z",
+  "generatedAt": "2026-12-11T05:49:10Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -598,6 +598,7 @@
         "Meridian.Application",
         "Meridian.Audit",
         "Meridian.Backtesting",
+        "Meridian.Connectivity.Fix",
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Domain",
@@ -1508,7 +1509,7 @@
       "path": "src/Meridian.FinancialOperations",
       "kind": "source-module",
       "subsystem": "accounting-operations",
-      "summary": "Physical bounded-context module project for reconciliation, portfolio-vs-ledger reconciliation engine behavior, accounting records, concurrent legacy external-GL review state and mapping-content pinning, accounting-close projections, accounting-basis policy, ledger text-journal reporting, payment approvals, bank-transaction records, close workflows, casework, and operational-record ownership conformance.",
+      "summary": "Physical bounded-context module project for reconciliation, portfolio-vs-ledger reconciliation engine behavior, accounting records, concurrent legacy external-GL review state and mapping-content pinning, accounting-close projections, accounting-basis policy, ledger text-journal reporting, payment approvals, bank-transaction records, close workflows, casework, and operational-record ownership conformance. Read-only posted-balance explanation derives declared activity contributions, preserves unclassified offsets and residuals, and binds immutable source identity.",
       "commonTasks": [
         "Accounting preparation, reconciliation, and close"
       ],
@@ -1747,6 +1748,7 @@
         "Meridian.Application",
         "Meridian.Audit",
         "Meridian.Backtesting",
+        "Meridian.Connectivity.Fix",
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Domain",
@@ -1826,6 +1828,16 @@
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.Ledger"
+      ]
+    },
+    {
+      "name": "Meridian.Connectivity.Fix",
+      "path": "src/Meridian.Connectivity.Fix",
+      "area": "source",
+      "catalogued": false,
+      "subsystem": null,
+      "projectReferences": [
+        "Meridian.Execution.Sdk"
       ]
     },
     {
@@ -2370,6 +2382,17 @@
       ]
     },
     {
+      "name": "Meridian.Connectivity.Fix.Tests",
+      "path": "tests/Meridian.Connectivity.Fix.Tests",
+      "area": "test",
+      "projectReferences": [
+        "Meridian.Connectivity.Fix"
+      ],
+      "covers": [
+        "Meridian.Connectivity.Fix"
+      ]
+    },
+    {
       "name": "Meridian.Contracts.UnitTests",
       "path": "tests/Meridian.Contracts.UnitTests",
       "area": "test",
@@ -2567,6 +2590,17 @@
         "Meridian.Contracts",
         "Meridian.Launcher",
         "Meridian.LifecycleSupervisor"
+      ]
+    },
+    {
+      "name": "Meridian.Optimization.Tests",
+      "path": "tests/Meridian.Optimization.Tests",
+      "area": "test",
+      "projectReferences": [
+        "Meridian.Optimization"
+      ],
+      "covers": [
+        "Meridian.Optimization"
       ]
     },
     {
@@ -3456,6 +3490,11 @@
     },
     {
       "from": "Meridian",
+      "to": "Meridian.Connectivity.Fix",
+      "reason": "Meridian references Meridian.Connectivity.Fix directly via project reference."
+    },
+    {
+      "from": "Meridian",
       "to": "Meridian.Contracts",
       "reason": "Meridian references Meridian.Contracts directly via project reference."
     },
@@ -3668,6 +3707,11 @@
       "from": "Meridian.Backtesting.Sdk",
       "to": "Meridian.Ledger",
       "reason": "Meridian.Backtesting.Sdk references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Connectivity.Fix",
+      "to": "Meridian.Execution.Sdk",
+      "reason": "Meridian.Connectivity.Fix references Meridian.Execution.Sdk directly via project reference."
     },
     {
       "from": "Meridian.Core",
@@ -4447,323 +4491,323 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.QuantScript/Api/PortfolioBuilder.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "path": "src/Meridian.FinancialOperations/Ledger/AccountingPolicyRuleSelector.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-10T22:32:07-07:00",
+      "lastCommit": "56225036",
+      "lastSummary": "Reuse the shared optional-text normalizer in accounting rule selection (#4148)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "path": "src/Meridian.Execution/README.md",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T22:16:57-07:00",
+      "lastCommit": "64896a6b",
+      "lastSummary": "Repository consolidation: retire legacy replay planning redirects (#4126)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Risk/README.md",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T22:16:57-07:00",
+      "lastCommit": "64896a6b",
+      "lastSummary": "Repository consolidation: retire legacy replay planning redirects (#4126)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.QuantScript/Compilation/RoslynScriptCompiler.cs",
+      "path": "src/Meridian.Backtesting/GlobalUsings.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "lastModified": "2026-12-10T22:16:03-07:00",
+      "lastCommit": "0287feb1",
+      "lastSummary": "Reduce native backtest closing-order lookup allocations (#4122)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.QuantScript/Meridian.QuantScript.csproj",
+      "path": "src/Meridian.Backtesting/Metrics/BacktestMetricsEngine.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "lastModified": "2026-12-10T22:16:03-07:00",
+      "lastCommit": "0287feb1",
+      "lastSummary": "Reduce native backtest closing-order lookup allocations (#4122)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.QuantScript/README.md",
+      "path": "src/Meridian.Backtesting/BatchBacktestService.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
       "touches": 2
-    },
-    {
-      "path": "src/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/Meridian.Optimization.csproj",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/OptimizationEngine.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/OptimizationProblem.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/OptimizationResult.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/SolutionVerifier.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.QuantScript/Api/MinimumVariancePortfolioBuilder.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
     },
     {
       "path": "src/Meridian.Backtesting/README.md",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 8
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
+      "path": "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 4
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.Wpf/Features/Strategy/StrategyFeatureModule.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/README.md",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/Services/BacktestService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/BacktestViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:49-07:00",
+      "lastCommit": "c9cad46c",
+      "lastSummary": "[Level 2] SIMP-01 \u2014 Share desktop and hosted backtest engine construction (#4110)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:38-07:00",
+      "lastCommit": "86f5f6e3",
+      "lastSummary": "Inspect capability prerequisites and recover unavailable setup readiness (#4133)",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterMapping.EquityCapital.cs",
+      "path": "src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:38-07:00",
+      "lastCommit": "86f5f6e3",
+      "lastSummary": "Inspect capability prerequisites and recover unavailable setup readiness (#4133)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/FixedIncome/AssetLiabilityDtos.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs",
+      "path": "src/Meridian.Contracts/FixedIncome/BondPortfolioWorkflowDtos.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Application/SecurityMaster/Validation/Modules/EquityAssetValidationModule.cs",
+      "path": "src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Instruments/FixedIncome/BondPortfolioWorkflowServices.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-asset-liability-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-asset-liability-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/asset-liability.types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:26-07:00",
+      "lastCommit": "7ce40e04",
+      "lastSummary": "Detect dated reserve breaches and incomplete holdings in ALM funding ladders (#4142)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/Meridian.Execution.Sdk.csproj",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/Models.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderFillContext.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderFillProcessor.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderStateTable.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.ChildOrders.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.Modifications.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.Recovery.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.Retention.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.RiskOutcomes.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-10T21:46:14-07:00",
+      "lastCommit": "2b9727d3",
+      "lastSummary": "[Level 2] SIMP-02 \u2014 Read fill economics from retained OMS order state (#4115)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/FinancialAccount.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/FinancialAccountSnapshot.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/Order.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/README.md",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/Engine/BacktestContext.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/FillModels/BarMidpointFillModel.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/FillModels/MarketImpactFillModel.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.Views.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderReferenceService.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/AssetModules/EquityAssetModule.cs",
+      "path": "src/Meridian.Application/Scheduling/BackfillExecutionLog.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityAssetSpecificTermsUpcasterChain.EquityCapital.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.Storage/Backfill/BackfillBatchStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityCommands.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.Ui.Shared/Endpoints/BackfillScheduleEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/provider-management.api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.FSharp/Domain/SecurityMasterLegacyUpgrade.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.FSharp/Domain/SecurityTermModules.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FSharp/Interop.SecurityFlatWriterParts.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.Ui/dashboard/src/screens/data-screen.backfill-batch-receipts.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T21:46:03-07:00",
+      "lastCommit": "37c8b497",
+      "lastSummary": "[Level 2] Inspect missing and additional session dates in retained backfill evidence (#4113)",
       "touches": 2
     }
   ],
