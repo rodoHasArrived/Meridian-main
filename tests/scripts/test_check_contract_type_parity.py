@@ -237,6 +237,9 @@ class ContractTypeParityTests(unittest.TestCase):
                 "accountingBasis", "accountingPolicyId", "accountingPolicyVersion",
                 "ruleId", "ruleVersion", "sourceEventId", "sourceJournalEntryId",
             ),
+            "PositionDiffEntry": (
+                "symbol", "baseQuantity", "targetQuantity", "basePnl", "targetPnl", "changeType",
+            ),
             "RunFillSummary": ("mode",),
             "RunAttributionSummary": ("mode",),
         }
@@ -264,7 +267,7 @@ class ContractTypeParityTests(unittest.TestCase):
                                 f"'{member}' has no TypeScript declaration" in problem
                                 for problem in MODULE.compare(entry, csharp, missing_member)
                             ),
-                            "ownership, accounting provenance and execution mode must fail on drift",
+                            "each required contract member must fail on drift",
                         )
 
 

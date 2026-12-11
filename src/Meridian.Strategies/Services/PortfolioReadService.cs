@@ -105,7 +105,8 @@ public sealed class PortfolioReadService
                 MarkFreshness: new MarkFreshnessAssessmentDto(position.Symbol, null, scope.AccountId,
                     DateOnly.FromDateTime(latestSnapshot.Timestamp.UtcDateTime), null, null,
                     "Unassessed", "ReviewRequired",
-                    "The retained position has no mark observation date; snapshot time is not mark evidence.")) { ExactQuantity = position.ExactQuantity })
+                    "The retained position has no mark observation date; snapshot time is not mark evidence."))
+            { ExactQuantity = position.ExactQuantity })
             .ToArray();
 
         var longMarketValue = latestSnapshot.LongMarketValue;
