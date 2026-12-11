@@ -72,6 +72,7 @@ export interface SecurityMasterOpenLot {
   isLongTerm: boolean;
   notes: string | null;
   isShort: boolean;
+  directionUnconfirmed?: boolean;
 }
 
 export interface SecurityMasterOpenLotProvenance {
