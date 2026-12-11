@@ -16,14 +16,14 @@ import {
   getCrossProviderTolerancePolicy,
   previewCrossProviderTolerancePolicy,
   saveCrossProviderTolerancePolicy
-} from "@/lib/api/cross-provider-tolerance.api";
+} from "./cross-provider-tolerance.api";
 import type {
   CrossProviderToleranceOverride,
   CrossProviderTolerancePolicy,
   CrossProviderTolerancePolicyResponse,
   CrossProviderTolerancePreviewResponse,
   CrossProviderVolumeMode
-} from "@/types/data-quality-watch.types";
+} from "./data-quality-watch.types";
 
 const VOLUME_MODE_ORDER: Record<CrossProviderVolumeMode, number> = { Alert: 0, Informational: 1, Off: 2 };
 

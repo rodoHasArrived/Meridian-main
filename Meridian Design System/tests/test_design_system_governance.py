@@ -79,6 +79,14 @@ class DesignSystemGovernanceTests(unittest.TestCase):
                 violations = self.run_on_files(files)
                 self.assertTrue(any(v.code == "manifest" for v in violations))
 
+    def test_retired_identity_survives_removal_of_its_source(self):
+        files = self.retirement_files()
+        files.pop("components/core/Legacy.jsx")
+        files["api/retired-exports.json"] = json.dumps({
+            "exports": {"Legacy": {"source": None, "replacement": "Current"}},
+        })
+        self.assertFalse(any(v.code == "manifest" for v in self.run_on_files(files)))
+
     def test_missing_local_link_is_reported(self):
         violations = self.run_on_files({"index.html": '<a href="missing.html">Broken</a>'})
         self.assertTrue(any(v.code == "local-link" for v in violations))
@@ -263,6 +271,22 @@ class DesignSystemGovernanceTests(unittest.TestCase):
             }
         )
         self.assertTrue(any(v.code == "prompt-coverage" for v in violations))
+
+    def test_nested_component_cannot_move_out_of_governance(self):
+        path = "components/core/controls/Widget.jsx"
+        violations = self.run_on_files({
+            path: "export function Widget() { return <span style={{color:'#ffffff'}}/>; }",
+        })
+        self.assertEqual({"trio", "prompt-coverage", "raw-hex"}, {v.code for v in violations})
+
+    def test_manifest_cannot_point_to_application_or_workflow_source(self):
+        violations = self.run_on_files({
+            "templates/.keep": "",
+            "api/template-eligibility.json": '{"templates": {}}',
+            "_ds_manifest.json": json.dumps({"components": [{"name": "Widget", "sourcePath": "src/Widget.jsx"}]}),
+            "src/Widget.jsx": "export function Widget() {}",
+        })
+        self.assertTrue(any(v.code == "manifest" and "under components/" in v.detail for v in violations))
 
     def test_component_with_prompt_md_passes_coverage(self):
         violations = self.run_on_files(

@@ -11,7 +11,7 @@ import type {
   CrossProviderTolerancePolicySaveResponse,
   CrossProviderTolerancePreviewRequest,
   CrossProviderTolerancePreviewResponse
-} from "@/types/data-quality-watch.types";
+} from "./data-quality-watch.types";
 
 /** Saved cross-provider tolerances with their bounds, defaults, audit and preview providers. */
 export function getCrossProviderTolerancePolicy(options: ApiRequestOptions = {}): Promise<CrossProviderTolerancePolicyResponse> {

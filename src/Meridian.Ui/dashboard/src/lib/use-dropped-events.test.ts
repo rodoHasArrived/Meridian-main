@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { apiGetJson } from "@/lib/api";
-import { getQualityDroppedEvents } from "@/lib/api/data-quality-watch.api";
+import { getQualityDroppedEvents } from "@/lib/api/quality-drops.api";
 import { toDroppedEventsFact } from "./use-dropped-events";
 
 vi.mock("@/lib/api", () => ({ apiGetJson: vi.fn().mockResolvedValue({}) }));

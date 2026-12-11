@@ -1,7 +1,7 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { deleteJson } from "@/lib/api/http-client";
-import type { ConfigurationChangeStatus } from "@/screens/settings-change-impact";
+import type { ConfigurationChangeStatus } from "@/types/configuration-change";
 
 /** Every failover save returns the host's report of what it applied, deferred or ignored. */
 export interface FailoverSaveResult { changeImpact?: ConfigurationChangeStatus }

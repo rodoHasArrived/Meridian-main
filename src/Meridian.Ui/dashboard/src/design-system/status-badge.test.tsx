@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { DesignSystemBadge } from "@/design-system/badge";
+import { DesignSystemBadge } from "@/design-system/primitives/badge";
 import { DesignSystemStatus, StatusBadge, toneToSeverity, usesTrackedCaps } from "@/design-system/status";
 import { SeverityBadge } from "@/components/operations/severity-badge";
 

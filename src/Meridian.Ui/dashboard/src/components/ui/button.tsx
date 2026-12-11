@@ -1,4 +1,4 @@
-import { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives";
+import { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives/button";
 
 /**
  * Primary interactive element for user actions.

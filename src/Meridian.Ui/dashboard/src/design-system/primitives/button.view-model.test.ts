@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { buildButtonCommandViewModel } from "@/components/ui/button.view-model";
+import { buildButtonCommandViewModel } from "./button.view-model";
 
 describe("button command view model", () => {
   it("keeps enabled commands interactive by default", () => {

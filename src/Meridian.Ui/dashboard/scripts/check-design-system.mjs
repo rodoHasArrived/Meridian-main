@@ -57,6 +57,7 @@ export function createCheckPlan({ dashboardRoot = defaultDashboardRoot, python =
     stages: [
       node("Verification tooling tests", dashboardRoot, "--test", "scripts/check-design-system.test.mjs", "scripts/design-system-smoke.test.mjs", "scripts/sync-design-system-assets.test.mjs"),
       node("Canonical asset/font/license copies", dashboardRoot, "scripts/sync-design-system-assets.mjs", "--check"),
+      node("Workstation governance", dashboardRoot, "scripts/workstation-governance.mjs"),
       node("Design-system ratchets", dashboardRoot, "scripts/design-system-ratchets.mjs"),
       node("Typography floor", dashboardRoot, "scripts/check-typography-floor.mjs"),
       {

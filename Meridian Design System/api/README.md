@@ -27,6 +27,10 @@ Because the compiler folds project `.js` into the bundle, `MeridianAPI` is in fa
 on any page that loads `_ds_bundle.js` — the explicit `<script>` above is for pages that load a
 barrel on its own. `MeridianAPI.<family>.$missing()` lists names the current bundle does not carry.
 
+## Find a canonical component
+
+Search by purpose in the native implementations table, then look up the component ID in [families.json](families.json). Its source path identifies the portable implementation and the key in `sourceContracts` for dependencies, declaration and guidance. Reviewed native mappings supply platform paths and specific capabilities. Family purpose and layer requirements cover entries that still need native review. See [architecture and lifecycle](../docs/COMPONENT_GOVERNANCE.md).
+
 ## Rules
 
 - A name belongs to exactly one family. `owner` conflicts are a release gate failure.
@@ -53,6 +57,37 @@ barrel on its own. `MeridianAPI.<family>.$missing()` lists names the current bun
 | `trading` | 6 | Order, blotter, depth, and tape surfaces — the trading domain |
 | `shell` | 18 | Workstation chrome: navigation, topbar, status bar, session and role surfaces, global search, and workspace layout |
 | `legacy` | 351 (view) | Compatibility view; no additional owned exports |
+
+## Reviewed native implementations
+
+| Canonical component | Layer | Purpose | Browser | WPF |
+| --- | --- | --- | --- | --- |
+| `meridian.Badge` | primitives | Show a compact label or count beside its subject. | `src/Meridian.Ui/dashboard/src/components/ui/badge.tsx`<br>`src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx` | `src/Meridian.Wpf/Controls/ToneBadge.xaml` |
+| `meridian.Button` | primitives | Invoke one operator action. | `src/Meridian.Ui/dashboard/src/components/ui/button.tsx`<br>`src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx` | `src/Meridian.Wpf/Styles/ThemeControls.xaml` |
+| `meridian.ChartCard` | analytics | Frame a chart with its title, evidence and supporting controls. | `src/Meridian.Ui/dashboard/src/components/charts/ChartCard.tsx` | Unmapped |
+| `meridian.DataGrid` | composites | Browse records with stable identity, headers, and optional selection or evidence drilldown. | `src/Meridian.Ui/dashboard/src/components/meridian/ui-kit-primitives.tsx` | `src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml`<br>`src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml.cs` |
+| `meridian.DataStateSwitch` | composites | Select the appropriate content or recovery affordance for a read. | Unmapped | `src/Meridian.Wpf/Workstation/Controls/WorkstationStatePanelControl.xaml` |
+| `meridian.Dialog` | composites | Move focus into a bounded inspection or confirmation task. | `src/Meridian.Ui/dashboard/src/components/ui/dialog.tsx` | Unmapped |
+| `meridian.Money` | financial | Display or format amounts with their financial context. | `src/Meridian.Ui/dashboard/src/components/accounting/money.ts` | Unmapped |
+| `meridian.ReconciliationPanel` | financial | Compare source and book records while retaining evidence for breaks. | `src/Meridian.Ui/dashboard/src/components/accounting/ReconciliationComparisonPanel.tsx` | `src/Meridian.Wpf/Views/FundLedgerPage.xaml` |
+| `meridian.StatusBanner` | composites | Communicate the current outcome of a section or operation. | `src/Meridian.Ui/dashboard/src/components/ui/status-banner.tsx` | `src/Meridian.Wpf/Controls/InlineAlertPanel.xaml` |
+| `meridian.TrialBalance` | financial | Inspect debit and credit balances within the selected ledger scope. | `src/Meridian.Ui/dashboard/src/components/accounting/TrialBalanceTable.tsx` | `src/Meridian.Wpf/Views/FundLedgerPage.xaml` |
+| `meridian.WorkstationTopbar` | workstation | Expose global workstation context and navigation controls. | `src/Meridian.Ui/dashboard/src/components/meridian/workstation-topbar.tsx` | `src/Meridian.Wpf/MainWindow.xaml` |
+
+## Retired portable exports
+
+| Former name | Removed | Replacement |
+| --- | --- | --- |
+| `DenseDataTable` | 4.0 | `meridian.DataGrid` |
+| `ExpandableDataTable` | 4.0 | `meridian.DataGrid` |
+| `FilteredDataTable` | 4.0 | `meridian.DataGrid` |
+| `Gauge` | 1.24 | `meridian.ProgressBar` |
+| `LinearGauge` | 1.24 | `meridian.ProgressBar` |
+| `Modal` | 2.0 | `meridian.Dialog` |
+| `ModalBody` | 2.0 | `meridian.DialogBody` |
+| `ModalFooter` | 2.0 | `meridian.DialogFooter` |
+| `ModalForm` | 2.0 | `meridian.DialogForm` |
+| `ModalHeader` | 2.0 | `meridian.DialogHeader` |
 
 ## Family membership
 

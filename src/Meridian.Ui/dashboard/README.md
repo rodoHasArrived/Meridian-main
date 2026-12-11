@@ -3958,6 +3958,8 @@ analytical read with no development fallback and no posting action. See
 
 ## Design-system development
 
+Start at the [component registry](../../../Meridian%20Design%20System/api/README.md#find-a-canonical-component) to find the native entry point and supported capabilities. See the [component architecture guide](../../../Meridian%20Design%20System/docs/COMPONENT_GOVERNANCE.md) for ownership and the Data Quality Watch example. Keep feature queries, projections, scenarios, and tests beside the feature. Reusable components receive presentation data and callbacks over their props.
+
 From the repository root, `npm run check:design-system` runs the focused integration
 checks without installing dependencies, rewriting baselines, regenerating checked-in assets, or starting
 a browser. Use the Node 24 version selected by `.nvmrc`, install both the dashboard and

@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { QualityGapInspector } from "@/screens/data-quality-watch.gap-inspector";
+import { QualityGapInspector } from "./data-quality-watch.gap-inspector";
 import { Button } from "@/components/ui/button";
 import { Activity } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -17,18 +17,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusBanner } from "@/components/ui/status-banner";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { cn } from "@/lib/utils";
-import { CrossProviderTolerancePanel } from "@/screens/data-quality-watch.cross-provider-policy";
+import { CrossProviderTolerancePanel } from "./data-quality-watch.cross-provider-policy";
 import {
-  getHighLatencyQualitySymbols,
-  getLowCompletenessQualitySymbols,
-  getQualityCompletenessSummary,
-  getQualityHealth,
-  getQualityLatencyStatistics,
-  getStaleQualitySymbols,
-  getTopErrorQualitySymbols,
-  getUnacknowledgedQualityAnomalies,
-  getUnhealthyQualitySymbols
-} from "@/lib/api/data-quality-watch.api";
+  HIGH_LATENCY_THRESHOLD_MS,
+  TOP_ERROR_SYMBOL_COUNT,
+  UNACKNOWLEDGED_ANOMALY_COUNT,
+  loadQualityWatch,
+  type QualityWatchSnapshot
+} from "./quality-watch.query";
 import {
   buildCompletenessOverview,
   buildHighLatencyRow,
@@ -44,43 +40,15 @@ import {
   type SymbolCountRowViewModel,
   type UnacknowledgedAnomalyRowViewModel,
   type UnhealthySymbolRowViewModel
-} from "@/screens/data-quality-watch.view-model";
-import type {
-  QualityAnomaly,
-  QualityCompletenessScore,
-  QualityCompletenessSummary,
-  QualityHealthSnapshot,
-  QualityHighLatencySymbol,
-  QualityLatencyStatistics,
-  QualitySymbolHealth,
-  QualityTopErrorSymbol
-} from "@/types/data-quality-watch.types";
+} from "./data-quality-watch.view-model";
 import { usesTrackedCaps } from "@/design-system/label-case";
-
-/** Matches the route defaults, so the label always states the threshold in force. */
-const ROLLUP_LABELS = [
-  "Health", "Unhealthy symbols", "Latency statistics", "High latency", "Top error symbols",
-  "Completeness summary", "Low completeness", "Unacknowledged anomalies", "Stale symbols"
-];
-const HIGH_LATENCY_THRESHOLD_MS = 100;
-const TOP_ERROR_SYMBOL_COUNT = 10;
-const UNACKNOWLEDGED_ANOMALY_COUNT = 25;
 
 export function DataQualityWatch() {
   const gapTrigger = useRef<HTMLButtonElement | null>(null);
   const watchHeading = useRef<HTMLHeadingElement | null>(null);
   const [gapSelection, setGapSelection] = useState<LowCompletenessRowViewModel | null>(null);
-  const [health, setHealth] = useState<QualityHealthSnapshot | null>(null);
-  const [unhealthy, setUnhealthy] = useState<QualitySymbolHealth[] | null>(null);
-  const [latency, setLatency] = useState<QualityLatencyStatistics | null>(null);
-  const [slowSymbols, setSlowSymbols] = useState<QualityHighLatencySymbol[] | null>(null);
-  const [errorSymbols, setErrorSymbols] = useState<QualityTopErrorSymbol[] | null>(null);
-  const [completeness, setCompleteness] = useState<QualityCompletenessSummary | null>(null);
-  const [lowCompleteness, setLowCompleteness] = useState<QualityCompletenessScore[] | null>(null);
-  const [anomalies, setAnomalies] = useState<QualityAnomaly[] | null>(null);
-  const [staleSymbols, setStaleSymbols] = useState<string[] | null>(null);
+  const [snapshot, setSnapshot] = useState<QualityWatchSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [errors, setErrors] = useState<string[]>([]);
 
   const activeRead = useRef<AbortController | null>(null);
 
@@ -88,42 +56,11 @@ export function DataQualityWatch() {
     activeRead.current?.abort();
     const controller = new AbortController();
     activeRead.current = controller;
-    const options = { signal: controller.signal, allowDevelopmentFallback: false };
     setLoading(true);
-    const results = await Promise.allSettled([
-      getQualityHealth(options),
-      getUnhealthyQualitySymbols(options),
-      getQualityLatencyStatistics(options),
-      getHighLatencyQualitySymbols(HIGH_LATENCY_THRESHOLD_MS, options),
-      getTopErrorQualitySymbols(TOP_ERROR_SYMBOL_COUNT, options),
-      getQualityCompletenessSummary(options),
-      getLowCompletenessQualitySymbols({}, options),
-      getUnacknowledgedQualityAnomalies(UNACKNOWLEDGED_ANOMALY_COUNT, options),
-      getStaleQualitySymbols(options)
-    ]);
-
+    const result = await loadQualityWatch(controller.signal);
     if (controller.signal.aborted) return;
 
-    const [
-      healthResult, unhealthyResult, latencyResult, slowResult, errorResult,
-      completenessResult, lowCompletenessResult, anomalyResult, staleResult
-    ] = results;
-
-    setHealth(valueOrNull(healthResult));
-    setUnhealthy(valueOrNull(unhealthyResult));
-    setLatency(valueOrNull(latencyResult));
-    setSlowSymbols(valueOrNull(slowResult));
-    setErrorSymbols(valueOrNull(errorResult));
-    setCompleteness(valueOrNull(completenessResult));
-    setLowCompleteness(valueOrNull(lowCompletenessResult));
-    setAnomalies(valueOrNull(anomalyResult));
-    setStaleSymbols(valueOrNull(staleResult));
-
-    // Nine independent rollups: one can be unavailable while the rest answer,
-    // and naming which failed is the difference between a gap and an outage.
-    setErrors(results.flatMap((result, index) => (
-      result.status === "rejected" ? [`${ROLLUP_LABELS[index]}: ${errorMessage(result.reason)}`] : []
-    )));
+    setSnapshot(result);
     setLoading(false);
   }, []);
 
@@ -132,6 +69,11 @@ export function DataQualityWatch() {
     return () => activeRead.current?.abort();
   }, [refresh]);
 
+  const {
+    health = null, unhealthy = null, latency = null, slowSymbols = null, errorSymbols = null,
+    completeness = null, lowCompleteness = null, anomalies = null, staleSymbols = null,
+    errors = [], allUnavailable = false
+  } = snapshot ?? {};
   const unavailableText = loading ? "Loading evidence…" : "Evidence unavailable.";
   // The banner already names every read that failed. When several tables have nothing to show,
   // repeating the same line under each heading adds no information, so those tables are left out
@@ -199,8 +141,8 @@ export function DataQualityWatch() {
         {errors.length > 0 ? (
           <StatusBanner
             role="alert"
-            tone={errors.length === ROLLUP_LABELS.length ? "danger" : "warning"}
-            title={errors.length === ROLLUP_LABELS.length ? "Quality watch unavailable" : "Quality watch loaded with gaps"}
+            tone={allUnavailable ? "danger" : "warning"}
+            title={allUnavailable ? "Quality watch unavailable" : "Quality watch loaded with gaps"}
             detail={(
               <ul className="mt-2 list-disc pl-5">
                 {errors.map((error) => <li key={error}>{error}</li>)}
@@ -460,12 +402,4 @@ function toneClass(tone: QualityTone): string {
   }
 
   return tone === "success" ? "text-success" : "text-foreground";
-}
-
-function valueOrNull<T>(result: PromiseSettledResult<T>): T | null {
-  return result.status === "fulfilled" ? result.value : null;
-}
-
-function errorMessage(reason: unknown): string {
-  return reason instanceof Error ? reason.message : "Request failed.";
 }

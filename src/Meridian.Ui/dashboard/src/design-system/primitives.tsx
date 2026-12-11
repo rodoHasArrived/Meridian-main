@@ -7,8 +7,8 @@
  * using `@/design-system/primitives` while new component work can import the
  * narrower module directly when that lowers churn.
  */
-export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/button";
-export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/badge";
+export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives/button";
+export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives/badge";
 export {
   DESIGN_SYSTEM_SEVERITIES,
   DesignSystemStatus,
