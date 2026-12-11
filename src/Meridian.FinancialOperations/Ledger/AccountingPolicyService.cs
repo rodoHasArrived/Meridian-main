@@ -24,7 +24,21 @@ public interface IAccountingPolicyService
     Task<IAsyncDisposable> AcquireRetainedPolicyAuthorityLeaseAsync(AccountingPolicyDto snapshot, CancellationToken ct = default)
         => Task.FromException<IAsyncDisposable>(new InvalidOperationException("The policy provider cannot retain exact persisted policy authority."));
 
+    /// <summary>
+    /// Resolves the one applicable policy. Throws <see cref="InvalidOperationException"/> when no policy
+    /// applies or when the top-ranked policies tie; <see cref="ExplainResolutionAsync"/> gives the trace.
+    /// </summary>
     Task<AccountingPolicyDto> ResolvePolicyAsync(AccountingPolicyQuery query, CancellationToken ct = default);
+
+    /// <summary>Read-only decision trace for <see cref="ResolvePolicyAsync"/>; never mutates or selects for posting.</summary>
+    Task<AccountingPolicyResolutionExplanationDto> ExplainResolutionAsync(AccountingPolicyQuery query, CancellationToken ct = default)
+        => Task.FromException<AccountingPolicyResolutionExplanationDto>(
+            new NotSupportedException("The accounting policy provider cannot explain policy resolution."));
+
+    /// <summary>Explains the policy and rule using a single snapshot of the current policy versions.</summary>
+    Task<AccountingPolicySelectionReportDto> ExplainSelectionAsync(AccountingPolicyQuery query, AccountingPolicyRuleSelectionRequestDto ruleRequest, CancellationToken ct = default)
+        => Task.FromException<AccountingPolicySelectionReportDto>(
+            new NotSupportedException("The accounting policy provider cannot explain policy and rule selection."));
 
     Task<IReadOnlyList<AccountingPolicyDto>> ListPoliciesAsync(AccountingBasisKindDto? accountingBasis = null, CancellationToken ct = default);
 }
@@ -147,39 +161,189 @@ public sealed class AccountingPolicyService : IAccountingPolicyService
             SourceEventId: request.SourceEventId,
             RulePack: NormalizeRulePack(request.RulePack, request.PolicyId, request.Version));
 
-        _policies[Key(policy.AccountingBasis, policy.PolicyId, policy.Version)] = policy;
+        if (policy.EffectiveTo is { } effectiveTo && effectiveTo < policy.EffectiveFrom)
+            throw new ArgumentException(
+                $"Accounting policy {policy.PolicyId}/{policy.Version} ends ({effectiveTo:yyyy-MM-dd}) before it begins ({policy.EffectiveFrom:yyyy-MM-dd}).",
+                nameof(request));
+
+        // Re-submitting identical content is idempotent. Replacing a retained version's content stays
+        // possible by design: the authority lease serializes it against in-flight postings, and retained
+        // automated-posting grants detect the divergence. Whether retained versions should become
+        // immutable is an open governance decision, not decided here.
+        var key = Key(policy.AccountingBasis, policy.PolicyId, policy.Version);
+        if (_policies.TryGetValue(key, out var existing) && Canonical(existing) == Canonical(policy))
+            return existing;
+
+        _policies[key] = policy;
         return policy;
     }
+
+    private static string Canonical(AccountingPolicyDto policy)
+        => JsonSerializer.Serialize(policy with { CreatedAt = default }, AccountingPolicySnapshotJsonContext.Default.AccountingPolicyDto);
 
     public Task<AccountingPolicyDto> ResolvePolicyAsync(AccountingPolicyQuery query, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(query);
+        var (explanation, selected) = Evaluate(query);
+        if (selected is null)
+            throw new InvalidOperationException(explanation.Summary);
+        return Task.FromResult(selected);
+    }
+
+    public Task<AccountingPolicyResolutionExplanationDto> ExplainResolutionAsync(AccountingPolicyQuery query, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(query);
+        return Task.FromResult(Evaluate(query).Explanation);
+    }
+
+    public Task<AccountingPolicySelectionReportDto> ExplainSelectionAsync(AccountingPolicyQuery query, AccountingPolicyRuleSelectionRequestDto ruleRequest, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(ruleRequest);
+        var (explanation, selected) = Evaluate(query);
+        var selection = selected is null ? null : AccountingPolicyRuleSelector.Select(selected, ruleRequest);
+        return Task.FromResult(new AccountingPolicySelectionReportDto(explanation, selection));
+    }
+
+    /// <summary>
+    /// The one evaluation behind both resolution and its explanation. Precedence: most specific scope,
+    /// then the default flag, then the latest effective-from date (a later version supersedes an earlier
+    /// open-ended one). Policies equal on all three are a configuration ambiguity: neither policy id
+    /// spelling nor retention order decides which methodology books a journal.
+    /// </summary>
+    private (AccountingPolicyResolutionExplanationDto Explanation, AccountingPolicyDto? Selected) Evaluate(AccountingPolicyQuery query)
+    {
+        var fromClock = query.EffectiveDate is null;
         var effectiveDate = query.EffectiveDate ?? DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
-        var policies = _policies.Values
-            .Where(policy => policy.AccountingBasis == query.AccountingBasis)
-            .Where(policy => string.IsNullOrWhiteSpace(query.PolicyId)
-                             || string.Equals(policy.PolicyId, query.PolicyId, StringComparison.OrdinalIgnoreCase))
-            .Where(policy => string.IsNullOrWhiteSpace(query.PolicyVersion)
-                             || string.Equals(policy.Version, query.PolicyVersion, StringComparison.Ordinal))
-            .Where(policy => policy.EffectiveFrom <= effectiveDate
-                             && (policy.EffectiveTo is null || effectiveDate <= policy.EffectiveTo.Value))
-            .Where(policy => MatchesOptionalTextScope(policy.FundProfileId, query.FundProfileId))
-            .Where(policy => MatchesOptionalScope(policy.FundStructureNodeId, query.FundStructureNodeId))
-            .Where(policy => MatchesOptionalTextScope(policy.InstrumentId, query.InstrumentId))
-            .Where(policy => MatchesOptionalScope(policy.SourceEventId, query.SourceEventId))
+        var snapshot = _policies.Values
+            .OrderBy(static policy => policy.AccountingBasis)
+            .ThenBy(static policy => policy.PolicyId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static policy => policy.Version, StringComparer.Ordinal)
+            .ToArray();
+
+        var applicable = new List<AccountingPolicyDto>();
+        var exclusions = new Dictionary<AccountingPolicyDto, IReadOnlyList<string>>(ReferenceEqualityComparer.Instance);
+        foreach (var policy in snapshot)
+        {
+            var reasons = ExclusionReasons(policy, query, effectiveDate);
+            if (reasons.Count == 0)
+                applicable.Add(policy);
+            else
+                exclusions[policy] = reasons;
+        }
+
+        var ranked = applicable
             .OrderByDescending(ScopeSpecificity)
             .ThenByDescending(static policy => policy.IsDefault)
             .ThenByDescending(static policy => policy.EffectiveFrom)
-            .ThenBy(static policy => policy.PolicyId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-
-        if (policies.Length == 0)
+        var top = ranked.Length == 0
+            ? []
+            : ranked.TakeWhile(policy => SameRank(policy, ranked[0])).ToArray();
+        var outcome = top.Length switch
         {
-            throw new InvalidOperationException($"No accounting policy is configured for {query.AccountingBasis} basis.");
+            0 => AccountingPolicyResolutionOutcomeDto.NoMatch,
+            1 => AccountingPolicyResolutionOutcomeDto.Selected,
+            _ => AccountingPolicyResolutionOutcomeDto.Ambiguous
+        };
+        var selected = outcome == AccountingPolicyResolutionOutcomeDto.Selected ? top[0] : null;
+
+        var candidates = new List<AccountingPolicyResolutionCandidateDto>();
+        foreach (var policy in ranked)
+        {
+            if (ReferenceEquals(policy, selected))
+            {
+                candidates.Add(Candidate(policy, AccountingPolicyCandidateStatusDto.Selected,
+                    [$"Ranked first: scope specificity {ScopeSpecificity(policy)}, default {policy.IsDefault}, effective from {policy.EffectiveFrom:yyyy-MM-dd}."]));
+            }
+            else if (top.Contains(policy))
+            {
+                candidates.Add(Candidate(policy, AccountingPolicyCandidateStatusDto.Tied,
+                    [$"Ties for first with {top.Length - 1} other applicable polic{(top.Length == 2 ? "y" : "ies")} on scope specificity, default flag and effective-from date."]));
+            }
+            else
+            {
+                candidates.Add(Candidate(policy, AccountingPolicyCandidateStatusDto.OutRanked, [OutRankedReason(policy, ranked[0])]));
+            }
         }
 
-        return Task.FromResult(policies[0]);
+        candidates.AddRange(snapshot.Where(exclusions.ContainsKey)
+            .Select(policy => Candidate(policy, AccountingPolicyCandidateStatusDto.Excluded, exclusions[policy])));
+
+        var summary = outcome switch
+        {
+            AccountingPolicyResolutionOutcomeDto.Selected =>
+                $"Policy {selected!.PolicyId}/{selected.Version} applies to {query.AccountingBasis} basis on {effectiveDate:yyyy-MM-dd}.",
+            AccountingPolicyResolutionOutcomeDto.Ambiguous =>
+                $"Accounting policy resolution for {query.AccountingBasis} basis on {effectiveDate:yyyy-MM-dd} is ambiguous: " +
+                $"{string.Join(", ", top.Select(static policy => $"{policy.PolicyId}/{policy.Version}"))} rank equally. " +
+                "Pin a policy id and version, end-date one policy, or retain a more specific scope.",
+            _ => $"No accounting policy is configured for {query.AccountingBasis} basis on {effectiveDate:yyyy-MM-dd} in the requested scope."
+        };
+
+        return (new AccountingPolicyResolutionExplanationDto(query, effectiveDate, fromClock, outcome, selected?.PolicyId, selected?.Version,
+            candidates, PrecedenceOrder, summary), selected);
     }
+
+    private static readonly IReadOnlyList<string> PrecedenceOrder =
+    [
+        "accounting basis, requested policy id and version, effective window and every scoped dimension must apply",
+        "most specific scope (fund profile, fund structure node, instrument, source event)",
+        "default policy over non-default",
+        "latest effective-from date",
+        "equal on all of the above: ambiguous, nothing selected"
+    ];
+
+    private static bool SameRank(AccountingPolicyDto left, AccountingPolicyDto right)
+        => ScopeSpecificity(left) == ScopeSpecificity(right)
+           && left.IsDefault == right.IsDefault
+           && left.EffectiveFrom == right.EffectiveFrom;
+
+    private static string OutRankedReason(AccountingPolicyDto policy, AccountingPolicyDto leader)
+    {
+        if (ScopeSpecificity(policy) != ScopeSpecificity(leader))
+            return $"Less specific scope ({ScopeSpecificity(policy)} scoped dimensions) than the leading policy ({ScopeSpecificity(leader)}).";
+        if (policy.IsDefault != leader.IsDefault)
+            return "Not a default policy, and an equally specific default policy applies.";
+        return $"Effective from {policy.EffectiveFrom:yyyy-MM-dd}, superseded by a policy effective from {leader.EffectiveFrom:yyyy-MM-dd}.";
+    }
+
+    private static IReadOnlyList<string> ExclusionReasons(AccountingPolicyDto policy, AccountingPolicyQuery query, DateOnly effectiveDate)
+    {
+        var reasons = new List<string>();
+        if (policy.AccountingBasis != query.AccountingBasis)
+            reasons.Add($"Accounting basis {policy.AccountingBasis} differs from requested {query.AccountingBasis}.");
+        if (!string.IsNullOrWhiteSpace(query.PolicyId)
+            && !string.Equals(policy.PolicyId, query.PolicyId.Trim(), StringComparison.OrdinalIgnoreCase))
+            reasons.Add($"Policy id differs from requested '{query.PolicyId.Trim()}'.");
+        if (!string.IsNullOrWhiteSpace(query.PolicyVersion)
+            && !string.Equals(policy.Version, query.PolicyVersion, StringComparison.Ordinal))
+            reasons.Add($"Version differs from requested '{query.PolicyVersion}'.");
+        if (policy.EffectiveFrom > effectiveDate)
+            reasons.Add($"Not yet effective: begins {policy.EffectiveFrom:yyyy-MM-dd}.");
+        if (policy.EffectiveTo is { } end && effectiveDate > end)
+            reasons.Add($"No longer effective: ended {end:yyyy-MM-dd}.");
+        if (!MatchesOptionalTextScope(policy.FundProfileId, query.FundProfileId))
+            reasons.Add($"Scoped to fund profile '{policy.FundProfileId}'.");
+        if (!MatchesOptionalScope(policy.FundStructureNodeId, query.FundStructureNodeId))
+            reasons.Add($"Scoped to fund structure node {policy.FundStructureNodeId:D}.");
+        if (!MatchesOptionalTextScope(policy.InstrumentId, query.InstrumentId))
+            reasons.Add($"Scoped to instrument '{policy.InstrumentId}'.");
+        if (!MatchesOptionalScope(policy.SourceEventId, query.SourceEventId))
+            reasons.Add($"Scoped to source event {policy.SourceEventId:D}.");
+        return reasons;
+    }
+
+    private static AccountingPolicyResolutionCandidateDto Candidate(
+        AccountingPolicyDto policy,
+        AccountingPolicyCandidateStatusDto status,
+        IReadOnlyList<string> reasons)
+        => new(policy.PolicyId, policy.Version, policy.AccountingBasis, policy.DisplayName, policy.EffectiveFrom, policy.EffectiveTo,
+            policy.IsDefault, ScopeSpecificity(policy), status, reasons, policy.FundProfileId, policy.FundStructureNodeId,
+            policy.InstrumentId, policy.SourceEventId);
 
     public Task<IReadOnlyList<AccountingPolicyDto>> ListPoliciesAsync(AccountingBasisKindDto? accountingBasis = null, CancellationToken ct = default)
     {
