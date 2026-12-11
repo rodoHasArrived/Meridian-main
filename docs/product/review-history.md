@@ -33,6 +33,8 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- The 2026-12-10 financial connectivity review records the Plaid deposit balance admission rules,
+  compares four integration paths, and ranks the next treasury and reconciliation work. [Financial connectivity review](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md)
 - [Financial Intelligence Opportunities (2026-12-09)](reviews/financial-intelligence-opportunities-2026-12-09.md) —
   dated assessment at `8a26ac6e` with 25 scored opportunities, competitive evidence, three flagship
   hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside

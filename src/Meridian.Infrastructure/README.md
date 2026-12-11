@@ -335,6 +335,10 @@ providers cannot conceal unavailable adjusted coverage with synthetic prices.
 
 Infrastructure contains provider adapters, HTTP integration, ETL adapters, resilience helpers, and concrete data-source implementations.
 
+The Plaid HTTP balance adapter verifies expected Item identity for workstation sync. It preserves
+the provider's account type and separate current and available amounts, and leaves missing or
+unsupported currencies unresolved. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
+
 ## Layer responsibility
 
 This layer owns external integration details while depending on lower contracts and provider abstractions. It must not depend on application orchestration.

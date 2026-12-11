@@ -205,7 +205,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         var accessToken = await ResolveAccessTokenAsync(item, ct).ConfigureAwait(false);
         var accounts = await _repository.ListAccountsAsync(item.ItemId, ct).ConfigureAwait(false);
         var warnings = new List<string>();
-        var balanceCount = 0;
+        IReadOnlyList<PlaidBalanceOutcomeDto> balanceOutcomes = [];
         var bankLineCount = 0;
         var investmentHoldingCount = 0;
         var investmentTransactionCount = 0;
@@ -213,8 +213,9 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
 
         if (request.SyncBalances)
         {
-            var balances = await _client.GetBalancesAsync(credentials, accessToken, ct).ConfigureAwait(false);
-            balanceCount = await RecordBalancesAsync(accounts, balances, request.RequestedBy, warnings, ct).ConfigureAwait(false);
+            var balances = await _client.GetBalancesForItemAsync(credentials, accessToken, item.ItemId, ct).ConfigureAwait(false);
+            balanceOutcomes = await RecordBalancesAsync(item, accounts, balances, request.RequestedBy, warnings, ct)
+                .ConfigureAwait(false);
         }
 
         if (request.SyncTransactions)
@@ -241,7 +242,9 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         }
 
         var syncedAt = DateTimeOffset.UtcNow;
-        if (!request.SyncTransactions)
+        var balanceCount = balanceOutcomes.Count(outcome => outcome.Status == PlaidBalanceOutcomeStatusDto.Recorded);
+        if (!request.SyncTransactions && (!request.SyncBalances || balanceCount > 0 || request.SyncIdentity
+            || (request.SyncInvestments && _options.EnableInvestments)))
             await _repository.TouchLastSyncAsync(item.ItemId, syncedAt, ct).ConfigureAwait(false);
         _logger.LogInformation(
             "Plaid item {ItemId} synced with {BalanceCount} balance snapshots and {BankLineCount} bank lines",
@@ -256,7 +259,10 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             investmentTransactionCount,
             identityCount,
             syncedAt,
-            warnings);
+            warnings)
+        {
+            BalanceOutcomes = balanceOutcomes
+        };
     }
 
     public async Task<PlaidWebhookEventDto> RecordWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default)
@@ -517,45 +523,6 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         return string.IsNullOrWhiteSpace(token)
             ? throw new InvalidOperationException($"Plaid access token for item '{item.ItemId}' is missing from the encrypted credential store.")
             : token;
-    }
-
-    private async Task<int> RecordBalancesAsync(
-        IReadOnlyList<PlaidAccountDto> accounts,
-        IReadOnlyList<PlaidBalanceDto> balances,
-        string actor,
-        List<string> warnings,
-        CancellationToken ct)
-    {
-        if (_fundAccountService is null)
-        {
-            warnings.Add("Fund account service is not registered; Plaid balances were not persisted.");
-            return 0;
-        }
-
-        var accountLookup = accounts.ToDictionary(static account => account.PlaidAccountId, StringComparer.OrdinalIgnoreCase);
-        var count = 0;
-        foreach (var balance in balances)
-        {
-            if (!accountLookup.TryGetValue(balance.PlaidAccountId, out var account) || account.MeridianAccountId is not Guid meridianAccountId)
-            {
-                continue;
-            }
-
-            await _fundAccountService.RecordBalanceSnapshotAsync(
-                    new RecordAccountBalanceSnapshotRequest(
-                        meridianAccountId,
-                        DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
-                        balance.Currency,
-                        balance.Current ?? balance.Available ?? 0m,
-                        balance.IsFresh ? "PlaidBalance" : "PlaidCachedBalance",
-                        actor,
-                        ExternalReference: balance.PlaidAccountId),
-                    ct)
-                .ConfigureAwait(false);
-            count++;
-        }
-
-        return count;
     }
 
     private async Task<int> UpdateIdentityStatusAsync(
