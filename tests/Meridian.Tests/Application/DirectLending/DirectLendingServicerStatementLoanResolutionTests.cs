@@ -158,6 +158,149 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
             issue.IssueCode == "servicer-statement.security-symbol-unrecognised" && issue.Severity == "Warning");
     }
 
+    [Fact]
+    public async Task ApplyAsync_SecurityIdAlone_AttributesPrincipalPaymentToTheLinkedRevolver()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var (directLending, termLoan, revolver) = await CreateTwoFundedLoansAsync();
+        var contract = await directLending.GetLoanAsync(revolver, ct);
+        var securityId = contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
+        var service = new DirectLendingServicerStatementService(directLending);
+        var request = Remittance(
+            "rowId,kind,securityId,statementDate,effectiveDate,grossAmount,principalAmount,currency,applyMode\n" +
+            $"REM-1,Remittance,{securityId:D},2026-04-30,2026-04-30,5000.00,5000.00,USD,ApplyPrincipalPayment");
+
+        var imported = await service.ImportAsync(request, ct: ct);
+        imported.Status.Should().Be("Imported");
+        (await service.GetBatchAsync(imported.BatchId, ct))!.Rows.Should()
+            .ContainSingle(row => row.LoanId == revolver && row.SecurityId == securityId);
+        (await directLending.GetServicingStateAsync(revolver, ct))!.Balances.PrincipalOutstanding.Should().Be(40_000m);
+
+        var applied = await service.ApplyAsync(imported.BatchId, new ServicerStatementApplyRequestDto(["REM-1"]), ct: ct);
+        applied.AppliedRowCount.Should().Be(1);
+        (await directLending.GetServicingStateAsync(revolver, ct))!.Balances.PrincipalOutstanding.Should().Be(35_000m);
+        (await directLending.GetServicingStateAsync(termLoan, ct))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+    }
+
+    [Theory]
+    [InlineData("unknown-security", "servicer-statement.security-id-unknown", "securityId")]
+    [InlineData("empty-security", "servicer-statement.security-id-unknown", "securityId")]
+    [InlineData("conflicting-security", "servicer-statement.loan-reference-conflict", "loanId")]
+    [InlineData("malformed-security", "servicer-statement.identifier-invalid", "securityId")]
+    [InlineData("malformed-loan", "servicer-statement.identifier-invalid", "loanId")]
+    public async Task ImportAsync_InvalidExplicitIdentity_RefusesWholeBatchAndDoesNotLearnServicerNumbers(
+        string scenario, string expectedCode, string expectedField)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var (directLending, termLoan, revolver) = await CreateTwoFundedLoansAsync();
+        var contract = await directLending.GetLoanAsync(revolver, ct);
+        var securityId = contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
+        var service = new DirectLendingServicerStatementService(directLending);
+        var reportedLoan = scenario == "malformed-loan" ? "term-loan" : termLoan.ToString("D");
+        var reportedSecurity = scenario switch
+        {
+            "empty-security" => Guid.Empty.ToString("D"),
+            "unknown-security" => "00000000-0000-0000-0000-000000000001",
+            "malformed-security" => "security-record-123",
+            _ => securityId.ToString("D")
+        };
+
+        var result = await service.ImportAsync(Remittance(
+            "rowId,kind,loanId,securityId,securitySymbol,servicerLoanNumber,statementDate,effectiveDate,grossAmount,principalAmount,currency\n" +
+            $"REM-OK,Remittance,{termLoan:D},,DL-ACME-TERM,SVC-1,2026-04-30,2026-04-30,100.00,100.00,USD\n" +
+            $"REM-BAD,Remittance,{reportedLoan},{reportedSecurity},,SVC-2,2026-04-30,2026-04-30,5000.00,5000.00,USD"), ct: ct);
+
+        result.Status.Should().Be("Rejected");
+        result.BatchId.Should().Be(Guid.Empty);
+        result.Preview.Issues.Should().ContainSingle(issue => issue.RowId == "REM-BAD" && issue.Severity == "Error"
+            && issue.IssueCode == expectedCode && issue.Field == expectedField);
+        result.Preview.Rows.Should().ContainSingle(row => row.RowId == "REM-BAD" && row.LoanId == null);
+        (await service.ListBatchesAsync(ct)).Should().BeEmpty();
+        (await service.ListServicerLoanNumbersAsync(ct)).Should().BeEmpty();
+        (await directLending.GetServicingStateAsync(termLoan, ct))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+        (await directLending.GetServicingStateAsync(revolver, ct))!.Balances.PrincipalOutstanding.Should().Be(40_000m);
+    }
+
+    [Theory]
+    [InlineData("loanId", "LOANID")]
+    [InlineData("securityId", "SecurityID")]
+    public async Task ImportAsync_RepeatedJsonIdentity_RefusesAttribution(string field, string repeatedField)
+    {
+        var (directLending, termLoan, revolver) = await CreateTwoFundedLoansAsync();
+        var service = new DirectLendingServicerStatementService(directLending);
+        var contract = await directLending.GetLoanAsync(termLoan);
+        var knownId = field == "loanId" ? termLoan : contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
+        var request = Remittance($$"""
+            [{"rowId":"REM-1","{{field}}":"00000000-0000-0000-0000-000000000001",
+              "{{repeatedField}}":"{{knownId:D}}","grossAmount":5000,"principalAmount":5000,"currency":{{(int)CurrencyCode.USD}}}]
+            """) with { SourceFormat = "json" };
+
+        var result = await service.ImportAsync(request);
+
+        result.Status.Should().Be("Rejected");
+        result.BatchId.Should().Be(Guid.Empty);
+        result.Preview.Rows.Should().ContainSingle(row => row.LoanId == null && row.SecurityId == null
+            && row.Status == ServicerStatementRowStatus.Rejected);
+        result.Preview.Issues.Should().ContainSingle(issue => issue.IssueCode == "servicer-statement.identifier-property-repeated"
+            && issue.RowId == "REM-1" && issue.Field == field && issue.Severity == "Error");
+        (await service.ListBatchesAsync()).Should().BeEmpty();
+        (await directLending.GetServicingStateAsync(termLoan))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+        (await directLending.GetServicingStateAsync(revolver))!.Balances.PrincipalOutstanding.Should().Be(40_000m);
+    }
+
+    [Theory]
+    [InlineData("loanId", "LOANID")]
+    [InlineData("securityId", "SecurityID")]
+    public async Task ImportAsync_RepeatedIdentityColumn_RefusesTheFileBeforeMapping(string firstHeader, string lastHeader)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var (directLending, termLoan, _) = await CreateTwoFundedLoansAsync();
+        var service = new DirectLendingServicerStatementService(directLending);
+        var contract = await directLending.GetLoanAsync(termLoan, ct);
+        var knownId = firstHeader == "loanId" ? termLoan : contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
+        var result = await service.ImportAsync(Remittance(
+            $"rowId,kind,{firstHeader},{lastHeader},grossAmount,principalAmount,currency\n" +
+            $"REM-1,Remittance,00000000-0000-0000-0000-000000000001,{knownId:D},5000.00,5000.00,USD"), ct: ct);
+
+        result.Status.Should().Be("Rejected");
+        result.BatchId.Should().Be(Guid.Empty);
+        result.Preview.Rows.Should().ContainSingle(row => row.LoanId == null);
+        result.Preview.Issues.Should().ContainSingle(issue => issue.IssueCode == "servicer-statement.identifier-column-repeated"
+            && issue.RowId == "REM-1" && issue.Field == firstHeader && issue.Severity == "Error");
+        (await service.ListBatchesAsync(ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PreviewAsync_JsonRowsWithSharedSecurity_RequireAdditionalIdentifyingEvidence()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var directLending = new InMemoryDirectLendingService();
+        var borrowerId = Guid.NewGuid();
+        var securityId = Guid.Parse("980fbb85-1b67-4afa-b449-cbed045ac271");
+        await FundAsync(directLending, borrowerId, "Acme Term Loan", "DL-ACME", 100_000m, securityId);
+        var revolver = await FundAsync(directLending, borrowerId, "Acme Revolver", "DL-ACME", 40_000m, securityId);
+        var service = new DirectLendingServicerStatementService(directLending);
+        var request = new ServicerStatementImportRequestDto(
+            ServicerStatementKind.Remittance, "Northwind Servicer", StatementDate, "json", "remit.json",
+            $$"""
+            [
+              {"rowId":"REM-1","securityId":"{{securityId:D}}","grossAmount":100.00,"principalAmount":100.00},
+              {"rowId":"REM-2","securityId":"{{securityId:D}}","grossAmount":500.00,"principalAmount":500.00,"externalLoanReference":"Acme Revolver"}
+            ]
+            """, FundAccountId: "fund-direct-lending", CashAccountId: "cash-operating");
+
+        var preview = await service.PreviewAsync(request, timeout.Token);
+
+        preview.Rows.Should().ContainSingle(row => row.RowId == "REM-1" && row.LoanId == null);
+        preview.Issues.Should().ContainSingle(issue =>
+            issue.RowId == "REM-1" && issue.Severity == "Error" && issue.IssueCode == "servicer-statement.loan-ambiguous");
+        preview.Rows.Should().ContainSingle(row => row.RowId == "REM-2" && row.LoanId == revolver
+            && row.Status == ServicerStatementRowStatus.ReadyToApply);
+    }
+
     private static ServicerStatementImportRequestDto Remittance(string csv) =>
         new(
             ServicerStatementKind.Remittance,
@@ -178,7 +321,7 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
         return (directLending, termLoan, revolver);
     }
 
-    private static async Task<Guid> FundAsync(InMemoryDirectLendingService directLending, Guid borrowerId, string facility, string symbol, decimal drawn)
+    private static async Task<Guid> FundAsync(InMemoryDirectLendingService directLending, Guid borrowerId, string facility, string symbol, decimal drawn, Guid? securityId = null)
     {
         var loan = await directLending.CreateLoanAsync(new CreateLoanRequest(
             LoanId: Guid.NewGuid(),
@@ -204,7 +347,7 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
                 PrepaymentAllowed: true,
                 CovenantsJson: "{}",
                 PrepaymentPenaltyRate: null,
-                SecurityMasterReference: new DirectLendingSecurityMasterReferenceDto(Guid.NewGuid(), symbol, "unit-test", "approval", "ledger-map"))));
+                SecurityMasterReference: new DirectLendingSecurityMasterReferenceDto(securityId ?? Guid.NewGuid(), symbol, "unit-test", "approval", "ledger-map"))));
         await directLending.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
         await directLending.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(drawn, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 24), $"wire-{symbol}"));
         return loan.LoanId;

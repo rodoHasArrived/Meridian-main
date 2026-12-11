@@ -1281,6 +1281,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   rows through existing loan and Security Master references, retains accepted imports through the
   existing servicer report batch command, and applies only operator-selected remittance rows through
   existing payment, fee, and penalty commands.
+  Servicer rows can resolve through the Security Master ID on current loan terms. Unknown IDs,
+  conflicting matches, malformed or repeated CSV identifier columns, and repeated identifier
+  properties in raw JSON statement rows block batch import.
 - Operations Continuity workflow DTO projection also derives the shared accounting-record summary
   from server-owned workflow state. The summary covers retained source records, normalized
   activity, reconciliation history, ledger evidence, approvals, report-pack lineage, export
