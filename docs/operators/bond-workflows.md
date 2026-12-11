@@ -335,7 +335,7 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 ## Compare assets with liabilities
 
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
-accepted bond holdings with a liability profile you supply. Methodology `alm-analysis-v1`:
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v2`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
@@ -346,8 +346,14 @@ accepted bond holdings with a liability profile you supply. Methodology `alm-ana
   here; the analysis does not deduplicate against direct-lending or financing records.
 - **Funding ladder.** Per currency, settled opening cash (one sourced row per currency with an
   optional `minimumReserve`) plus scheduled asset receipts minus liability payments, in monthly,
-  quarterly or annual buckets. The first and largest shortfall are reported even when later receipts
-  restore liquidity. Floating coupons projected from curves are shown as forecast receipts. Calls,
+  quarterly or annual buckets. Reserve checks use each dated end-of-day balance, including the
+  analysis start. Receipts and payments on the same date net together. The calculation cannot
+  resolve intraday settlement order. Earlier unpaid liabilities are included on the start date.
+  A 40 payment on December 30 followed by a 40 coupon on January 1 leaves zero closing cash
+  from a zero opening, yet requires 40 of funding on December 30, even in one annual bucket.
+  The first shortfall date and peak known reserve gap survive subsequent recovery. A missing
+  asset schedule makes the currency ladder incomplete. Retained version 1 runs report only
+  bucket-close breaches and keep their original results. Floating coupons projected from curves are shown as forecast receipts. Calls,
   puts and prepayments are not assumed and receipts are not reinvested. Currencies are never netted or
   converted. An unavailable payment makes every later closing balance unavailable.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained

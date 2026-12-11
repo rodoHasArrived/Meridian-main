@@ -13,6 +13,11 @@ last_reviewed: 2026-11-24
 
 # src/Meridian.Backtesting
 
+When retaining backtest journals, use a fresh scope for each batch or walk-forward invocation.
+Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
+`/walk-forward-training/<window index>` for the training batch and
+`/walk-forward-test/<window index>` for the out-of-sample run. Each child writes its own journal.
+
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
 position quantity and carrying basis unchanged; the entitlement remains fixed through later sales.

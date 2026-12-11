@@ -40,6 +40,7 @@ finding into implementation work.
   hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside
   the existing Accounting comparison, preserving source scope, unknown contributions and journal
   proof. Implementation and validation receipts are bounded in the assessment; changes no registry status.
+- [Investment Discovery Review (2026-12-07)](investment-discovery-review-2026-12-07.md) records what investment information Meridian actually holds, ranks nineteen discovery opportunities, and selects point-in-time screens, explained rankings, saved screens and frozen research populations that feed the Strategy Builder universe scan. Changes no status.
 - [Lot Direction and Product Development Review (2026-12-06)](reviews/lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
 - [Recurring Opportunity Review (2026-12-03)](reviews/recurring-opportunity-review-2026-12-03.md) —
   novelty-checked review against the prior 30–90 days of reviews, weighted toward quiet projects

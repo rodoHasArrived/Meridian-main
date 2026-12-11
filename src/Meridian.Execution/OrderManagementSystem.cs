@@ -49,7 +49,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     private readonly BrokerageConfiguration? _brokerageConfiguration;
     private readonly OrderManagementSystemOptions _options;
     private readonly ILogger<OrderManagementSystem> _logger;
-    private readonly ConcurrentDictionary<string, string> _orderSessionIds = new(StringComparer.OrdinalIgnoreCase);
     // Serializes pre-trade risk validation with the registration that reserves the order's
     // exposure. Without it, concurrent submissions each evaluate against the same
     // pre-order book and can collectively breach a ceiling none of them breaches alone.
@@ -58,15 +57,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     // Canonical immediate fills reserve cash and units until the portfolio has actually applied
     // the gateway acknowledgement, rather than merely until the order becomes visible.
     private readonly SemaphoreSlim _canonicalSubmissionGate = new(1, 1);
-    private readonly ConcurrentDictionary<string, string> _orderFinancialAccountIds = new(StringComparer.OrdinalIgnoreCase);
-    // Contract multiplier per order id, for derivative fills.
-    private readonly ConcurrentDictionary<string, decimal> _orderContractMultipliers = new(StringComparer.OrdinalIgnoreCase);
-    // Security Master identity resolved at admission, stamped onto fills that do not echo it.
-    private readonly ConcurrentDictionary<string, Guid> _orderSecurityIds = new(StringComparer.OrdinalIgnoreCase);
-    // Order ids the active gateway routes as face value priced as a percentage of par, so the
-    // fill booking path scales the clean price exactly as the pre-trade rails valued the order.
-    private readonly ConcurrentDictionary<string, bool> _orderFaceValueSizing = new(StringComparer.OrdinalIgnoreCase);
-
     private static readonly TimeSpan InitialReportStreamRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxReportStreamRetryDelay = TimeSpan.FromSeconds(60);
 
@@ -158,7 +148,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         _brokerOrderSweep = new BrokerOrderSweep(gateway, _brokerIdentities, _executionAudit, logger);
         _amendmentBook = new OrderAmendmentBook(_orders);
         _fillProcessor = new OrderFillProcessor(
-            new OrderFillContext(_orders, _orderFinancialAccountIds, _orderContractMultipliers, _orderFaceValueSizing, _orderSecurityIds,
+            new OrderFillContext(_orders,
                 tradeEventPublisher is IScopedTradeEventPublisher scopedPublisher && scopedPublisher.ScopeIdentity.AccountingProtocolVersion == 2,
                 gateway is PaperTradingGateway),
             portfolioState, sessionPersistence, _accountingHandoff, _executionReportHub, _executionAudit, logger, _intentJournal);
@@ -499,6 +489,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 StrategyArtifactId = OrderAuthorityResolver.Root(prepared.Authority).StrategyArtifactId,
                 OrderId = orderId,
                 JournalAttemptId = journalAttemptId,
+                PaperSessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId,
                 Symbol = safeRequest.Symbol,
                 AccountingSecurityId = admission.AccountingSecurityId,
                 AccountingRunId = admission.AccountingRunId,
@@ -523,6 +514,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 // identity travels too, so the reserve and any amendment are valued exactly
                 // as the pre-trade gate valued the order.
                 ContractMultiplier = orderMultiplier,
+                UseLegacyNewOrderMultiplierFloor = orderMultiplier < 1m,
                 SecurityId = safeRequest.SecurityId,
                 OptionContract = safeRequest.OptionContract,
                 PositionIntent = PositionIntentMetadata.Resolve(safeRequest),
@@ -585,7 +577,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             }
 
             await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
-            if (!TryRegisterOrder(orderId, orderState))
+            if (!TryRegisterOrder(orderId, orderState, out var incarnation))
             {
                 // Lost a race with a concurrent submission that claimed the same client order id
                 // after the guard above ran; the winner's state must survive untouched.
@@ -612,10 +604,18 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 {
                     sessionId = await _sessionPersistence!.ReserveNativeOrderAsync(safeRequest,
                         prepared.Authority, prepared.SessionId, orderId, ct).ConfigureAwait(false);
+                    var boundOrder = _orders.TryBindPaperSession(orderId, incarnation, sessionId);
+                    if (boundOrder is null)
+                    {
+                        await RecordSessionOrderUpdateAsync(sessionId, orderState with { Status = OrderStatus.Rejected },
+                            CancellationToken.None).ConfigureAwait(false);
+                        throw new InvalidOperationException("The tracked order changed before its paper session could be bound.");
+                    }
+                    orderState = boundOrder;
                 }
                 catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or InvalidDataException or IOException)
                 {
-                    _orders.TryRemove(new KeyValuePair<string, OrderState>(orderId, orderState));
+                    _orders.RemovePendingIncarnation(orderId, incarnation);
                     SettleRiskReservations(riskDecision, commit: false, orderId);
                     RestoreConsumedApprovals(consumedApprovalId, "paper journal scope was unavailable", orderId);
                     return await RejectOrderAsync(orderId, safeRequest, actor, brokerName, runId, correlationId,
@@ -625,61 +625,13 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
                 catch
                 {
-                    _orders.TryRemove(new KeyValuePair<string, OrderState>(orderId, orderState));
+                    _orders.RemovePendingIncarnation(orderId, incarnation);
                     RestoreConsumedApprovals(consumedApprovalId, "paper journal binding was interrupted", orderId);
                     throw;
                 }
             }
 
-            if (safeRequest.SecurityId is { } admittedSecurityId)
-            {
-                _orderSecurityIds[orderId] = admittedSecurityId;
-            }
-            else
-            {
-                _orderSecurityIds.TryRemove(orderId, out _);
-            }
-
-            if (orderMultiplier > 1m)
-            {
-                _orderContractMultipliers[orderId] = orderMultiplier;
-            }
-            else
-            {
-                _orderContractMultipliers.TryRemove(orderId, out _);
-            }
-
-            if (usesFaceValuePercentageOfPar)
-            {
-                _orderFaceValueSizing[orderId] = true;
-            }
-            else
-            {
-                // A terminal client-order id may be reused. Do not let a prior bond order's
-                // price scaling leak into fills for an equity replacement order.
-                _orderFaceValueSizing.TryRemove(orderId, out _);
-            }
-
-            if (safeRequest.FundAccountId is { } fundAccountId)
-            {
-                _orderFinancialAccountIds[orderId] = fundAccountId.ToString("D");
-            }
-            else
-            {
-                // A terminal client-order id may be reused. Do not let the prior order's
-                // accounting scope leak into fills for an unscoped replacement order.
-                _orderFinancialAccountIds.TryRemove(orderId, out _);
-            }
-
             TrimRetainedOrdersIfNeeded();
-            if (!string.IsNullOrWhiteSpace(sessionId))
-            {
-                _orderSessionIds[orderId] = sessionId;
-            }
-            else
-            {
-                _orderSessionIds.TryRemove(orderId, out _);
-            }
 
             // The order now holds its own id in the tracked table, so an escalation
             // reservation on it has nothing left to protect.
@@ -783,7 +735,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 await _fillProcessor.ProcessAsync(
                         sessionId,
                         report,
-                        previousFilledQuantity)
+                        previousFilledQuantity,
+                        string.Equals(report.ClientOrderId ?? report.OrderId, orderId, StringComparison.Ordinal)
+                            ? updatedState : null)
                     .ConfigureAwait(false);
             }
 
@@ -1098,16 +1052,20 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         => _executionFailureState.Mark(failure, message);
 
 
+    private bool TryRegisterOrder(string orderId, OrderState orderState)
+        => TryRegisterOrder(orderId, orderState, out _);
+
     /// <summary>
     /// Atomically claims <paramref name="orderId"/> in the order table. A terminal entry may be
     /// reclaimed (retention trimming already makes terminal ids reusable once evicted, so
     /// reuse-after-terminal keeps the same semantics); an active entry may not.
     /// </summary>
-    private bool TryRegisterOrder(string orderId, OrderState orderState)
+    private bool TryRegisterOrder(string orderId, OrderState orderState, out long incarnation)
     {
+        incarnation = 0;
         if (_recoveryJournal.IsDispatched(orderId))
             return false;
-        while (!_orders.TryAdd(orderId, orderState))
+        while (!_orders.TryAdd(orderId, orderState, out incarnation))
         {
             if (!_orders.TryGetValue(orderId, out var existing))
             {
@@ -1119,7 +1077,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 return false;
             }
 
-            if (_orders.TryUpdate(orderId, orderState, existing))
+            if (_orders.TryUpdate(orderId, orderState, existing, out incarnation))
             {
                 break;
             }
@@ -1332,13 +1290,13 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // been surfaced without being booked.
             if (isFillReport)
             {
-                var sessionId = string.IsNullOrWhiteSpace(orderId) ? null : ResolveSessionId(orderId);
                 try
                 {
                     await _fillProcessor.ProcessAsync(
-                            sessionId,
+                            updatedState?.PaperSessionId,
                             report,
-                            previousFilledQuantity)
+                            previousFilledQuantity,
+                            updatedState)
                         .ConfigureAwait(false);
                 }
                 catch (Exception handoffFailure) when (adoptedUntrackedFill)
@@ -1384,7 +1342,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     }
                 }
                 RetainProcessedBrokerageOrder(orderId!, report, recoveryVersion);
-                await RecordSessionOrderUpdateAsync(ResolveSessionId(orderId!), updatedState, ct).ConfigureAwait(false);
+                await RecordSessionOrderUpdateAsync(updatedState.PaperSessionId, updatedState, ct).ConfigureAwait(false);
             }
         }
         finally
@@ -1411,9 +1369,6 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
         await _sessionPersistence.RecordOrderUpdateAsync(sessionId, orderState, ct).ConfigureAwait(false);
     }
-
-    private string? ResolveSessionId(string orderId) =>
-        _orderSessionIds.TryGetValue(orderId, out var sessionId) ? sessionId : null;
 
     private async Task<OrderResult> RejectOrderAsync(
         string orderId,
