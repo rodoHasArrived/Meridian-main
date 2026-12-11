@@ -12,6 +12,22 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Wpf
 
+The existing Security Passport editor includes **Bond position valuation and accounting
+explanation**. It loads retained positions, requires one exact book/account/state selection and an
+explicit valuation settlement date, and consumes the same authorized market-valuation endpoint as
+Asset Detail in the browser. The desktop displays clean value, settlement accrued interest, dirty
+value, principal carrying, recorded accrued-interest carrying amount, comparable carrying and the market-over-book
+difference as server-returned decimal values. It does not calculate a principal-only dirty-value
+P/L or combine native currencies. Missing values remain unavailable. Retention pins the selected
+price receipt and calculation identity; reopening shows the original evidence and accounting
+contributions after later source corrections. Position/settlement changes cancel and invalidate
+pending reads. Financial-account ownership uses the shared `BondIncomeAcquisitionOwnership`
+resolver over the retained Account owner node and account dimension; missing or conflicting
+ownership disables calculation and history. `PrimaryAccountId` remains a carrying GL mapping.
+`BondPositionValuationViewModelTests`, `WorkstationAssetValuationApiClientTests` and
+`BondPositionValuationViewTests` cover presentation, transport and native bindings. Native execution
+requires Windows; the non-Windows WPF test target is an empty stub and is not runtime evidence.
+
 Posted Ledger offers a complete-period journal CSV download over the shared journal-export route.
 The returned bytes are saved without local accounting conversion, and superseded book/period reads
 cannot open a save dialog. Strategy run replay evidence shows retained data-quality warnings,

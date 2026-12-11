@@ -525,3 +525,7 @@ evidence is not production certification.
 Legacy floating-v3 observed-fixing receipt pins remain replayable through floating-v3 analytics.
 The new workflow explicitly refuses those receipt pins and uses retained typed bond-market inputs;
 no selected receipt silently becomes a latest observation.
+
+## Position valuation and accounting explanation
+
+For a retained positive fixed-rate bullet position, use the asset financial summary or WPF Security Passport to calculate, save and reopen clean/accrued/dirty market values and a compatible posted carrying comparison. Read [the supported scope, independent fixture and recovery procedure](bond-position-valuation.md).
