@@ -1,11 +1,11 @@
 {
-  "total_files": 1117,
+  "total_files": 1116,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:be7152d93ead4ee58e7ad4a23d08c87c1e6a2f012685c91442ce10ae39d6e969",
+  "signal_digest": "sha256:3dccd61c930a74a9c029e2cce73f547ee3c340af77bd9d7d614874a827ee7bb5",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3008,6 +3008,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/runtime-performance-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3870,20 +3877,6 @@
     },
     {
       "path": "docs/operators/verified-outcome-recovery.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/plans/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
