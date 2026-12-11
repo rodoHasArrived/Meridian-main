@@ -8,7 +8,7 @@
     "path": "/workspace/scratch/6fd0bfc0571b/Meridian-runtime-review/build/scripts/generated_output_policy.py",
     "sha256": "8a610035953c15d18185f41d3b9879f371b34a6ea56de476386f0bbf26874b2f"
   },
-  "snapshot_supports_reuse_from": false,
+  "snapshot_supports_prior": false,
   "environment": {
     "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
     "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
@@ -33,7 +33,7 @@
   },
   "samples": [
     {
-      "elapsed_seconds": 0.3839451680032653,
+      "elapsed_seconds": 0.7184000940033002,
       "tracemalloc_current_bytes": 201381712,
       "tracemalloc_peak_bytes": 201388944,
       "read_calls": 384,
@@ -55,7 +55,7 @@
       "unique_snapshot_maps": 4
     },
     {
-      "elapsed_seconds": 0.2990451860023313,
+      "elapsed_seconds": 0.22980413000186672,
       "tracemalloc_current_bytes": 201381712,
       "tracemalloc_peak_bytes": 201388832,
       "read_calls": 384,
@@ -77,7 +77,7 @@
       "unique_snapshot_maps": 4
     },
     {
-      "elapsed_seconds": 0.2338996240068809,
+      "elapsed_seconds": 0.23329814300086582,
       "tracemalloc_current_bytes": 201381712,
       "tracemalloc_peak_bytes": 201388728,
       "read_calls": 384,
@@ -99,7 +99,7 @@
       "unique_snapshot_maps": 4
     },
     {
-      "elapsed_seconds": 0.22300047599856043,
+      "elapsed_seconds": 0.21497735300363274,
       "tracemalloc_current_bytes": 201381712,
       "tracemalloc_peak_bytes": 201388696,
       "read_calls": 384,
@@ -121,7 +121,7 @@
       "unique_snapshot_maps": 4
     },
     {
-      "elapsed_seconds": 0.2930363120030961,
+      "elapsed_seconds": 0.20161114799702773,
       "tracemalloc_current_bytes": 201381712,
       "tracemalloc_peak_bytes": 201388696,
       "read_calls": 384,
@@ -145,10 +145,10 @@
   ],
   "summary": {
     "elapsed_seconds": {
-      "minimum": 0.22300047599856043,
-      "median": 0.2930363120030961,
-      "maximum": 0.3839451680032653,
-      "sample_standard_deviation": 0.06421568833003395
+      "minimum": 0.20161114799702773,
+      "median": 0.22980413000186672,
+      "maximum": 0.7184000940033002,
+      "sample_standard_deviation": 0.22328238263316283
     },
     "tracemalloc_current_bytes": {
       "minimum": 201381712,

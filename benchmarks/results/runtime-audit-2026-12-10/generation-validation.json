@@ -30,5 +30,7 @@
   },
   "elapsed_seconds": 413.388,
   "maximum_child_rss_kib": 417772,
-  "notes": "Normal unmodified producer catalog and write policy. Docker unavailable: optional UML render exited 127. Memory includes descendants and is not a controlled end-to-end performance comparison. This records the first successful optimized run; final publication stamp is generated again after reporting edits."
+  "notes": "Normal unmodified producer catalog and write policy. Docker unavailable: optional UML render exited 127. Memory includes descendants and is not a controlled end-to-end performance comparison. This records the first successful optimized run; final publication stamp is generated again after reporting edits.",
+  "generator_sha256": "8da28984abb59b061c48d7a1e6b4c9a5f69dd3444ad542fb3e8832506ff0eafd",
+  "implementation_note": "First successful local implementation, before adopting the equivalent-purpose shared prerequisite from PR4153. Final adopted source is identified in generation-snapshot-summary.json."
 }

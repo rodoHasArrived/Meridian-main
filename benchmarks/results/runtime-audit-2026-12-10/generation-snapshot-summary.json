@@ -14,12 +14,17 @@
     "read_instrumentation": "Path.read_bytes delegates real reads during snapshot calls only",
     "generation_steps_executed": false
   },
+  "adopted_generator": {
+    "pr": 4153,
+    "head": "4ef77e7f987b9af40a36d2cc721a07b89bd9ba0e",
+    "sha256": "3d025b609372371e43252dd46c3648bf0d84c98e60f0538a8db4cb4b6535da28"
+  },
   "comparison": {
     "elapsed_seconds": {
-      "before_median": 0.2930363120030961,
-      "after_median": 0.24250730100175133,
-      "change": -0.05052901100134477,
-      "change_percent": -17.24325925887673
+      "before_median": 0.22980413000186672,
+      "after_median": 0.15751502100465586,
+      "change": -0.07228910899721086,
+      "change_percent": -31.45683630517156
     },
     "tracemalloc_current_bytes": {
       "before_median": 201381712,
@@ -29,9 +34,9 @@
     },
     "tracemalloc_peak_bytes": {
       "before_median": 201388728,
-      "after_median": 50908601,
-      "change": -150480127,
-      "change_percent": -74.72122620487478
+      "after_median": 51432922,
+      "change": -149955806,
+      "change_percent": -74.46087350032819
     },
     "read_calls": {
       "before_median": 384,
@@ -53,6 +58,6 @@
     }
   },
   "interpretation": "Warm unchanged-file snapshot retention only; real reads preserved; no dependable elapsed-time improvement from five variable samples. Traced memory is not RSS. Effects are separate from application verification.",
-  "run_order": "Original baseline before production edit, original optimized; final probe added Git fixture isolation, then baseline module copy followed by optimized. Original pair retained in exploratory.",
-  "git_isolation_check": "Optimized final run inherited a synthetic external index and nonexistent Git repository/common/object/worktree overrides; sentinel unchanged and no external directories created."
+  "run_order": "Original baseline before production edit; subsequent pairs retained as exploratory. Final runner uses prior keyword and measures verbatim baseline, then exact adopted PR4153 implementation. No randomization.",
+  "git_isolation_check": "Optimized final run inherited synthetic external index and nonexistent repository/common/object/worktree overrides; sentinel unchanged and no external directories created."
 }

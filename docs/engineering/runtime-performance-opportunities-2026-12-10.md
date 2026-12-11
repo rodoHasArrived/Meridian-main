@@ -303,6 +303,8 @@ Financial acceptance includes identical decimal arithmetic and rounding, stable 
 
 ### O25 — Share immutable snapshot payloads after complete fresh reads
 
+**Concurrent-work reconciliation.** At publication, #4151 and #4153 contained independently developed supporting fixes for this same blocker. This batch adopts #4153's exact production implementation at `4ef77e7f987b9af40a36d2cc721a07b89bd9ba0e`, with `prior`/latest-snapshot reuse, and retains complementary independent measurements and tests. Its two orchestration/late-rollback scenarios are reused. This is a shared prerequisite; integrate one implementation after whichever PR lands first, without importing either financial feature. The final values below measure the adopted source, and earlier samples remain separately retained.
+
 **Workflow and evidence.** Required documentation/browser generation uses [run-maintained-generation.snapshot and run_generation](../../build/scripts/run-maintained-generation.py) to retain source bytes for protection checks, convergence, and rollback. The baseline allocates a fresh payload for every visible file on every capture, including unchanged files whose previous maps remain live. During this review, an actual generation attempt over approximately 300.6 MB of snapshot input terminated with exit 247 after an observed maximum child RSS of 906,896 KiB. That observation motivated a focused experiment; it does not isolate every cause of the termination or prove that this change alone makes the entire generation pipeline fit.
 
 - **Optimization / smaller alternative:** Supply an optional previous snapshot map. Read every current file fully, compare its fresh bytes exactly with the prior payload at the same path, and reuse that immutable `bytes` object only when equal. Return a separate map and retain the original `before` map as complete authoritative rollback evidence. The smaller alternative is the reproducible probe plus an explicit resource-envelope finding, without changing snapshot behavior; reducing captures or retaining only hashes would weaken this contract and was not selected.
@@ -314,12 +316,12 @@ Financial acceptance includes identical decimal arithmetic and rounding, stable 
 | Controlled fixture metric | Baseline | Optimized | Interpretation |
 | --- | ---: | ---: | --- |
 | Traced bytes retained after four snapshots | 201,381,712 | 50,377,264 | 151,004,448 fewer retained traced bytes |
-| Median traced peak bytes | 201,388,728 | 50,908,601 | 150,480,127 lower median traced peak |
+| Median traced peak bytes | 201,388,728 | 51,432,922 | 149,955,806 lower median traced peak |
 | Fresh file-read calls | 384 | 384 | Full read coverage preserved |
 | Fresh file-read bytes | 201,326,592 | 201,326,592 | No I/O volume reduction claimed |
 | Unique retained payload objects | 384 | 96 | Equal immutable payloads shared across separate maps |
-| Median elapsed seconds | 0.293036 | 0.242507 | Insufficient evidence of a reliable speedup |
-| Elapsed range, seconds | 0.223000–0.383945 | 0.162071–0.286667 | Large overlapping variability; no wall-clock budget |
+| Median elapsed seconds | 0.229804 | 0.157515 | Insufficient evidence of a reliable speedup |
+| Elapsed range, seconds | 0.201611–0.718400 | 0.155955–0.379151 | Large overlapping variability; no wall-clock budget |
 
 ## Coverage of the requested investigative passes
 

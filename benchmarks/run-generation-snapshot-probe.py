@@ -10,7 +10,7 @@ not a cold-disk or end-to-end generation benchmark. No generator step is run.
 The actual snapshot function and Git-visible path discovery are used. Path.read_bytes
 is instrumented only during snapshot calls by a wrapper that delegates every read
 and counts returned bytes without retaining them. If the loaded function declares
-reuse_from, subsequent calls receive the previous retained map. All retained maps
+prior, subsequent calls receive the previous retained map. All retained maps
 are independently checked against every deterministic fixture byte after measurement.
 
 tracemalloc reports Python-traced current/peak allocations, not process RSS, native
@@ -152,7 +152,7 @@ def measure(module: ModuleType, root: Path, supports_reuse: bool) -> dict:
             # nor setup reads contribute to the reported fresh-read counters.
             with patch.object(Path, "read_bytes", counted_read_bytes):
                 if supports_reuse and snapshots:
-                    current = module.snapshot(root, POLICY, reuse_from=snapshots[-1])
+                    current = module.snapshot(root, POLICY, prior=snapshots[-1])
                 else:
                     current = module.snapshot(root, POLICY)
             snapshots.append(current)
@@ -210,7 +210,7 @@ def main() -> int:
     args = parser.parse_args()
     module_path = args.generation_module.resolve(strict=True)
     module = load_generation_module(module_path, repo_root)
-    supports_reuse = "reuse_from" in inspect.signature(module.snapshot).parameters
+    supports_reuse = "prior" in inspect.signature(module.snapshot).parameters
     helper = sys.modules["generated_output_policy"]
     helper_path = Path(helper.__file__).resolve(strict=True)
 
@@ -228,7 +228,7 @@ def main() -> int:
         "schema_version": 1,
         "generation_module": file_identity(module_path),
         "generated_output_policy_module": file_identity(helper_path),
-        "snapshot_supports_reuse_from": supports_reuse,
+        "snapshot_supports_prior": supports_reuse,
         "environment": {
             "python": sys.version,
             "platform": platform.platform(),
