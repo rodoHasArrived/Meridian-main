@@ -815,10 +815,12 @@ Shared dense workstation grids centralize keyboard behavior in `DenseGridKeyboar
 now expose reusable command hooks for Ctrl+F filter focus, Enter selected-row details, Escape detail
 closure, Ctrl+C selected-row copy, Ctrl+Shift+F filter clearing, and Ctrl+J related-record
 navigation; row traversal remains the virtualized list's native Up/Down/Page/Home/End behavior.
-Desktop backtest services register the Backtesting-owned `IBacktestPreflightService` implementation
-and attach it to the singleton `BacktestService`, so WPF strategy runs use the same date-range,
-replay-coverage, execution-model, and optional Security Master preflight checks as shared
-Backtesting flows.
+Desktop single-run, batch, and walk-forward backtests use the Backtesting-owned
+`AddMeridianBacktesting` factory, shared with the browser workstation host. Each run reads from
+its request's data root and uses the host's registered Security Master ports, corporate-action
+services, and preflight checks. Runs with an explicit journal scope retain journals under the
+configured workstation storage root. The desktop singleton manages active runs, cancellation,
+progress and result notifications.
 Fund Ledger trial-balance and journal grids project the canonical ledger dimension envelope from
 shared DTOs, including fund, entity, sleeve, strategy, investor, capital-account, instrument,
 tax-lot, cost-center, counterparty, organization, portfolio, book, account, customer, vendor, and

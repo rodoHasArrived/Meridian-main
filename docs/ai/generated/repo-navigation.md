@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-09T09:50:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-11T01:36:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -123,9 +123,9 @@ Trace report generation, retained ledger evidence, and shared reporting reads wh
 
 ## Project Index
 
-Every project under `src/` (47) and `tests/` (20). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
+Every project under `src/` (48) and `tests/` (21). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
-13 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
+14 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
 ### Source projects
 
@@ -136,6 +136,7 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian.Audit` | `src/Meridian.Audit` | _uncatalogued_ |
 | `Meridian.Backtesting` | `src/Meridian.Backtesting` | `backtesting-research` |
 | `Meridian.Backtesting.Sdk` | `src/Meridian.Backtesting.Sdk` | `backtesting-research` |
+| `Meridian.Connectivity.Fix` | `src/Meridian.Connectivity.Fix` | _uncatalogued_ |
 | `Meridian.Contracts` | `src/Meridian.Contracts` | `host-shell` |
 | `Meridian.Core` | `src/Meridian.Core` | `host-shell` |
 | `Meridian.DataIntegration` | `src/Meridian.DataIntegration` | _uncatalogued_ |
@@ -184,6 +185,7 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | Project | Path | Covers |
 |---|---|---|
 | `Meridian.Backtesting.Tests` | `tests/Meridian.Backtesting.Tests` | `Meridian.Backtesting`, `Meridian.Backtesting.Sdk`, `Meridian.Infrastructure` |
+| `Meridian.Connectivity.Fix.Tests` | `tests/Meridian.Connectivity.Fix.Tests` | `Meridian.Connectivity.Fix` |
 | `Meridian.Contracts.UnitTests` | `tests/Meridian.Contracts.UnitTests` | `Meridian.Contracts` |
 | `Meridian.Core.UnitTests` | `tests/Meridian.Core.UnitTests` | `Meridian.Core` |
 | `Meridian.Demo.Tests` | `tests/Meridian.Demo.Tests` | `Meridian` |
@@ -228,6 +230,7 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian` | `Meridian.Application` | Meridian references Meridian.Application directly via project reference. |
 | `Meridian` | `Meridian.Audit` | Meridian references Meridian.Audit directly via project reference. |
 | `Meridian` | `Meridian.Backtesting` | Meridian references Meridian.Backtesting directly via project reference. |
+| `Meridian` | `Meridian.Connectivity.Fix` | Meridian references Meridian.Connectivity.Fix directly via project reference. |
 | `Meridian` | `Meridian.Contracts` | Meridian references Meridian.Contracts directly via project reference. |
 | `Meridian` | `Meridian.Core` | Meridian references Meridian.Core directly via project reference. |
 | `Meridian` | `Meridian.Domain` | Meridian references Meridian.Domain directly via project reference. |
@@ -244,7 +247,6 @@ Every project under `src/` (47) and `tests/` (20). Subsystem routing above cover
 | `Meridian.Application` | `Meridian.Core` | Meridian.Application references Meridian.Core directly via project reference. |
 | `Meridian.Application` | `Meridian.DataIntegration` | Meridian.Application references Meridian.DataIntegration directly via project reference. |
 | `Meridian.Application` | `Meridian.Domain` | Meridian.Application references Meridian.Domain directly via project reference. |
-| `Meridian.Application` | `Meridian.Entities` | Meridian.Application references Meridian.Entities directly via project reference. |
 
 ## What Changed Recently
 
@@ -252,19 +254,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.QuantScript/Api/PortfolioBuilder.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/Compilation/RoslynScriptCompiler.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/Meridian.QuantScript.csproj` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.QuantScript/README.md` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
-| `src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/Meridian.Optimization.csproj` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/OptimizationEngine.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/OptimizationProblem.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/OptimizationResult.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/SolutionVerifier.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
-| `src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.cs` | Desktop and UI Workflows | `b4c642ce` (2026-12-10T18:32:16-07:00) | 6 |
+| `src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 2 |
+| `src/Meridian.Contracts/Ledger/LedgerBookIdentityRevisionDtos.cs` | Host and Composition | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
+| `src/Meridian.Storage/Ledger/LedgerBookIdentityRules.cs` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
+| `src/Meridian.Storage/Ledger/Migrations/V_ledger_091__ledger_book_identity_revisions.sql` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
+| `src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookIdentity.cs` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
+| `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs` | Desktop and UI Workflows | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
+| `src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs` | Host and Composition | `db573815` (2026-12-10T18:29:55-07:00) | 7 |
+| `src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs` | Host and Composition | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
+| `src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs` | Instrument economics, reference data, and cash-flow projections | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
+| `src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.test.tsx` | Desktop and UI Workflows | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
+| `src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.tsx` | Desktop and UI Workflows | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
+| `src/Meridian.Ui/dashboard/src/types/bond-analytics.types.ts` | Desktop and UI Workflows | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
+| `src/Meridian.Contracts/FixedIncome/BondScheduleIndependentCheck.cs` | Host and Composition | `db573815` (2026-12-10T18:29:55-07:00) | 1 |
+| `src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs` | Instrument economics, reference data, and cash-flow projections | `db573815` (2026-12-10T18:29:55-07:00) | 1 |
 

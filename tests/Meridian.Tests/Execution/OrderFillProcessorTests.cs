@@ -8,6 +8,7 @@ using Meridian.Execution.Services;
 using OrderStatus = Meridian.Execution.Sdk.OrderStatus;
 using ExecutionMode = Meridian.Execution.Sdk.ExecutionMode;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Execution;
@@ -42,7 +43,7 @@ public sealed partial class OrderFillProcessorTests
         Assert.Equal(10m, Assert.Single(processor.GetExposureReservations()).Quantity);
 
         var failure = await Assert.ThrowsAsync<AccountingHandoffException>(
-            () => processor.ProcessAsync(null, report, previousFilledQuantity: 3m));
+            () => processor.ProcessAsync(null, report, previousFilledQuantity: 3m, acceptedOrder: order));
         Assert.Same(portfolio.Failure, failure.InnerException);
         processor.ReleasePending(report);
 
@@ -55,13 +56,20 @@ public sealed partial class OrderFillProcessorTests
         Assert.Contains(order.OrderId, processor.GetIncompleteOrderIds());
         Assert.Empty(publisher.Events);
 
-        var retry = processor.ProcessAsync(null, report, previousFilledQuantity: 7m);
+        // A retry must retain the original fill context if this order ID now refers to a
+        // different incarnation.
+        var replacement = order with { FundAccountId = Guid.NewGuid(), ContractMultiplier = 1m, StrategyId = "replacement" };
+        var retry = processor.ProcessAsync(null, report, previousFilledQuantity: 7m, acceptedOrder: replacement);
         try
         {
             await publisherStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Empty(processor.GetExposureReservations());
             Assert.Contains(order.OrderId, processor.GetIncompleteOrderIds());
-            Assert.Equal(4m, Assert.Single(publisher.Events).FilledQuantity);
+            var published = Assert.Single(publisher.Events);
+            Assert.Equal(4m, published.FilledQuantity);
+            Assert.Equal(60_000m, published.GrossValue);
+            Assert.Equal(order.FundAccountId!.Value.ToString("D"), published.FinancialAccountId);
+            Assert.Equal("strategy-a", published.StrategyId);
         }
         finally
         {
@@ -75,24 +83,28 @@ public sealed partial class OrderFillProcessorTests
     [Fact]
     public async Task OptionFill_StampsTheMultiplierSoReplayRestoresTheSameCash()
     {
-        var order = CreateOrder("option-replay") with { ContractMultiplier = 100m };
-        var report = CreateReport(order.OrderId) with { OrderQuantity = 2m, FilledQuantity = 2m, FillPrice = 1.50m };
+        var order = CreateOrder("option-replay") with { Quantity = 2m, FilledQuantity = 2m, ContractMultiplier = 100m };
+        var report = CreateReport(order.OrderId) with { OrderQuantity = 2m, FilledQuantity = 2m, FillPrice = 5m };
         var portfolio = new PaperTradingPortfolio(10_000m);
         var store = new RecordingSessionStore();
         await using var persistence = new PaperSessionPersistenceService(
             NullLogger<PaperSessionPersistenceService>.Instance, store);
         var session = await persistence.CreateSessionAsync(new CreatePaperSessionDto("option-replay", null, 10_000m));
-        var processor = CreateProcessor(order with { Quantity = 2m, FilledQuantity = 2m }, portfolio, new RecordingPublisher(), persistence, out _);
+        var publisher = new RecordingPublisher();
+        var processor = CreateProcessor(order, portfolio, publisher, persistence, out _);
 
-        await processor.ProcessAsync(session.SessionId, report, 0m);
+        await processor.ProcessAsync(session.SessionId, report, 0m, order);
 
-        // 2 contracts x $1.50 premium x 100 = $300 paid.
-        Assert.Equal(9_700m, portfolio.Cash);
+        await processor.ProcessAsync(session.SessionId, report, 2m, order);
+
+        // 2 contracts x $5 premium x 100 = $1,000 paid.
+        Assert.Equal(9_000m, portfolio.Cash);
+        Assert.Equal(1_000m, Assert.Single(publisher.Events).GrossValue);
         var stored = Assert.IsType<PaperSessionFillRecord>(store.StoredFill).Fill;
         Assert.Equal(100m, stored.LotMultiplier);
         Assert.Equal(100m, stored.BookedMoneyMultiplier);
 
-        // A replay has no OMS sidecar: the stamped report alone must reproduce the economics.
+        // The stamped report alone must reproduce the economics in a fresh portfolio.
         var replayed = new PaperTradingPortfolio(10_000m);
         replayed.ApplyFill(stored);
         Assert.Equal(portfolio.Cash, replayed.Cash);
@@ -120,7 +132,7 @@ public sealed partial class OrderFillProcessorTests
         var publisher = new RecordingPublisher();
         var processor = CreateProcessor(order, portfolio, publisher, persistence, out _);
 
-        await processor.ProcessAsync(session.SessionId, report, 0m);
+        await processor.ProcessAsync(session.SessionId, report, 0m, order);
 
         Assert.Equal(10_000m, portfolio.Cash);
         var stored = Assert.IsType<PaperSessionFillRecord>(store.StoredFill).Fill;
@@ -175,7 +187,7 @@ public sealed partial class OrderFillProcessorTests
         var publisher = new RecordingPublisher();
         var processor = CreateProcessor(order, portfolio, publisher, persistence, out _);
 
-        await processor.ProcessAsync(session.SessionId, report, 0m);
+        await processor.ProcessAsync(session.SessionId, report, 0m, order);
 
         Assert.Equal(10_010m, portfolio.Cash);
         var stored = Assert.IsType<PaperSessionFillRecord>(store.StoredFill).Fill;
@@ -216,7 +228,7 @@ public sealed partial class OrderFillProcessorTests
         var publisher = new RecordingPublisher();
         var processor = CreateProcessor(order, portfolio, publisher, null, out _);
 
-        await processor.ProcessAsync(null, report, previousFilledQuantity: 0m);
+        await processor.ProcessAsync(null, report, previousFilledQuantity: 0m, acceptedOrder: order);
 
         var trade = Assert.Single(publisher.Events);
         Assert.Equal(100m, trade.ContractMultiplier);
@@ -272,7 +284,7 @@ public sealed partial class OrderFillProcessorTests
         var publisher = new RecordingPublisher();
         var processor = CreateProcessor(order, portfolio, publisher, persistence, out _);
 
-        await processor.ProcessAsync(session.SessionId, report, 0m);
+        await processor.ProcessAsync(session.SessionId, report, 0m, order);
 
         Assert.Equal(10_001m, portfolio.Cash);
         Assert.Equal(1m, portfolio.RealisedPnl);
@@ -306,7 +318,7 @@ public sealed partial class OrderFillProcessorTests
         };
         var reopenProcessor = CreateProcessor(reopenOrder, portfolio, new RecordingPublisher(), persistence, out _);
 
-        await reopenProcessor.ProcessAsync(session.SessionId, reopenReport, 0m);
+        await reopenProcessor.ProcessAsync(session.SessionId, reopenReport, 0m, reopenOrder);
 
         Assert.Equal(10_001m - 300m, portfolio.Cash);
         var reopenStored = Assert.IsType<PaperSessionFillRecord>(store.StoredFill).Fill;
@@ -336,7 +348,7 @@ public sealed partial class OrderFillProcessorTests
             Assert.True(hub.Observer.TryRead(out _));
 
             var sessionFailure = await Assert.ThrowsAsync<AccountingHandoffException>(
-                () => processor.ProcessAsync(session.SessionId, report, 0m));
+                () => processor.ProcessAsync(session.SessionId, report, 0m, order));
 
             Assert.Equal("Session claim is unavailable.", sessionFailure.InnerException!.Message);
             Assert.Equal(8_500m, portfolio.Cash);
@@ -347,7 +359,7 @@ public sealed partial class OrderFillProcessorTests
             Assert.False(hub.Observer.TryRead(out _));
 
             var deliveryFailure = await Assert.ThrowsAsync<AccountingHandoffException>(
-                () => processor.ProcessAsync(session.SessionId, report, 10m));
+                () => processor.ProcessAsync("replacement-session", report, 10m, order));
 
             Assert.Equal("Subscriber recovery is unavailable.", deliveryFailure.InnerException!.Message);
             Assert.Equal(8_500m, portfolio.Cash);
@@ -361,8 +373,8 @@ public sealed partial class OrderFillProcessorTests
             Assert.True(subscriber.Reports.TryRead(out var occupyingDelivery));
             Assert.Same(occupying, occupyingDelivery);
 
-            await processor.ProcessAsync(session.SessionId, report, 10m);
-            await processor.ProcessAsync(session.SessionId, report, 10m);
+            await processor.ProcessAsync(session.SessionId, report, 10m, order);
+            await processor.ProcessAsync(session.SessionId, report, 10m, order);
 
             Assert.Equal(8_500m, portfolio.Cash);
             var position = Assert.IsType<ExecutionPosition>(Assert.Single(portfolio.Positions).Value);
@@ -411,17 +423,25 @@ public sealed partial class OrderFillProcessorTests
             options: new OrderManagementSystemOptions { MaxRetainedOrders = 1 });
         await oms.StartAsync();
 
-        var incomplete = await oms.PlaceOrderAsync(Request("incomplete", fundAccountId));
+        var incomplete = await oms.PlaceOrderAsync(Request("incomplete", fundAccountId) with
+        {
+            Quantity = 2m,
+            LimitPrice = 5m,
+            OptionContract = new OptionContractIdentity { Multiplier = "100" }
+        });
         Assert.False(incomplete.Success);
         Assert.NotNull(incomplete.OrderState);
         Assert.Equal(OrderStatus.Filled, incomplete.OrderState.Status);
-        Assert.True((await oms.PlaceOrderAsync(Request("completed-one", null))).Success);
-        Assert.True((await oms.PlaceOrderAsync(Request("completed-two", null))).Success);
+        var completedOne = await oms.PlaceOrderAsync(Request("completed-one", null) with { Symbol = "MSFT" });
+        Assert.True(completedOne.Success, completedOne.ErrorMessage);
+        var completedTwo = await oms.PlaceOrderAsync(Request("completed-two", null) with { Symbol = "GOOG" });
+        Assert.True(completedTwo.Success, completedTwo.ErrorMessage);
 
         var retained = Assert.IsType<OrderState>(oms.GetOrder("incomplete"));
         Assert.Equal(OrderStatus.Filled, retained.Status);
         Assert.Equal(fundAccountId, retained.FundAccountId);
         Assert.Equal("retention-strategy", retained.StrategyId);
+        Assert.Equal(100m, retained.ContractMultiplier);
         Assert.Null(oms.GetOrder("completed-one"));
 
         publisher.OnPublishAsync = null;
@@ -438,6 +458,94 @@ public sealed partial class OrderFillProcessorTests
         Assert.Equal(2, attempts.Length);
         Assert.Same(attempts[0], attempts[1]);
         Assert.Equal(fundAccountId.ToString("D"), attempts[1].FinancialAccountId);
+        Assert.Equal(1_000m, attempts[1].GrossValue);
+    }
+
+    [Fact]
+    public async Task LateReportForLocallyRejectedOrder_CannotBookToTheRequestedAccount()
+    {
+        var requestedAccount = Guid.NewGuid();
+        var risk = RiskValidatorSubstitute.Create();
+        risk.ValidateOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(RiskValidationResult.Rejected("Synthetic risk refusal"));
+        var gateway = new FillGateway();
+        var publisher = new RecordingPublisher();
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            riskValidator: risk, portfolioState: new PaperTradingPortfolio(10_000m), tradeEventPublisher: publisher);
+        await oms.StartAsync();
+
+        var rejected = await oms.PlaceOrderAsync(Request("refused", requestedAccount));
+        Assert.False(rejected.Success);
+        Assert.Equal(requestedAccount, oms.GetOrder("refused")!.FundAccountId);
+        Assert.Empty(gateway.Reports);
+
+        await gateway.PublishAsync(CreateReport("refused"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await oms.ExecutionReports.ReadAsync(timeout.Token);
+
+        Assert.Null(Assert.Single(publisher.Events).FinancialAccountId);
+    }
+
+    [Fact]
+    public async Task ChildFill_UsesParentAccountSecurityAndMultiplierThroughBrokerAlias()
+    {
+        var accountId = Guid.NewGuid();
+        var securityId = Guid.NewGuid();
+        var gateway = new FillGateway
+        {
+            ChildOrder = new BrokerOrder
+            {
+                OrderId = "child-broker",
+                ClientOrderId = "child-client",
+                Symbol = "AAPL",
+                Side = OrderSide.Sell,
+                Type = OrderType.Limit,
+                Quantity = 2m,
+                Status = OrderStatus.Accepted
+            }
+        };
+        var portfolio = new PaperTradingPortfolio(10_000m);
+        var publisher = new RecordingPublisher();
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            portfolioState: portfolio, tradeEventPublisher: publisher);
+        await oms.StartAsync();
+
+        var parent = await oms.PlaceOrderAsync(Request("parent", accountId) with
+        {
+            Quantity = 2m,
+            LimitPrice = 5m,
+            SecurityId = securityId,
+            OptionContract = new OptionContractIdentity { Multiplier = "100" }
+        });
+        Assert.True(parent.Success, parent.ErrorMessage);
+        var child = Assert.IsType<OrderState>(oms.GetOrder("child-client"));
+        Assert.Equal(accountId, child.FundAccountId);
+        Assert.Equal(securityId, child.SecurityId);
+        Assert.Equal(100m, child.ContractMultiplier);
+
+        await gateway.PublishAsync(CreateReport("child-broker") with
+        {
+            ClientOrderId = null,
+            Side = OrderSide.Sell,
+            OrderQuantity = 2m,
+            FilledQuantity = 2m,
+            FillPrice = 6m
+        });
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        ExecutionReport delivered;
+        do
+        {
+            delivered = await oms.ExecutionReports.ReadAsync(timeout.Token);
+        }
+        while (delivered.ClientOrderId != "child-client");
+
+        var childFill = Assert.Single(publisher.Events, fill => fill.OrderId == "child-client");
+        Assert.Equal(securityId, delivered.SecurityId);
+        Assert.Equal(accountId.ToString("D"), childFill.FinancialAccountId);
+        Assert.Equal(1_200m, childFill.GrossValue);
+        Assert.Equal(200m, childFill.RealizedPnl);
+        Assert.Equal(10_200m, portfolio.Cash);
     }
 
     private static OrderFillProcessor CreateProcessor(
@@ -448,11 +556,7 @@ public sealed partial class OrderFillProcessorTests
         out ExecutionReportHub hub)
     {
         var context = new OrderFillContext(
-            new Dictionary<string, OrderState> { [order.OrderId] = order },
-            new Dictionary<string, string> { [order.OrderId] = order.FundAccountId!.Value.ToString("D") },
-            new Dictionary<string, decimal> { [order.OrderId] = order.ContractMultiplier },
-            new Dictionary<string, bool>(),
-            new Dictionary<string, Guid>());
+            new Dictionary<string, OrderState> { [order.OrderId] = order });
         hub = new ExecutionReportHub(new OrderManagementSystemOptions(), () => "fill-test", null,
             NullLogger.Instance, new ExecutionFailureState(NullLogger.Instance));
         return new OrderFillProcessor(context, portfolio, persistence,
@@ -525,6 +629,7 @@ public sealed partial class OrderFillProcessorTests
     {
         private readonly Channel<ExecutionReport> _stream = Channel.CreateUnbounded<ExecutionReport>();
         public Dictionary<string, ExecutionReport> Reports { get; } = [];
+        public BrokerOrder? ChildOrder { get; init; }
         public string GatewayId => "fill-test";
         public bool IsConnected => true;
         public ExecutionMode ExecutionMode => ExecutionMode.Paper;
@@ -532,7 +637,14 @@ public sealed partial class OrderFillProcessorTests
         public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
         public Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
         {
-            var report = CreateReport(request.ClientOrderId!);
+            var report = CreateReport(request.ClientOrderId!) with
+            {
+                Symbol = request.Symbol,
+                OrderQuantity = request.Quantity,
+                FilledQuantity = request.Quantity,
+                FillPrice = request.LimitPrice ?? 150m,
+                ChildOrders = ChildOrder is null ? null : [ChildOrder]
+            };
             Reports[report.OrderId] = report;
             return Task.FromResult(report);
         }
