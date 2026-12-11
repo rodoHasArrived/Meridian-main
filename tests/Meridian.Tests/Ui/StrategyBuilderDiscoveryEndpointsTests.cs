@@ -93,6 +93,20 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
     // ------------------------------------------------------------------ //
 
     [Fact]
+    public async Task Screen_ReadsCurrencyPairsFromTheArchiveWithoutTreatingTheSymbolAsADirectory()
+    {
+        const string symbol = "EUR/USD";
+        await WriteAsync(symbol, Rise);
+        var symbolDirectory = Path.Combine(_dataRoot, "EUR", "USD");
+        Directory.Move(Path.Combine(symbolDirectory, "HistoricalBar"), Path.Combine(_dataRoot, "HistoricalBar"));
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies, UsdMaster(symbol));
+
+        var result = await ScreenAsync(app.GetTestClient(), TrendScreen() with { Symbols = [symbol] });
+
+        Row(result, symbol).Quality.Bars.Should().Be(_sessions.Count);
+    }
+
+    [Fact]
     public async Task Screen_ShortlistsTheIndependentlyExpectedCandidates_AndExplainsTheRanking()
     {
         await WriteUniverseAsync();
