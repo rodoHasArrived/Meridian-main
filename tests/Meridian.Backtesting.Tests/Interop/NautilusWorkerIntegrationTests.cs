@@ -118,6 +118,45 @@ public sealed class NautilusWorkerIntegrationTests
     }
 
     [Fact]
+    public async Task RealEngine_ThinLiquidity_SplitsOversizedMarketOrdersAsTheLastPrintRuleExpects()
+    {
+        var scenario = SyntheticEngineScenarios.ThinLiquidity();
+        if (Python is null)
+        {
+            Console.WriteLine($"[nautilus-integration] {NautilusWorkerOptions.PythonEnvironmentVariable} not set; real-engine liquidity path NOT exercised.");
+            return;
+        }
+
+        var first = await Client().RunAsync(scenario);
+        first.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", first.Errors.Concat(first.Unsupported)));
+        Console.WriteLine($"[nautilus-integration] real engine {first.Engine} exercised on thin liquidity.");
+        first.EffectiveAssumptions[EngineAssumptionKeys.BarLiquidityConvention]
+            .Should().Be(BarLiquidityConventions.LastPrintSizeThenOneTickThrough);
+
+        var reference = ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.SubmissionBarClose,
+            barLiquidityConvention: BarLiquidityConventions.LastPrintSizeThenOneTickThrough);
+        var reconciliation = CrossEngineReconciler.Reconcile(reference, first);
+        reconciliation.Agrees.Should().BeTrue(string.Join("; ", reconciliation.Discrepancies));
+        // The engine reports each print as its own fill: 503 + 297 for the 800 buy, 450 + 150 for the sell.
+        first.Fills.Select(f => (f.Quantity, f.Price)).Should().BeEquivalentTo(
+            new[] { (503m, 100.40m), (297m, 100.41m), (200m, 100.40m), (450m, 100.90m), (150m, 100.89m) });
+        first.EndingCash["USD"].Should().Be(160_119.53m);
+
+        // Against the native engine, every difference is attributed to a declared timing or liquidity assumption.
+        var native = await NativeScenarioRunner.RunAsync(scenario, Meridian.Backtesting.Sdk.FillConservatism.Conservative, 0.10m);
+        var pair = CrossEngineReconciler.Reconcile(native, first);
+        pair.Unexplained.Should().BeEmpty(string.Join("; ", pair.Unexplained));
+        pair.Discrepancies.Should().Contain(d => d.Category == EngineDiscrepancyCategory.FillQuantity
+            && d.AttributedTo == EngineAssumptionKeys.ParticipationRate);
+
+        var second = await Client().RunAsync(scenario);
+        var at = DateTimeOffset.UnixEpoch;
+        EngineRunManifest.Create("a", scenario, first, ExternalComponentCatalog.NautilusTrader, "test", at)
+            .ReproducedBy(EngineRunManifest.Create("b", scenario, second, ExternalComponentCatalog.NautilusTrader, "test", at))
+            .Should().BeTrue();
+    }
+
+    [Fact]
     public async Task RealEngine_StopMarketLadder_MatchesTheSharedTouchAtStopRule()
     {
         var scenario = SyntheticEngineScenarios.StopMarketLadder();

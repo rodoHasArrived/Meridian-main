@@ -1,11 +1,11 @@
 {
-  "total_files": 1117,
-  "orphaned_count": 343,
+  "total_files": 1122,
+  "orphaned_count": 344,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:62811fb62c002831ee2d5910e52af7a9ae73e410d34608e7e29b6e0f7476f5c5",
+  "signal_digest": "sha256:a08e928e7e958df87df4284ab428fe3f8ad5f773e7c9d527128be8cd7025381c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -306,6 +306,7 @@
     "docs/development/short-maintenance-scenario-assessment.md",
     "docs/docfx/api/index.md",
     "docs/engineering/security-master-review-2026-12-08.md",
+    "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2701,6 +2702,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3038,6 +3046,13 @@
     },
     {
       "path": "docs/engineering/security-master-review-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/security-master-review-2026-12-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3625,6 +3640,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/bond-position-valuation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/bond-workflows.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4010,13 +4032,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/investment-discovery-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
       "todo_count": 6,
@@ -4136,6 +4151,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/bond-opportunity-origination-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-05-statement-selection.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4186,6 +4208,20 @@
     },
     {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -5237,7 +5273,7 @@
     {
       "path": "docs/start/README.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -7897,7 +7933,7 @@
     {
       "path": "README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

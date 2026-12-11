@@ -31,6 +31,8 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   evidenceReproduce: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceReproduce,
   discoveryScreen: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryScreen,
   discoveryCompare: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryCompare,
+  discoverySourceStability: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySourceStability,
+  discoveryPortfolioContext: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryPortfolioContext,
   discoverySavedScreens: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreens,
   discoverySavedScreenById: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenById,
   discoverySavedScreenRun: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenRun,

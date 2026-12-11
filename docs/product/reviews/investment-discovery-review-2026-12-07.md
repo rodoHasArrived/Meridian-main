@@ -5,7 +5,7 @@ Question: how far can Meridian help a researcher discover, screen, compare and o
 investments before strategy development, using only information it actually holds?
 
 The batch this review selected is documented in
-[Strategy builder discovery](../engineering/strategy-builder-discovery.md).
+[Strategy builder discovery](../../engineering/strategy-builder-discovery.md).
 
 ## What Meridian actually holds
 
