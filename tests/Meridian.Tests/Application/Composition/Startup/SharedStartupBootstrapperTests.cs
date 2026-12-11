@@ -54,6 +54,27 @@ public sealed class SharedStartupBootstrapperTests : IDisposable
     }
 
     [Fact]
+    public async Task StandaloneFixedIncomeQuery_WritesOneJsonDocumentBeforeHostStartup()
+    {
+        var original = Console.Out;
+        using var output = new StringWriter();
+        try
+        {
+            Console.SetOut(output);
+            var exit = await SharedStartupBootstrapper.RunAsync(
+                ["--provider-capabilities", "--fixed-income-task", "Terms", "--json"],
+                (_, _, _) => throw new InvalidOperationException("Unexpected dashboard startup."));
+            exit.Should().Be(0);
+            using var json = JsonDocument.Parse(output.ToString());
+            json.RootElement.GetProperty("providers").GetArrayLength().Should().BeGreaterThan(0);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
     public void ResolveConfigPath_PrefersCliArgumentOverEnvironmentVariable()
     {
         Environment.SetEnvironmentVariable("MDC_CONFIG_PATH", "/env/config.json");
