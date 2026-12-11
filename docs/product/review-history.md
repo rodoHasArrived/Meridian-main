@@ -178,6 +178,7 @@ finding into implementation work.
   operator preferences, shared browser/WPF preference contract, notifications panel, saved
   shortcuts, workstation bundle export, searchable settings, versioned config profiles), and
   guardrails keeping credentials and financial settings host-level
+- [Fund capital architecture and development opportunities (2026-12-11)](brainstorms/fund-capital-discovery.md) covers native-currency investor activity, ownership evidence and the W12 capital lifecycle.
 - [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) —
   fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
   execution, centred on routing cross-provider data trust into backtest preflight, order
