@@ -432,6 +432,8 @@
                                   Style="{StaticResource WorkbenchDataGridStyle}"
                                   AutoGenerateColumns="False"
                                   IsReadOnly="True"
+                                  SelectionMode="Single"
+                                  SelectedItem="{Binding SelectedBankReviewAccount}"
                                   FrozenColumnCount="2">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Account" Binding="{Binding DisplayName}" Width="*" />
@@ -445,6 +447,40 @@
                                 <DataGridTextColumn Header="Latest Txn" Binding="{Binding LatestTransactionType}" Width="120" />
                             </DataGrid.Columns>
                         </DataGrid>
+                        <Button Content="Review bank balance"
+                                Command="{Binding ReviewBankBalanceCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                        <TextBlock Text="{Binding BankBalanceReviewStatus}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                        <StackPanel Margin="0,8,0,0" AutomationProperties.Name="Bank balance evidence">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding BalanceReview}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="Bank balance evidence" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding BalanceReview.ReviewDate, StringFormat='Review date (UTC) {0:yyyy-MM-dd}'}" />
+                            <TextBlock Text="{Binding BalanceReview.ObservationStatus, StringFormat='Observation status {0}'}" />
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="Observation: " /><Run Text="{Binding BalanceReview.Observation.Amount, Mode=OneWay, TargetNullValue=Unavailable, FallbackValue=Unavailable}" />
+                                <Run Text=" " /><Run Text="{Binding BalanceReview.Observation.Currency, Mode=OneWay, FallbackValue=''}" />
+                                <Run Text=" · " /><Run Text="{Binding BalanceReview.Observation.Date, Mode=OneWay, StringFormat={}{0:yyyy-MM-dd}, FallbackValue=''}" />
+                                <Run Text=" · " /><Run Text="{Binding BalanceReview.Observation.Source, Mode=OneWay, FallbackValue=''}" />
+                            </TextBlock>
+                            <TextBlock Text="{Binding BalanceReview.Observation.SnapshotId, StringFormat='Snapshot {0}', FallbackValue=''}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding BalanceReview.Observation.RecordedAt, StringFormat='Recorded {0:O}', FallbackValue=''}" TextWrapping="Wrap" />
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="Statement close: " /><Run Text="{Binding BalanceReview.Statement.Amount, Mode=OneWay, TargetNullValue=Unavailable, FallbackValue=Unavailable}" />
+                                <Run Text=" " /><Run Text="{Binding BalanceReview.Statement.Currency, Mode=OneWay, FallbackValue=''}" />
+                                <Run Text=" · " /><Run Text="{Binding BalanceReview.Statement.Date, Mode=OneWay, StringFormat={}{0:yyyy-MM-dd}, FallbackValue=''}" />
+                            </TextBlock>
+                            <TextBlock Text="{Binding BalanceReview.Statement.BatchId, StringFormat='Statement batch {0}', FallbackValue=''}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding BalanceReview.Statement.Revision, StringFormat='Statement revision {0}', TargetNullValue='', FallbackValue=''}" />
+                            <TextBlock Text="{Binding BalanceReview.Difference, StringFormat='Observation minus statement {0}', TargetNullValue='Difference unavailable'}" />
+                            <TextBlock Text="{Binding BalanceReview.ComparisonStatus}" TextWrapping="Wrap" />
+                        </StackPanel>
                     </StackPanel>
                 </TabItem>
 

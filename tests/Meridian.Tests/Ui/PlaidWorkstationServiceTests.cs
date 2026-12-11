@@ -76,7 +76,7 @@ public sealed class PlaidWorkstationServiceTests
         result.BalanceSnapshotsRecorded.Should().Be(1);
         result.BankStatementLinesIngested.Should().Be(2);
         var balances = await fixture.FundAccounts.GetBalanceHistoryAsync(account.AccountId);
-        balances.Should().ContainSingle(snapshot => snapshot.Source == "PlaidBalance" && snapshot.CashBalance == 1250.25m);
+        balances.Should().ContainSingle(snapshot => snapshot.Source == "PlaidTestDepositV1" && snapshot.CashBalance == 1250.25m);
         var lines = await fixture.FundAccounts.GetBankStatementLinesAsync(account.AccountId);
         lines.Should().HaveCount(2);
         lines.Should().Contain(line => line.Reference == "txn-1" && line.Amount == -25.10m);
@@ -136,7 +136,7 @@ public sealed class PlaidWorkstationServiceTests
             else
             {
                 json.RootElement.GetProperty("balanceSnapshotsRecorded").GetInt32().Should().Be(1);
-                var snapshot = history.Should().ContainSingle(row => row.Source == "PlaidBalance").Which;
+                var snapshot = history.Should().ContainSingle(row => row.Source == "PlaidTestDepositV1").Which;
                 snapshot.Currency.Should().Be("USD");
                 snapshot.CashBalance.Should().Be(decimal.Parse(expectedCash, System.Globalization.CultureInfo.InvariantCulture));
             }

@@ -115,7 +115,8 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
         IPrivateCapitalCloseCockpitService? privateCapitalCloseCockpitService = null,
         IFinancialOperationsCommandCenterReadService? financialOperationsCommandCenterReadService = null,
         DesktopAuthenticationSession? authenticationSession = null,
-        IWorkstationIntercompanyAgreementApiClient? intercompanyAgreementClient = null)
+        IWorkstationIntercompanyAgreementApiClient? intercompanyAgreementClient = null,
+        Meridian.Ui.Services.ApiClientService? bankBalanceApiClient = null)
     {
         _fundLedgerReadService = fundLedgerReadService ?? throw new ArgumentNullException(nameof(fundLedgerReadService));
         _fundContextService = fundContextService ?? throw new ArgumentNullException(nameof(fundContextService));
@@ -129,6 +130,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
         _privateCapitalCloseCockpitService = privateCapitalCloseCockpitService;
         _financialOperationsCommandCenterReadService = financialOperationsCommandCenterReadService;
         _authenticationSession = authenticationSession;
+        _bankBalanceApiClient = bankBalanceApiClient;
         Agreements = intercompanyAgreementClient is null ? null : new IntercompanyAgreementWorkspace(intercompanyAgreementClient);
         CounterpartProposals = intercompanyAgreementClient is null ? null : new IntercompanyCounterpartQueueWorkspace(intercompanyAgreementClient);
         if (CounterpartProposals is not null)
@@ -1072,6 +1074,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
 
     public void Dispose()
     {
+        _reviewBankBalanceCommand?.Cancel();
         if (_authenticationSession is not null)
         {
             _authenticationSession.SignedOut -= OnAgreementSessionChanged;
@@ -1096,6 +1099,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
 
     private void ResetIntercompanySessions()
     {
+        SelectedBankReviewAccount = null;
         Agreements?.ResetSession();
         CounterpartProposals?.ResetSession();
         InterestAccrual?.ResetSession();
@@ -2155,6 +2159,7 @@ public sealed partial class FundLedgerViewModel : BindableBase, IDisposable
 
     private async System.Threading.Tasks.Task ActiveFundProfileChangedCoreAsync(object? sender, FundProfileChangedEventArgs e)
     {
+        SelectedBankReviewAccount = null;
         await LoadAsync();
     }
 
