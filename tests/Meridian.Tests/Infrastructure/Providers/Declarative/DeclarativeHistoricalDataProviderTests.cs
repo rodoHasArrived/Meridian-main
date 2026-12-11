@@ -222,6 +222,28 @@ public sealed class DeclarativeHistoricalDataProviderTests
     }
 
     [Fact]
+    public async Task AggregateByteLimit_RejectsBeforeAdmittingAnyOfTheResponsePages()
+    {
+        var definition = AcmeDefinition.Replace("\"schemaVersion\": 1",
+            "\"schemaVersion\": 1, \"maxResponseBytes\": 33554432", StringComparison.Ordinal);
+        var index = 0;
+        var padding = new string(' ', 22 * 1024 * 1024);
+        using var handler = new StubHandler(_ => StubHandler.Ok(
+            Page((++index).ToString(System.Globalization.CultureInfo.InvariantCulture)) + padding));
+        using var runtime = Runtime(handler, ("acme-api-key", "k"));
+        var (providers, _) = runtime.CreateProviders([Instance("acme-us")],
+            readDefinition: Definitions(("acme.json", definition)));
+        using var provider = providers.Single();
+
+        await FluentActions.Awaiting(() => provider.GetDailyBarsAsync("AAPL", From, To))
+            .Should().ThrowAsync<DeclarativeResponseRejectedException>();
+
+        provider.LastAcquisition!.PagesRequested.Should().Be(3);
+        provider.LastAcquisition.Rejections.Should().ContainSingle(r => r.Code == "acquisition-byte-limit");
+        provider.LastAcquisition.Outcome.Should().Be("rejected");
+    }
+
+    [Fact]
     public async Task AggregateRowLimit_AppliesAcrossIndividuallyPermittedPages()
     {
         var rows = string.Join(",", Enumerable.Repeat("null", 125_001));
