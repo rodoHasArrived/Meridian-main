@@ -2,11 +2,19 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-664 of 664. References crossing pages remain available in the dependency manifest.
+Objects 641-665 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ReportDimensionScopeDto["ReportDimensionScopeDto"] {
+        +string CertificationEvidenceToken
+        +LedgerDimensionSetDto Dimensions
+        +bool HasExplicitScope
+        +Guid? LedgerBookId
+        +IReadOnlyList~string~ ScopedDimensionKeys
+        +string ScopeHash
+    }
     class Meridian_Contracts_Ledger_ReportExportArtifactDto["ReportExportArtifactDto"] {
         +string ArtifactId
         +string ArtifactKind
@@ -254,4 +262,6 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
+    Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
 ```

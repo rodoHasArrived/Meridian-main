@@ -132,7 +132,7 @@ def verify_snapshots(snapshots: list[dict[str, bytes]]) -> dict:
     }
 
 
-def measure(module: ModuleType, root: Path, supports_reuse: bool) -> dict:
+def measure(module: ModuleType, root: Path, reuse_parameter: str | None) -> dict:
     snapshots: list[dict[str, bytes]] = []
     counts = {"read_calls": 0, "read_bytes": 0}
     original_read_bytes = Path.read_bytes
@@ -151,8 +151,8 @@ def measure(module: ModuleType, root: Path, supports_reuse: bool) -> dict:
             # Limit instrumentation to the real snapshot call. Neither verification
             # nor setup reads contribute to the reported fresh-read counters.
             with patch.object(Path, "read_bytes", counted_read_bytes):
-                if supports_reuse and snapshots:
-                    current = module.snapshot(root, POLICY, prior=snapshots[-1])
+                if reuse_parameter and snapshots:
+                    current = module.snapshot(root, POLICY, **{reuse_parameter: snapshots[-1]})
                 else:
                     current = module.snapshot(root, POLICY)
             snapshots.append(current)
@@ -210,7 +210,8 @@ def main() -> int:
     args = parser.parse_args()
     module_path = args.generation_module.resolve(strict=True)
     module = load_generation_module(module_path, repo_root)
-    supports_reuse = "prior" in inspect.signature(module.snapshot).parameters
+    parameters = inspect.signature(module.snapshot).parameters
+    reuse_parameter = next((name for name in ("reuse", "prior") if name in parameters), None)
     helper = sys.modules["generated_output_policy"]
     helper_path = Path(helper.__file__).resolve(strict=True)
 
@@ -222,13 +223,14 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="meridian-generation-snapshot-") as temporary:
             fixture_root = Path(temporary)
             create_fixture(fixture_root)
-            samples = [measure(module, fixture_root, supports_reuse) for _ in range(REPETITIONS)]
+            samples = [measure(module, fixture_root, reuse_parameter) for _ in range(REPETITIONS)]
 
     result = {
         "schema_version": 1,
         "generation_module": file_identity(module_path),
         "generated_output_policy_module": file_identity(helper_path),
-        "snapshot_supports_prior": supports_reuse,
+        "snapshot_supports_prior": reuse_parameter is not None,
+        "reuse_parameter": reuse_parameter,
         "environment": {
             "python": sys.version,
             "platform": platform.platform(),
