@@ -416,6 +416,19 @@ Inaccessible ownership returns `403`. A source returning no matching captured pe
 PostgreSQL validation of an absent or incompatible period, and other invalid or inconsistent
 captured financial evidence, returns `409`.
 
+### Investor capital posting workpaper
+
+`GET /api/ledger/private-capital/posting-workpaper?ledgerBookId={guid}` returns a
+`CapitalPostingWorkpaperDto` for one legal entity's ledger book. The service resolves the
+fund and entity from the book and checks the caller's tenant and company against the fund's
+registered owner. It requires `AdminMaintenance` or `ManageDirectLending`.
+
+Inspect the draft and journal identifiers, status, evidenced currency and issue on each row.
+Currency totals report signed pending activity, posted activity, posted equity movement and
+the difference between posted equity movement and posted activity. Decimal amounts are JSON
+strings. Review `isComplete` and the row exceptions before using a subtotal.
+[Operator procedure](../operators/capital-posting-workpaper.md)
+
 ### Fiscal-year close plan
 
 `GET /api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-plan` returns a

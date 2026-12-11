@@ -44,6 +44,7 @@ import { approveAndPostDailyValuationBatch, certifyAccountingSystemExportPackage
 import { cn } from "@/lib/utils";
 import { StatusBadge, toneToSeverity } from "@/design-system/status";
 import { workspaceForPath } from "@/lib/workspace";
+import { CapitalPostingWorkpaperPanel } from "./accounting-screen.capital-posting-workpaper";
 import { CapitalAccountWorkbenchPanel } from "@/screens/accounting-screen.capital-account-workbench-panel";
 import { UnitRegisterPanel } from "@/screens/accounting-screen.unit-register";
 import { AccountingPostedLedgerSection } from "@/screens/accounting-screen.posted-ledger-panel";
@@ -883,6 +884,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
 
       {sectionVisibility.showCapitalAccounts ? <>
         <CapitalAccountWorkbenchPanel view={capitalAccountWorkbench} />
+        <CapitalPostingWorkpaperPanel key={JSON.stringify([operatorIdentity, session?.role, session?.environment, search])} search={search} />
         <UnitRegisterPanel />
       </> : null}
 

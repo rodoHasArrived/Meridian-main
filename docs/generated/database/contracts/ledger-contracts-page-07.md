@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 663. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 666. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto["LedgerAdjustmentApprovalMetadataDto"] {
+        +string ApprovalId
+        +DateTimeOffset ApprovedAt
+        +string ApprovedBy
+        +string? EvidenceLink
+        +string? GovernanceCaseId
+        +string? Notes
+        +string ReasonCode
+        +LedgerAdjustmentApprovalStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto["LedgerAdjustmentApprovalStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerAgreementDimensions["LedgerAgreementDimensions"] {
+    }
     class Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto["LedgerBasisDifferenceAttributionDto"] {
         +decimal ComparisonAmount
         +IReadOnlyList~Guid~ ComparisonJournalEntryIds
@@ -639,30 +653,7 @@ classDiagram
         +int Sequence
         +string Status
     }
-    class Meridian_Contracts_Ledger_PaymentIntentAuditEventDto["PaymentIntentAuditEventDto"] {
-        +string Action
-        +string Actor
-        +string AuditEventId
-        +IReadOnlyList~string~ EvidenceLinks
-        +DateTimeOffset RecordedAtUtc
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentBankEvidenceDto["PaymentIntentBankEvidenceDto"] {
-        +decimal? Amount
-        +Guid? BankTransactionId
-        +string? Currency
-        +DateOnly? EffectiveDate
-        +string EvidenceId
-        +string EvidenceKind
-        +string? EvidenceRoute
-        +string? ExternalRef
-        +DateTimeOffset? RecordedAtUtc
-        +string? RecordedBy
-        +string Status
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
-    }
+    Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto --> Meridian_Contracts_Ledger_LedgerBasisPolicyAttributionDto
@@ -686,6 +677,7 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerEconomicEventBookPostingDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto
     Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventBookPostingDto
     Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
+    Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto
     Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerJournalEntryLineDto
     Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerJournalExecutionLineageDto
     Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto

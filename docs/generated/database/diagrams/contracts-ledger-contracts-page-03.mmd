@@ -506,6 +506,31 @@ classDiagram
         +string? PublicationEvidenceHash
         +string? PublicationManifestId
     }
+    class Meridian_Contracts_Ledger_CapitalPostingCurrencyTotalDto["CapitalPostingCurrencyTotalDto"] {
+        +string Currency
+        +decimal PendingActivity
+        +decimal PostedActivity
+        +decimal PostedLedgerAmount
+    }
+    class Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto["CapitalPostingWorkpaperDto"] {
+        +IReadOnlyList~CapitalPostingCurrencyTotalDto~ CurrencyTotals
+        +string FundProfileId
+        +Guid LedgerBookId
+        +IReadOnlyList~CapitalPostingWorkpaperRowDto~ Rows
+    }
+    class Meridian_Contracts_Ledger_CapitalPostingWorkpaperRowDto["CapitalPostingWorkpaperRowDto"] {
+        +decimal? ActivityAmount
+        +string? CapitalAccountId
+        +string? Currency
+        +Guid? DraftId
+        +string? FundEventId
+        +string? InvestorId
+        +string? Issue
+        +Guid? JournalEntryId
+        +decimal? LedgerAmount
+        +string? PeriodId
+        +string Status
+    }
     class Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto["CaptureBookFxSettlementLegRequestDto"] {
         +Guid CommandId
         +string ExpectedPlanHashSha256
@@ -631,38 +656,6 @@ classDiagram
         +bool IsPeriodLocked
         +IReadOnlyList~LateAdjustmentRequestDto~ LateAdjustments
     }
-    class Meridian_Contracts_Ledger_ClosePeriodReopenResultDto["ClosePeriodReopenResultDto"] {
-        +ClosePostingGateDto? ClosingEntriesGate
-        +bool IsReopened
-        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ Issues
-        +ClosePeriodPlanDto? Plan
-        +OperationsTransitionResultDto? Transition
-    }
-    class Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto["ClosePlanPreparationLineageDto"] {
-        +DateTimeOffset CreatedAtUtc
-        +string CreatedBy
-        +IReadOnlyList~ClosePreparationHistoryDto~ History
-        +DateOnly PeriodEnd
-        +DateOnly PeriodStart
-        +Guid SourceWorkflowId
-        +Guid TargetPeriodId
-        +Guid TemplateId
-        +int TemplateVersion
-    }
-    class Meridian_Contracts_Ledger_ClosePlanTemplateDto["ClosePlanTemplateDto"] {
-        +ClosePreparationCalendarDto Calendar
-        +DateTimeOffset CapturedAtUtc
-        +string CapturedBy
-        +Guid FundAccountId
-        +string FundProfileId
-        +IReadOnlyList~ClosePreparationHistoryDto~ History
-        +MaterialityPolicyDto MaterialityPolicy
-        +string Name
-        +string SourceAccountingPolicyId
-        +string SourceAccountingPolicyVersion
-        +Guid SourceLedgerBookId
-        +string SourcePeriodId
-    }
     Meridian_Contracts_Ledger_AccountingRuleConditionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionOperatorDto
     Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto --> Meridian_Contracts_Ledger_AccountingRuleConditionDto
     Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto --> Meridian_Contracts_Ledger_AccountingRuleConditionGroupOperatorDto
@@ -696,15 +689,15 @@ classDiagram
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchInvestorAccountDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchRestatementChangedLineDto
+    Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingCurrencyTotalDto
+    Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingWorkpaperRowDto
     Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto --> Meridian_Contracts_Ledger_BookFxSettlementLegDto
     Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAdjustmentDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAnchorDto
     Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineDayCountDto
     Meridian_Contracts_Ledger_ClosePeriodLockResultDto --> Meridian_Contracts_Ledger_ClosePeriodPlanDto
-    Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto --> Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseCalendarMilestoneDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseEvidenceReviewDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseOperatingCoverageItemDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto
-    Meridian_Contracts_Ledger_ClosePeriodReopenResultDto --> Meridian_Contracts_Ledger_ClosePeriodPlanDto
