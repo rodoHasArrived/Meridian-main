@@ -102,11 +102,21 @@ accounting-policy id and version, periods, close status and postings.
 
 - **Book scope.** A journal belongs to a book only through a period that book owns. Storage rejects
   a journal whose basis, policy id/version or functional currency differs from its retained book.
-- **Book identity after posting (open gap).** `PostgresLedgerJournalStore.SaveLedgerBookAsync` is an
-  upsert and still accepts a change of basis, functional currency or fund scope on a book that already
-  holds journals; existing corporate-action test fixtures rely on that to reuse one book across bases.
-  Retained journals keep their own basis column, so the cross-basis reconciliation fails closed on a
-  relabelled book rather than mixing bases. Fixing the book identity is a tracked follow-up.
+- **Book identity is frozen once the book holds a journal.** `PostgresLedgerJournalStore.SaveLedgerBookAsync`
+  applies `LedgerBookIdentityRules` inside its save transaction. A book must declare a fund profile,
+  fund-structure node, functional currency, supported basis and policy id/version
+  (`ledger-book.identity-incomplete`; nothing is inferred). Once the book holds a retained journal, its
+  basis, functional currency, fund profile and fund-structure node (and kind) cannot change
+  (`ledger-book.identity-frozen`); a different representation is a separate book. Before the first
+  posting the identity may still be corrected. Display name and description are presentation only.
+- **Book identity history is append-only.** Every creation, pre-posting identity correction and policy
+  revision appends a row to `ledger_book_identity_revisions` (migration `V_ledger_091`, update/delete
+  refused by trigger) with the prior policy id/version and the journal count at that moment. Books that
+  existed before the migration start at a `LegacyBaseline` revision; earlier changes were never retained
+  and are not reconstructed. The history is served read-only at
+  `GET /api/ledger/books/{ledgerBookId}/identity-revisions`. Revisions record what and when, not who:
+  there is no governed book-revision command yet, and whether a policy revision needs an effective date
+  or approval record is an open policy decision.
 - **Policy revisions are forward-only.** Revising a book's policy version applies to later postings;
   each retained journal keeps the policy id and version it was posted under, and nothing is restated.
 - **Shared economic event, separate postings.** One economic event may be posted once per book. The
@@ -241,6 +251,39 @@ retained conversion evidence before it can enter this spine; clients must not in
 | Private-capital fund-event projection | `src/Meridian.Ledger/PrivateCapitalFundEventLedgerProjector.cs` |
 | Operations Continuity candidate gate | `src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.cs` |
 | Shared instrument-to-journal proof | `src/Meridian.Ui.Shared/Services/FinancialRecordExplorerReadService.cs` |
+
+## Accounting policy and rule selection
+
+Posting services resolve an accounting policy through `IAccountingPolicyService.ResolvePolicyAsync`
+and choose a rule from its rule pack through `AccountingPolicyRuleSelector`
+(`src/Meridian.FinancialOperations/Ledger/AccountingPolicyRuleSelector.cs`). Both are deterministic
+and fail closed:
+
+- **Policy precedence:** basis, pinned id and version, effective window and every scoped dimension
+  must apply; then the most specific scope wins, then a default policy, then the latest
+  effective-from date. Policies equal on all three are **ambiguous**: resolution throws
+  `InvalidOperationException` and selects nothing. Policy-id spelling and retention order never break
+  a tie.
+- **Policy versions:** resubmitting identical content is idempotent. Replacing a retained version's
+  content remains possible by design: the authority lease serializes it against in-flight postings,
+  and retained automated-posting grants detect the divergence. Making retained versions immutable is
+  an open governance decision.
+- **Rule precedence inside a pack:** an explicit rule id (never substituted, and it must agree with
+  any requested treatment and source event type), then treatment plus source event type, then
+  treatment, then source event type. More than one rule at the deciding step is ambiguous. A
+  single-rule pack's only rule is reported as the `SinglePackDefault` catch-all, and the journal draft
+  carries an `ACCOUNTING_POLICY_RULE_DEFAULTED` info issue. Automatic posting never accepts the
+  catch-all: it needs one exact, evidence-requiring, auto-posting rule for the source event type.
+- **Inspection:** `ExplainResolutionAsync` returns the decision trace from the same evaluation:
+  every candidate, marked selected, tied, out-ranked or excluded, with reasons.
+  `GET /api/ledger/accounting-policies` and `GET /api/ledger/accounting-policies/resolution` and the
+  `explain_accounting_policy_resolution` MCP tool expose it read-only, with ledger read permission.
+  They need a `fundProfileId` and omit policies scoped to other funds. Inspection confers no posting
+  authority.
+
+Not covered yet: the Postgres automated-posting grant store still applies its own exact-match rule
+check (the storage layer cannot reference `FinancialOperations`). The in-memory policy registry is
+not persisted.
 
 ## Validation
 

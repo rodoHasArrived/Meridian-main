@@ -37,7 +37,7 @@ public sealed partial class OrderFillProcessorTests
         var publisher = new RecordingPublisher();
         var processor = CreateProcessor(order, portfolio, publisher, null, out _);
 
-        await processor.ProcessAsync(null, report, 0m);
+        await processor.ProcessAsync(null, report, 0m, order);
 
         var trade = Assert.Single(publisher.Events);
         Assert.Equal(1, trade.AccountingEvidenceVersion);
@@ -72,7 +72,7 @@ public sealed partial class OrderFillProcessorTests
         var publisher = new RecordingPublisher();
         var processor = CreateProcessor(order, portfolio, publisher, null, out _);
 
-        await processor.ProcessAsync(null, CreateReport(order.OrderId) with { Side = order.Side }, 0m);
+        await processor.ProcessAsync(null, CreateReport(order.OrderId) with { Side = order.Side }, 0m, order);
 
         var trade = Assert.Single(publisher.Events);
         Assert.Equal(0m, trade.RealizedPnl);
@@ -92,7 +92,7 @@ public sealed partial class OrderFillProcessorTests
         var processor = CreateProcessor(order, portfolio, publisher, null, out _);
         var report = CreateReport(order.OrderId) with { Commission = 1.25m, Fees = 0.25m, SlippageCost = 0.5m };
 
-        await processor.ProcessAsync(null, report, 0m);
+        await processor.ProcessAsync(null, report, 0m, order);
 
         var trade = Assert.Single(publisher.Events);
         Assert.Equal(1.25m, trade.Commission);
@@ -112,7 +112,7 @@ public sealed partial class OrderFillProcessorTests
         var processor = CreateProcessor(order,
             readOnlyPortfolio ? new ReadOnlyAccountingPortfolio() : null, publisher, null, out _);
 
-        await processor.ProcessAsync(null, CreateReport(order.OrderId), 0m);
+        await processor.ProcessAsync(null, CreateReport(order.OrderId), 0m, order);
 
         var trade = Assert.Single(publisher.Events);
         Assert.Equal(1, trade.AccountingEvidenceVersion);
@@ -134,7 +134,7 @@ public sealed partial class OrderFillProcessorTests
             var processor = CreateProcessor(order, hasPaperAuthority ? new PaperTradingPortfolio(10_000m) : null,
                 publisher, persistence, out _);
 
-            await processor.ProcessAsync(session.SessionId, CreateReport(order.OrderId), 0m);
+            await processor.ProcessAsync(session.SessionId, CreateReport(order.OrderId), 0m, order);
 
             Assert.Equal(1, Assert.Single(publisher.Events).AccountingEvidenceVersion);
             var record = Assert.IsType<PaperSessionFillRecord>(store.StoredFill);
@@ -161,7 +161,7 @@ public sealed partial class OrderFillProcessorTests
                 sessionId = (await persistence.CreateSessionAsync(new CreatePaperSessionDto("session-only", null, 10_000m))).SessionId;
                 var processor = CreateProcessor(order, new PaperTradingPortfolio(10_000m), publisher: null, persistence, out _);
 
-                await processor.ProcessAsync(sessionId, opening, 0m);
+                await processor.ProcessAsync(sessionId, opening, 0m, order);
 
                 Assert.Equal(0, Assert.Single(await store.LoadFillRecordsAsync(sessionId)).AccountingEvidenceVersion);
             }
@@ -198,10 +198,10 @@ public sealed partial class OrderFillProcessorTests
         var processor = CreateProcessor(order, portfolio, publisher, null, out _);
         var report = CreateReport(order.OrderId);
 
-        await Assert.ThrowsAsync<AccountingHandoffException>(() => processor.ProcessAsync(null, report, 0m));
+        await Assert.ThrowsAsync<AccountingHandoffException>(() => processor.ProcessAsync(null, report, 0m, order));
         var acceptedCash = portfolio.Cash;
         publisher.OnPublishAsync = null;
-        await processor.ProcessAsync(null, report, report.FilledQuantity);
+        await processor.ProcessAsync(null, report, report.FilledQuantity, order);
 
         Assert.Equal(2, publisher.Events.Count);
         Assert.Same(publisher.Events[0], publisher.Events[1]);
