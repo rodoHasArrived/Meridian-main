@@ -1,11 +1,11 @@
 {
-  "total_files": 1116,
+  "total_files": 1117,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:3dccd61c930a74a9c029e2cce73f547ee3c340af77bd9d7d614874a827ee7bb5",
+  "signal_digest": "sha256:644b44d056d1450c89dd502534d93e38e2f5db45e8c6aaf4b98daecc09b99f60",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3030,6 +3030,13 @@
     },
     {
       "path": "docs/engineering/security-master-review-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/security-master-review-2026-12-10.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
