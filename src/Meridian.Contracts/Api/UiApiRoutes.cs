@@ -1380,6 +1380,7 @@ public static class UiApiRoutes
     public const string FundAccountBrokerageSyncReconcileLedger = "/api/fund-accounts/{accountId}/brokerage-sync/reconcile-ledger";
     public const string FundAccountBrokerageSyncReconciliationLatest = "/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest";
     public const string FundAccountCloseReadiness = "/api/fund-accounts/{accountId}/close-readiness";
+    public const string FundAccountBankBalanceReview = "/api/fund-accounts/{accountId}/bank-balance-review";
 
     // Portfolio cash-flow projection endpoints
     public const string PortfolioCashFlows = "/api/portfolio/{runId}/cash-flows";

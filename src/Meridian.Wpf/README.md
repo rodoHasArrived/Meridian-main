@@ -309,6 +309,10 @@ service query as the browser, while retaining historical run totals. Its bank sn
 retained statement revision and source sequence; conflicting evidence stays unavailable. These plain
 .NET adapter contracts are also compiled into the cross-platform shared regression suite.
 
+In Fund Operations → Banking, **Review bank balance** reads evidence for the selected bank
+account through the same account-scoped API as the browser. The review leaves the shared bank
+summary and reconciliation runs intact. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
+
 Offline retention recognizes market JSONL/parquet files only from explicit event-type names and supported storage layouts. Unknown files and the workstation Evidence Vault remain retained and appear as skipped in the dry run, even when aged evidence shares the market-data root. Depth files use their own policy cutoff.
 
 The loan summary lists principal amounts by their recorded currency; mixed, unspecified, and

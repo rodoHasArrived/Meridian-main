@@ -76,7 +76,7 @@ public sealed class PlaidWorkstationServiceTests
         result.BalanceSnapshotsRecorded.Should().Be(1);
         result.BankStatementLinesIngested.Should().Be(2);
         var balances = await fixture.FundAccounts.GetBalanceHistoryAsync(account.AccountId);
-        balances.Should().ContainSingle(snapshot => snapshot.Source == "PlaidBalance" && snapshot.CashBalance == 1250.25m);
+        balances.Should().ContainSingle(snapshot => snapshot.Source == "PlaidTestDepositV1" && snapshot.CashBalance == 1250.25m);
         var lines = await fixture.FundAccounts.GetBankStatementLinesAsync(account.AccountId);
         lines.Should().HaveCount(2);
         lines.Should().Contain(line => line.Reference == "txn-1" && line.Amount == -25.10m);
@@ -136,7 +136,7 @@ public sealed class PlaidWorkstationServiceTests
             else
             {
                 json.RootElement.GetProperty("balanceSnapshotsRecorded").GetInt32().Should().Be(1);
-                var snapshot = history.Should().ContainSingle(row => row.Source == "PlaidBalance").Which;
+                var snapshot = history.Should().ContainSingle(row => row.Source == "PlaidTestDepositV1").Which;
                 snapshot.Currency.Should().Be("USD");
                 snapshot.CashBalance.Should().Be(decimal.Parse(expectedCash, System.Globalization.CultureInfo.InvariantCulture));
             }
@@ -173,10 +173,10 @@ public sealed class PlaidWorkstationServiceTests
         try
         {
             var target = await LinkBankAccountAsync(fixture);
-            var payload = $$"""
+            var payload = $$$"""
                 {"accounts":[{"account_id":"plaid-account-1","type":"depository",
                   "balances":{"current":100,"iso_currency_code":"USD"}}],
-                 "item":{"item_id":{{JsonSerializer.Serialize(itemId)}} },"request_id":"balance-test"}
+                 "item":{"item_id":{{{JsonSerializer.Serialize(itemId)}}} },"request_id":"balance-test"}
                 """;
             using var vendorHttp = new HttpClient(new BalanceResponseHandler(payload));
             var service = new PlaidWorkstationService(new PlaidHttpClient(vendorHttp), fixture.Repository, fixture.CredentialStore,

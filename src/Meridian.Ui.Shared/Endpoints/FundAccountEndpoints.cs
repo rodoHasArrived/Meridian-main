@@ -592,6 +592,10 @@ public static partial class FundAccountEndpoints
                 return Results.Problem("Request body is required.", statusCode: StatusCodes.Status400BadRequest);
             if (request.AccountId != accountId)
                 return AccountRouteMismatch();
+            var source = request.Source?.Trim();
+            if (string.Equals(source, BankBalanceEvidence.ValidatedPlaidSource, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase))
+                return Results.Problem("This balance source is reserved for validated provider ingestion.", statusCode: StatusCodes.Status400BadRequest);
 
             try
             {
@@ -807,6 +811,37 @@ public static partial class FundAccountEndpoints
         })
         .WithName("GetBankStatementLines").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<IReadOnlyList<BankStatementLineDto>>(StatusCodes.Status200OK);
+
+        group.MapGet("/{accountId:guid}/bank-balance-review", async (Guid accountId, HttpContext context) =>
+        {
+            var scopeGuard = await RequireScopedAccountAccessAsync(accountId, context).ConfigureAwait(false);
+            if (scopeGuard is not null)
+                return scopeGuard;
+
+            var query = ResolveQueryService(context);
+            if (query is null)
+                return ServiceUnavailable();
+
+            var ct = context.RequestAborted;
+            var account = await query.GetAccountAsync(accountId, ct).ConfigureAwait(false);
+            if (account is null)
+                return Results.NotFound();
+            if (account.AccountType != AccountTypeDto.Bank)
+                return Results.Text("null", "application/json");
+
+            var reviewDate = DateOnly.FromDateTime(DateTime.UtcNow);
+            var snapshot = await query.GetLatestBalanceSnapshotAsync(accountId, ct).ConfigureAwait(false);
+            if (snapshot?.AsOfDate > reviewDate)
+            {
+                var history = await query.GetBalanceTimelineAsync(accountId, null, reviewDate, ct).ConfigureAwait(false);
+                snapshot = BankBalanceEvidence.LatestEligibleSnapshot(history, reviewDate);
+            }
+            var lines = await query.GetBankStatementLinesAsync(accountId, null, null, ct).ConfigureAwait(false);
+            return Results.Json(BankBalanceEvidence.Build(account, snapshot, lines, reviewDate), jsonOptions);
+        })
+        .WithName("GetFundAccountBankBalanceReview").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
+        .Produces<BankBalanceReviewDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound);
 
         // ── Reconciliation ────────────────────────────────────────────────────
 

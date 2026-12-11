@@ -50,7 +50,7 @@ public sealed partial class PlaidWorkstationService
                 status = matches.Length switch
                 {
                     0 => PlaidBalanceOutcomeStatusDto.NoObservation,
-                    1 => await RecordBalanceAsync(_fundAccountService, link, binding.Key, matches[0], actor, ct).ConfigureAwait(false),
+                    1 => await RecordBalanceAsync(_fundAccountService, link, binding.Key, matches[0], item.Environment, actor, ct).ConfigureAwait(false),
                     _ => PlaidBalanceOutcomeStatusDto.DuplicateObservation
                 };
             }
@@ -68,6 +68,7 @@ public sealed partial class PlaidWorkstationService
         PlaidAccountDto link,
         Guid accountId,
         PlaidBalanceDto balance,
+        PlaidEnvironmentDto environment,
         string actor,
         CancellationToken ct)
     {
@@ -91,13 +92,19 @@ public sealed partial class PlaidWorkstationService
         if (current is <= -1_000_000_000_000_000_000m or >= 1_000_000_000_000_000_000m || decimal.Round(current, 6) != current)
             return PlaidBalanceOutcomeStatusDto.UnrepresentableBalance;
 
+        var source = (balance.IsFresh, environment) switch
+        {
+            (false, _) => "PlaidCachedBalance",
+            (true, PlaidEnvironmentDto.Production) => BankBalanceEvidence.ValidatedPlaidSource,
+            _ => BankBalanceEvidence.ValidatedPlaidTestSource
+        };
         await fundAccounts.RecordBalanceSnapshotAsync(
             new RecordAccountBalanceSnapshotRequest(
                 accountId,
                 DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
                 currency,
                 current,
-                balance.IsFresh ? "PlaidBalance" : "PlaidCachedBalance",
+                source,
                 actor,
                 ExternalReference: balance.PlaidAccountId),
             ct).ConfigureAwait(false);

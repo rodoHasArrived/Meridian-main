@@ -19852,6 +19852,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankBalanceObservationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankBalanceReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementClosingEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BankStatementImportResultDto"
     },
     {
@@ -58659,6 +58677,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankBalanceObservationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankBalanceReviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementClosingEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BankStatementImportResultDto",
       "target": "contract:Meridian.Contracts.Workstation.DataUploadValidationIssueDto"
     },
@@ -79670,7 +79700,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2da9be0a13f7b261dd3d1d5311da2021561d15c56d0770783fc2ef68bdb01400",
+  "fingerprint": "7129c4db5b2e64f5c098d11d17c2e0274d85b2d86aa6bb6aa19e45bb540cd1f8",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99573,6 +99603,24 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankBalanceObservationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankBalanceObservationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankBalanceReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankBalanceReviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementClosingEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementClosingEvidenceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.BankStatementImportResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BankStatementImportResultDto"
@@ -117171,11 +117219,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4887,
-    "contract_set_memberships": 6526,
-    "edges": 13238,
+    "contract_references": 4889,
+    "contract_set_memberships": 6529,
+    "edges": 13243,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6509
+    "nodes": 6512
   }
 }
