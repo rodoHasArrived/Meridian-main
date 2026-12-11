@@ -65,8 +65,13 @@ watch-build: ## Watch for changes and rebuild
 	@echo "$(BLUE)Watching for changes... (Ctrl+C to stop)$(NC)"
 	dotnet watch build --project $(PROJECT)
 
+ifeq ($(strip $(FORCE)),1)
+install-hooks: private override hook_install_arg := --force
+else
+install-hooks: private override hook_install_arg :=
+endif
 install-hooks: ## Enable the tracked hooks; refuses to replace other hooks (FORCE=1 to override)
-	@./scripts/dev/install-git-hooks.sh $(if $(FORCE),--force,)
+	@./scripts/dev/install-git-hooks.sh $(hook_install_arg)
 
 hooks-status: ## Report whether the tracked hooks are active (read-only)
 	@./scripts/dev/install-git-hooks.sh --check
@@ -80,21 +85,22 @@ push-readiness: ## Predict pre-push hook results and publication readiness (read
 pr-overlap: ## List open PRs touching the same src/<Project>/ dirs and new uses of removed names (read-only; BASE=origin/main)
 	@$(BUILDCTL) pr-overlap --base $(or $(BASE),origin/main)
 
-setup-dev: install-hooks setup-config ## Full local dev setup (hooks, config, restore, build)
+setup-dev: ## Check prerequisites, then configure, build, and run focused tests
 	@echo "$(BLUE)Setting up development environment...$(NC)"
 	@echo ""
 	@echo "$(BLUE)[1/4] Checking prerequisites...$(NC)"
 	@$(BUILDCTL) doctor --profile unit-test
 	@echo ""
-	@echo "$(BLUE)[2/4] Restoring packages and building sequentially...$(NC)"
-	@python3 build/python/cli/buildctl.py build --project Meridian.sln --configuration Debug --verbosity quiet
+	@echo "$(BLUE)[2/4] Configuring hooks and local settings...$(NC)"
+	@$(MAKE) install-hooks
+	@$(MAKE) setup-config
+	@echo ""
+	@echo "$(BLUE)[3/4] Restoring packages and building sequentially...$(NC)"
+	@$(BUILDCTL) build --project Meridian.sln --configuration Debug --verbosity quiet
 	@echo "  $(GREEN)Restore + build succeeded$(NC)"
 	@echo ""
-	@echo "$(BLUE)[3/4] Running quick test...$(NC)"
-	@python3 build/python/cli/buildctl.py test --project $(TEST_PROJECT) --configuration Debug --verbosity quiet --filter "Category!=Integration" --queue
-	@echo ""
-	@echo "$(BLUE)[4/4] Shared build workflow configured...$(NC)"
-	@echo "  $(GREEN)Sequential restore/build is now the default setup path$(NC)"
+	@echo "$(BLUE)[4/4] Running quick test...$(NC)"
+	@$(BUILDCTL) test --project $(TEST_PROJECT) --configuration Debug --verbosity quiet --filter "Category!=Integration" --queue
 	@echo ""
 	@echo "$(GREEN)Development environment ready!$(NC)"
 	@echo "  Run 'make watch' to start test-on-save mode"
