@@ -407,12 +407,35 @@ public sealed class SessionTcaReporterTests
         };
         var orders = new[]
         {
-            MakeOrder("ib-w1", "SPY", OrderSide.Buy, 100m, createdAt: start) with { FilledQuantity = 20m }
+            MakeOrder("ib-w1", "SPY", OrderSide.Buy, 100m, createdAt: start) with { FilledQuantity = 20m, LastUpdatedAt = start.AddSeconds(2) }
         };
 
         var report = SessionTcaReporter.Generate("s", "strat", fills, orders);
 
         // 10 @ 400 + 10 @ 401 = 8,010 — not 10 @ 400 + 20 @ 401 = 12,020.
+        report.CostSummary.TotalBuyNotional.Should().Be(8_010m);
+        report.CostSummary.TotalFills.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Generate_PartialOrderSnapshotWithoutFinalOrdering_PreservesBothIncrements(int snapshotSecond)
+    {
+        var start = DateTimeOffset.UtcNow;
+        var fills = new[]
+        {
+            MakeFill("SPY", OrderSide.Buy, 10m, 400m, orderId: "working", timestamp: start,
+                reportType: ExecutionReportType.PartialFill, orderQuantity: 100m),
+            MakeFill("SPY", OrderSide.Buy, 10m, 401m, orderId: "working", timestamp: start.AddSeconds(2),
+                reportType: ExecutionReportType.PartialFill, orderQuantity: 100m)
+        };
+        var order = MakeOrder("working", "SPY", OrderSide.Buy, 100m, createdAt: start)
+            with
+        { FilledQuantity = 10m, LastUpdatedAt = start.AddSeconds(snapshotSecond) };
+
+        var report = SessionTcaReporter.Generate("s", "strat", fills, new[] { order });
+
         report.CostSummary.TotalBuyNotional.Should().Be(8_010m);
         report.CostSummary.TotalFills.Should().Be(2);
     }

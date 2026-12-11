@@ -1,5 +1,16 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto["ClosePlanPreparationLineageDto"] {
+        +DateTimeOffset CreatedAtUtc
+        +string CreatedBy
+        +IReadOnlyList~ClosePreparationHistoryDto~ History
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +Guid SourceWorkflowId
+        +Guid TargetPeriodId
+        +Guid TemplateId
+        +int TemplateVersion
+    }
     class Meridian_Contracts_Ledger_ClosePlanTemplateDto["ClosePlanTemplateDto"] {
         +ClosePreparationCalendarDto Calendar
         +DateTimeOffset CapturedAtUtc
@@ -680,8 +691,7 @@ classDiagram
         +Guid? SecurityId
         +string? Symbol
     }
-    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerCodes["FiscalYearCloseBlockerCodes"] {
-    }
+    Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto --> Meridian_Contracts_Ledger_ClosePreparationHistoryDto
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationHistoryDto

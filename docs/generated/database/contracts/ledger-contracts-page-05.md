@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 664. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerCodes["FiscalYearCloseBlockerCodes"] {
+    }
     class Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto["FiscalYearCloseBlockerDto"] {
         +string Code
         +string Message
@@ -413,8 +415,6 @@ classDiagram
         +string Code
         +Guid? ConfirmationId
         +string Message
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationJsonContext["IntercompanyBalanceConfirmationJsonContext"] {
     }
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto

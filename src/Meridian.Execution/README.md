@@ -210,6 +210,7 @@ hands them each position's money multiplier, the same terms it uses for cash and
 Paper notional-based costs (basis-point commission, fees, slippage) and the spread cost use the same
 multiplied principal; per-share and fixed per-order charges are unchanged.
 Session TCA computes commission rates and notionals on the same multiplied principal.
+Only order snapshots dated after the last fill can establish the executed total for cumulative-fill normalization.
 
 OMS amendments resolve explicit broker/client identifiers, retain replacement broker aliases under
 the original client identity, and process cumulative fills through the shared fill funnel.

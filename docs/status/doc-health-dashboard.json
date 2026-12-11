@@ -1,11 +1,11 @@
 {
-  "total_files": 1131,
-  "orphaned_count": 345,
+  "total_files": 1133,
+  "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:f87d55ba14a7627ba2e199aea3f1330a4bd8938f156ceb878fc641026a15b0bf",
+  "signal_digest": "sha256:95b7d389baa279b01ce304f23d413e9b92e68dd59d06cdc01bc5a449ca80ff45",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -305,6 +305,8 @@
     "docs/ai/model-routing-telemetry.md",
     "docs/development/short-maintenance-scenario-assessment.md",
     "docs/docfx/api/index.md",
+    "docs/engineering/accounting-lifecycle-investigation.md",
+    "docs/engineering/accounting-opportunity-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
     "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
@@ -2489,6 +2491,20 @@
       "path": "docs/domain/strategy-order-execution.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/accounting-lifecycle-investigation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/accounting-opportunity-review.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
