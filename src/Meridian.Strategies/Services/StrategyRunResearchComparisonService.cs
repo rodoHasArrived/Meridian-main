@@ -22,7 +22,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
     /// <summary>Observed weekdays below which trading frequency and turnover are not read against a range.</summary>
     public const int MinimumWeekdays = 5;
 
-    /// <summary>Observed fills below which fill size and commission are not read against a range.</summary>
+    /// <summary>Observed fills below which fill size is not read against a range.</summary>
     public const int MinimumFills = 10;
 
     /// <summary>How many parents are followed to find the backtest a run descends from.</summary>
@@ -37,11 +37,11 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         "Each figure is taken from the result retained for the run and divided by the weekdays (Monday to " +
         "Friday, holidays not removed) between that result's first and last date. Traded notional is the sum of " +
         "|quantity| x fill price with no contract multiplier, as in the research cost report. Activity measures " +
-        "are within range between 0.5x and 2x the research figure, commission between 0.5x and 1.5x, and " +
+        "are within range between 0.5x and 2x the research figure, and " +
         "drawdown up to the research maximum. Frequency and turnover are not read when either side covers fewer " +
-        "than 5 weekdays; fill size and commission are not read when either side has fewer than 10 fills. A " +
+        "than 5 weekdays; fill size is not read when either side has fewer than 10 fills. A " +
         "drawdown beyond the research maximum is read at any length; one inside it is not read below 5 weekdays. " +
-        "Commission is summed with its sign, so rebates reduce it. Readings are observations: they do not " +
+        "Observed commission requires a reported amount and retained economic principal for every fill. Signed amounts include rebates. Fee currencies and research principal conventions are unverified, so rates are descriptive. Readings do not " +
         "identify a cause and are not a statistical test.";
 
     /// <summary>
@@ -168,10 +168,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
                 Divide(research.TradedNotional, research.FillCount), Divide(observed.TradedNotional, observed.FillCount),
                 ActivityLowerMultiple, ActivityUpperMultiple, fewFills, fillsDetail,
                 "No fills are retained, so there is no fill size."),
-            Measure("commission-bps", "Commission per unit traded", "bps",
-                Bps(research), Bps(observed),
-                CostLowerMultiple, CostUpperMultiple, fewFills, fillsDetail,
-                "No traded notional is retained, so commission cannot be expressed per unit traded."),
+            CommissionMeasure(research, observed),
             // A drawdown beyond the research maximum is read at any length. One inside it says
             // little until the run has had time to fall, so a short window is not read as within.
             Measure("max-drawdown", "Largest fall from a peak, as a fraction of the peak", "fraction",
@@ -184,6 +181,25 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
                 Ratio: null, LowerBound: null, UpperBound: null, Tokens.ReadingNotJudged,
                 "Shown for context. An average daily return over a short window says little by itself, so no range is applied.")
         ];
+    }
+
+    private static StrategyRunBehaviourMeasureDto CommissionMeasure(Side research, Side observed)
+    {
+        var researchRate = Bps(research);
+        var observedRate = observed.ObservedCommissionRate;
+        var detail = observed.CoveredFills is { } count
+            ? $"Observed commission and principal are evidenced for {count} of {Count(observed.FillCount)} fills."
+            : "The retained result has no observed fill rows to assess commission coverage.";
+        if (researchRate is null || observedRate is null)
+        {
+            return new("commission-bps", "Commission per unit traded", "bps", Round(researchRate), Round(observedRate),
+                null, null, null, Tokens.ReadingUnavailable, detail + " A full-tape rate requires complete costs and positive principal.");
+        }
+
+        return new("commission-bps", "Commission per unit traded", "bps", Round(researchRate), Round(observedRate),
+            null, null, null, Tokens.ReadingNotJudged, detail +
+            " Observed principal uses execution sizing. Research uses its retained quote-unit notional. " +
+            "The tapes do not establish comparable fee currencies and principal conventions.");
     }
 
     private static StrategyRunBehaviourMeasureDto Measure(
@@ -269,6 +285,18 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
     private static List<string> BuildNotes(StrategyRunEntry run, StrategyRunEntry research, Side researchSide, Side observedSide)
     {
         var notes = new List<string>();
+        var request = research.Metrics!.Request;
+        var maximum = request.CommissionMaximum == decimal.MaxValue
+            ? "uncapped"
+            : FormattableString.Invariant($"maximum {request.CommissionMaximum:G29} per order");
+        var model = request.CommissionKind switch
+        {
+            BacktestCommissionKind.Free => "free",
+            BacktestCommissionKind.Percentage => FormattableString.Invariant($"{request.CommissionRate:G29} bp, minimum {request.CommissionMinimum:G29} per order"),
+            BacktestCommissionKind.PerShare => FormattableString.Invariant($"{request.CommissionRate:G29} per share, minimum {request.CommissionMinimum:G29} per order, {maximum}"),
+            _ => request.CommissionKind.ToString()
+        };
+        notes.Add($"Research request commission setting: {model}. The research rate uses retained result amounts.");
         switch (SameVersion(run, research))
         {
             case false:
@@ -313,6 +341,11 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         if (run.Metrics is not { Metrics: { } metrics, Request: { } request } result)
             return null;
 
+        var rows = result.Fills;
+        int? coveredFills = run.RunType != RunType.Backtest && rows is { Count: > 0 }
+            ? rows.Count(static fill => fill.ObservedCosts is { CommissionReported: true, Principal: > 0m })
+            : null;
+        decimal? observedCommissionRate = null;
         int? fillCount;
         decimal? notional;
         decimal? commissions;
@@ -323,6 +356,8 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             notional = fills.Sum(static fill => Math.Abs(fill.FilledQuantity) * fill.FillPrice);
             // Signed, as the research cost report sums it, so a rebate reduces cost on both sides.
             commissions = fills.Sum(static fill => fill.Commission);
+            if (coveredFills == fills.Count)
+                observedCommissionRate = commissions / fills.Sum(static fill => fill.ObservedCosts!.Principal) * 10_000m;
         }
         else if (result.TcaReport?.CostSummary is { } cost)
         {
@@ -358,6 +393,8 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             fillCount,
             notional,
             commissions,
+            coveredFills,
+            observedCommissionRate,
             metrics.TotalReturn,
             // An imported summary-only backtest carries a placeholder zero, not a measured
             // drawdown. A paper or live result is summary-only by kind but measures its own.
@@ -431,6 +468,8 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         int? FillCount,
         decimal? TradedNotional,
         decimal? Commissions,
+        int? CoveredFills,
+        decimal? ObservedCommissionRate,
         decimal TotalReturn,
         decimal? MaxDrawdownFraction)
     {

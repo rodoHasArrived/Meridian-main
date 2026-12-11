@@ -169,7 +169,8 @@ public sealed partial class LiveTradingEngineTests
         recorded.LastLifecycleEvent.Should().Be(StrategyRunLifecycleEventType.Completed);
         recorded.Metrics.Should().NotBeNull("completed live runs must retain summary metrics for promotion evaluation");
         recorded.Metrics!.Metrics.TotalTrades.Should().Be(0, "entry fills do not establish completed trade outcomes");
-        recorded.Metrics.Fills.Should().ContainSingle(fill => fill.Symbol == "AAPL" && fill.FilledQuantity == 5);
+        recorded.Metrics.Fills.Should().ContainSingle(fill => fill.Symbol == "AAPL" && fill.FilledQuantity == 5)
+            .Which.ObservedCosts.Should().Be(new ObservedFillCostEvidence(507.50m, false));
         double.IsNaN(recorded.Metrics.Metrics.WinRate).Should().BeTrue();
         double.IsNaN(recorded.Metrics.Metrics.ProfitFactor).Should().BeTrue();
         recorded.Metrics.EngineMetadata!.ResultKind.Should().Be(BacktestResultKinds.SummaryOnly);

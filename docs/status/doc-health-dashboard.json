@@ -1,11 +1,11 @@
 {
-  "total_files": 1135,
-  "orphaned_count": 346,
+  "total_files": 1136,
+  "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:ca0ed43f74ce9e7dc256aa9385a176def34e60b8de7d947618fb3f59aea23c64",
+  "signal_digest": "sha256:ede90bfb98d4f4628062470a16be35bcb1ecdfd10e36288ce93ec0b52e0c569b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -315,6 +315,7 @@
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
     "docs/product/reviews/adversarial-program-review-2026-08-25.md",
+    "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -4329,6 +4330,13 @@
     },
     {
       "path": "docs/product/reviews/reporting-operating-model-2026-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/session-fill-evidence-2026-12-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

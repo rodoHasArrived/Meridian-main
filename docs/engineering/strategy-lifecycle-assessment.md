@@ -168,11 +168,13 @@ The existing run diff subtracts totals and the parity check requires identical i
 | Fills per weekday | fills ÷ weekdays in the result's window | 0.5× to 2× research |
 | Turnover per weekday | Σ\|quantity\| × fill price ÷ starting capital ÷ weekdays | 0.5× to 2× research |
 | Average fill notional | traded notional ÷ fills | 0.5× to 2× research |
-| Commission per unit traded | commission ÷ traded notional × 10,000, in basis points | 0.5× to 1.5× research |
+| Commission per unit traded | signed commission ÷ principal × 10,000, in basis points | descriptive when both rates are available |
 | Largest drawdown | fraction of peak equity | at or below the research maximum |
 | Net return per weekday | total return ÷ weekdays | shown, never judged |
 
-Weekdays are Monday to Friday between the first and last date of each retained result; holidays are not removed. Bounds are inclusive. Traded notional applies no contract multiplier, as in the research cost report. Commission is summed with its sign on both sides, so rebates reduce it; a negative research figure has no meaningful multiple and is not judged. Frequency and turnover are not read when either side covers fewer than 5 weekdays; fill size and commission are not read when either side has fewer than 10 fills. They are reported as `small-sample` with their figures. A drawdown beyond the research maximum is read at any length; one inside it is not read as within range below 5 weekdays.
+Weekdays are Monday to Friday between the first and last date of each retained result, including holidays. Bounds are inclusive. The turnover and fill-size measures use quantity × quoted price. Frequency and turnover require five weekdays on each side, and fill size requires ten fills. A drawdown beyond the research maximum is read at any length.
+
+For commission, the deployed run retains the economic principal and whether the gateway supplied a fee for each new fill. A full-run observed rate requires a reported amount on every fill and positive principal. Explicit zero and signed rebates count as evidence. Missing evidence, including legacy fills, leaves that rate unavailable. Research uses the retained research result and its own notional convention. The comparison displays the research request's commission settings alongside the measured results. Because the tapes lack comparable fee-currency and principal-basis evidence, the service withholds a range judgment. These rates describe fill reports. Use financial records for booked fees and cash movements.
 
 A research run keeps its totals in the cost report after its fill rows are dropped; a paper or live run keeps its fill rows. A figure the result does not retain is `unavailable`, not zero. An empty fill list on a paper or live result is a measured zero, because the engine keeps every row it records. A summary-only backtest with no fill evidence is unknown, and its drawdown is unavailable: an imported summary carries a placeholder zero, not a measured maximum.
 
