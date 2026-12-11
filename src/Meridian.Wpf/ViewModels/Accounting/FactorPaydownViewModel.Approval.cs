@@ -1,5 +1,6 @@
 using Meridian.Contracts.Integrity;
 using System.Text;
+using System.Text.Json;
 using Meridian.Contracts.Ledger;
 
 namespace Meridian.Wpf.ViewModels.Accounting;
@@ -61,7 +62,9 @@ public sealed partial class FactorPaydownViewModel
         && !string.IsNullOrWhiteSpace(capability.AuthenticatedActor)
         && SamePrincipal(capability.AuthenticatedActor, _capabilityActor)
         && !string.IsNullOrWhiteSpace(capability.CandidateFingerprint)
-        && capability.CandidateFingerprint == draft.AssetAccountingDraft?.Spine.DraftedCandidateFingerprint;
+        && capability.CandidateFingerprint == draft.AssetAccountingDraft?.Spine.DraftedCandidateFingerprint
+        && capability.CandidateResultFingerprint == (draft.AssetAccountingDraft?.Candidate.ResolvedAccounts is { Count: > 0 }
+            ? draft.AssetAccountingDraft.Spine.DraftedCandidateResultFingerprint : null);
 
     private void InvalidateApprovalState(bool clearCommands = false)
     {
@@ -152,6 +155,14 @@ public sealed partial class FactorPaydownViewModel
                 && !string.IsNullOrWhiteSpace(approval.SubjectId) && !string.IsNullOrWhiteSpace(approval.ApprovalId)
                 && !string.IsNullOrWhiteSpace(approval.Approver) && approval.ApprovedAtUtc != default
                 && approval.CandidateFingerprint == capability.CandidateFingerprint;
+            if (_approvalProofVerified && capability.CandidateResultFingerprint is { } expectedResult)
+            {
+                using var decision = JsonDocument.Parse(bytes);
+                _approvalProofVerified = decision.RootElement.TryGetProperty("protocolVersion", out var version)
+                    && version.TryGetInt32(out var protocol) && protocol == 2
+                    && decision.RootElement.TryGetProperty("candidateResultFingerprint", out var fingerprint)
+                    && fingerprint.ValueKind == JsonValueKind.String && fingerprint.GetString() == expectedResult;
+            }
             if (!_approvalProofVerified)
                 throw new InvalidOperationException("The retained approval content digest or candidate binding does not verify.");
             ApprovalProofText = $"Approval {approval.ApprovalId}\nIndependent approver {approval.Approver} · {approval.ApprovedAtUtc:O}\n"

@@ -46,6 +46,10 @@ public sealed partial class ManualJournalEntryWorkbenchService
             source.Scope.LedgerBookId, source.Scope.PeriodId, source.DraftedCandidateFingerprint!,
             approveReason is null, postReason is null, approveReason, postReason, draft.AssetAccountingApproval,
             pending, pending && postReason is null ? draft.AssetAccountingPostIntent!.OriginalCommand : null,
-            draft.AssetAccountingPostingResult?.PostedJournal, actor);
+            draft.AssetAccountingPostingResult?.PostedJournal, actor)
+        {
+            CandidateResultFingerprint = draft.AssetAccountingDraft!.Candidate.ResolvedAccounts is { Count: > 0 }
+                ? source.DraftedCandidateResultFingerprint : null
+        };
     }
 }

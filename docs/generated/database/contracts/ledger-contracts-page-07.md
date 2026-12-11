@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 653. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 654. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -633,6 +633,7 @@ classDiagram
         +string? CompanyId
         +string? CorrelationId
         +IReadOnlyList~string~ EvidenceLinks
+        +IReadOnlyList~PostingLineAccountBindingDto~? ExpectedResolvedAccounts
         +string? TenantId
     }
     class Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto["PostedBalanceExplanationDriverDto"] {

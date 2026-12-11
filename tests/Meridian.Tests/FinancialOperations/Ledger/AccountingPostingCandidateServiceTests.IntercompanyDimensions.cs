@@ -30,9 +30,9 @@ public sealed partial class AccountingPostingCandidateServiceTests
             AccountBindingRevisionId = Guid.NewGuid().ToString("D"),
             IntercompanyTransactionId = "reviewed-transaction-1"
         };
-        var request = new PostPostingRuleJournalCandidateRequestDto(candidate with { Dimensions = dimensions, CounterpartyId = dimensions.CounterpartyId },
+        var request = await ReviewAsync(candidates, new PostPostingRuleJournalCandidateRequestDto(candidate with { Dimensions = dimensions, CounterpartyId = dimensions.CounterpartyId },
             "reviewer@meridian.local", "approval-retained-dimensions",
-            EvidenceLinks: [ApprovalEvidence("fund-alpha", book, source)]);
+            EvidenceLinks: [ApprovalEvidence("fund-alpha", book, source)]));
 
         var posted = await service.PostCandidateAsync(request);
         var replay = await service.PostCandidateAsync(request);

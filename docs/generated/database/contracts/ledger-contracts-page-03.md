@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 653. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 654. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -233,13 +233,13 @@ classDiagram
         +string? AuthenticatedActor
         +bool CanApprove
         +string CandidateFingerprint
+        +string? CandidateResultFingerprint
         +bool CanPost
         +int DraftVersion
         +string FundProfileId
         +bool HasPendingPost
         +Guid JournalEntryId
         +Guid LedgerBookId
-        +JournalEntryLifecycleActionRequestDto? PendingPostCommand
     }
     class Meridian_Contracts_Ledger_AssetAccountingPostIntentDto["AssetAccountingPostIntentDto"] {
         +PostPostingRuleJournalCandidateRequestDto CanonicalRequest

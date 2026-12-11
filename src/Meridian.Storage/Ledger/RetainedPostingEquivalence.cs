@@ -27,6 +27,10 @@ namespace Meridian.Storage.Ledger;
 /// </summary>
 public static class RetainedPostingEquivalence
 {
+    /// <summary>Compares amounts at the precision retained in PostgreSQL journal lines.</summary>
+    public static bool AccountingAmountsMatch(decimal retained, decimal candidate)
+        => LedgerRetainedValueComparison.AmountsMatch(retained, candidate);
+
     /// <summary>Compares accounting instants at the PostgreSQL schema's retained precision.</summary>
     public static bool AccountingTimestampsMatch(DateTimeOffset retained, DateTimeOffset candidate)
         => LedgerRetainedValueComparison.TimestampsMatch(retained, candidate);

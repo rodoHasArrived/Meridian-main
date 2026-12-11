@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-653 of 653. References crossing pages remain available in the dependency manifest.
+Objects 641-654 of 654. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_RuleDryRunRequestDto["RuleDryRunRequestDto"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +string? CounterpartyId
+        +string Currency
+        +LedgerDimensionSetDto? Dimensions
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +string? InstrumentSymbol
+        +Guid? LedgerBookId
+        +IReadOnlyDictionary~string__decimal~? LotMutationComponents
+    }
     class Meridian_Contracts_Ledger_RuleDryRunResultDto["RuleDryRunResultDto"] {
         +string Currency
         +DateOnly EffectiveDate

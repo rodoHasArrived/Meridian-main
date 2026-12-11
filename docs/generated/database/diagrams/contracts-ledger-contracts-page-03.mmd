@@ -226,13 +226,13 @@ classDiagram
         +string? AuthenticatedActor
         +bool CanApprove
         +string CandidateFingerprint
+        +string? CandidateResultFingerprint
         +bool CanPost
         +int DraftVersion
         +string FundProfileId
         +bool HasPendingPost
         +Guid JournalEntryId
         +Guid LedgerBookId
-        +JournalEntryLifecycleActionRequestDto? PendingPostCommand
     }
     class Meridian_Contracts_Ledger_AssetAccountingPostIntentDto["AssetAccountingPostIntentDto"] {
         +PostPostingRuleJournalCandidateRequestDto CanonicalRequest

@@ -177,7 +177,17 @@ public sealed partial class WorkstationEndpointsTests
                 }),
             "forged-client-poster", "retained-approval", "independent review", ["evidence://synthetic-review"],
             "synthetic-correlation", declaredOrigin, "forged-tenant", "forged-company")
-        { ApprovalEvidence = [evidence], AcquisitionTermsCompletion = completion };
+        {
+            ApprovalEvidence = [evidence],
+            AcquisitionTermsCompletion = completion,
+            ExpectedResolvedAccounts =
+            [
+                new("receivable", "assets/interest-receivable", "interest-receivable", "Interest receivable", "Asset",
+                    null, null, null, null, null, 125.44m, 0m, "USD", null),
+                new("income", "revenue/interest", "interest-income", "Interest income", "Revenue",
+                    null, null, null, null, null, 0m, 125.44m, "USD", null)
+            ]
+        };
 
         using var response = await app.GetTestClient().PostAsJsonAsync(
             UiApiRoutes.LedgerAccountingConfigurationPostingRuleCandidatePosts, request, ServerJsonOptions);

@@ -278,6 +278,10 @@ public sealed partial class AssetAccountingEventSpineServiceTests
         var entry = write.Entry;
         var lines = entry.Lines.Select(line => new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp,
             line.Account with { FinancialAccountId = null }, line.Debit, line.Credit, line.Description, line.Dimensions, line.Currency)).ToArray();
-        return result with { Write = write with { Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, lines, entry.Metadata) } };
+        return result with
+        {
+            Candidate = result.Candidate with { ResolvedAccounts = FixtureBindings(result.Candidate.GeneratedPostingLines, lines) },
+            Write = write with { Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, lines, entry.Metadata) }
+        };
     }
 }

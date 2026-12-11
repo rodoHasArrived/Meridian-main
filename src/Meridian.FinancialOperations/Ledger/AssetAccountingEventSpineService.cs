@@ -611,6 +611,8 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
             source.EventVersion,
             source.SpineVersion + 1);
         EnsureCandidateCanBeDrafted(candidateWrite);
+        AccountingPostingCandidatePostService.RequireReviewedAccounts(candidateWrite.Candidate.ResolvedAccounts, candidateWrite);
+        AccountingPostingCandidatePostService.RequireBookCurrency(candidateWrite, book.BaseCurrency);
 
         var draftedStage = new AssetAccountingStageEvidenceDto(
             AssetAccountingLifecycleStageDto.Drafted,

@@ -481,6 +481,20 @@ public sealed partial class AccountingPostingCandidateService :
                 PostingCommand = postingCommand
             };
 
+        if (write is not null && postingCommand is not null)
+        {
+            try
+            {
+                write = write with { Entry = AccountingPostingCommandValidator.NormalizePostingLines(write.Entry, postingCommand) };
+            }
+            catch (LedgerValidationException exception)
+            {
+                issues.Add(Issue("posting-candidate.line-dimensions-invalid", AccountingConfigurationValidationSeverityDto.Critical,
+                    exception.Message, "lines", "Resolve conflicting ledger dimensions before requesting approval."));
+                return new AccountingPostingCandidateWriteResult(BuildBlockedResult(request, dryRun, selectedRuleVersion, issues), null);
+            }
+        }
+
         return new AccountingPostingCandidateWriteResult(
             new PostingRuleJournalCandidateResultDto(
                 dryRun,
@@ -501,6 +515,15 @@ public sealed partial class AccountingPostingCandidateService :
                     .ThenBy(static issue => issue.Code, StringComparer.OrdinalIgnoreCase)
                     .ToArray())
             {
+                ResolvedAccounts = write?.Entry.Lines.Select((entry, index) =>
+                {
+                    var generated = dryRun.GeneratedPostingLines[index];
+                    var node = chartByPath[generated.AccountPath.Trim()]!;
+                    return new PostingLineAccountBindingDto(generated.LineId, node.Path.Trim(), node.NodeId,
+                        entry.Account.Name, entry.Account.AccountType.ToString(), entry.Account.Symbol,
+                        entry.Account.FinancialAccountId, entry.Account.SecurityId, node.Symbol, node.FinancialAccountId,
+                        entry.Debit, entry.Credit, generated.Currency, LedgerDimensionMapper.ToDto(entry.Dimensions));
+                }).ToArray(),
                 BookContext = request.BookContext,
                 BookPositionId = request.BookPositionId,
                 EconomicEvent = request.EconomicEvent,

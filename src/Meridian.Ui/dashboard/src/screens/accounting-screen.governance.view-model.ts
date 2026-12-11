@@ -92,6 +92,8 @@ import type {
   RuleDryRunResult,
   GeneratedPostingLine,
 } from "@/types";
+import { parseExactDecimal } from "@/lib/exact-decimal";
+import { currencyMinorUnits } from "@/lib/exact-financial-value";
 import { formatCount as formatCountValue, formatCurrencyAmount, sharedCurrency, VALUE_STATE_LABELS } from "@/lib/format";
 import { buildRulePromotionReceipt, rulePromotionSeparationReason, validateRulePromotionNotes } from "./accounting-screen.rule-promotion-review";
 
@@ -4491,6 +4493,11 @@ function buildAccountingRulesStudioDryRunViewModel(result: RuleDryRunResult): Ac
   };
 }
 
+function formatBoundPostingAmount(value: string | number, currency: string): string {
+  const decimals = Math.max(parseExactDecimal(value)?.scale ?? 0, currencyMinorUnits(currency));
+  return formatCurrencyAmount(value, currency, { showCode: true, decimals });
+}
+
 function buildAccountingRulesStudioJournalCandidateViewModel(
   result: PostingRuleJournalCandidateResult
 ): AccountingRulesStudioJournalCandidateViewModel {
@@ -4505,6 +4512,20 @@ function buildAccountingRulesStudioJournalCandidateViewModel(
 
   return {
     title: "Journal draft candidate",
+    resolvedAccountRows: (result.resolvedAccounts ?? []).map((binding) => [
+      binding.lineId,
+      `Debit ${formatBoundPostingAmount(binding.debit, binding.currency)}`,
+      `Credit ${formatBoundPostingAmount(binding.credit, binding.currency)}`,
+      `${binding.accountPath} → ${binding.accountName} (${binding.accountType})`,
+      `Chart node ${binding.chartAccountNodeId}`,
+      binding.financialAccountId && `Account ${binding.financialAccountId}`,
+      binding.configuredFinancialAccountId && binding.configuredFinancialAccountId !== binding.financialAccountId
+        && `Chart account constraint ${binding.configuredFinancialAccountId}`,
+      binding.symbol,
+      binding.configuredSymbol && binding.configuredSymbol !== binding.symbol && `Chart symbol constraint ${binding.configuredSymbol}`,
+      binding.securityId && `Security ${binding.securityId}`,
+      ...formatLedgerDimensionSet(binding.dimensions)
+    ].filter(Boolean).join(" | ")),
     selectedRuleLabel: result.selectedRuleId
       ? `Selected rule ${result.selectedRuleId}${result.selectedRuleVersion ? ` version ${result.selectedRuleVersion}` : ""}`
       : "No selected posting rule",

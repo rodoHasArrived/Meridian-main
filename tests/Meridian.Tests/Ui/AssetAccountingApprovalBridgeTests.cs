@@ -236,6 +236,10 @@ public sealed partial class WorkstationEndpointsTests
         Encoding.UTF8.GetString(receiptBytes).Should().Contain(AssetApprovalFixture.Reviewer)
             .And.Contain(fixture.Retained.Spine.EventId.ToString("D"))
             .And.Contain(fixture.Retained.Spine.DraftedCandidateFingerprint!);
+        using var decision = JsonDocument.Parse(receiptBytes);
+        decision.RootElement.GetProperty("protocolVersion").GetInt32().Should().Be(2);
+        decision.RootElement.GetProperty("candidateResultFingerprint").GetString().Should()
+            .Be(fixture.Retained.Spine.DraftedCandidateResultFingerprint);
         var post = fixture.Action(JournalEntryLifecycleActionDto.Post, approved);
 
         var posted = await fixture.Workbench.ApplyLifecycleActionAsync(post);
@@ -440,6 +444,95 @@ public sealed partial class WorkstationEndpointsTests
         await post.Should().ThrowAsync<InvalidOperationException>();
         fixture.Published.Should().BeEmpty();
         fixture.PostRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AssetAccountingApproval_RefusesRehashedReceiptForDifferentResolvedResult()
+    {
+        using var fixture = await AssetApprovalFixture.CreateAsync();
+        var approved = (await fixture.Workbench.ApplyLifecycleActionAsync(fixture.Action(JournalEntryLifecycleActionDto.Approve))).JournalEntry;
+        var receipt = approved.AssetAccountingApproval!;
+        var original = Convert.FromBase64String(receipt.CanonicalContentBase64);
+        // Change only the result fingerprint, preserving canonical formatting and an internally valid hash.
+        var altered = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(original).Replace(
+            fixture.Retained.Spine.DraftedCandidateResultFingerprint!, new string('f', 64), StringComparison.Ordinal));
+        altered.Should().NotEqual(original);
+        await fixture.SaveRawAsync(approved with
+        {
+            AssetAccountingApproval = receipt with
+            { CanonicalContentBase64 = Convert.ToBase64String(altered), ContentHashSha256 = Sha256Digest.Compute(altered) }
+        });
+
+        var post = () => fixture.Restart().ApplyLifecycleActionAsync(fixture.Action(JournalEntryLifecycleActionDto.Post, approved));
+
+        await post.Should().ThrowAsync<InvalidOperationException>();
+        fixture.Published.Should().BeEmpty();
+        fixture.PostRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AssetAccountingApproval_LegacyDraftRequiresNewReviewBeforeAnyFreshApproval()
+    {
+        using var fixture = await AssetApprovalFixture.CreateAsync(legacy: true);
+        var approve = () => fixture.Workbench.ApplyLifecycleActionAsync(fixture.Action(JournalEntryLifecycleActionDto.Approve));
+
+        await approve.Should().ThrowAsync<InvalidOperationException>();
+        (await fixture.ReadAsync())!.AssetAccountingApproval.Should().BeNull();
+        fixture.Published.Should().BeEmpty();
+        fixture.PostRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AssetAccountingApproval_LegacyReceiptWithRetainedIntentKeepsOriginalBytes()
+    {
+        using var fixture = await AssetApprovalFixture.CreateAsync(legacy: true);
+        var draft = fixture.Submitted;
+        var spine = fixture.Retained.Spine;
+        var approvedAt = DateTimeOffset.UtcNow;
+        const string approvalId = "legacy-approval";
+        var fingerprint = spine.DraftedCandidateFingerprint!;
+        var subjectId = AssetAccountingEvidenceSubjects.PostingApprovalSubjectId(spine.EventId, spine.EventVersion,
+            draft.FundProfileId, spine.Scope.LedgerBookId, spine.Scope.PeriodId, draft.AccountingBasis,
+            approvalId, fingerprint, draft.TenantId, draft.CompanyId);
+        // Explicit pre-binding wire layout, independent of the current receipt writer.
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            protocolVersion = 1,
+            decision = "Approve",
+            draft.JournalEntryId,
+            approvalId,
+            actor = AssetApprovalFixture.Reviewer,
+            approvedAtUtc = approvedAt,
+            draft.TenantId,
+            draft.CompanyId,
+            draft.FundProfileId,
+            spine.Scope.LedgerBookId,
+            spine.Scope.PeriodId,
+            draft.AccountingBasis,
+            spine.EventId,
+            spine.EventVersion,
+            candidateFingerprint = fingerprint,
+            subjectId,
+            notes = "Original review"
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var reviewed = draft with
+        {
+            Status = ManualJournalEntryStatusDto.Approved,
+            ApprovalId = approvalId,
+            ApprovedAtUtc = approvedAt,
+            ApprovedBy = AssetApprovalFixture.Reviewer,
+            AssetAccountingApproval = new(approvalId, AssetApprovalFixture.Reviewer, approvedAt, fingerprint, subjectId,
+                Convert.ToBase64String(bytes), Sha256Digest.Compute(bytes))
+        };
+        var pending = reviewed with
+        {
+            AssetAccountingPostIntent = new("legacy-hash", fixture.Action(JournalEntryLifecycleActionDto.Post, reviewed),
+                new(spine.DraftedCandidate!, AssetApprovalFixture.Reviewer, approvalId), "legacy-vault", "legacy-document")
+        };
+
+        ManualJournalEntryWorkbenchService.ValidateAssetApprovalReceipt(pending).Should().Equal(bytes);
+        var fresh = () => ManualJournalEntryWorkbenchService.ValidateAssetApprovalReceipt(reviewed);
+        fresh.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -819,7 +912,7 @@ public sealed partial class WorkstationEndpointsTests
                 LedgerBookId: draft.LedgerBookId, TenantId: Company, CompanyId: Company);
         }
 
-        public static async Task<AssetApprovalFixture> CreateAsync()
+        public static async Task<AssetApprovalFixture> CreateAsync(bool legacy = false)
         {
             var original = FactorPreparationFixture();
             var services = new ServiceCollection();
@@ -832,6 +925,31 @@ public sealed partial class WorkstationEndpointsTests
                 r.OccurredAtUtc, r.FactorEvidence, r.CashAccountPath, r.CarryingAccountPath, r.RealizedGainAccountPath,
                 r.RealizedLossAccountPath, Company, Company), "ops-user", DateTimeOffset.UtcNow);
             var retained = FactorDraftedCandidate(FactorProjectedSpine(preparation.ProjectRequest), "ops-user", "Reviewed paydown");
+            if (!legacy)
+            {
+                var configuration = provider.GetRequiredService<IAccountingConfigurationService>();
+                var workspace = await configuration.GetWorkspaceAsync(r.FundProfileId, r.LedgerBookId,
+                    CancellationToken.None, Company, Company);
+                var bindings = retained.Candidate.GeneratedPostingLines.Select(line =>
+                {
+                    var node = workspace.ChartOfAccounts.Single(item => item.Path == line.AccountPath);
+                    return new PostingLineAccountBindingDto(line.LineId, node.Path, node.NodeId, node.AccountName,
+                        node.AccountType, null, null, r.SecurityId, node.Symbol, node.FinancialAccountId,
+                        line.Side == AccountingTemplateLineSideDto.Debit ? line.Amount : 0m,
+                        line.Side == AccountingTemplateLineSideDto.Credit ? line.Amount : 0m,
+                        line.Currency, line.Dimensions);
+                }).ToArray();
+                var candidate = retained.Candidate with { ResolvedAccounts = bindings };
+                retained = retained with
+                {
+                    Candidate = candidate,
+                    Spine = retained.Spine with
+                    {
+                        DraftedCandidateResult = candidate,
+                        DraftedCandidateResultFingerprint = AssetAccountingEventSpineValidator.CanonicalPayloadFingerprint(candidate)
+                    }
+                };
+            }
             var source = retained.Spine.DraftedCandidate! with
             {
                 ExpectedPeriodVersion = r.ExpectedPeriodVersion,

@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 653. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 654. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -65,6 +65,20 @@ classDiagram
         +PostedLedgerJournalEntryResultDto PostedJournal
         +Guid? TaxLotMutationBatchId
         +bool WasReplay
+    }
+    class Meridian_Contracts_Ledger_PostingLineAccountBindingDto["PostingLineAccountBindingDto"] {
+        +string AccountName
+        +string AccountPath
+        +string AccountType
+        +string ChartAccountNodeId
+        +string? ConfiguredFinancialAccountId
+        +string? ConfiguredSymbol
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +LedgerDimensionSetDto? Dimensions
+        +string? FinancialAccountId
+        +string LineId
     }
     class Meridian_Contracts_Ledger_PostingRuleDefinitionDigestDto["PostingRuleDefinitionDigestDto"] {
         +string DefinitionDigest
@@ -802,24 +816,11 @@ classDiagram
         +OperationsActionOriginDto ActionOrigin
         +long ExpectedVersion
     }
-    class Meridian_Contracts_Ledger_RuleDryRunRequestDto["RuleDryRunRequestDto"] {
-        +string Actor
-        +string? CompanyId
-        +string? CorrelationId
-        +string? CounterpartyId
-        +string Currency
-        +LedgerDimensionSetDto? Dimensions
-        +DateOnly EffectiveDate
-        +decimal EventAmount
-        +string FundProfileId
-        +string? InstrumentSymbol
-        +Guid? LedgerBookId
-        +IReadOnlyDictionary~string__decimal~? LotMutationComponents
-    }
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonLineDto
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonRangeDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto
+    Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingLineAccountBindingDto
     Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateIssueDto
     Meridian_Contracts_Ledger_PriorPeriodAdjustmentSourceDto --> Meridian_Contracts_Ledger_PriorPeriodAdjustmentCorrectionDto
     Meridian_Contracts_Ledger_PrivateCapitalActivityProjectionDto --> Meridian_Contracts_Ledger_PrivateCapitalCapitalAccountActivityDto

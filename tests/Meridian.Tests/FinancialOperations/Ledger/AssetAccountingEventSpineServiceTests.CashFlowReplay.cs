@@ -37,6 +37,33 @@ public sealed partial class AssetAccountingEventSpineServiceTests
         await harness.Ledger.DidNotReceiveWithAnyArgs().AppendAsync(default!, default);
     }
 
+    [Fact]
+    public async Task FactorPaydown_Renamed_cash_account_blocks_approval_before_lot_or_journal_append()
+    {
+        var harness = BuildFactorPaydownSpineHarness(regenerateCashFlowWrites: true);
+        await harness.Service.ProjectAsync(harness.Fixture.Request);
+        var drafted = await harness.Service.BuildPostingCandidateAsync(BuildCandidateRequest(harness.Fixture) with
+        {
+            LotMutation = FactorPaydownLotMutation(harness.Instruction),
+        });
+        var request = harness.ApprovedPostRequest(drafted.Spine.DraftedCandidate!, drafted.Spine.DraftedCandidateFingerprint!);
+        drafted.Candidate.ResolvedAccounts.Should().ContainSingle(binding =>
+            binding.AccountPath == "Assets:Cash" && binding.AccountName == "Assets:Cash");
+        harness.CandidateMutation = entry => new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description,
+            entry.Lines.Select(line => line.Account.Name == "Assets:Cash"
+                ? new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp, line.Account with { Name = "Custody cash" },
+                    line.Debit, line.Credit, line.Description, line.Dimensions, line.Currency)
+                : line).ToArray(), entry.Metadata);
+
+        var accept = () => harness.PostService.PostCandidateAsync(request);
+
+        await accept.Should().ThrowAsync<InvalidOperationException>().WithMessage("*account binding*");
+        harness.Retained.Keys.Should().BeEquivalentTo(new long[] { 1, 2, 3 });
+        harness.CommittedCommand.Should().BeNull();
+        await harness.Atomic.DidNotReceiveWithAnyArgs().AppendAssetPostingAsync(default!, default);
+        await harness.Ledger.DidNotReceiveWithAnyArgs().AppendAsync(default!, default);
+    }
+
     [Theory]
     [InlineData("group")]
     [InlineData("category")]

@@ -624,6 +624,7 @@ public sealed partial class AssetAccountingEventSpineServiceTests
         {
             PostingCommand = command,
             GeneratedPostingLines = generated,
+            ResolvedAccounts = FixtureBindings(generated, lines),
             BookContext = request.BookContext,
             BookPositionId = request.BookPositionId,
             EconomicEvent = request.EconomicEvent,
@@ -1558,13 +1559,25 @@ public sealed partial class AssetAccountingEventSpineServiceTests
                 line.AccountId == "RealizedGain" ? LedgerAccountType.Revenue : LedgerAccountType.Asset),
             line.Debit, line.Credit, entry.Description,
             currency: new LedgerEntryCurrency("USD", "USD", line.Debit, line.Credit, 1m))).ToArray();
-        return new AccountingPostingCandidateWriteResult(baseline.Candidate with { GeneratedPostingLines = generated },
+        return new AccountingPostingCandidateWriteResult(baseline.Candidate with
+        {
+            GeneratedPostingLines = generated,
+            ResolvedAccounts = FixtureBindings(generated, lines)
+        },
             baseline.Write! with
             {
                 Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp,
                 entry.Description, lines, entry.Metadata)
             });
     }
+
+    private static PostingLineAccountBindingDto[] FixtureBindings(
+        IReadOnlyList<GeneratedPostingLineDto> generated, IReadOnlyList<LedgerEntry> lines)
+        => lines.Select((line, index) => new PostingLineAccountBindingDto(
+            generated[index].LineId, generated[index].AccountPath, $"fixture:{generated[index].AccountPath}",
+            line.Account.Name, line.Account.AccountType.ToString(), line.Account.Symbol, line.Account.FinancialAccountId,
+            line.Account.SecurityId, line.Account.Symbol, line.Account.FinancialAccountId, line.Debit, line.Credit,
+            generated[index].Currency, LedgerDimensionMapper.ToDto(line.Dimensions))).ToArray();
 
     private static AccountingPostingCandidateWriteResult BuildPreApprovedCandidateWrite(
         PostingRuleJournalCandidateRequestDto request)
@@ -1638,11 +1651,14 @@ public sealed partial class AssetAccountingEventSpineServiceTests
             ],
             GeneratedLines: [],
             ValidationIssues: []);
+        var generated = entry.Lines.Select((line, index) => new GeneratedPostingLineDto($"L{index + 1}", line.Account.Name,
+            line.Debit > 0m ? AccountingTemplateLineSideDto.Debit : AccountingTemplateLineSideDto.Credit,
+            "amount", line.Debit + line.Credit, request.Currency, LedgerDimensionMapper.ToDto(line.Dimensions))).ToArray();
         var candidate = new PostingRuleJournalCandidateResultDto(
             dryRun,
             "rule-valuation",
             "v2",
-            GeneratedPostingLines: [],
+            GeneratedPostingLines: generated,
             command,
             JournalEntryId: journalEntryId,
             TotalDebits: request.EventAmount,
@@ -1653,7 +1669,8 @@ public sealed partial class AssetAccountingEventSpineServiceTests
             CanSubmitForApproval: true,
             CanPostWithoutAdditionalApproval: false,
             request.EvidenceLinks,
-            Issues: []);
+            Issues: [])
+        { ResolvedAccounts = FixtureBindings(generated, entry.Lines) };
         return new AccountingPostingCandidateWriteResult(candidate, write);
     }
 
