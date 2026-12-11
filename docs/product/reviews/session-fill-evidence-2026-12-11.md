@@ -96,3 +96,25 @@ Review and implementation used a clean worktree at the commit above. The
 latest merge was #4128 (setup activation evidence). Issue #3129 tracks richer
 instrument economics contracts. Issue #3509 concerns chart comparison
 accessibility. Both are relevant to follow-up analytical surfaces.
+
+## Follow-up implementation on the same draft
+
+Priority 3 now has a session and symbol commission evidence breakdown.
+The read API gives the count and principal of normalized fills with a
+reported fee, their signed fee total, and their rate on covered principal.
+This allows review of a partially priced session. An explicit zero participates
+in coverage. Missing fees are excluded from the commission outlier baseline.
+
+Priority 5 has a smaller implemented increment. The existing strategy comparison
+follows the scoped run lineage and reads the fill evidence retained with that
+run. Each newly recorded paper or live fill carries its economic principal and
+an indication of whether the gateway supplied its commission. A legacy or
+incomplete tape can expose the amount of available evidence without asserting a
+full-run rate. A complete tape supports a descriptive rate alongside the
+research result and the research request's cost settings.
+
+The remaining dependency for a cross-run cost verdict is evidence of equivalent
+fee currencies and principal conventions on both sides. An observed difference
+can prompt investigation, but a judgment about model accuracy needs those
+inputs. Charging, posting, routing and promotion rules use their existing
+contracts.

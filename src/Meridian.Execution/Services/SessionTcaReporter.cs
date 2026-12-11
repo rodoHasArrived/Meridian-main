@@ -76,7 +76,7 @@ public static class SessionTcaReporter
         OrderSide Side,
         decimal Quantity,
         decimal Price,
-        decimal Commission,
+        decimal? Commission,
         DateTimeOffset Timestamp,
         decimal Multiplier,
         decimal? LimitAtFill,
@@ -176,7 +176,7 @@ public static class SessionTcaReporter
                     report.Side,
                     quantity,
                     report.FillPrice!.Value,
-                    report.Commission ?? 0m,
+                    report.Commission,
                     report.Timestamp,
                     report.LotMultiplier is > 0m and var multiplier ? multiplier : 1m,
                     report.HasOrderTerms ? report.OrderLimitPrice : limitAtFill,
@@ -218,12 +218,19 @@ public static class SessionTcaReporter
         decimal totalCommissions = 0m;
         decimal totalBuyNotional = 0m;
         decimal totalSellNotional = 0m;
+        decimal reportedNotional = 0m;
+        int reportedFills = 0;
         int buyFills = 0;
         int sellFills = 0;
 
         foreach (var fill in fills)
         {
-            totalCommissions += fill.Commission;
+            if (fill.Commission is { } commission)
+            {
+                totalCommissions += commission;
+                reportedNotional += fill.Notional;
+                reportedFills++;
+            }
 
             if (fill.Side == OrderSide.Buy)
             {
@@ -250,7 +257,10 @@ public static class SessionTcaReporter
             Math.Round(avgCommissionRateBps, 2),
             fills.Count,
             buyFills,
-            sellFills);
+            sellFills)
+        {
+            CommissionCoverage = new(reportedFills, reportedNotional, totalCommissions)
+        };
     }
 
     private static IReadOnlyList<SessionSymbolTcaSummary> BuildSymbolSummaries(List<TcaFill> fills)
@@ -270,12 +280,19 @@ public static class SessionTcaReporter
         foreach (var (symbol, symbolFills) in grouped)
         {
             decimal buyNotional = 0m, sellNotional = 0m, commission = 0m;
+            decimal reportedNotional = 0m;
+            int reportedFills = 0;
             decimal buyQty = 0m, sellQty = 0m;
             decimal buyWeighted = 0m, sellWeighted = 0m;
 
             foreach (var fill in symbolFills)
             {
-                commission += fill.Commission;
+                if (fill.Commission is { } fee)
+                {
+                    commission += fee;
+                    reportedNotional += fill.Notional;
+                    reportedFills++;
+                }
 
                 if (fill.Side == OrderSide.Buy)
                 {
@@ -304,7 +321,10 @@ public static class SessionTcaReporter
                 Math.Round(sellQty > 0 ? sellWeighted / sellQty : 0m, 4),
                 commission,
                 Math.Round(symbolBps, 2),
-                symbolFills.Count));
+                symbolFills.Count)
+            {
+                CommissionCoverage = new(reportedFills, reportedNotional, commission)
+            });
         }
 
         // Sort descending by total commission (highest cost symbols first).
@@ -319,8 +339,8 @@ public static class SessionTcaReporter
         var perFillBps = new List<double>(fills.Count);
         foreach (var fill in fills)
         {
-            if (fill.Notional > 0m)
-                perFillBps.Add((double)(fill.Commission / fill.Notional) * 10_000.0);
+            if (fill.Notional > 0m && fill.Commission is { } fee)
+                perFillBps.Add((double)(fee / fill.Notional) * 10_000.0);
         }
 
         double medianBps = 0.0;
@@ -336,10 +356,10 @@ public static class SessionTcaReporter
         var outliers = new List<SessionTcaFillOutlier>();
         foreach (var fill in fills)
         {
-            if (fill.Notional <= 0m)
+            if (fill.Notional <= 0m || fill.Commission is not { } fee)
                 continue;
 
-            var fillBps = (double)(fill.Commission / fill.Notional) * 10_000.0;
+            var fillBps = (double)(fee / fill.Notional) * 10_000.0;
             if (fillBps > medianBps * OutlierThresholdMultiplier
                 && fillBps > OutlierMinimumRateBps)
             {
@@ -347,7 +367,7 @@ public static class SessionTcaReporter
                     fill.OrderId,
                     fill.Symbol,
                     fill.Notional,
-                    fill.Commission,
+                    fee,
                     Math.Round(fillBps, 2),
                     fill.Timestamp));
             }
@@ -434,7 +454,10 @@ public sealed record SessionTcaCostSummary(
     double CommissionRateBps,
     int TotalFills,
     int BuyFills,
-    int SellFills);
+    int SellFills)
+{
+    public SessionCommissionCoverage CommissionCoverage { get; init; } = new(0, 0m, 0m);
+}
 
 /// <summary>Per-symbol cost breakdown, sorted by total commission descending.</summary>
 public sealed record SessionSymbolTcaSummary(
@@ -445,7 +468,18 @@ public sealed record SessionSymbolTcaSummary(
     decimal AvgSellPrice,
     decimal TotalCommission,
     double CommissionRateBps,
-    int TotalFills);
+    int TotalFills)
+{
+    public SessionCommissionCoverage CommissionCoverage { get; init; } = new(0, 0m, 0m);
+}
+
+/// <summary>Commission evidence over normalized fills carrying an explicit amount, including zero and rebates.</summary>
+public sealed record SessionCommissionCoverage(int ReportedFills, decimal ReportedNotional, decimal ReportedCommission)
+{
+    public decimal? ReportedRateBps => ReportedNotional > 0m
+        ? Math.Round(ReportedCommission / ReportedNotional * 10_000m, 2)
+        : null;
+}
 
 /// <summary>A fill whose commission rate significantly exceeds the session median.</summary>
 public sealed record SessionTcaFillOutlier(

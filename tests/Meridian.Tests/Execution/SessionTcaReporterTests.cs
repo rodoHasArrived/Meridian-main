@@ -109,7 +109,8 @@ public sealed class SessionTcaReporterTests
     public void Generate_FaceValueBond_UsesCleanPrincipalForCostsAndRetainsQuotedVwap()
     {
         var fill = MakeFill("BOND", OrderSide.Sell, 10_000m, 98.5m, commission: 9.85m)
-            with { UsesFaceValuePercentageOfPar = true };
+            with
+        { UsesFaceValuePercentageOfPar = true };
 
         var report = SessionTcaReporter.Generate("s", "strat", [fill]);
 
@@ -195,6 +196,36 @@ public sealed class SessionTcaReporterTests
         var report = SessionTcaReporter.Generate("s", "strat", fills);
 
         report.Outliers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Generate_SeparatesReportedRebatesAndZeroFeesFromMissingCommission()
+    {
+        var report = SessionTcaReporter.Generate("s", "strategy",
+        [
+            MakeFill("BOND", OrderSide.Buy, 1000m, 100m, -1m) with { UsesFaceValuePercentageOfPar = true },
+            MakeFill("FREE", OrderSide.Sell, 10m, 100m, 0m),
+            MakeFill("UNKNOWN", OrderSide.Sell, 80m, 100m)
+        ]);
+
+        report.CostSummary.TotalFills.Should().Be(3);
+        report.CostSummary.CommissionRateBps.Should().Be(-1);
+        var coverage = report.CostSummary.CommissionCoverage;
+        coverage.ReportedFills.Should().Be(2);
+        coverage.ReportedNotional.Should().Be(2000m);
+        coverage.ReportedRateBps.Should().Be(-5m);
+        var symbols = report.SymbolSummaries.ToDictionary(s => s.Symbol);
+        symbols["FREE"].CommissionCoverage.ReportedRateBps.Should().Be(0m);
+        symbols["UNKNOWN"].CommissionCoverage.ReportedRateBps.Should().BeNull();
+        symbols["BOND"].CommissionCoverage.ReportedRateBps.Should().Be(-10m);
+    }
+
+    [Fact]
+    public void Generate_MissingFeesCannotCreateAnOutlierAmongIdenticalReportedRates()
+    {
+        var fills = new decimal?[] { null, null, null, 1m, 1m }
+            .Select(fee => MakeFill("A", OrderSide.Buy, 10m, 100m, fee)).ToArray();
+        SessionTcaReporter.Generate("s", "strategy", fills).Outliers.Should().BeEmpty();
     }
 
     [Fact]
@@ -306,7 +337,8 @@ public sealed class SessionTcaReporterTests
     {
         var start = DateTimeOffset.UnixEpoch;
         var fill = MakeFill("SPY", OrderSide.Sell, 1m, 101m, orderId: "o", timestamp: start.AddSeconds(1))
-            with { HasOrderTerms = true, OrderLimitPrice = 100m };
+            with
+        { HasOrderTerms = true, OrderLimitPrice = 100m };
         var snapshot = MakeOrder("o", "SPY", OrderSide.Sell, 1m, 90m, start);
 
         SessionTcaReporter.Generate("s", "strat", [fill])

@@ -4,6 +4,8 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+using Meridian.Strategies.Storage;
+using Meridian.Storage.Operations;
 using NSubstitute;
 using Xunit;
 using Tokens = Meridian.Contracts.Workstation.StrategyRunResearchComparisonTokens;
@@ -66,11 +68,11 @@ public sealed class StrategyRunResearchComparisonTests
         Expect(comparison, "fills-per-day", research: 2m, observed: 5m, ratio: 2.5m, lower: 1m, upper: 4m, Tokens.ReadingAbove);
         Expect(comparison, "turnover-per-day", 0.1m, 0.25m, 2.5m, 0.05m, 0.2m, Tokens.ReadingAbove);
         Expect(comparison, "average-fill-notional", 50_000m, 50_000m, 1m, 25_000m, 100_000m, Tokens.ReadingWithin);
-        Expect(comparison, "commission-bps", 5m, 2m, 0.4m, 2.5m, 7.5m, Tokens.ReadingBelow);
+        Expect(comparison, "commission-bps", 5m, 2m, null, null, null, Tokens.ReadingNotJudged);
         Expect(comparison, "max-drawdown", 0.08m, 0.10m, 1.25m, null, 0.08m, Tokens.ReadingAbove);
         Expect(comparison, "return-per-day", 0.0005m, 0.002m, null, null, null, Tokens.ReadingNotJudged);
 
-        comparison.Summary.Should().StartWith("4 of 5 measure(s) that could be read are outside the range set from research");
+        comparison.Summary.Should().StartWith("3 of 4 measure(s) that could be read are outside the range set from research");
         comparison.Notes.Should().Contain(note => note.Contains("15 weekday(s) and the backtest 262"));
         comparison.Method.Should().Be(StrategyRunResearchComparisonService.Method);
     }
@@ -83,9 +85,9 @@ public sealed class StrategyRunResearchComparisonTests
         var comparison = await Compare(Paper(fills: 60, commissionPerFill: 12.5m, maxDrawdown: 0.08m), Research());
 
         Measure(comparison!, "fills-per-day").Reading.Should().Be(Tokens.ReadingWithin);
-        Measure(comparison!, "commission-bps").Reading.Should().Be(Tokens.ReadingWithin);
+        Measure(comparison!, "commission-bps").Reading.Should().Be(Tokens.ReadingNotJudged);
         Measure(comparison!, "max-drawdown").Reading.Should().Be(Tokens.ReadingWithin);
-        comparison!.Summary.Should().StartWith("All 5 measure(s) that could be read are within the range");
+        comparison!.Summary.Should().StartWith("All 4 measure(s) that could be read are within the range");
     }
 
     [Fact]
@@ -94,7 +96,7 @@ public sealed class StrategyRunResearchComparisonTests
         // Monday 2 to Wednesday 4 November = 3 weekdays, 6 fills: below both sample floors.
         var comparison = await Compare(Paper(fills: 6, to: new DateOnly(2026, 11, 4)), Research());
 
-        foreach (var code in new[] { "fills-per-day", "turnover-per-day", "average-fill-notional", "commission-bps" })
+        foreach (var code in new[] { "fills-per-day", "turnover-per-day", "average-fill-notional" })
         {
             var measure = Measure(comparison!, code);
             measure.Reading.Should().Be(Tokens.ReadingSmallSample, code);
@@ -106,7 +108,7 @@ public sealed class StrategyRunResearchComparisonTests
             "a drawdown beyond the research maximum is read however short the window");
         comparison!.Summary.Should().Be(
             "1 of 1 measure(s) that could be read are outside the range set from research: " +
-            "Largest fall from a peak, as a fraction of the peak. 4 could not be read.");
+            "Largest fall from a peak, as a fraction of the peak. 3 could not be read.");
     }
 
     [Fact]
@@ -129,12 +131,12 @@ public sealed class StrategyRunResearchComparisonTests
 
         var comparison = await Compare(Paper(), research);
 
-        foreach (var code in new[] { "fills-per-day", "turnover-per-day", "average-fill-notional", "commission-bps" })
+        foreach (var code in new[] { "fills-per-day", "turnover-per-day", "average-fill-notional" })
         {
             Measure(comparison!, code).Reading.Should().Be(Tokens.ReadingSmallSample, code);
         }
 
-        Measure(comparison!, "commission-bps").Detail.Should().Contain("75 fill(s) and the backtest 4");
+        Measure(comparison!, "commission-bps").Detail.Should().Contain("75 of 75 fills");
     }
 
     [Fact]
@@ -144,7 +146,7 @@ public sealed class StrategyRunResearchComparisonTests
         var rebated = await Compare(Paper(commissionPerFill: -5m), Research());
         var observed = Measure(rebated!, "commission-bps");
         observed.Observed.Should().Be(-1m);
-        observed.Reading.Should().Be(Tokens.ReadingBelow, "a net rebate is below the 2.5 bps lower bound");
+        observed.Reading.Should().Be(Tokens.ReadingNotJudged);
 
         // Research net rebate: -13,100 / 26,200,000 x 10,000 = -5.0 bps. No multiple of that is a range.
         var research = Run("bt-1", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31),
@@ -156,6 +158,85 @@ public sealed class StrategyRunResearchComparisonTests
         negative.Reading.Should().Be(Tokens.ReadingNotJudged);
         negative.LowerBound.Should().BeNull();
         negative.UpperBound.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReloadedRun_DistinguishesZeroMissingAndLegacyCommissionEvidence()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-fee-history-");
+        try
+        {
+            var store = new StrategyRunStore(new FileOperationalCaseHistoryStore(root.FullName));
+            var started = StrategyRunEntry.Start("fee-study", "Fee study", RunType.Paper);
+            var fills = Fills(3, 10, 100m, 0m);
+            fills[1] = fills[1] with { ObservedCosts = new(1_000m, false) };
+            fills[2] = fills[2] with { ObservedCosts = null };
+            var result = Paper(fills: 3).Metrics! with { Fills = fills };
+            await store.RecordRunAsync(started);
+            await store.RecordRunAsync(started.Complete(result));
+
+            var replayed = await new StrategyRunStore(new FileOperationalCaseHistoryStore(root.FullName))
+                .GetRunByIdAsync(started.RunId);
+            replayed!.Metrics!.Fills.Select(fill => fill.ObservedCosts)
+                .Should().Equal(new ObservedFillCostEvidence(1_000m, true), new ObservedFillCostEvidence(1_000m, false), null);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task MissingCommissionAndLegacyZero_WithholdTheFullTapeRate()
+    {
+        var fills = Fills(3, 10, 100m, 0m);
+        fills[1] = fills[1] with { ObservedCosts = new(1_000m, false) };
+        fills[2] = fills[2] with { ObservedCosts = null };
+        var paper = Paper(fills: 3);
+        paper = paper with { Metrics = paper.Metrics! with { Fills = fills } };
+
+        var comparison = (await Compare(paper, Research()))!;
+
+        var cost = Measure(comparison, "commission-bps");
+        cost.Observed.Should().BeNull();
+        cost.Research.Should().Be(5m);
+        cost.Reading.Should().Be(Tokens.ReadingUnavailable);
+        cost.Detail.Should().Contain("1 of 3 fills");
+        Measure(comparison, "fills-per-day").Observed.Should().Be(0.2m);
+        comparison.Notes.Should().Contain(note => note.Contains("0.005 per share, minimum 1 per order, uncapped"));
+    }
+
+    [Fact]
+    public async Task PartialRetainedTape_ShowsKnownFeeEvidenceWithoutComputingTheFullTapeRate()
+    {
+        var observed = Run("paper", RunType.Paper, new(2026, 11, 2), new(2026, 11, 20), 0m, 0m,
+            fills: Fills(2, 10, 100m, 0m), retainedFillCount: 5, parent: "bt-1");
+
+        var measure = Measure((await Compare(observed, Research()))!, "commission-bps");
+        measure.Detail.Should().Contain("2 of 5 fills");
+        measure.Observed.Should().BeNull();
+
+        var summaryOnly = observed with { Metrics = observed.Metrics! with { Fills = [] } };
+        measure = Measure((await Compare(summaryOnly, Research()))!, "commission-bps");
+        measure.Detail.Should().Contain("no observed fill rows");
+        measure.Observed.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 10)]
+    public async Task ReportedFees_UseExecutionPrincipalWithoutAssigningACrossCurrencyJudgment(int fee, int expectedRate)
+    {
+        // A one-contract fill quoted at ten with multiplier 100 has principal 1,000.
+        var fill = Fills(1, 1, 10m, fee)[0] with { ObservedCosts = new(1_000m, true) };
+        var paper = Paper(fills: 1);
+        paper = paper with { Metrics = paper.Metrics! with { Fills = [fill] } };
+
+        var cost = Measure((await Compare(paper, Research()))!, "commission-bps");
+
+        cost.Observed.Should().Be(expectedRate);
+        cost.Ratio.Should().BeNull();
+        cost.Reading.Should().Be(Tokens.ReadingNotJudged);
     }
 
     [Fact]
@@ -354,7 +435,10 @@ public sealed class StrategyRunResearchComparisonTests
             .Select(index => new FillEvent(
                 Guid.NewGuid(), Guid.NewGuid(), "AAPL",
                 index % 2 == 0 ? quantity : -quantity, price, commission,
-                new DateTimeOffset(2026, 11, 2, 15, 0, 0, TimeSpan.Zero).AddMinutes(index)))
+                new DateTimeOffset(2026, 11, 2, 15, 0, 0, TimeSpan.Zero).AddMinutes(index))
+            {
+                ObservedCosts = new(Math.Abs((decimal)quantity) * price, true)
+            })
             .ToArray();
 
     internal static StrategyRunEntry Run(

@@ -516,5 +516,14 @@ before interpreting average limit-price improvement. Each included fill uses
 its reported limit when terms are explicit, otherwise the latest available
 order snapshot at the fill timestamp. Market fills and fills lacking a usable
 limit are excluded from the average. A count of zero means the reported
-average carries no benchmark evidence. Commission totals include only reported
-amounts. A missing commission can therefore understate the reported rate.
+average carries no benchmark evidence.
+
+At both session and symbol level, compare `commissionCoverage.reportedFills`
+with `totalFills`. The coverage rate divides signed reported commission by
+the principal of those same fills. An explicit zero fee contributes its
+principal, a rebate reduces the numerator, and an absent fee contributes
+neither. If no fee is reported there is no covered rate. The older
+`commissionRateBps` still divides reported fees by principal across all
+fills. Only fills with reported fees participate in the outlier median.
+Before comparing rates across sessions, verify the fee and principal currency
+and inspect how much notional each rate covers.
