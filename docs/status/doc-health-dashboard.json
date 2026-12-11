@@ -1,11 +1,11 @@
 {
-  "total_files": 1118,
+  "total_files": 1119,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:86454fb9dbd5e899876f81f81bd3e32221333e269aeaf4f8746f027c416f32e6",
+  "signal_digest": "sha256:063e7476dc1d6eb7af4a61e88df9c730f00ad210205ff9e39ab9d7e09cebdc5c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4009,13 +4009,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/investment-discovery-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
       "todo_count": 6,
@@ -4192,6 +4185,20 @@
     },
     {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
