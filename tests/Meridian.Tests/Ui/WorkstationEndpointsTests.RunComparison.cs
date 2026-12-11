@@ -401,7 +401,135 @@ public sealed partial class WorkstationEndpointsTests
         diff.Metrics.FillCountDelta.Should().Be(0);
         diff.Metrics.NetPnlDelta.Should().Be(25m);
         diff.Metrics.TotalReturnDelta.Should().Be(0.025m);
-        diff.ModifiedPositions.Should().ContainSingle().Which.Should().Be(new PositionDiffEntry("AAPL", 10, 10, 0m, 25m, "Modified"));
+        var position = diff.ModifiedPositions.Should().ContainSingle().Which;
+        position.Should().BeEquivalentTo(new { Symbol = "AAPL", BaseQuantity = 10L, TargetQuantity = 10L, BasePnl = 0m, TargetPnl = 25m, ChangeType = "Modified" });
+        position.ChangedFields.Should().Equal("unrealizedPnl");
+    }
+
+    [Fact]
+    public async Task DiffRuns_RetainedSnapshot_ExplainsCompositionBasisAndAmbiguousSymbolChanges()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var source = BuildReconciliationReadyRun("base-observations");
+        var result = source.Metrics!;
+        var snapshot = result.Snapshots.Single();
+
+        var before = new Dictionary<string, Position>
+        {
+            ["AAPL"] = new("AAPL", 10, 40m, 30m, 10m),
+            ["TSLA"] = new("TSLA", 1, 20m, 0m, 0m),
+            ["AMB-1"] = new("AMB", 2, 8m, 0m, 0m),
+            ["AMB-2"] = new("amb", 3, 12m, 0m, 0m),
+            ["FRACTION"] = new("FRACTION", 0, 1m, 0m, 0m) { ExactQuantity = 0.40000000000000000001m }
+        };
+        var after = new Dictionary<string, Position>
+        {
+            ["AAPL"] = before["AAPL"] with { RealizedPnl = 25m, UnrealizedPnl = 15m },
+            ["TSLA"] = before["TSLA"] with { AverageCostBasis = 21m },
+            ["AMB"] = new("AMB", 1, 11m, 0m, 0m),
+            ["FRACTION"] = before["FRACTION"] with { ExactQuantity = 0.40000000000000000002m },
+            ["ZERO"] = new("ZERO", 0, 0m, 0m, 0m)
+        };
+        await store.RecordRunAsync(source with { Metrics = result with { Snapshots = [snapshot with { Positions = before }] } }, timeout.Token);
+        await store.RecordRunAsync(source with { RunId = "target-observations", Metrics = result with { Snapshots = [snapshot with { Positions = after }] } }, timeout.Token);
+
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new RunDiffRequest(source.RunId, "target-observations"), timeout.Token);
+        response.EnsureSuccessStatusCode();
+        using var wire = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+        var fractionalRow = wire.RootElement.GetProperty("modifiedPositions").EnumerateArray().Single(row => row.GetProperty("symbol").GetString() == "FRACTION");
+        fractionalRow.GetProperty("baseObservation").GetProperty("quantity").GetString().Should().Be("0.40000000000000000001");
+        fractionalRow.GetProperty("targetObservation").GetProperty("quantity").GetString().Should().Be("0.40000000000000000002");
+        fractionalRow.GetProperty("targetQuantity").ValueKind.Should().Be(JsonValueKind.Number);
+        var diff = (await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token))!;
+        var aapl = diff.ModifiedPositions.Single(p => p.Symbol == "AAPL");
+        aapl.ChangedFields.Should().Equal("realizedPnl", "unrealizedPnl");
+        aapl.BaseObservation.Should().BeEquivalentTo(new { RealizedPnl = 10m, UnrealizedPnl = 30m, QuantityUnit = "Shares" });
+        aapl.TargetObservation.Should().BeEquivalentTo(new { RealizedPnl = 25m, UnrealizedPnl = 15m, AsOf = snapshot.Timestamp });
+        aapl.BasePnl.Should().Be(40m);
+        aapl.TargetPnl.Should().Be(40m);
+        diff.ModifiedPositions.Single(p => p.Symbol == "TSLA").ChangedFields.Should().Equal("averageCostBasis");
+        var fractional = diff.ModifiedPositions.Single(p => p.Symbol == "FRACTION");
+        fractional.ChangedFields.Should().Equal("quantity");
+        fractional.TargetObservation!.Quantity.Should().Be(0.40000000000000000002m);
+        var zero = diff.AddedPositions.Should().ContainSingle().Which;
+        zero.BaseObservation.Should().BeNull();
+        zero.TargetObservation!.Quantity.Should().Be(0m);
+        var ambiguous = diff.UnresolvedPositions.Should().ContainSingle().Which;
+        ambiguous.BaseObservations.Select(o => o.Quantity).Should().BeEquivalentTo(new[] { 2m, 3m });
+        ambiguous.TargetObservations.Should().ContainSingle();
+        diff.ModifiedPositions.Should().HaveCount(3);
+    }
+
+    [Theory]
+    [InlineData("security", "different securities")]
+    [InlineData("multiplier", "quantity units or multipliers")]
+    [InlineData("unit", "quantity units or multipliers")]
+    [InlineData("currency", "monetary basis currencies")]
+    public async Task DiffRuns_IncompatibleAccountingEvidence_KeepsSymbolUnresolved(string changed, string explanation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var source = BuildReconciliationReadyRun("original-basis");
+        var result = source.Metrics!;
+        var snapshot = result.Snapshots.Single();
+        var receipt = snapshot.AccountingPositions!.Single(p => p.Symbol == "AAPL");
+        var replacement = changed switch
+        {
+            "security" => receipt with { SecurityId = Guid.Parse("ee000000-0000-0000-0000-000000000001") },
+            "multiplier" => receipt with { Multiplier = 100m },
+            "unit" => receipt with { QuantityUnit = "Contracts" },
+            "currency" => receipt with { Currency = "EUR" },
+            _ => throw new ArgumentOutOfRangeException(nameof(changed))
+        };
+        await store.RecordRunAsync(source, timeout.Token);
+        await store.RecordRunAsync(source with { RunId = "other-basis", Metrics = result with
+        {
+            Snapshots = [snapshot with { AccountingPositions = [replacement, snapshot.AccountingPositions!.Single(p => p.Symbol == "TSLA")] }]
+        } }, timeout.Token);
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new RunDiffRequest(source.RunId, "other-basis"), timeout.Token);
+        response.EnsureSuccessStatusCode();
+        var diff = (await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token))!;
+        diff.ModifiedPositions.Should().BeEmpty();
+        var unresolved = diff.UnresolvedPositions.Should().ContainSingle().Which;
+        unresolved.Reason.Should().Contain(explanation);
+        unresolved.Symbol.Should().Be("AAPL");
+        unresolved.BaseObservations.Single().Quantity.Should().Be(10m);
+        unresolved.TargetObservations.Single().Quantity.Should().Be(10m);
+        diff.CompatibilityWarnings.Should().Contain(warning => warning.Contains("could not be compared"));
+    }
+
+    [Fact]
+    public async Task DiffRuns_DifferentLedgerCurrencies_PreservesValuesWithoutPairing()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var source = BuildReconciliationReadyRun("usd-snapshot");
+        var result = source.Metrics!;
+        var snapshot = result.Snapshots.Single();
+        await store.RecordRunAsync(source with { Metrics = result with { Snapshots = [snapshot with { FunctionalCurrency = "USD" }] } }, timeout.Token);
+        var eurPositions = snapshot.Positions.ToDictionary(pair => pair.Key, pair => pair.Value);
+        eurPositions.Remove("TSLA");
+        await store.RecordRunAsync(source with { RunId = "eur-snapshot", Metrics = result with
+        {
+            Snapshots = [snapshot with { FunctionalCurrency = "EUR", Positions = eurPositions, AccountingPositions = [] }]
+        } }, timeout.Token);
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new RunDiffRequest(source.RunId, "eur-snapshot"), timeout.Token);
+        response.EnsureSuccessStatusCode();
+        var diff = (await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token))!;
+        diff.ModifiedPositions.Should().BeEmpty();
+        diff.RemovedPositions.Should().ContainSingle().Which.Symbol.Should().Be("TSLA");
+        var unresolved = diff.UnresolvedPositions.Should().ContainSingle().Which;
+        unresolved.Symbol.Should().Be("AAPL");
+        unresolved.Reason.Should().Contain("ledger currencies");
+        unresolved.BaseObservations.Single().LedgerCurrency.Should().Be("USD");
+        unresolved.TargetObservations.Single().LedgerCurrency.Should().Be("EUR");
     }
 
     [Fact]

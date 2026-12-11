@@ -11,6 +11,7 @@ import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
 import { BiasDisclosurePanel } from "@/components/meridian/bias-disclosure-panel";
 import { RunExecutionAssumptionsPanel } from "@/components/meridian/run-execution-assumptions-panel";
+import { DenseRowDetailPanel } from "@/components/meridian/dense-row-detail-accessibility";
 import { DetailFields } from "@/components/meridian/detail-pane";
 import { DetailRail } from "@/components/meridian/detail-rail";
 import { EntityLink } from "@/components/meridian/entity-inspector";
@@ -21,7 +22,7 @@ import { KpiProvider } from "@/lib/kpi-context";
 import { workspaceKpiIds } from "@/lib/kpi-registry";
 import { StrategyRobustness } from "@/components/meridian/strategy-robustness";
 import { tableColumnsWithExport, TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
-import { EntitySummary, ToolbarStrip, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
+import { DenseDataTable, EntitySummary, ToolbarStrip, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,7 +62,7 @@ import type {
   StrategyPromotionHistoryRow,
   StrategyRunTableRow
 } from "@/screens/strategy-screen.view-model";
-import { buildStrategyEquityPathCompareItem, useStrategyRunLibraryViewModel } from "@/screens/strategy-screen.view-model";
+import { formatPositionObservation, buildStrategyEquityPathCompareItem, useStrategyRunLibraryViewModel } from "@/screens/strategy-screen.view-model";
 import type { StrategyWorkspaceResponse } from "@/types";
 import {
   BarChart3,
@@ -167,14 +168,14 @@ const diffPositionColumns: DenseDataTableColumn<StrategyDiffChangeRow>[] = [
   },
   {
     id: "quantity",
-    label: "Qty delta",
+    label: "Quantity change",
     align: "right",
     className: "font-mono",
     render: (row) => row.quantityText
   },
   {
     id: "pnl",
-    label: "P&L delta",
+    label: "Reported P&L (base → target)",
     align: "right",
     className: "font-mono",
     render: (row) => row.pnlText
@@ -1002,12 +1003,29 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                     {vm.diffPanel.positionsComparable ? `${vm.diffPanel.positionChanges.length} rows` : VALUE_STATE_LABELS.unavailable}
                   </Badge>
                 </div>
+                {vm.diffPanel.unresolvedPositions.map(group => (
+                  <details key={group.symbol} className="mt-3 rounded border border-border p-3">
+                    <summary className="cursor-pointer text-sm font-medium">Unresolved position match · {group.symbol}</summary>
+                    <p className="my-2 text-sm">{group.reason}</p>
+                    {(["Base", "Target"] as const).map(side => {
+                      const observations = side === "Base" ? group.baseObservations : group.targetObservations;
+                      return (
+                        <div key={side} className="mt-2">
+                          <h4 className="text-sm font-semibold">{side} observations ({observations.length})</h4>
+                          <ul className="list-inside list-disc text-sm tabular-nums">
+                            {observations.map((observation, index) => <li key={index}>{formatPositionObservation(observation)}</li>)}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                  </details>
+                ))}
                 {vm.diffPanel.positionsComparable ? (
                   <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
                     <TableWorkbench workbenchId="strategy-position-diff"
                       columns={tableColumnsWithExport(diffPositionColumns, { symbol: row => row.symbolText, change: row => row.changeTypeText, quantity: row => row.quantityText, pnl: row => row.pnlText })}
-                      sourceDescription="Position differences between retained base and target portfolio snapshots. P&L uses reported amounts without currency conversion."
-                      exportContext={{ "Run comparison": vm.diffPanel.metadataSummary }}
+                      sourceDescription="Confirmed position changes between retained snapshots. Unresolved symbol matches are listed separately. P&L is reported in the original amounts."
+                      exportContext={{ "Run comparison": vm.diffPanel.metadataSummary, "Unresolved symbol matches": String(vm.diffPanel.unresolvedPositions.length) }}
                       completePopulation
                       rows={vm.diffPanel.positionTable.rows}
                       getRowId={(row) => row.key}
@@ -1328,17 +1346,31 @@ function StrategyDiffDetailPanel({
   }
 
   return (
-    <div id={detail.panelId} className="min-w-0">
+    <DenseRowDetailPanel id={detail.panelId} ariaLabel={detail.ariaLabel} className="min-w-0">
       <EntitySummary
         eyebrow={detail.eyebrow}
         title={detail.title}
         subtitle={detail.subtitle}
         description={detail.description}
         fields={detail.fields}
-        ariaLabel={detail.ariaLabel}
+        ariaLabel={`${detail.title} snapshot details`}
         status={<Badge variant={detail.statusVariant}>{detail.statusLabel}</Badge>}
       />
-    </div>
+      {detail.observations && (
+        <DenseDataTable
+          ariaLabel="Retained position observations"
+          tableClassName="table-fixed"
+          columns={[
+            { id: "field", label: "Field", rowHeader: true, render: row => <span className="whitespace-normal">{row.label}</span> },
+            { id: "base", label: "Base", align: "right", className: "font-mono", render: row => <span className="whitespace-normal [overflow-wrap:anywhere]">{row.base}</span> },
+            { id: "target", label: "Target", align: "right", className: "font-mono", render: row => <span className="whitespace-normal [overflow-wrap:anywhere]">{row.target}</span> }
+          ]}
+          rows={detail.observations}
+          getRowId={row => row.label}
+          emptyText="Position evidence unavailable."
+        />
+      )}
+    </DenseRowDetailPanel>
   );
 }
 

@@ -6,10 +6,14 @@ module_id: SRC-STRATEGIES
 path: src/Meridian.Strategies
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-11-23
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Strategies
+
+The portfolio projection carries the snapshot’s exact position quantity and declared ledger
+currency when retained. The position observation time comes from the snapshot. A fill time,
+mark date or instrument quote currency requires its own evidence.
 
 Book receipt observations reuse `IReconciliationBreakQueueRepository` for assignment and disposition.
 Its dedicated reversal command reopens only a closed `BookReceipt` exception in the exact scope and

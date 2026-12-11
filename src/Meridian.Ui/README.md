@@ -6,10 +6,14 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui
+
+In Strategy, the position diff lets the operator inspect the base and target snapshot for a
+selected row. Its browser presentation consumes the scoped comparison response. The
+[dashboard README](dashboard/README.md) covers the interaction.
 
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,
