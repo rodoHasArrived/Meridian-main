@@ -149,7 +149,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var timestamps = result?.Timestamp;
         var quote = result?.Indicators?.Quote is { Count: 1 } quotes ? quotes[0] : null;
         // Yahoo represents an unknown symbol with metadata, null timestamps and an empty quote.
-        if (timestamps is null && result is { Meta: not null, Events: null, Indicators.AdjClose: null }
+        if (timestamps is null && result is { HasTimestampField: true, Meta: not null, Events: null, Indicators.AdjClose: null }
             && quote is { Open: null, High: null, Low: null, Close: null, Volume: null })
             return Array.Empty<AdjustedHistoricalBar>();
 
@@ -814,8 +814,21 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         [JsonPropertyName("meta")]
         public YahooMeta? Meta { get; set; }
 
+        private long[]? _timestamp;
+
+        [JsonIgnore]
+        public bool HasTimestampField { get; private set; }
+
         [JsonPropertyName("timestamp")]
-        public long[]? Timestamp { get; set; }
+        public long[]? Timestamp
+        {
+            get => _timestamp;
+            set
+            {
+                HasTimestampField = true;
+                _timestamp = value;
+            }
+        }
 
         [JsonPropertyName("events")]
         public YahooEvents? Events { get; set; }

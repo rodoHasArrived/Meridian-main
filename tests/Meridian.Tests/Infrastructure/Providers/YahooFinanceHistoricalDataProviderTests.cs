@@ -39,6 +39,7 @@ public sealed class YahooFinanceHistoricalDataProviderTests
     [Theory]
     [InlineData(HttpStatusCode.OK, "{\"chart\":{\"result\":null,\"error\":{\"code\":\"Forbidden\"}}}")]
     [InlineData(HttpStatusCode.OK, "{\"chart\":{\"result\":[{\"timestamp\":[1704205800]}]}}")]
+    [InlineData(HttpStatusCode.OK, """{"chart":{"result":[{"meta":{"symbol":"SPY"},"indicators":{"quote":[{}]}}]}}""")]
     [InlineData(HttpStatusCode.PartialContent, "{\"chart\":{\"result\":[],\"error\":null}}")]
     public async Task GetDailyBarsAsync_IncompleteChartFailsInsteadOfReturningNoData(HttpStatusCode status, string body)
     {
