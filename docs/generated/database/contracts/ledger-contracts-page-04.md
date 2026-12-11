@@ -2,11 +2,41 @@
 
 # `ledger-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 665. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 668. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto["ClosePeriodPlanConfigurationDto"] {
+        +DateTimeOffset? ConfiguredAtUtc
+        +string? ConfiguredBy
+        +IReadOnlyList~string~ EvidenceLinks
+        +MaterialityPolicyDto MaterialityPolicy
+        +ClosePlanPreparationLineageDto? Preparation
+        +IReadOnlyList~CloseTaskConfigurationDto~ TaskConfigurations
+        +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_ClosePeriodPlanDto["ClosePeriodPlanDto"] {
+        +IReadOnlyList~CloseCalendarMilestoneDto~ CloseCalendar
+        +DateOnly CloseDueDate
+        +string ClosePlanId
+        +ClosePostingGateDto? ClosingEntriesGate
+        +ClosePeriodPlanConfigurationDto? Configuration
+        +DateTimeOffset? EvaluatedAtUtc
+        +IReadOnlyList~CloseEvidenceReviewDto~ EvidenceReviews
+        +string? EvidenceVersion
+        +Guid? FundAccountId
+        +string FundProfileId
+        +bool IsPeriodLocked
+        +IReadOnlyList~LateAdjustmentRequestDto~ LateAdjustments
+    }
+    class Meridian_Contracts_Ledger_ClosePeriodReopenResultDto["ClosePeriodReopenResultDto"] {
+        +ClosePostingGateDto? ClosingEntriesGate
+        +bool IsReopened
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ Issues
+        +ClosePeriodPlanDto? Plan
+        +OperationsTransitionResultDto? Transition
+    }
     class Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto["ClosePlanPreparationLineageDto"] {
         +DateTimeOffset CreatedAtUtc
         +string CreatedBy
@@ -668,36 +698,13 @@ classDiagram
         +string PreparationFingerprint
         +ProjectAssetAccountingEventRequestDto ProjectRequest
     }
-    class Meridian_Contracts_Ledger_FinalizeFiscalYearCloseRequestDto["FinalizeFiscalYearCloseRequestDto"] {
-        +Guid CommandId
-        +string ExpectedPlanHashSha256
-        +string Reason
-        +Guid? SupersedesReceiptId
-    }
-    class Meridian_Contracts_Ledger_FinancialStatementPackageDto["FinancialStatementPackageDto"] {
-        +ReportCertificationDto? Certification
-        +AccountingCertificationStateDto CertificationState
-        +LedgerDimensionSetDto Dimensions
-        +IReadOnlyList~string~ EvidenceLinks
-        +string FundProfileId
-        +Guid? LedgerBookId
-        +IReadOnlyList~ReportLineProvenanceDto~ LineProvenance
-        +string PackageId
-        +string PeriodId
-        +RestatementWorkflowDto? Restatement
-        +IReadOnlyList~string~ StatementIds
-    }
-    class Meridian_Contracts_Ledger_FiscalYearCloseBalanceDto["FiscalYearCloseBalanceDto"] {
-        +string AccountName
-        +string AccountType
-        +decimal Balance
-        +decimal CreditTotal
-        +decimal DebitTotal
-        +LedgerDimensionSetDto? Dimensions
-        +string? FinancialAccountId
-        +Guid? SecurityId
-        +string? Symbol
-    }
+    Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto --> Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto
+    Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto --> Meridian_Contracts_Ledger_CloseTaskConfigurationDto
+    Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto
+    Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_ClosePostingGateDto
+    Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseTaskDto
+    Meridian_Contracts_Ledger_ClosePeriodReopenResultDto --> Meridian_Contracts_Ledger_ClosePeriodPlanDto
+    Meridian_Contracts_Ledger_ClosePeriodReopenResultDto --> Meridian_Contracts_Ledger_ClosePostingGateDto
     Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto --> Meridian_Contracts_Ledger_ClosePreparationHistoryDto
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto

@@ -1,11 +1,11 @@
 {
-  "total_files": 1135,
+  "total_files": 1136,
   "orphaned_count": 346,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:ca0ed43f74ce9e7dc256aa9385a176def34e60b8de7d947618fb3f59aea23c64",
+  "signal_digest": "sha256:212a1c740327158b6e96bfe62af6cf3b14f10d6f2d12ee1b8c804be8a09d46a9",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3748,6 +3748,13 @@
     },
     {
       "path": "docs/operators/business-day-calendar-files.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/capital-posting-workpaper.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

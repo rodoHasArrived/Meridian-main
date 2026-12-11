@@ -11398,6 +11398,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CaptureBookFxSettlementLegRequestDto"
     },
     {
@@ -32650,6 +32668,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CaptureBookFxSettlementLegRequestDto"
     },
     {
@@ -51119,6 +51155,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchRestatementChangedLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
     },
     {
       "kind": "contract-reference",
@@ -80139,7 +80187,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "b14837f177d1e868dad02d65e00116dd1227230fa3b4a742a85af1ccaac740c6",
+  "fingerprint": "eaf444bf45b14aa63a6520c21ff081eb8e383e1881f5be080c8024ffa3b31d91",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -91585,6 +91633,24 @@
       "id": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
     },
     {
       "classification": "dto",
@@ -117801,11 +117867,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4921,
-    "contract_set_memberships": 6563,
-    "edges": 13316,
+    "contract_references": 4923,
+    "contract_set_memberships": 6569,
+    "edges": 13324,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6537
+    "nodes": 6540
   }
 }
