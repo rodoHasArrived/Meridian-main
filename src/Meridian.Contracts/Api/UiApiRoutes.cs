@@ -1157,6 +1157,8 @@ public static class UiApiRoutes
     public const string LedgerAccountingConfigurationRevisions = "/api/ledger/accounting-configuration/revisions";
     public const string LedgerAccountingConfigurationRevision = "/api/ledger/accounting-configuration/revisions/{configurationVersion}";
     public const string LedgerAccountingConfigurationImpact = "/api/ledger/accounting-configuration/impact";
+    public const string LedgerAccountingPolicies = "/api/ledger/accounting-policies";
+    public const string LedgerAccountingPolicyResolution = "/api/ledger/accounting-policies/resolution";
     public const string LedgerAuditIntegrity = "/api/ledger/audit-integrity";
     public const string LedgerCloseManagementPeriodPlan = "/api/ledger/close-management/period-plan/{workflowId:guid}";
     public const string LedgerCloseManagementPeriodPlanConfiguration = "/api/ledger/close-management/period-plan/configuration";
