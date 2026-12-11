@@ -1,11 +1,11 @@
 {
-  "total_files": 1116,
-  "orphaned_count": 342,
+  "total_files": 1117,
+  "orphaned_count": 343,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:3dccd61c930a74a9c029e2cce73f547ee3c340af77bd9d7d614874a827ee7bb5",
+  "signal_digest": "sha256:10ae7b30985e000f2e4b1dd278022f6f41b678fb11b5e3655dd390e87d6d963f",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -311,6 +311,7 @@
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
     "docs/product/reviews/adversarial-program-review-2026-08-25.md",
+    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -4171,6 +4172,13 @@
     },
     {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
