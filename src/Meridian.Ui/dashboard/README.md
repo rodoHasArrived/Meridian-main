@@ -472,7 +472,11 @@ calculations. Purchase/comparison economics use an explicit UTC date and time, c
 the input for repeatable retries; retained quote selection leaves economic and knowledge
 cutoffs unchanged. Settlement and reference screening retain their date-only meaning.
 Combined bond screening uses bounded server pages and agency-specific ratings;
-reference knowledge-time limitations remain visible. Retained market observations can be
+reference knowledge-time limitations remain visible. The Security Master overview opens the
+screen without a preselected bond, can restore browser-local filters and passes a fixed selection
+of canonical IDs and exact cutoffs into bond comparison. Account retention stores the selected
+request and researcher-supplied criteria. See [bond workflows](../../../docs/operators/bond-workflows.md).
+Retained market observations can be
 inspected or imported with source evidence, and capability checks separate configuration,
 entitlement and verification evidence.
 Portfolio Cash Ladder adds account/book/date income planning, separate native-currency ladders,
