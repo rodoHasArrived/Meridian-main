@@ -2,46 +2,15 @@
 
 from __future__ import annotations
 
-import json
-import re
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from dated_run_evidence import evidence_timestamp, latest_dated_run, read_evidence
 
 RUN_ROOT = "artifacts/provider-validation/_automation"
 REQUIRED_OWNERS = {"data", "provider reliability", "trading"}
 APPROVED_DECISIONS = {"approved", "signed", "complete", "completed"}
-TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.(\d{1,7}))?(?:Z|[+-]\d\d:\d\d)")
-
-
-def _timestamp(value: str) -> tuple[datetime, str]:
-    match = TIMESTAMP.fullmatch(value)
-    if match is None:
-        raise ValueError("Expected a time-zone-qualified evidence timestamp.")
-    # PowerShell writes .NET ticks. Preserve the seventh fractional digit that datetime drops.
-    tick = (match.group(1) or "").ljust(7, "0")[-1]
-    return datetime.fromisoformat(value), tick
-
-
-def _is_run_directory(path: Path) -> bool:
-    try:
-        return date.fromisoformat(path.name).isoformat() == path.name and path.is_dir()
-    except ValueError:
-        return False
-
-
-def _load_object(path: Path) -> dict[str, Any]:
-    if path.resolve() != path:
-        raise ValueError("DK1 evidence files must reside in their dated run directory.")
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8-sig"))
-    except OSError:
-        raise ValueError(f"Cannot read {path.name} for the latest dated run.") from None
-    except (UnicodeError, json.JSONDecodeError):
-        raise ValueError(f"{path.name} is not valid JSON.") from None
-    if not isinstance(payload, dict):
-        raise ValueError(f"{path.name} must contain a JSON object.")
-    return payload
 
 
 def _path_matches(claim: Any, evidence_path: str) -> bool:
@@ -66,7 +35,7 @@ def _required_decisions(rows: list[dict[str, Any]], packet_time: tuple[datetime,
         signer = approval["signedBy"].strip()
         rationale = (approval.get("rationale") or approval.get("reason") or "").strip()
         decision = (approval.get("decision") or approval.get("status") or "").strip().casefold()
-        signed_at = _timestamp(approval.get("signedAtUtc") or approval.get("signedAt"))
+        signed_at = evidence_timestamp(approval.get("signedAtUtc") or approval.get("signedAt"))
         _require(
             owner not in decisions and signer and rationale and decision in APPROVED_DECISIONS
             and signed_at >= packet_time,
@@ -79,14 +48,14 @@ def _required_decisions(rows: list[dict[str, Any]], packet_time: tuple[datetime,
 
 def _validate_run(root: Path, paths: list[str]) -> None:
     summary_path, packet_path, signoff_path = paths
-    summary, packet, signoff = (_load_object(root / path) for path in paths)
+    summary, packet, signoff = (read_evidence(root / path)[0] for path in paths)
     run_date = Path(packet_path).parent.name
-    packet_time = _timestamp(packet["generatedAtUtc"])
+    packet_time = evidence_timestamp(packet["generatedAtUtc"])
     _require(
         summary["dateStamp"] == packet["dateStamp"] == run_date
         and summary["result"] == packet["sourceResult"] == "passed"
         and _path_matches(packet["sourceSummary"], summary_path)
-        and _timestamp(summary["generatedAtUtc"]) <= packet_time,
+        and evidence_timestamp(summary["generatedAtUtc"]) <= packet_time,
         "Wave 1 summary and DK1 packet must describe the same successful run.",
     )
     _require(
@@ -141,7 +110,7 @@ def _validate_run(root: Path, paths: list[str]) -> None:
         _require(
             _path_matches(review["path"], packet_path)
             and _path_matches(review["sourceSummary"], summary_path)
-            and _timestamp(review["generatedAtUtc"]) == packet_time
+            and evidence_timestamp(review["generatedAtUtc"]) == packet_time
             and all(type(review.get(key)) is type(value) and review[key] == value for key, value in binding.items()),
             "The sign-off reviews must bind to this packet's path, timestamp, and review fields.",
         )
@@ -171,8 +140,7 @@ def latest_dk1_signoff(root: Path) -> dict[str, Any]:
     automation = root / RUN_ROOT
     paths = [RUN_ROOT]
     try:
-        runs = (path for path in automation.iterdir() if _is_run_directory(path)) if automation.is_dir() else ()
-        latest = max(runs, default=None)
+        latest = latest_dated_run(automation)
         if latest is None:
             return {"paths": paths, "validation_error": "No dated DK1 validation run was found."}
         paths = [

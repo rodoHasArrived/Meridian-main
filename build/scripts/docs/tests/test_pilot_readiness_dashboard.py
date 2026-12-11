@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -79,7 +80,7 @@ class ReadinessDashboardEvidenceTests(unittest.TestCase):
         self.assert_evidence_required(
             governance_dashboard,
             "status-docs",
-            [PROVIDER_MATRIX, CONTRACT_MATRIX, "docs/status/kernel-readiness-dashboard.md"],
+            [PROVIDER_MATRIX, CONTRACT_MATRIX],
         )
         self.assert_evidence_required(
             evidence_continuity_dashboard,
@@ -286,6 +287,119 @@ def write_dk1_run(root: Path) -> dict[str, Path]:
     for name, path in paths.items():
         path.write_text(json.dumps(payloads[name]), encoding="utf-8")
     return paths
+
+
+class Dk2DashboardSignoffTests(unittest.TestCase):
+    def check(self, root: Path, status: str, reason: str = "") -> None:
+        payload = governance_dashboard.build_dashboard(root)
+        check = next(item for item in payload["checks"] if item["id"] == "kernel-governance")
+        self.assertEqual(status, check["status"], check)
+        self.assertEqual(check["weight"] if status == "pass" else 0, check["score"])
+        self.assertEqual(payload["passed_weight"], sum(item["score"] for item in payload["checks"]))
+        if reason:
+            self.assertIn(reason, check["validation_error"])
+
+    def test_audit_and_both_bound_owner_decisions_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_run(root)
+            self.check(root, "pass")
+            report = json.dumps(governance_dashboard.build_dashboard(root))
+            self.assertNotIn("synthetic-owner", report)
+            self.assertNotIn("private-review-reference", report)
+
+    def test_dk1_prose_and_newer_incomplete_run_cannot_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_dk1_run(root)
+            redirect = root / "docs/status/kernel-readiness-dashboard.md"
+            redirect.parent.mkdir(parents=True)
+            redirect.write_text("Reconciliation + governance Governance/Fund Ops owner Operator Sign-off")
+            self.check(root, "gap", "No dated DK2")
+            self.write_run(root)
+            self.check(root, "pass")
+            (root / "artifacts/dk2-reconciliation/2026-12-11").mkdir()
+            self.check(root, "gap", "Cannot read reconciliation-evidence.json")
+
+    def test_changed_audit_bytes_invalidate_otherwise_matching_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audit_path, _ = self.write_run(root)
+            audit_path.write_bytes(audit_path.read_bytes() + b"\n")
+            self.check(root, "gap", "hash the exact same-run")
+
+    def test_invalid_audit_and_approval_records_stay_gaps(self) -> None:
+        cases = [
+            ("audit", ("snapshotWasAuthoritative",), False, "must be ready"),
+            ("audit", ("hasInvalidChronology",), True, "must be ready"),
+            ("audit", ("status",), "Blocked", "must be ready"),
+            ("audit", ("waiverRequested",), True, "must be ready"),
+            ("audit", ("criticalOpenBreakCount",), 1, "open critical break"),
+            ("audit", ("openBreakCount",), 1, "must be ready"),
+            ("audit", ("maxObservedAbsoluteVariance",), 0.010001, "retained policy limits"),
+            ("audit", ("maxObservedBreakAgeTicks",), 864_000_000_001, "retained policy limits"),
+            ("audit", ("breachReasons",), ["break-age"], "must be ready"),
+            ("audit", ("asOf",), "2026-12-09T19:05:00Z", "selected run"),
+            ("audit", ("asOf",), "9999-12-31T23:59:59-01:00", "incomplete or unreadable"),
+            ("signoff", ("strategyRunId",), "prior-strategy-run", "same-run reconciliation audit"),
+            ("signoff", ("reconciliationRunId",), "prior-reconciliation-run", "same-run reconciliation audit"),
+            ("signoff", ("dateStamp",), "2026-12-09", "same-run reconciliation audit"),
+            ("signoff", ("approvals",), [], "Both Trading"),
+            ("signoff", ("approvals", 1, "owner"), "Trading", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "owner"), "Provider Reliability", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "decision"), "denied", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "approvalEvidence"), "", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "approvedAtUtc"), "2026-12-10T14:05:00.1234566-05:00",
+             "recorded after this evaluation"),
+        ]
+        for artifact, fields, value, reason in cases:
+            with self.subTest(artifact=artifact, fields=fields, value=value), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                audit_path, signoff_path = self.write_run(root)
+                target = audit_path if artifact == "audit" else signoff_path
+                payload = json.loads(target.read_text(encoding="utf-8"))
+                row = payload
+                for key in fields[:-1]:
+                    row = row[key]
+                row[fields[-1]] = value
+                target.write_text(json.dumps(payload), encoding="utf-8")
+                if artifact == "audit":
+                    signoff = json.loads(signoff_path.read_text(encoding="utf-8"))
+                    signoff["evidenceSha256"] = hashlib.sha256(audit_path.read_bytes()).hexdigest()
+                    signoff_path.write_text(json.dumps(signoff), encoding="utf-8")
+                self.check(root, "gap", reason)
+
+    @staticmethod
+    def write_run(root: Path) -> tuple[Path, Path]:
+        run = root / "artifacts/dk2-reconciliation/2026-12-10"
+        run.mkdir(parents=True)
+        audit_path = run / "reconciliation-evidence.json"
+        signoff_path = run / "dk2-operator-signoff.json"
+        scope = {
+            "strategyRunId": "synthetic-strategy-run",
+            "reconciliationRunId": "synthetic-reconciliation-run",
+            "reconciliationSnapshotFingerprint": "sha256:" + "a" * 64,
+        }
+        audit_path.write_text(json.dumps({
+            **scope, "evidenceVersion": 1, "status": "Ready", "snapshotWasAuthoritative": True,
+            "asOf": "2026-12-10T19:05:00.1234567Z", "reconciliationRunCreatedAt": "2026-12-10T19:00:00Z",
+            "openBreakCount": 0, "criticalOpenBreakCount": 0, "breachReasons": [],
+            "policy": {"maxOpenBreakCount": 0, "maxCriticalOpenBreakCount": 0,
+                       "maxAbsoluteVariance": 0.01, "maxBreakAgeHours": 24},
+            "maxObservedAbsoluteVariance": 0.01, "maxObservedBreakAgeTicks": 864_000_000_000,
+            "waiverRequested": False,
+            "secondaryApprovalRequired": False, "hasInvalidChronology": False,
+        }), encoding="utf-8")
+        signoff_path.write_text(json.dumps({
+            **scope, "contractName": "dk2-reconciliation-signoff", "schemaVersion": 1, "dateStamp": run.name,
+            "evidenceSha256": hashlib.sha256(audit_path.read_bytes()).hexdigest(),
+            "approvals": [
+                {"owner": owner, "approvedBy": "synthetic-owner", "decision": "approved",
+                 "approvalEvidence": "private-review-reference", "approvedAtUtc": "2026-12-10T14:05:00.1234567-05:00"}
+                for owner in ("Trading", "Governance/Fund Ops")
+            ],
+        }), encoding="utf-8")
+        return audit_path, signoff_path
 
 
 class PilotReadinessDashboardTests(unittest.TestCase):

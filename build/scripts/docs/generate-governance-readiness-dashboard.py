@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
+from dk2_signoff_evidence import RUN_ROOT, latest_dk2_signoff
+
 from dashboard_rendering import (
     build_text_signal_dashboard,
     load_canonical_json,
@@ -25,7 +27,7 @@ from dashboard_rendering import (
 
 
 DATA_SOURCES = [
-    "docs/status/kernel-readiness-dashboard.md",
+    RUN_ROOT,
     "docs/reference/contract-compatibility-matrix.md",
     "docs/reference/provider-validation-matrix.md",
     "docs/status/FEATURE_INVENTORY.md",
@@ -37,11 +39,9 @@ CHECKS = [
     {
         "id": "kernel-governance",
         "category": "Readiness Board",
-        "label": "Kernel dashboard tracks reconciliation and governance DK2 readiness",
-        "paths": ["docs/status/kernel-readiness-dashboard.md"],
-        "terms": ["Reconciliation + governance", "Governance/Fund Ops owner", "Operator Sign-off"],
+        "label": "Latest DK2 reconciliation audit has matching recorded Trading and Governance/Fund Ops decisions",
         "weight": 3,
-        "remediation": "Refresh the kernel dashboard governance row before claiming DK2 readiness.",
+        "remediation": "Retain the latest reconciliation audit and both owner decisions for that exact audit.",
     },
     {
         "id": "contract-governance",
@@ -91,14 +91,13 @@ CHECKS = [
     {
         "id": "status-docs",
         "category": "Status",
-        "label": "Provider and contract reference matrices and kernel readiness index are available",
+        "label": "Provider and contract reference matrices are available",
         "paths": [
             "docs/reference/provider-validation-matrix.md",
             "docs/reference/contract-compatibility-matrix.md",
-            "docs/status/kernel-readiness-dashboard.md",
         ],
         "weight": 2,
-        "remediation": "Restore the reference matrices and kernel readiness index used by governance reviews.",
+        "remediation": "Restore the reference matrices used by governance reviews.",
     },
 ]
 
@@ -112,7 +111,10 @@ def build_dashboard(root: Path) -> dict:
             "Tracks whether DK2 governance, reconciliation, and shared-contract controls "
             "have current status evidence, route support, and validation coverage."
         ),
-        checks=CHECKS,
+        checks=[
+            {**check, **latest_dk2_signoff(root)} if check["id"] == "kernel-governance" else check
+            for check in CHECKS
+        ],
     )
 
 
