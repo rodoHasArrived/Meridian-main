@@ -642,48 +642,58 @@ classDiagram
         +IReadOnlyList~string~ EvidenceLinks
         +string? TenantId
     }
-    class Meridian_Contracts_Ledger_PostedComparisonMeasureDto["PostedComparisonMeasureDto"] {
-    }
-    class Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto["PostedLedgerJournalEntryResultDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +Guid AggregateId
-        +Guid? CommandId
-        +Guid? CorrelationId
-        +long? GlobalSequence
-        +string? IdempotencyKey
-        +Guid JournalEntryId
-        +Guid LedgerBookId
-        +Guid PeriodId
-        +DateTimeOffset? PostedAtUtc
-        +Guid? SourceEventId
-    }
-    class Meridian_Contracts_Ledger_PostedPeriodComparisonDto["PostedPeriodComparisonDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string AccountingPolicyId
-        +string AccountingPolicyVersion
-        +DateTimeOffset AsOf
-        +PostedPeriodComparisonRangeDto? Baseline
-        +IReadOnlyList~Guid~ BaselineJournalIds
-        +string BookName
-        +string Currency
-        +PostedPeriodComparisonRangeDto Current
-        +IReadOnlyList~Guid~ CurrentJournalIds
-        +LedgerDimensionSetDto? Dimensions
-        +string FundProfileId
-    }
-    class Meridian_Contracts_Ledger_PostedPeriodComparisonLineDto["PostedPeriodComparisonLineDto"] {
-        +string AccountKey
-        +string AccountName
-        +string AccountType
+    class Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto["PostedBalanceExplanationDriverDto"] {
+        +string? ActivityType
         +decimal Change
-        +decimal CurrentBalance
-        +decimal CurrentCredit
-        +decimal CurrentDebit
-        +LedgerDimensionSetDto? Dimensions
+        +decimal CurrentAmount
+        +int EntryCount
+        +bool IsClassified
+        +string Key
+        +string Label
+        +int MissingEvidenceCount
+        +decimal PriorAmount
+    }
+    class Meridian_Contracts_Ledger_PostedBalanceExplanationDto["PostedBalanceExplanationDto"] {
+        +string AccountKey
+        +bool ArithmeticReconciled
+        +int CancelledInheritedEntryCount
+        +decimal? Change
+        +decimal? ClassifiedChange
+        +decimal? CurrentBalance
+        +IReadOnlyList~PostedBalanceExplanationDriverDto~ Drivers
+        +string EngineVersion
+        +IReadOnlyList~PostedBalanceExplanationEntryDto~ Entries
+        +string EvidenceVerification
+        +string? ExplanationHash
+        +IReadOnlyList~string~ Limitations
+    }
+    class Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto["PostedBalanceExplanationEntryDto"] {
+        +string? ActivityType
+        +decimal Change
+        +decimal CurrentAmount
+        +string Description
+        +string DriverKey
+        +DateOnly EffectiveDate
+        +Guid EntryId
+        +IReadOnlyList~PostedBalanceExplanationEvidenceDto~ EvidenceReferences
         +string? FinancialAccountId
-        +decimal? PercentChange
-        +decimal PriorBalance
-        +decimal PriorCredit
+        +long GlobalSequence
+        +Guid JournalEntryId
+        +Guid PeriodId
+    }
+    class Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto["PostedBalanceExplanationEvidenceDto"] {
+        +string? ContentHash
+        +DateOnly? EffectiveDate
+        +string EvidenceId
+        +long? EvidenceVersion
+        +string Kind
+        +DateTimeOffset RetainedAtUtc
+        +string RetainedBy
+        +DateTimeOffset? ReviewedAtUtc
+        +string? ReviewedBy
+        +string? ReviewStatus
+        +string? SourceReference
+        +string SourceSystem
     }
     Meridian_Contracts_Ledger_LedgerBookIdentityHistoryDto --> Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
@@ -744,7 +754,7 @@ classDiagram
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto
-    Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
-    Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
-    Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonLineDto
-    Meridian_Contracts_Ledger_PostedPeriodComparisonLineDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
+    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto
+    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto
+    Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto
+    Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto

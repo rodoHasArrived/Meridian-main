@@ -1460,11 +1460,11 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs](../../src/Meridi
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/workstation/first-run` | GET | `async (HttpContext context, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok` | — | [L18](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L18) |
-| `/api/workstation/first-run/complete` | POST | `async (HttpContext context, CompleteFirstRunRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.BadRequest` | — | [L21](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L21) |
-| `/api/workstation/first-run/outcomes/complete` | POST | `async (HttpContext context, CompleteActivationOutcomeRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.BadRequest` | — | [L27](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L27) |
-| `/api/workstation/desktop/launch` | POST | `(HttpContext context, DesktopLaunchRequest request, [FromServices]DesktopWorkstationLaunchService service) => …` | `Results.NotFound`; `Results.Ok`; `Results.Json` | — | [L33](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L33) |
-| `/api/auth/desktop-launch/{ticket}` | GET | `(HttpContext context, string ticket, [FromServices]DesktopLaunchTicketService service) => …` | `Results.NotFound`; `Results.Ok` | — | [L56](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L56) |
+| `/api/workstation/first-run` | GET | `async (HttpContext context, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict` | — | [L18](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L18) |
+| `/api/workstation/first-run/complete` | POST | `async (HttpContext context, CompleteFirstRunRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L24](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L24) |
+| `/api/workstation/first-run/outcomes/complete` | POST | `async (HttpContext context, CompleteActivationOutcomeRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L31](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L31) |
+| `/api/workstation/desktop/launch` | POST | `(HttpContext context, DesktopLaunchRequest request, [FromServices]DesktopWorkstationLaunchService service) => …` | `Results.NotFound`; `Results.Ok`; `Results.Json` | — | [L38](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L38) |
+| `/api/auth/desktop-launch/{ticket}` | GET | `(HttpContext context, string ticket, [FromServices]DesktopLaunchTicketService service) => …` | `Results.NotFound`; `Results.Ok` | — | [L61](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L61) |
 
 ### FundAccountEndpoints
 
@@ -1890,8 +1890,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs](.
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/ledger/books/{ledgerBookId}/periods/{periodId}/comparison` | GET | `async (Guid ledgerBookId, Guid periodId, Guid? baselinePeriodId, DateTimeOffset? asOf, AccountingBasisKindDto? accountingBasis, PostedComparisonMeasureDto? measure, HttpContext context) => …` | `Produces<PostedPeriodComparisonDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.BadRequest`; `Results.Json`; `Results.NotFound` | `WithName("GetPostedLedgerPeriodComparison")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L19) |
-| `/api/ledger/books/{ledgerBookId}/execution-journal-entries` | GET | `async (Guid ledgerBookId, Guid? fillId, string? orderId, HttpContext context) => …` | `Produces<IReadOnlyList<LedgerJournalEntryDto>>(200)`; `Produces(400)`; `Produces(403)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionJournalLineage")` | [L71](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L71) |
+| `/api/ledger/books/{ledgerBookId}/periods/{periodId}/comparison` | GET | `async (Guid ledgerBookId, Guid periodId, Guid? baselinePeriodId, DateTimeOffset? asOf, AccountingBasisKindDto? accountingBasis, PostedComparisonMeasureDto? measure, string? explainAccountKey, string? expectedPopulationHash, HttpContext context) => …` | `Produces<PostedPeriodComparisonDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.BadRequest`; `Results.Json`; `Results.NotFound` | `WithName("GetPostedLedgerPeriodComparison")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L19) |
+| `/api/ledger/books/{ledgerBookId}/execution-journal-entries` | GET | `async (Guid ledgerBookId, Guid? fillId, string? orderId, HttpContext context) => …` | `Produces<IReadOnlyList<LedgerJournalEntryDto>>(200)`; `Produces(400)`; `Produces(403)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionJournalLineage")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L74) |
 
 ### MoneyMarketFundEndpoints
 

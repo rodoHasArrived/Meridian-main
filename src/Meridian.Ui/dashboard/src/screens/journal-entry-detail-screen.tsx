@@ -15,6 +15,7 @@ import { getLedgerBooks, getLedgerPeriodJournalEntries } from "@/lib/ledger-repo
 import { toLedgerJournalLine } from "@/screens/accounting-screen.posted-ledger.view-model";
 import { JournalEntryTaxResults } from "@/screens/journal-entry-tax-results";
 import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
+import { readPostedExplanationReturn, POSTED_EXPLANATION_RETURN_PARAM } from "@/lib/posted-explanation-navigation";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import {
   buildJournalEntryDetailViewState,
@@ -41,6 +42,9 @@ export function JournalEntryDetailScreen() {
   const periodId = searchParams.get("periodId");
   const fundProfileId = searchParams.get("fundProfileId");
   const ledgerBookId = searchParams.get("ledgerBookId");
+  const comparisonReturn = readPostedExplanationReturn(searchParams.get(POSTED_EXPLANATION_RETURN_PARAM), ledgerBookId);
+  const comparisonReturnNotice = comparisonReturn ? <StatusBanner tone="info" title="Posted change investigation"
+    detail={<>This comparison is pinned to {formatDateTimeLabel(comparisonReturn.asOf)}. Journal proof evaluates currently retained evidence separately; it does not certify historical evidence at that cutoff. <Button asChild variant="outline" size="sm"><Link to={comparisonReturn.href}>Return to posted change</Link></Button></>} /> : null;
 
   const [draft, setDraft] = useState<ManualJournalEntryDraft | null>(null);
   const [journalLine, setJournalLine] = useState<LedgerJournalLine | null>(null);
@@ -187,6 +191,7 @@ export function JournalEntryDetailScreen() {
           <CardDescription>Open this page from a trial balance, ledger, or reconciliation row to inspect one posting.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
+          {comparisonReturnNotice}
           <Button asChild size="sm">
             <Link to={WORKSTATION_ROUTE_CATALOG.accountingJournalEntries}>Open Journal Entries</Link>
           </Button>
@@ -211,6 +216,7 @@ export function JournalEntryDetailScreen() {
           <CardTitle id="journal-entry-loading-title">Loading journal entry</CardTitle>
           <CardDescription>Looking up the selected posting.</CardDescription>
         </CardHeader>
+        {comparisonReturnNotice ? <CardContent>{comparisonReturnNotice}</CardContent> : null}
       </Card>
     );
   }
@@ -223,6 +229,7 @@ export function JournalEntryDetailScreen() {
           <CardDescription>The selected posting reference could not be loaded.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          {comparisonReturnNotice}
           <StatusBanner role="alert" tone="danger" title="Source unavailable" detail={errorText} />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => setReloadVersion((current) => current + 1)}>Retry</Button>
@@ -257,6 +264,7 @@ export function JournalEntryDetailScreen() {
       scope="Journal entry detail"
       actions={<Badge variant={view.statusTone} dot>{view.statusLabel}</Badge>}
     >
+      {comparisonReturnNotice}
       <Card className="panel-surface">
         <CardContent>
           {view.notFoundText ? (

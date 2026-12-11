@@ -6,10 +6,24 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-09
 ---
 
 # src/Meridian.Contracts
+
+`Ledger/PostedBalanceExplanationDtos.cs` adds a selected-account explanation to the existing
+posted-period comparison. Exact decimal operands, recorded driver labels, journal/line identity,
+retained source references, canonical `SecurityId`, source fingerprints and unresolved counts
+remain separate from independent evidence verification. Nullable unavailable operands never
+become zero. Existing comparison/journal constructors remain compatible through additive
+properties. See [posted balance explanation](../../docs/domain/posted-balance-explanation.md).
+
+Option quotes and chains optionally carry `OptionObservationMetadata` and
+`OptionChainObservationMetadata`, reusing `ProviderProvenanceSource`. They retain receipt time,
+independent source timestamps/feed timeframes, response posture, pagination counts and the selected
+underlying observation even after strike filtering. Nanosecond values serialize as exact strings;
+missing legacy metadata is omitted. The options API DTOs forward this evidence without changing
+existing constructor signatures or legacy JSON when metadata is absent.
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 

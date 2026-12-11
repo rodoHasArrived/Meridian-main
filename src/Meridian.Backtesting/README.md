@@ -92,6 +92,19 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   strategy-builder routes.
 - `WalkForward/` - `WalkForwardService`.
 - `Plugins/` - `StrategyPluginLoader` for strategy plugins.
+- `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
+  modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
+  `BrokerFeeScheduleCommissionModel` for single-currency cash equities.
+- `Interop/` - engine-neutral `EngineScenario`, normalized `EngineRunResult`, the independent
+  `ReferenceScenarioCalculator`, `CrossEngineReconciler`, `EngineRunManifest`,
+  `NativeScenarioRunner` and the isolated `NautilusWorkerClient` (worker in
+  `tools/interop/nautilus_worker.py`). Market and good-til-cancelled limit,
+  stop-market and stop-limit orders are supported; each run declares its bar-level
+  `LimitFillConventions` / `StopFillConventions` values, which include LEAN's `EquityFillModel`
+  limit and stop rules ported in `LeanEquityLimitFillRule.cs` and `LeanEquityStopFillRule.cs`
+  (Apache-2.0, modified).
+  Results are simulation observations and never post to the ledger. See
+  `docs/integrations/external-engine-interop.md`.
 
 ## Important workflows
 
@@ -623,6 +636,26 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. A value of `0` preserves the historical full-fill behavior; positive values
   leave oversized market-impact orders working across bars when partial fills are allowed.
+  The cap is one budget per bar and symbol, shared by every working order in that symbol:
+  `floor(bar volume × rate)` shares in total, buys and sells together (`Engine/ParticipationBudget.cs`).
+  Orders draw on it in a fixed priority: orders without a limit price first, then buys before
+  sells, then price priority (highest buy limit, lowest sell limit), then submission time, then
+  placement order. Four resting buys under a 2% cap on a 1,000-share bar therefore fill at most
+  20 shares together. Before this, each order was capped on its own, so several resting orders
+  could each take the whole cap; runs with more than one capped order in a symbol now report
+  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model.
+- `OrderRequest.TargetLotId` nominates the open lot a closing sell may relieve; the engine stamps
+  it on every fill of the order. With `LotSelectionMethod.SpecificId` the nominated lot is
+  relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the
+  fill when that lot is missing or holds less than the quantity sold, instead of falling back to
+  FIFO, so inventory a strategy keeps separately (a core holding) cannot be sold by mistake.
+- `FinancialAccountRules.SettlementDays` and `BuysRequireSettledCash` model a cash account. Sale
+  proceeds (net of commission) enter cash at once but stay in
+  `FinancialAccountSnapshot.UnsettledProceeds` until the given number of weekdays after the trade
+  date (exchange holidays are not modelled); `SettledCash` excludes them. With
+  `BuysRequireSettledCash`, a buy whose cost plus commission exceeds settled cash is refused. The
+  defaults (0 days, off) keep immediate settlement. These rules, when set, are part of the run's
+  account-financing fingerprint.
 - The bar-based fill models honour time-in-force the same way the order-book model does. An
   `ImmediateOrCancel` or `FillOrKill` order is resolved on the first bar it is executable: IOC keeps
   what filled and cancels the remainder, FOK fills completely or is cancelled with no fill, and
@@ -708,6 +741,8 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedN
 dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --logger "console;verbosity=normal"
 dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --filter "FullyQualifiedName~BacktestPreflightServiceTests|FullyQualifiedName~MeridianNativeBacktestStudioEngineTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~BacktestStudioRunOrchestratorTests" --logger "console;verbosity=normal"
+# External engine interop; set MERIDIAN_NAUTILUS_PYTHON to also exercise the real NautilusTrader engine
+dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --filter "FullyQualifiedName~Meridian.Backtesting.Tests.Interop" --logger "console;verbosity=normal"
 ```
 
 ## Change rules

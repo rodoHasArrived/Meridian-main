@@ -181,6 +181,7 @@ public sealed class MultiBookLedgerPostgresTests
         {
             $"update \"{fixture.Database.Options.SchemaName}\".ledger_book_identity_revisions set accounting_policy_version = 'rewritten'",
             $"delete from \"{fixture.Database.Options.SchemaName}\".ledger_book_identity_revisions",
+            $"truncate table \"{fixture.Database.Options.SchemaName}\".ledger_book_identity_revisions",
         })
         {
             await using var command = new Npgsql.NpgsqlCommand(sql, connection);

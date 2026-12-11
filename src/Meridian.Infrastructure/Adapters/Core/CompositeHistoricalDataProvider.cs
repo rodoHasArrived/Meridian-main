@@ -193,6 +193,9 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
     internal ProviderValidationProfile ResolveValidationProfile(string provider) =>
         ProviderValidationProfile.ResolveProfiles(_validationProfiles, provider);
 
+    /// <summary>The underlying providers this composite routes between.</summary>
+    public IReadOnlyList<IHistoricalDataProvider> Providers => _providers;
+
     public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
         // Available if any provider is available

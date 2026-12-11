@@ -3,6 +3,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Evidence;
@@ -18,7 +19,8 @@ public sealed partial class PostedLedgerAmountProvenanceService(
     IEvidenceArtifactStore? artifacts)
 {
     public static string BuildRetainedSubjectId(string subjectId, LedgerAmountScopeDto scope)
-        => $"{Uri.EscapeDataString(scope.FundProfileId)}:{scope.LedgerBookId:D}:{scope.PeriodId:D}:{subjectId}";
+        => PostedLedgerEvidenceScope.CreateRetainedSubjectId(subjectId, scope.FundProfileId,
+            scope.LedgerBookId, scope.PeriodId);
 
     public async Task<EvidencePacketDto?> GetPacketAsync(
         string subjectId,

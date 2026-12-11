@@ -41,6 +41,10 @@ create or replace trigger ledger_book_identity_revisions_immutable
     before update or delete on __SCHEMA__.ledger_book_identity_revisions
     for each row execute function __SCHEMA__.protect_ledger_book_identity_revisions();
 
+create or replace trigger ledger_book_identity_revisions_no_truncate
+    before truncate on __SCHEMA__.ledger_book_identity_revisions
+    for each statement execute function __SCHEMA__.protect_ledger_book_identity_revisions();
+
 -- Existing books start their history at a LegacyBaseline revision: the identity observed now.
 -- Earlier changes were never retained and are not reconstructed or inferred.
 insert into __SCHEMA__.ledger_book_identity_revisions (

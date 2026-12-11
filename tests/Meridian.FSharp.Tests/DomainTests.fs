@@ -399,7 +399,8 @@ let ``ProviderSymbol snapshot uses the authoritative discriminant for equivalent
 let private createConvertiblePreferredClassification () =
     let preferredTerms = {
         DividendRate = Some 6.25m
-        DividendType = DividendType.Fixed
+        DividendCalculation = Some DividendCalculation.Fixed
+        DividendAccumulation = Some DividendAccumulation.Cumulative
         RedemptionPrice = Some 25.00m
         RedemptionDate = Some (DateOnly(2032, 6, 1))
         CallableDate = Some (DateOnly(2030, 6, 15))
@@ -1169,7 +1170,8 @@ let ``SecurityMasterLegacyUpgrade maps preferred classification into term module
 
     match equityBehavior.DistributionType with
     | Some (DistributionPolicy.OtherDistribution label) ->
-        label |> should equal "Fixed"
+        // Fixed-rate cumulative preferred: the accumulation dimension names the distribution.
+        label |> should equal "Cumulative"
     | _ ->
         failwith "Expected preferred dividend distribution type"
 
@@ -1537,7 +1539,8 @@ let ``EquityClassification.asString returns "Common" for Common case`` () =
 let ``EquityClassification.asString returns "Preferred" for Preferred case`` () =
     let terms = {
         DividendRate = Some 5.0m
-        DividendType = DividendType.Fixed
+        DividendCalculation = Some DividendCalculation.Fixed
+        DividendAccumulation = None
         RedemptionPrice = Some 25.0m
         RedemptionDate = None
         CallableDate = None
@@ -1561,7 +1564,8 @@ let ``EquityClassification.asString returns "Convertible" for Convertible case``
 let ``EquityClassification.asString returns "ConvertiblePreferred" for ConvertiblePreferred case`` () =
     let preferred = {
         DividendRate = Some 6.0m
-        DividendType = DividendType.Cumulative
+        DividendCalculation = None
+        DividendAccumulation = Some DividendAccumulation.Cumulative
         RedemptionPrice = None
         RedemptionDate = None
         CallableDate = None
@@ -1584,20 +1588,29 @@ let ``EquityClassification.asString returns the label for Other case`` () =
     |> should equal "SpecialPurpose"
 
 // ---------------------------------------------------------------------------
-// DividendType module function tests
+// Dividend dimension module function tests
 // ---------------------------------------------------------------------------
 
 [<Fact>]
-let ``DividendType.asString returns "Fixed" for Fixed`` () =
-    DividendType.asString DividendType.Fixed |> should equal "Fixed"
+let ``DividendCalculation.asString and tryParse round-trip`` () =
+    DividendCalculation.asString DividendCalculation.Fixed |> should equal "Fixed"
+    DividendCalculation.asString DividendCalculation.Floating |> should equal "Floating"
+    DividendCalculation.tryParse "Floating" |> should equal (Some DividendCalculation.Floating)
+    DividendCalculation.tryParse "Cumulative" |> should equal (None: DividendCalculation option)
 
 [<Fact>]
-let ``DividendType.asString returns "Floating" for Floating`` () =
-    DividendType.asString DividendType.Floating |> should equal "Floating"
+let ``DividendAccumulation.asString and tryParse round-trip`` () =
+    DividendAccumulation.asString DividendAccumulation.Cumulative |> should equal "Cumulative"
+    DividendAccumulation.asString DividendAccumulation.NonCumulative |> should equal "NonCumulative"
+    DividendAccumulation.tryParse "NonCumulative" |> should equal (Some DividendAccumulation.NonCumulative)
+    DividendAccumulation.tryParse "Fixed" |> should equal (None: DividendAccumulation option)
 
 [<Fact>]
-let ``DividendType.asString returns "Cumulative" for Cumulative`` () =
-    DividendType.asString DividendType.Cumulative |> should equal "Cumulative"
+let ``LegacyDividendType fills only the dimension it names`` () =
+    LegacyDividendType.toDimensions "Fixed" |> should equal (Some (Some DividendCalculation.Fixed, (None: DividendAccumulation option)))
+    LegacyDividendType.toDimensions "Floating" |> should equal (Some (Some DividendCalculation.Floating, (None: DividendAccumulation option)))
+    LegacyDividendType.toDimensions "Cumulative" |> should equal (Some ((None: DividendCalculation option), Some DividendAccumulation.Cumulative))
+    LegacyDividendType.toDimensions "Participating" |> should equal (None: (DividendCalculation option * DividendAccumulation option) option)
 
 // ---------------------------------------------------------------------------
 // LiquidationPreference module function tests
@@ -1616,39 +1629,44 @@ let ``LiquidationPreference.asString returns "Subordinated" for Subordinated`` (
     LiquidationPreference.asString LiquidationPreference.Subordinated |> should equal "Subordinated"
 
 // ---------------------------------------------------------------------------
-// PreferredTerms — DividendType variant coverage
+// PreferredTerms — dividend dimension coverage
 // ---------------------------------------------------------------------------
 
 [<Fact>]
-let ``PreferredTerms accepts Floating dividend type`` () =
+let ``PreferredTerms accepts Floating non-cumulative dividends`` () =
     let terms = {
         DividendRate = Some 3.5m
-        DividendType = DividendType.Floating
+        DividendCalculation = Some DividendCalculation.Floating
+        DividendAccumulation = Some DividendAccumulation.NonCumulative
         RedemptionPrice = Some 100.0m
         RedemptionDate = Some (DateOnly(2035, 6, 1))
         CallableDate = None
         ParticipationTerms = None
         LiquidationPreference = LiquidationPreference.Pari
     }
-    DividendType.asString terms.DividendType |> should equal "Floating"
+    terms.DividendCalculation |> Option.map DividendCalculation.asString |> should equal (Some "Floating")
+    terms.DividendAccumulation |> Option.map DividendAccumulation.asString |> should equal (Some "NonCumulative")
     terms.DividendRate |> should equal (Some 3.5m)
 
 [<Fact>]
-let ``PreferredTerms accepts Cumulative dividend type with participation terms`` () =
+let ``PreferredTerms accepts Fixed cumulative dividends with participation terms`` () =
     let participation = {
         ParticipatesInCommonDividends = true
         AdditionalDividendThreshold = Some 1.00m
     }
     let terms = {
         DividendRate = Some 4.0m
-        DividendType = DividendType.Cumulative
+        DividendCalculation = Some DividendCalculation.Fixed
+        DividendAccumulation = Some DividendAccumulation.Cumulative
         RedemptionPrice = None
         RedemptionDate = None
         CallableDate = Some (DateOnly(2030, 1, 1))
         ParticipationTerms = Some participation
         LiquidationPreference = LiquidationPreference.Senior 2.0m
     }
-    DividendType.asString terms.DividendType |> should equal "Cumulative"
+    // Fixed-rate and cumulative at once: the combination the retired single field could not hold.
+    terms.DividendCalculation |> should equal (Some DividendCalculation.Fixed)
+    terms.DividendAccumulation |> should equal (Some DividendAccumulation.Cumulative)
     terms.ParticipationTerms |> should not' (equal None)
     LiquidationPreference.asString terms.LiquidationPreference |> should equal "Senior"
 

@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-07T09:41:43Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-09T09:50:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -123,9 +123,9 @@ Trace report generation, retained ledger evidence, and shared reporting reads wh
 
 ## Project Index
 
-Every project under `src/` (46) and `tests/` (20). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
+Every project under `src/` (47) and `tests/` (20). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
-12 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
+13 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
 ### Source projects
 
@@ -157,6 +157,7 @@ Every project under `src/` (46) and `tests/` (20). Subsystem routing above cover
 | `Meridian.Ledger` | `src/Meridian.Ledger` | `domain-ledger-fsharp` |
 | `Meridian.LifecycleSupervisor` | `src/Meridian.LifecycleSupervisor` | `host-shell` |
 | `Meridian.Mcp` | `src/Meridian.Mcp` | `mcp-integration` |
+| `Meridian.Optimization` | `src/Meridian.Optimization` | _uncatalogued_ |
 | `Meridian.Platform` | `src/Meridian.Platform` | _uncatalogued_ |
 | `Meridian.PortfolioRecords` | `src/Meridian.PortfolioRecords` | _uncatalogued_ |
 | `Meridian.ProcessIsolation` | `src/Meridian.ProcessIsolation` | _uncatalogued_ |
@@ -251,19 +252,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `88387e9e` (2026-12-07T09:32:21+00:00) | 4 |
-| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.tsx` | Desktop and UI Workflows | `32c0752c` (2026-12-07T08:32:05+00:00) | 3 |
-| `src/Meridian.Ui.Shared/Services/MarginControlCenterReadService.cs` | Desktop and UI Workflows | `deb43943` (2026-12-07T06:35:41+00:00) | 5 |
-| `src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
-| `src/Meridian.Risk/Scenarios/MarginStressRunStore.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
-| `src/Meridian.Risk/Scenarios/MarginStressScenarioService.cs` | Execution, Risk, and Strategies | `deb43943` (2026-12-07T06:35:41+00:00) | 2 |
-| `src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 9 |
-| `src/Meridian.Ui/dashboard/src/lib/api.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
-| `src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 8 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.TableViews.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 6 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 6 |
-| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.test.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
-| `src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.tsx` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
-| `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | `de7ca452` (2026-12-07T06:31:49+00:00) | 5 |
+| `src/Meridian.QuantScript/Api/PortfolioBuilder.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/Compilation/RoslynScriptCompiler.cs` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/Meridian.QuantScript.csproj` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.QuantScript/README.md` | Backtesting and Strategy Analytics | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 2 |
+| `src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/Meridian.Optimization.csproj` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/OptimizationEngine.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/OptimizationProblem.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/OptimizationResult.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/README.md` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/SolutionVerifier.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
+| `src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs` | Unmapped | `abf34af7` (2026-12-09T00:48:47-07:00) | 1 |
 

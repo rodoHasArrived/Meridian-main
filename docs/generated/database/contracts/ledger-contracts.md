@@ -5,7 +5,7 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `ledger`.
-Catalogued objects: 650.
+Catalogued objects: 654.
 
 The catalog is split into 9 reviewable diagrams; no objects are omitted.
 
@@ -17,4 +17,4 @@ The catalog is split into 9 reviewable diagrams; no objects are omitted.
 - [Page 6: objects 401-480](ledger-contracts-page-06.md)
 - [Page 7: objects 481-560](ledger-contracts-page-07.md)
 - [Page 8: objects 561-640](ledger-contracts-page-08.md)
-- [Page 9: objects 641-650](ledger-contracts-page-09.md)
+- [Page 9: objects 641-654](ledger-contracts-page-09.md)
