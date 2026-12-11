@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-09T09:50:44Z",
+  "generatedAt": "2026-12-11T01:36:44Z",
   "generatorVersion": "1.2",
-  "repositoryRoot": "Meridian-main",
+  "repositoryRoot": "mr4124",
   "subsystems": [
     {
       "id": "host-shell",
@@ -598,6 +598,7 @@
         "Meridian.Application",
         "Meridian.Audit",
         "Meridian.Backtesting",
+        "Meridian.Connectivity.Fix",
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Domain",
@@ -1508,7 +1509,7 @@
       "path": "src/Meridian.FinancialOperations",
       "kind": "source-module",
       "subsystem": "accounting-operations",
-      "summary": "Physical bounded-context module project for reconciliation, portfolio-vs-ledger reconciliation engine behavior, accounting records, concurrent legacy external-GL review state and mapping-content pinning, accounting-close projections, accounting-basis policy, ledger text-journal reporting, payment approvals, bank-transaction records, close workflows, casework, and operational-record ownership conformance.",
+      "summary": "Physical bounded-context module project for reconciliation, portfolio-vs-ledger reconciliation engine behavior, accounting records, concurrent legacy external-GL review state and mapping-content pinning, accounting-close projections, accounting-basis policy, ledger text-journal reporting, payment approvals, bank-transaction records, close workflows, casework, and operational-record ownership conformance. Read-only posted-balance explanation derives declared activity contributions, preserves unclassified offsets and residuals, and binds immutable source identity.",
       "commonTasks": [
         "Accounting preparation, reconciliation, and close"
       ],
@@ -1747,6 +1748,7 @@
         "Meridian.Application",
         "Meridian.Audit",
         "Meridian.Backtesting",
+        "Meridian.Connectivity.Fix",
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Domain",
@@ -1826,6 +1828,16 @@
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.Ledger"
+      ]
+    },
+    {
+      "name": "Meridian.Connectivity.Fix",
+      "path": "src/Meridian.Connectivity.Fix",
+      "area": "source",
+      "catalogued": false,
+      "subsystem": null,
+      "projectReferences": [
+        "Meridian.Execution.Sdk"
       ]
     },
     {
@@ -2370,6 +2382,17 @@
       ]
     },
     {
+      "name": "Meridian.Connectivity.Fix.Tests",
+      "path": "tests/Meridian.Connectivity.Fix.Tests",
+      "area": "test",
+      "projectReferences": [
+        "Meridian.Connectivity.Fix"
+      ],
+      "covers": [
+        "Meridian.Connectivity.Fix"
+      ]
+    },
+    {
       "name": "Meridian.Contracts.UnitTests",
       "path": "tests/Meridian.Contracts.UnitTests",
       "area": "test",
@@ -2794,18 +2817,6 @@
         "lifecycle",
         "startup receipt",
         "verified outcome"
-      ]
-    },
-    {
-      "path": "CLAUDE.md",
-      "title": "Root project context",
-      "area": "root-context",
-      "whenToConsult": "Before any substantial change for commands, architecture, and repo-wide conventions.",
-      "keywords": [
-        "overview",
-        "commands",
-        "architecture",
-        "conventions"
       ]
     },
     {
@@ -3456,6 +3467,11 @@
     },
     {
       "from": "Meridian",
+      "to": "Meridian.Connectivity.Fix",
+      "reason": "Meridian references Meridian.Connectivity.Fix directly via project reference."
+    },
+    {
+      "from": "Meridian",
       "to": "Meridian.Contracts",
       "reason": "Meridian references Meridian.Contracts directly via project reference."
     },
@@ -3668,6 +3684,11 @@
       "from": "Meridian.Backtesting.Sdk",
       "to": "Meridian.Ledger",
       "reason": "Meridian.Backtesting.Sdk references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Connectivity.Fix",
+      "to": "Meridian.Execution.Sdk",
+      "reason": "Meridian.Connectivity.Fix references Meridian.Execution.Sdk directly via project reference."
     },
     {
       "from": "Meridian.Core",
@@ -4447,323 +4468,323 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.QuantScript/Api/PortfolioBuilder.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
+      "path": "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T18:32:16-07:00",
+      "lastCommit": "b4c642ce",
+      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-10T18:32:16-07:00",
+      "lastCommit": "b4c642ce",
+      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.QuantScript/Compilation/QuantScriptGlobals.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 2
+      "path": "src/Meridian.Contracts/Ledger/LedgerBookIdentityRevisionDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T18:32:16-07:00",
+      "lastCommit": "b4c642ce",
+      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.QuantScript/Compilation/RoslynScriptCompiler.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 2
+      "path": "src/Meridian.Storage/Ledger/LedgerBookIdentityRules.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-10T18:32:16-07:00",
+      "lastCommit": "b4c642ce",
+      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.QuantScript/Meridian.QuantScript.csproj",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 2
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_091__ledger_book_identity_revisions.sql",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-10T18:32:16-07:00",
+      "lastCommit": "b4c642ce",
+      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.QuantScript/README.md",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 2
+      "path": "src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookIdentity.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-10T18:32:16-07:00",
+      "lastCommit": "b4c642ce",
+      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T18:32:16-07:00",
+      "lastCommit": "b4c642ce",
+      "lastSummary": "[Level 2] Multi-book accounting: freeze a posted book's basis, currency and scope, and retain its policy revisions (#4087)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/bond-analytics.types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Contracts/FixedIncome/BondScheduleIndependentCheck.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs",
+      "subsystem": "Instrument economics, reference data, and cash-flow projections",
+      "lastModified": "2026-12-10T18:29:55-07:00",
+      "lastCommit": "db573815",
+      "lastSummary": "[Level 2] QLNet schedule-level independent check: rebuild bonds from declared terms (stacked on #4078) (#4082)",
+      "touches": 1
     },
     {
       "path": "src/README.md",
       "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/Meridian.Optimization.csproj",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/OptimizationEngine.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/OptimizationProblem.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/OptimizationResult.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/Portfolio/MinimumVariancePortfolio.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/SolutionVerifier.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/Solvers/HighsOptimizationBackend.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Optimization/THIRD-PARTY-NOTICES.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.QuantScript/Api/MinimumVariancePortfolioBuilder.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:47-07:00",
-      "lastCommit": "abf34af7",
-      "lastSummary": "[Level 2] Governed optimization over HiGHS: exact minimum-variance and cash-flow matching with independent verification (#4063)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Backtesting/README.md",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
       "touches": 4
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian/Meridian.csproj",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian/UiServer.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyActivitySource.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyApplication.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyBook.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyEngine.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyJournal.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyOptions.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyServiceCollectionExtensions.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopySession.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixDropCopyStatus.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixExecutionRecord.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/FixExecutionReportAdmission.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/Meridian.Connectivity.Fix.csproj",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/README.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-10T18:27:17-07:00",
+      "lastCommit": "0a529142",
+      "lastSummary": "[Level 2] Read-only FIX drop copy on QuickFIX/n feeding the brokerage activity seam (#4093)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "touches": 27
+    },
+    {
+      "path": "src/Meridian.Mcp/README.md",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Mcp/Services/LedgerApiClient.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterMapping.EquityCapital.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.FinancialOperations/Ledger/AccountingJournalDraftService.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.FinancialOperations/Ledger/AccountingPolicyService.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Application/SecurityMaster/Validation/Modules/EquityAssetValidationModule.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.FinancialOperations/Ledger/AccountingPostingCandidateService.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/FinancialAccount.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/FinancialAccountSnapshot.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/Order.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/README.md",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/Engine/BacktestContext.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/FillModels/BarMidpointFillModel.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/FillModels/MarketImpactFillModel.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.Views.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderReferenceService.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/AssetModules/EquityAssetModule.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityAssetSpecificTermsUpcasterChain.EquityCapital.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityCommands.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FSharp/Domain/SecurityMasterLegacyUpgrade.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FSharp/Domain/SecurityTermModules.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FSharp/Interop.SecurityFlatWriterParts.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-09T00:48:24-07:00",
-      "lastCommit": "beca180f",
-      "lastSummary": "Preferred liquidity ladder: engine fixes, strategy, and preferred dividend terms split (#4095)",
+      "path": "src/Meridian.FinancialOperations/Ledger/ConfiguredLedgerAccountResolver.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-10T18:14:01-07:00",
+      "lastCommit": "223124b7",
+      "lastSummary": "[Level 2] Accounting rules: deterministic, explainable policy and rule selection (#4080)",
       "touches": 2
     }
   ],

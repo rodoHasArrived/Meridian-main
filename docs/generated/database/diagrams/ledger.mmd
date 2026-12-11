@@ -595,6 +595,23 @@ erDiagram
         text activated_by
         text migration_receipt_id
     }
+    ledger_ledger_book_identity_revisions {
+        uuid ledger_book_id PK,FK
+        integer revision_no PK
+        text change_kind
+        text fund_profile_id
+        uuid fund_structure_node_id
+        text fund_structure_node_kind
+        text base_currency
+        text accounting_basis
+        text accounting_policy_id
+        text accounting_policy_version
+        text prior_accounting_policy_id
+        text prior_accounting_policy_version
+        bigint retained_journal_count
+        timestamp_with_time_zone recorded_at_utc
+        text tenant_id
+    }
     ledger_ledger_books {
         uuid ledger_book_id PK
         text fund_profile_id
@@ -990,6 +1007,7 @@ erDiagram
     ledger_ledger_books ||--o{ ledger_ledger_balance_checkpoints : "ledger_balance_checkpoints_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_ledger_book_control_activation : "ledger_book_control_activation_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_ledger_book_controls : "ledger_book_controls_ledger_book_id_fkey"
+    ledger_ledger_books ||--o{ ledger_ledger_book_identity_revisions : "ledger_book_identity_revisions_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_legacy_intercompany_attributions : "legacy_intercompany_attributions_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_open_lot_backfill_evidence : "open_lot_backfill_evidence_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_open_lot_backfill_exceptions : "open_lot_backfill_exceptions_ledger_book_id_fkey"
