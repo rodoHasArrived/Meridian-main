@@ -70,6 +70,7 @@ These are reviewed source documents or inputs, not generated report output:
 | --- | --- |
 | [Run-contract schema](run-contract.schema.json) | Retained JSON schema for provider/workflow evidence payloads. Change only with its consumers; validate as JSON Schema. |
 | [Cockpit acceptance matrix](workstation-cockpit-acceptance-matrix.json) | Reviewable route/test/screenshot mapping. Validate with `python scripts/dev/validate_workstation_cockpit_acceptance_matrix.py --matrix docs/status/workstation-cockpit-acceptance-matrix.json --summary`. Runtime artifact paths are capture requirements, not stored pass evidence. |
+| [DK2 reconciliation governance evidence](evidence/dk2-reconciliation-governance-evidence.md) | Local same-run reconciliation record and owner approval attachment. |
 | [DK1 parity runbook](evidence/dk1-pilot-parity-runbook.md) | Active run-date packet and human sign-off procedure. |
 | [DK1 baseline thresholds](evidence/dk1-baseline-trust-thresholds.md) | Retained pilot defaults and FP/FN review contract; recalibrate before broader use. |
 | [DK1 trust rationale](evidence/dk1-trust-rationale-mapping.md) | Operator reason-code explanation contract. |
@@ -88,7 +89,7 @@ Retain these paths while generators, validators, checklists, or guidance consume
 | [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md) | [Product](../product/README.md) and [roadmap register](../roadmap/generated/roadmap-register.md) |
 | [provider-validation-matrix.md](provider-validation-matrix.md) | [Canonical provider validation matrix](../reference/provider-validation-matrix.md) |
 | [contract-compatibility-matrix.md](contract-compatibility-matrix.md) | [Canonical contract compatibility matrix](../reference/contract-compatibility-matrix.md) |
-| [kernel-readiness-dashboard.md](kernel-readiness-dashboard.md) | Program state (`program-state-summary.md`), [readiness tracker](../product/implementation-todo-list.md), and [DK1 procedure](evidence/dk1-pilot-parity-runbook.md) |
+| [kernel-readiness-dashboard.md](kernel-readiness-dashboard.md) | Program state (`program-state-summary.md`), [readiness tracker](../product/implementation-todo-list.md), [DK1 procedure](evidence/dk1-pilot-parity-runbook.md), and [DK2 evidence](evidence/dk2-reconciliation-governance-evidence.md) |
 
 The former archive destinations for these redirects are absent from the current tree. Git history
 preserves earlier versions; this index links only to current files.

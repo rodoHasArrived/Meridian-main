@@ -25,7 +25,9 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
 
             summary_path.write_text(json.dumps(_build_passing_summary()), encoding="utf-8")
             packet_review = _write_reviewed_packet(temp_path, summary_path)
-            signoff_path.write_text(json.dumps(_build_signed_signoff(packet_review)), encoding="utf-8")
+            signoff = _build_signed_signoff(packet_review)
+            signoff["approvals"][0]["signedAtUtc"] = "2026-04-26T15:58:00.1234567Z"
+            signoff_path.write_text(json.dumps(signoff), encoding="utf-8")
 
             subprocess.run(
                 [
@@ -68,7 +70,9 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
                 ["Data", "Provider Reliability", "Trading"],
                 packet["operatorSignoff"]["signedOwners"],
             )
-            self.assertEqual(3, len(packet["operatorSignoff"]["approvals"]))
+            approvals = packet["operatorSignoff"]["approvals"]
+            self.assertEqual(3, len(approvals))
+            self.assertEqual("2026-04-26T15:58:00.1234567+00:00", approvals[0]["signedAtUtc"])
 
 
     def test_single_run_writes_exactly_one_packet_with_restart_continuity_evidence(self) -> None:

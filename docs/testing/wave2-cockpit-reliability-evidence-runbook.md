@@ -70,7 +70,9 @@ For each run date (`YYYY-MM-DD`), archive:
 ## Expected results and recovery
 
 The focused tests must execute and pass; record skips or missing tests as incomplete evidence.
-The replay sequence must show the stale blocker appearing and then clearing after verification.
+When retained fill, order, or ledger-entry counts differ from the last consistent replay
+verification, the replay gate returns to `ReviewRequired`. A fresh, consistent verification
+clears the stale replay work item. The sequence must show the blocker appearing and then clearing.
 Capture restart/restore continuity and promotion/risk evidence separately before declaring all
 four gates satisfied; replay recovery alone does not prove them.
 

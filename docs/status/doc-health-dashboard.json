@@ -1,11 +1,11 @@
 {
-  "total_files": 1111,
+  "total_files": 1109,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 294,
   "health_score": 84,
-  "signal_digest": "sha256:201582a66e9d4fc2512ac29e378e22b2c2df96b01374c546f3009b929b9f2ccd",
+  "signal_digest": "sha256:623873495dfc3b081877417df4e201460fad37010a452b04a68ecbc56de44596",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3849,20 +3849,6 @@
     },
     {
       "path": "docs/operators/verified-outcome-recovery.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/plans/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

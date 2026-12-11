@@ -88,12 +88,23 @@ when all test steps pass.
    - Fill each required approval row with `signedBy`, `signedAtUtc`, an approved/signed `decision`, and `rationale`.
    - Validate the completed sign-off before regenerating the packet:
      `./scripts/dev/prepare-dk1-operator-signoff.ps1 -OutputPath artifacts/provider-validation/_automation/<yyyy-mm-dd>/dk1-operator-signoff.json -PacketPath artifacts/provider-validation/_automation/<yyyy-mm-dd>/dk1-pilot-parity-packet.json -Validate`.
-   - Regenerate the packet with `./scripts/dev/generate-dk1-pilot-parity-packet.ps1 -SummaryJsonPath artifacts/provider-validation/_automation/<yyyy-mm-dd>/wave1-validation-summary.json -OperatorSignoffPath artifacts/provider-validation/_automation/<yyyy-mm-dd>/dk1-operator-signoff.json`.
-   - Do not rerun the full validation wrapper with the same signed file after owner approval. `run-wave1-provider-validation.ps1` emits a new packet timestamp before invoking the packet generator, so a sign-off file bound to the previously reviewed packet is intentionally rejected as stale and must be regenerated/re-reviewed for the new packet.
+   - Regenerate the packet with `./scripts/dev/generate-dk1-pilot-parity-packet.ps1 -SummaryJsonPath artifacts/provider-validation/_automation/<yyyy-mm-dd>/wave1-validation-summary.json -OperatorSignoffPath artifacts/provider-validation/_automation/<yyyy-mm-dd>/dk1-operator-signoff.json -CheckpointPath artifacts/provider-validation/_automation/<yyyy-mm-dd>/dk1-signed-regeneration.checkpoint.json`. The signed invocation uses a separate checkpoint because adding the sign-off file changes the generator inputs.
+   - Collect new operator decisions after a full validation rerun. The wrapper writes a fresh summary even when the generator preserves the packet timestamp at the same path. The dashboards flag that older packet and sign-off. Generate a fresh packet from the new summary before collecting approvals.
    - The packet generator checks the sign-off `packetReview` against the already generated packet before accepting it as DK1-exit evidence. Copied, stale, or unbound sign-off files write `operatorSignoff.packetBindingStatus=invalid`, `operatorSignoff.validForDk1Exit=false`, and fail regeneration.
    - Confirm `operatorSignoff.status` is `signed`, `signedOwners` contains all three required owners, and `missingOwners` is empty before claiming DK1 exit.
 6. **Publish parity packet**
    - Add links to output artifacts in the weekly DK1 review note and in the dashboard row.
+
+### Dashboard evidence selection
+
+The pilot-readiness and evidence-continuity reports inspect the latest ISO-dated directory under
+`artifacts/provider-validation/_automation/`. Retain the Wave 1 summary, regenerated parity packet,
+and `dk1-operator-signoff.json` together. The reports check the summary result and timestamps,
+compare the packet-review paths and recorded review fields, and match the packet's recorded decisions to the sign-off file for
+Data, Provider Reliability, and Trading. Decisions may be signed after the run date. A missing,
+partial, stale, or mismatched latest run remains a gap even when an older run has completed sign-off.
+The packet-review contract binds recorded fields and timestamps. Historical packet links remain
+available for review, and DK2 reconciliation and governance approval has its own evidence requirements.
 
 ### Operator sign-off file shape
 

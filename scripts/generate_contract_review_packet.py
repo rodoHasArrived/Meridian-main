@@ -187,7 +187,7 @@ def main() -> int:
     parser.add_argument("--head", required=True, help="Head git ref for comparison.")
     parser.add_argument(
         "--matrix-doc",
-        default="docs/status/contract-compatibility-matrix.md",
+        default=compatibility_gate.DEFAULT_MATRIX_DOC,
         help="Compatibility matrix documentation path.",
     )
     parser.add_argument("--pr-body-file", default=None, help="Optional pull request body text file.")

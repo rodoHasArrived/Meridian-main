@@ -78,7 +78,7 @@ Non-trigger examples:
 - Operations and packaging: prefer `docs/operators/`.
 - Delivery status: use `docs/roadmap/data/*.yml` and its generated views; release readiness belongs in `docs/product/implementation-todo-list.md`. Keep automation-owned reports at their registered `docs/status/` paths.
 - Plans: use `docs/product/plans/`, `docs/engineering/plans/`, or `docs/engineering/blueprints/` and update the Plans and Blueprints Register.
-- Transitional paths: retain `docs/operations/` and `docs/plans/` only for existing consumers; do not add new durable guidance there or recreate removed `docs/developer/`.
+- Transitional paths: reserve `docs/operations/` for existing consumers and use `docs/development/` for supporting developer guidance.
 - Architecture and ownership boundaries: prefer `docs/architecture/`.
 - Generated navigation or AI inventory: prefer `docs/ai/` and the matching build scripts.
 - Deprecated, superseded, or historical material: the repository no longer keeps an `archive/` folder. Delete superseded material (git history retains it) or keep it in place with a status note; historical ADRs still cited by source live in `docs/adr/historical/`.

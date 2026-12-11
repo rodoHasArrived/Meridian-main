@@ -46,7 +46,6 @@ lanes are transitional. Detailed rebuild history is preserved in the
 | `docs/status/` | supporting / generated | [Status](status/README.md) | Automation-owned reports plus compatibility artifacts still consumed by tooling. |
 | `docs/testing/` | supporting | [Testing](testing/README.md) | Scenario-specific acceptance and release-gate references. |
 | `docs/operations/` | transitional | [Compatibility index](operations/README.md) | Legacy paths retained only where tests, monitoring, or active links still consume them. |
-| `docs/plans/` | transitional | [Plans index](plans/README.md) | Redirect stubs only, kept because tooling or the brainstorm ledger reads their paths. Plans live in `docs/engineering/blueprints/`, `docs/engineering/plans/`, and `docs/product/plans/`, all listed in the [Plans and Blueprints Register](engineering/blueprints/README.md). |
 
 ## Current Project-State Sources
 
@@ -81,11 +80,8 @@ same release commit.
 
 1. Retire `docs/operations/` only after monitoring registries, route-consistency tests, and active
    links no longer require its compatibility paths.
-2. Remove each remaining `docs/plans/` redirect stub once nothing reads its path; do not
-   bulk-move tool inputs.
-3. Continue adding lifecycle metadata to touched hand-authored documents rather than formatting the
-   entire tree in one churn-heavy pass.
-4. Run the structure validator and link checker after every folder move.
+2. Add lifecycle metadata when maintaining hand-authored documents.
+3. Run the structure validator and link checker after every folder move.
 
 ## Historical Rebuild Evidence
 

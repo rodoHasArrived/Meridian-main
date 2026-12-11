@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -29,6 +31,375 @@ pilot_dashboard = load_module(
     "generate_pilot_readiness_dashboard_under_test",
     "generate-pilot-readiness-dashboard.py",
 )
+
+
+paper_replay_dashboard = load_module(
+    "generate_paper_replay_reliability_dashboard_under_test",
+    "generate-paper-replay-reliability-dashboard.py",
+)
+
+governance_dashboard = load_module(
+    "generate_governance_readiness_dashboard_under_test",
+    "generate-governance-readiness-dashboard.py",
+)
+evidence_continuity_dashboard = load_module(
+    "generate_evidence_continuity_dashboard_under_test",
+    "generate-evidence-continuity-dashboard.py",
+)
+
+REPO_ROOT = DOCS_SCRIPT_DIR.parents[2]
+WAVE2_RUNBOOK = "docs/testing/wave2-cockpit-reliability-evidence-runbook.md"
+TRADING_READINESS_SERVICE = "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs"
+WORKSTATION_ENDPOINTS = "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs"
+DK1_RUNBOOK = "docs/status/evidence/dk1-pilot-parity-runbook.md"
+DK1_READINESS_SERVICE = "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs"
+
+PROVIDER_MATRIX = "docs/reference/provider-validation-matrix.md"
+CONTRACT_MATRIX = "docs/reference/contract-compatibility-matrix.md"
+
+
+class ReadinessDashboardEvidenceTests(unittest.TestCase):
+    def test_paper_replay_sources(self) -> None:
+        self.assert_evidence_required(paper_replay_dashboard, "replay-plan", [WAVE2_RUNBOOK])
+        self.assert_evidence_required(
+            paper_replay_dashboard,
+            "readiness-contract",
+            [WAVE2_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS],
+        )
+
+    def test_pilot_handoff_sources(self) -> None:
+        self.assert_evidence_required(
+            pilot_dashboard,
+            "readiness-handoff",
+            [DK1_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS, DK1_READINESS_SERVICE],
+        )
+
+    def test_reference_matrices_supply_readiness_signals(self) -> None:
+        self.assert_evidence_required(pilot_dashboard, "provider-matrix", [PROVIDER_MATRIX])
+        self.assert_evidence_required(governance_dashboard, "contract-governance", [CONTRACT_MATRIX])
+        self.assert_evidence_required(
+            governance_dashboard,
+            "status-docs",
+            [PROVIDER_MATRIX, CONTRACT_MATRIX],
+        )
+        self.assert_evidence_required(
+            evidence_continuity_dashboard,
+            "contract-packet",
+            [CONTRACT_MATRIX, "scripts/generate_contract_review_packet.py"],
+        )
+
+    def test_handoff_wiring_does_not_supply_pilot_acceptance_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_sources(
+                root, [DK1_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS, DK1_READINESS_SERVICE]
+            )
+
+            payload = pilot_dashboard.build_dashboard(root)
+
+            checks = {check["id"]: check for check in payload["checks"]}
+            self.assertEqual("pass", checks["readiness-handoff"]["status"])
+            self.assertEqual("gap", checks["pilot-acceptance-artifact"]["status"])
+            self.assertEqual("not_generated", payload["pilot_acceptance_artifact"]["status"])
+
+    def assert_evidence_required(self, dashboard, check_id: str, sources: list[str]) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_sources(root, sources)
+            check = next(check for check in dashboard.build_dashboard(root)["checks"] if check["id"] == check_id)
+            self.assertEqual("pass", check["status"], check)
+            self.assertCountEqual(sources, check["matched_paths"])
+
+            for source in sources:
+                with self.subTest(check=check_id, missing_source=source):
+                    (root / source).unlink()
+                    check = next(
+                        check for check in dashboard.build_dashboard(root)["checks"] if check["id"] == check_id
+                    )
+                    self.assertEqual("gap", check["status"])
+                    self.assertEqual([source], check["missing_patterns"])
+                    self.copy_sources(root, [source])
+
+    @staticmethod
+    def copy_sources(root: Path, sources: list[str]) -> None:
+        for source in sources:
+            target = root / source
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / source, target)
+
+
+class Dk1DashboardSignoffTests(unittest.TestCase):
+    def assert_signoff(self, root: Path, status: str, reason: str = "") -> None:
+        for dashboard, check_id in (
+            (pilot_dashboard, "kernel-signoff"),
+            (evidence_continuity_dashboard, "kernel-evidence-link"),
+        ):
+            with self.subTest(check=check_id):
+                payload = dashboard.build_dashboard(root)
+                check = next(item for item in payload["checks"] if item["id"] == check_id)
+                self.assertEqual(status, check["status"], check)
+                self.assertEqual(check["weight"] if status == "pass" else 0, check["score"])
+                self.assertEqual(payload["passed_weight"], sum(item["score"] for item in payload["checks"]))
+                if reason:
+                    self.assertIn(reason, check["validation_error"])
+
+    def test_same_run_signoff_passes_on_both_dashboards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_dk1_run(root)
+            self.assert_signoff(root, "pass")
+            pilot = pilot_dashboard.build_dashboard(root)
+            self.assertEqual("not_generated", pilot["pilot_acceptance_artifact"]["status"])
+
+    def test_prose_and_older_signed_packets_cannot_supply_the_latest_signoff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "docs/status/kernel-readiness-dashboard.md"
+            stub.parent.mkdir(parents=True)
+            stub.write_text("operatorSignoff.status=signed operatorSignoff.validForDk1Exit=true "
+                            "ready-for-operator-review", encoding="utf-8")
+            self.assert_signoff(root, "gap", "No dated")
+            write_dk1_run(root)
+            incomplete = root / "artifacts/provider-validation/_automation/2026-12-10"
+            incomplete.mkdir()
+            self.assert_signoff(root, "gap", "wave1-validation-summary.json")
+            self.assertEqual(
+                "gap",
+                next(c for c in governance_dashboard.build_dashboard(root)["checks"]
+                     if c["id"] == "kernel-governance")["status"],
+            )
+
+    def test_invalid_same_run_evidence_stays_a_gap(self) -> None:
+        cases = [
+            ("packet timestamp", "signoff", ("packetReview", "generatedAtUtc"), "2026-12-09T14:00:00.1234568Z", "bind"),
+            ("copied packet", "signoff", ("packetReview", "path"), "older/dk1-pilot-parity-packet.json", "bind"),
+            ("changed readiness counts", "signoff", ("packetReview", "readySampleCount"), 2, "bind"),
+            ("replaced sample", "packet", ("sampleReview", "samples", 0, "id"), "another-sample", "bind"),
+            ("contradictory sample", "packet", ("sampleReview", "samples", 0, "missingRequirements"),
+             ["sample proof"], "ready samples"),
+            ("recorded decision mismatch", "packet", ("operatorSignoff", "approvals", 0, "signedBy"),
+             "different-owner", "recorded owner decisions"),
+            ("newer summary", "summary", ("generatedAtUtc",), "2026-12-09T14:01:00Z", "same successful run"),
+            ("failed summary", "summary", ("result",), "failed", "same successful run"),
+            ("partial packet", "packet", ("operatorSignoff", "status"), "partial", "complete, bound"),
+            ("string flag", "packet", ("operatorSignoff", "validForDk1Exit"), "true", "complete, bound"),
+            ("missing owner", "signoff", ("approvals",), [], "decisions are missing"),
+            ("old decision", "signoff", ("approvals", 0, "signedAtUtc"), "2026-12-09T13:59:00Z", "valid decision"),
+            ("denied decision", "signoff", ("approvals", 0, "decision"), "denied", "valid decision"),
+        ]
+        for name, artifact, fields, value, reason in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                paths = write_dk1_run(root)
+                path = paths[artifact]
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                field = payload
+                for key in fields[:-1]:
+                    field = field[key]
+                field[fields[-1]] = value
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assert_signoff(root, "gap", reason)
+
+    def test_missing_and_malformed_approval_file_stay_a_gap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            signoff = write_dk1_run(root)["signoff"]
+            payload = json.loads(signoff.read_text(encoding="utf-8"))
+            payload["signoffs"] = payload.pop("approvals")
+            signoff.write_text(json.dumps(payload), encoding="utf-8")
+            self.assert_signoff(root, "pass")
+            payload["approvals"] = []
+            signoff.write_text(json.dumps(payload), encoding="utf-8")
+            self.assert_signoff(root, "gap", "decisions are missing")
+            signoff.unlink()
+            self.assert_signoff(root, "gap", "Cannot read dk1-operator-signoff.json")
+            signoff.write_text("{", encoding="utf-8")
+            self.assert_signoff(root, "gap", "not valid JSON")
+
+
+def write_dk1_run(root: Path) -> dict[str, Path]:
+    run_date = "2026-12-09"
+    directory = root / "artifacts/provider-validation/_automation" / run_date
+    directory.mkdir(parents=True)
+    paths = {
+        "summary": directory / "wave1-validation-summary.json",
+        "packet": directory / "dk1-pilot-parity-packet.json",
+        "signoff": directory / "dk1-operator-signoff.json",
+    }
+    owners = ["Data", "Provider Reliability", "Trading"]
+    packet_id = {
+        "generatedAtUtc": "2026-12-09T14:00:00.1234567Z",
+        "sourceSummary": paths["summary"].relative_to(root).as_posix(),
+        "sourceResult": "passed",
+        "status": "ready-for-operator-review",
+    }
+    sample = {"id": "sample", "status": "ready", "missingRequirements": []}
+    document = {"name": "Evidence", "gate": "parity", "path": "docs/reference/provider-validation-matrix.md",
+                "status": "validated", "missingRequirements": []}
+    dependency = {"provider": "example", "status": "represented", "missingRequirements": []}
+    review = {
+        **packet_id,
+        "generatedAtUtc": "2026-12-09T09:00:00.1234567-05:00",
+        "path": paths["packet"].relative_to(root).as_posix(),
+        "requiredSampleCount": 1,
+        "readySampleCount": 1,
+        "evidenceDocumentCount": 1,
+        "validatedEvidenceDocumentCount": 1,
+        "trustRationaleContractStatus": "validated",
+        "baselineThresholdContractStatus": "validated",
+        "requiredSearchDependencyCount": 1,
+        "representedSearchDependencyCount": 1,
+        "searchDependencyReviewStatus": "represented",
+        "validForOperatorReview": True,
+        "blockers": [],
+        "samples": [sample],
+        "evidenceDocuments": [document],
+        "searchDependencies": [dependency],
+    }
+    approvals = [
+        {"owner": owner, "signedBy": "synthetic-test-owner", "decision": "approved",
+         "signedAtUtc": "2026-12-10T14:00:00Z", "rationale": "Reviewed the synthetic test packet."}
+        for owner in owners
+    ]
+    payloads = {
+        "summary": {"dateStamp": run_date, "generatedAtUtc": "2026-12-09T13:59:00Z", "result": "passed"},
+        "packet": {
+            **packet_id,
+            "dateStamp": run_date,
+            "blockers": [],
+            "sampleReview": {"requiredCount": 1, "samples": [sample]},
+            "evidenceDocuments": [document],
+            "trustRationaleContract": {"status": "validated"},
+            "baselineThresholdContract": {"status": "validated"},
+            "searchDependencyReview": {
+                "requiredCount": 1, "status": "represented", "dependencies": [dependency]
+            },
+            "operatorSignoff": {
+                "status": "signed", "requiredBeforeDk1Exit": True, "validForDk1Exit": True,
+                "packetBindingStatus": "valid", "packetBindingMissingRequirements": [],
+                "missingOwners": [], "requiredOwners": owners, "signedOwners": owners,
+                "packetReview": review, "sourcePath": paths["signoff"].relative_to(root).as_posix(),
+                "approvals": approvals,
+            },
+        },
+        "signoff": {"packetReview": review, "approvals": approvals},
+    }
+    for name, path in paths.items():
+        path.write_text(json.dumps(payloads[name]), encoding="utf-8")
+    return paths
+
+
+class Dk2DashboardSignoffTests(unittest.TestCase):
+    def check(self, root: Path, status: str, reason: str = "") -> None:
+        payload = governance_dashboard.build_dashboard(root)
+        check = next(item for item in payload["checks"] if item["id"] == "kernel-governance")
+        self.assertEqual(status, check["status"], check)
+        self.assertEqual(check["weight"] if status == "pass" else 0, check["score"])
+        self.assertEqual(payload["passed_weight"], sum(item["score"] for item in payload["checks"]))
+        if reason:
+            self.assertIn(reason, check["validation_error"])
+
+    def test_audit_and_both_bound_owner_decisions_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_run(root)
+            self.check(root, "pass")
+            report = json.dumps(governance_dashboard.build_dashboard(root))
+            self.assertNotIn("synthetic-owner", report)
+            self.assertNotIn("private-review-reference", report)
+
+    def test_dk1_prose_and_newer_incomplete_run_cannot_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_dk1_run(root)
+            redirect = root / "docs/status/kernel-readiness-dashboard.md"
+            redirect.parent.mkdir(parents=True)
+            redirect.write_text("Reconciliation + governance Governance/Fund Ops owner Operator Sign-off")
+            self.check(root, "gap", "No dated DK2")
+            self.write_run(root)
+            self.check(root, "pass")
+            (root / "artifacts/dk2-reconciliation/2026-12-11").mkdir()
+            self.check(root, "gap", "Cannot read reconciliation-evidence.json")
+
+    def test_changed_audit_bytes_invalidate_otherwise_matching_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audit_path, _ = self.write_run(root)
+            audit_path.write_bytes(audit_path.read_bytes() + b"\n")
+            self.check(root, "gap", "hash the exact same-run")
+
+    def test_invalid_audit_and_approval_records_stay_gaps(self) -> None:
+        cases = [
+            ("audit", ("snapshotWasAuthoritative",), False, "must be ready"),
+            ("audit", ("hasInvalidChronology",), True, "must be ready"),
+            ("audit", ("status",), "Blocked", "must be ready"),
+            ("audit", ("waiverRequested",), True, "must be ready"),
+            ("audit", ("criticalOpenBreakCount",), 1, "open critical break"),
+            ("audit", ("openBreakCount",), 1, "must be ready"),
+            ("audit", ("maxObservedAbsoluteVariance",), 0.010001, "retained policy limits"),
+            ("audit", ("maxObservedBreakAgeTicks",), 864_000_000_001, "retained policy limits"),
+            ("audit", ("breachReasons",), ["break-age"], "must be ready"),
+            ("audit", ("asOf",), "2026-12-09T19:05:00Z", "selected run"),
+            ("audit", ("asOf",), "9999-12-31T23:59:59-01:00", "incomplete or unreadable"),
+            ("signoff", ("strategyRunId",), "prior-strategy-run", "same-run reconciliation audit"),
+            ("signoff", ("reconciliationRunId",), "prior-reconciliation-run", "same-run reconciliation audit"),
+            ("signoff", ("dateStamp",), "2026-12-09", "same-run reconciliation audit"),
+            ("signoff", ("approvals",), [], "Both Trading"),
+            ("signoff", ("approvals", 1, "owner"), "Trading", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "owner"), "Provider Reliability", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "decision"), "denied", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "approvalEvidence"), "", "one affirmative decision"),
+            ("signoff", ("approvals", 1, "approvedAtUtc"), "2026-12-10T14:05:00.1234566-05:00",
+             "recorded after this evaluation"),
+        ]
+        for artifact, fields, value, reason in cases:
+            with self.subTest(artifact=artifact, fields=fields, value=value), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                audit_path, signoff_path = self.write_run(root)
+                target = audit_path if artifact == "audit" else signoff_path
+                payload = json.loads(target.read_text(encoding="utf-8"))
+                row = payload
+                for key in fields[:-1]:
+                    row = row[key]
+                row[fields[-1]] = value
+                target.write_text(json.dumps(payload), encoding="utf-8")
+                if artifact == "audit":
+                    signoff = json.loads(signoff_path.read_text(encoding="utf-8"))
+                    signoff["evidenceSha256"] = hashlib.sha256(audit_path.read_bytes()).hexdigest()
+                    signoff_path.write_text(json.dumps(signoff), encoding="utf-8")
+                self.check(root, "gap", reason)
+
+    @staticmethod
+    def write_run(root: Path) -> tuple[Path, Path]:
+        run = root / "artifacts/dk2-reconciliation/2026-12-10"
+        run.mkdir(parents=True)
+        audit_path = run / "reconciliation-evidence.json"
+        signoff_path = run / "dk2-operator-signoff.json"
+        scope = {
+            "strategyRunId": "synthetic-strategy-run",
+            "reconciliationRunId": "synthetic-reconciliation-run",
+            "reconciliationSnapshotFingerprint": "sha256:" + "a" * 64,
+        }
+        audit_path.write_text(json.dumps({
+            **scope, "evidenceVersion": 1, "status": "Ready", "snapshotWasAuthoritative": True,
+            "asOf": "2026-12-10T19:05:00.1234567Z", "reconciliationRunCreatedAt": "2026-12-10T19:00:00Z",
+            "openBreakCount": 0, "criticalOpenBreakCount": 0, "breachReasons": [],
+            "policy": {"maxOpenBreakCount": 0, "maxCriticalOpenBreakCount": 0,
+                       "maxAbsoluteVariance": 0.01, "maxBreakAgeHours": 24},
+            "maxObservedAbsoluteVariance": 0.01, "maxObservedBreakAgeTicks": 864_000_000_000,
+            "waiverRequested": False,
+            "secondaryApprovalRequired": False, "hasInvalidChronology": False,
+        }), encoding="utf-8")
+        signoff_path.write_text(json.dumps({
+            **scope, "contractName": "dk2-reconciliation-signoff", "schemaVersion": 1, "dateStamp": run.name,
+            "evidenceSha256": hashlib.sha256(audit_path.read_bytes()).hexdigest(),
+            "approvals": [
+                {"owner": owner, "approvedBy": "synthetic-owner", "decision": "approved",
+                 "approvalEvidence": "private-review-reference", "approvedAtUtc": "2026-12-10T14:05:00.1234567-05:00"}
+                for owner in ("Trading", "Governance/Fund Ops")
+            ],
+        }), encoding="utf-8")
+        return audit_path, signoff_path
 
 
 class PilotReadinessDashboardTests(unittest.TestCase):

@@ -65,20 +65,21 @@ class ValidateDocsStructureTests(unittest.TestCase):
             self.assertIn("Transitional compatibility folder", output.getvalue())
 
     def test_top_level_model_rejects_retired_lane(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            docs_dir = Path(tmp) / "docs"
-            write_text(Path(tmp), "docs/providers/README.md", "# Providers\n")
+        for folder in ("providers", "plans"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as tmp:
+                docs_dir = Path(tmp) / "docs"
+                write_text(Path(tmp), f"docs/{folder}/README.md", "# Retired lane\n")
 
-            output = io.StringIO()
-            with redirect_stdout(output):
-                errors, warnings = validate_docs_structure.check_top_level_model(
-                    docs_dir,
-                    github_actions=False,
-                )
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    errors, warnings = validate_docs_structure.check_top_level_model(
+                        docs_dir,
+                        github_actions=False,
+                    )
 
-            self.assertEqual(1, len(errors))
-            self.assertEqual([], warnings)
-            self.assertIn("Unexpected top-level docs folder", output.getvalue())
+                self.assertEqual(1, len(errors))
+                self.assertEqual([], warnings)
+                self.assertIn(f"Unexpected top-level docs folder docs/{folder}/", output.getvalue())
 
     def test_scoped_top_level_front_matter_checks_ignore_other_folders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -24,33 +24,35 @@ from dashboard_rendering import (
 )
 
 
-DATA_SOURCES = [
-    "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-    "docs/status/FEATURE_INVENTORY.md",
-    "src/Meridian.Execution/Services/PaperSessionPersistenceService.cs",
-    "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs",
-    "tests/Meridian.Tests/Ui/WorkstationEndpointsTests*.cs",
-]
+WAVE2_RUNBOOK = "docs/testing/wave2-cockpit-reliability-evidence-runbook.md"
 
 CHECKS = [
     {
         "id": "replay-plan",
         "category": "Acceptance Contract",
-        "label": "Reliability sprint records replay evidence and stale-readiness semantics",
-        "paths": ["docs/plans/paper-trading-cockpit-reliability-sprint.md"],
+        "label": "Wave 2 runbook documents replay evidence and stale-readiness semantics",
+        "paths": [WAVE2_RUNBOOK],
         "terms": ["replay verification", "paper-replay-stale", "fill, order, or ledger-entry counts"],
         "weight": 3,
-        "remediation": "Refresh the reliability sprint plan with current replay verification semantics.",
+        "remediation": "Document current replay verification semantics in the Wave 2 runbook.",
     },
     {
         "id": "readiness-contract",
         "category": "Acceptance Contract",
         "label": "Shared trading readiness endpoint remains the replay acceptance lane",
         "paths": [
-            "docs/plans/paper-trading-cockpit-reliability-sprint.md",
+            WAVE2_RUNBOOK,
             "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
+            "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
         ],
-        "terms": ["/api/workstation/trading/readiness", "AcceptanceGates", "replay"],
+        "terms": [
+            "/api/workstation/trading/readiness",
+            "UiApiRoutes.WorkstationTradingReadiness",
+            "AcceptanceGates",
+            "ComparedFillCount",
+            "ComparedOrderCount",
+            "ComparedLedgerEntryCount",
+        ],
         "weight": 3,
         "remediation": "Route replay posture through the shared trading readiness service and document it.",
     },
@@ -91,6 +93,8 @@ CHECKS = [
         "remediation": "Add or restore endpoint tests for replay readiness and queue projection.",
     },
 ]
+
+DATA_SOURCES = list(dict.fromkeys(path for check in CHECKS for path in check["paths"]))
 
 
 def build_dashboard(root: Path) -> dict:

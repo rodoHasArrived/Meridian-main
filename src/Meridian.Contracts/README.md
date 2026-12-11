@@ -2787,7 +2787,7 @@ contract shape, blocker vocabulary, or route-visible payloads change.
 
 ## Related docs
 
-- `docs/status/contract-compatibility-matrix.md`
+- [Contract compatibility matrix](../../docs/reference/contract-compatibility-matrix.md)
 - `docs/architecture/module-map.md`
 - `docs/source/generated/source-module-index.md`
 

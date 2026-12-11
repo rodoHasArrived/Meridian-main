@@ -159,9 +159,23 @@ function Get-Dk1PacketReview {
         throw "DK1 parity packet was not found: $resolvedPath"
     }
 
-    $packet = Get-Content -Raw -LiteralPath $resolvedPath | ConvertFrom-Json
+    $packetJson = Get-Content -Raw -LiteralPath $resolvedPath
+    $packet = $packetJson | ConvertFrom-Json
     $status = [string](Get-ObjectPropertyValue -Object $packet -Name "status")
-    $generatedAtUtc = [string](Get-ObjectPropertyValue -Object $packet -Name "generatedAtUtc")
+    $packetDocument = [System.Text.Json.JsonDocument]::Parse($packetJson)
+    try {
+        $generatedAtProperty = [System.Text.Json.JsonElement]::new()
+        $generatedAtUtc = if ($packetDocument.RootElement.TryGetProperty("generatedAtUtc", [ref]$generatedAtProperty) -and
+            $generatedAtProperty.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+            $generatedAtProperty.GetString()
+        }
+        else {
+            ""
+        }
+    }
+    finally {
+        $packetDocument.Dispose()
+    }
     $sourceSummary = [string](Get-ObjectPropertyValue -Object $packet -Name "sourceSummary")
     $sourceResult = [string](Get-ObjectPropertyValue -Object $packet -Name "sourceResult")
     $blockers = @(Get-ObjectPropertyValue -Object $packet -Name "blockers")

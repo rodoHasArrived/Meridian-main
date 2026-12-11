@@ -6,9 +6,9 @@
 
 Current source: [Contract compatibility matrix](../reference/contract-compatibility-matrix.md).
 
-Evidence-continuity and governance reporting still consume this compatibility path. This page supplies navigation only; it contains no independent delivery,
-test, provider sign-off, or release-readiness claim. Update the canonical source and regenerate
-its reports when status changes.
+This link is retained for existing references. Evidence-continuity and governance dashboards,
+the compatibility gate, and the review packet generator use the reference matrix. For a custom
+matrix, pass its tracked path with `--matrix-doc` to both commands.
 
 The former archive target is absent from the current repository. Earlier snapshots remain in Git
 history; use the current sources above for active work.
