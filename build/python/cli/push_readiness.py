@@ -33,6 +33,7 @@ PROTECTED_BRANCHES = {"main", "master"}
 HAND_AUTHORED_FILE_BUDGET = 80  # CLAUDE.md critical rule 12
 ZERO_SHA = "0" * 40
 STATUSES = ("pass", "info", "attention", "blocked")
+TRACKED_HOOKS = ("pre-commit", "pre-push", "post-merge")
 
 
 class ReadinessError(ValueError):
@@ -68,6 +69,36 @@ def _git(root: Path, *arguments: str, check: bool = True, env: dict | None = Non
 def _names(root: Path, *arguments: str) -> list[str]:
     output = subprocess.run(["git", *arguments], cwd=root, capture_output=True, check=False)
     return [name for name in output.stdout.decode("utf-8", "replace").split("\0") if name]
+
+
+def check_hooks(root: Path, check) -> None:
+    """Use Git's effective hook directory, including worktree and command overrides."""
+    result = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-path", "hooks"],
+        cwd=root, capture_output=True, check=False,
+    )
+    remedy = "bash scripts/dev/install-git-hooks.sh --check"
+    tracked_dir = root / ".githooks"
+    effective = Path(os.fsdecode(result.stdout.removesuffix(b"\n")))
+    active = False
+    if result.returncode == 0 and result.stdout:
+        try:
+            active = effective.samefile(tracked_dir)
+        except OSError:
+            pass
+    if not active:
+        check("hooks", "attention", "Git does not resolve its active hooks to this checkout's .githooks", remedy)
+        return
+
+    inactive = []
+    for name in TRACKED_HOOKS:
+        hook = tracked_dir / name
+        if tracked_dir.is_symlink() or hook.is_symlink() or not hook.is_file() or not os.access(hook, os.X_OK):
+            inactive.append(name)
+    if inactive:
+        check("hooks", "attention", "Missing, symlinked or non-executable tracked hooks: " + ", ".join(inactive), remedy)
+    else:
+        check("hooks", "pass", "Tracked hooks are active in this checkout")
 
 
 def working_tree_snapshot(root: Path) -> str:
@@ -220,13 +251,7 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
         check("worktree", "pass", "Working tree is clean")
 
     # Hooks
-    hooks_path = _git(root, "config", "--get", "core.hooksPath", check=False)
-    if hooks_path == ".githooks":
-        check("hooks", "pass", "Tracked hooks installed (core.hooksPath=.githooks)")
-    else:
-        current = f"core.hooksPath is {hooks_path!r}" if hooks_path else "core.hooksPath is unset"
-        check("hooks", "attention", f"Tracked hooks are not active; {current}",
-              "scripts/dev/install-git-hooks.sh --check, then install (it refuses to replace other hooks without --force)")
+    check_hooks(root, check)
 
     # Generated-file freshness, as enforced by pre-push
     stamp_tree = _read_stamp(root)
@@ -307,8 +332,8 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
         hook = root / ".githooks" / "pre-push"
         if range_base is None:
             check("pre-push-run", "info", "Nothing new to push; hook not run")
-        elif not hook.is_file():
-            check("pre-push-run", "blocked", "Tracked .githooks/pre-push is missing")
+        elif hook.parent.is_symlink() or hook.is_symlink() or not hook.is_file():
+            check("pre-push-run", "blocked", "Tracked .githooks/pre-push must be a regular file in this checkout")
         elif shutil.which("bash") is None:
             check("pre-push-run", "attention", "bash is not on PATH, so the hook could not be run here",
                   "On Windows, run from Git Bash; Git itself runs the hook with its bundled shell")
