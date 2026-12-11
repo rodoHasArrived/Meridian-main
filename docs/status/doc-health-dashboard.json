@@ -1,11 +1,11 @@
 {
-  "total_files": 1116,
+  "total_files": 1117,
   "orphaned_count": 342,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:8cf0792ae01d88c20a4aba3f8856aaacba29d0f6b58cd7df288318ab076cf9c7",
+  "signal_digest": "sha256:be7152d93ead4ee58e7ad4a23d08c87c1e6a2f012685c91442ce10ae39d6e969",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2757,6 +2757,13 @@
     },
     {
       "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-08-schedule-check.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

@@ -8146,6 +8146,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScheduleFlowComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondScreeningGap"
     },
     {
@@ -8465,6 +8483,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.IBondProviderResponseStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.IBondScheduleIndependentCheck"
     },
     {
       "kind": "contract-set-member",
@@ -46570,6 +46594,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondAnalyticsResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondAnalyticsResult",
       "target": "contract:Meridian.Contracts.FixedIncome.BondYieldConvention"
     },
     {
@@ -47135,6 +47165,54 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondReferencePageDto",
       "target": "contract:Meridian.Contracts.FixedIncome.BondReferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondAnalyticsCashFlow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPriceMeasures"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondYieldConvention"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.SecurityMaster.DayCountConvention"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput",
+      "target": "contract:Meridian.Contracts.SecurityMaster.Schedules.ScheduleSpec"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingIndependentCheckStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingMeasureComparison"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondScheduleFlowComparison"
     },
     {
       "kind": "contract-reference",
@@ -79826,7 +79904,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2f65b0dfe93bfda9ad94e3b8230b675b8f2eadaa8853d8311b2f1dfcbc529866",
+  "fingerprint": "390266a1827cbe6d933b15ca79e4122a8a2ea5eeacaa7f12b42ed9cc9c127353",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88023,6 +88101,24 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondScheduleFlowComparison",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondScheduleFlowComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckInput"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondScheduleIndependentCheckResult"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.FixedIncome.BondScreeningGap",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.BondScreeningGap"
@@ -88344,6 +88440,12 @@
       "id": "contract:Meridian.Contracts.FixedIncome.IBondProviderResponseStore",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.IBondProviderResponseStore"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.FixedIncome.IBondScheduleIndependentCheck",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.IBondScheduleIndependentCheck"
     },
     {
       "classification": "service_contract",
@@ -117369,11 +117471,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4897,
-    "contract_set_memberships": 6542,
-    "edges": 13264,
+    "contract_references": 4906,
+    "contract_set_memberships": 6546,
+    "edges": 13277,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6516
+    "nodes": 6520
   }
 }
