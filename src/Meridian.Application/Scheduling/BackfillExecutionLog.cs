@@ -370,13 +370,23 @@ public sealed class BackfillExecutionHistory
     }
 
     /// <summary>
-    /// Get recent executions across all schedules.
+    /// Get an execution using the same visibility rules as the workstation history.
     /// </summary>
+    public BackfillExecutionLog? GetVisibleExecution(string executionId, string? workstationTenant)
+    {
+        var execution = GetExecution(executionId);
+        return execution is not null && IsVisibleTo(execution, workstationTenant) ? execution : null;
+    }
+
+    private static bool IsVisibleTo(BackfillExecutionLog execution, string? workstationTenant) =>
+        execution.WorkstationSubmission is null ||
+        workstationTenant is not null && string.Equals(execution.WorkstationSubmission.TenantId, workstationTenant, StringComparison.Ordinal);
+
+    /// <summary>Get recent executions across all visible schedules and submissions.</summary>
     public IReadOnlyList<BackfillExecutionLog> GetRecentExecutions(int limit = 50, string? workstationTenant = null)
     {
         return _executions.Values
-            .Where(e => e.WorkstationSubmission is null ||
-                workstationTenant is not null && string.Equals(e.WorkstationSubmission.TenantId, workstationTenant, StringComparison.Ordinal))
+            .Where(e => IsVisibleTo(e, workstationTenant))
             .OrderByDescending(e => e.ScheduledAt)
             .Take(limit)
             .ToList();
