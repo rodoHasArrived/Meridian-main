@@ -14650,6 +14650,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidClientCredentials"
     },
     {
@@ -54885,6 +54897,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeDto",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidClientCredentials",
       "target": "contract:Meridian.Contracts.Plaid.PlaidEnvironmentDto"
     },
@@ -54971,6 +54989,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidPublicTokenExchangeResult",
       "target": "contract:Meridian.Contracts.Plaid.PlaidItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidSyncResult",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeDto"
     },
     {
       "kind": "contract-reference",
@@ -79995,7 +80019,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c76b2ba540e1d8e75b114a00ab9cd233497b3c4e462ff3aec5155cfb7f11537d",
+  "fingerprint": "f15703f0b9b6a36e30a379d701095e2b8ea76920534f3992c1c1efd7c6c6a869",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -94693,6 +94717,18 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidBalanceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidBalanceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidBalanceOutcomeDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidBalanceOutcomeStatusDto"
     },
     {
       "classification": "record",
@@ -117615,11 +117651,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4910,
-    "contract_set_memberships": 6550,
-    "edges": 13292,
+    "contract_references": 4912,
+    "contract_set_memberships": 6552,
+    "edges": 13296,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6530
+    "nodes": 6532
   }
 }

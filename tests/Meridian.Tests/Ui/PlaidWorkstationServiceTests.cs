@@ -27,6 +27,7 @@ using Xunit;
 
 namespace Meridian.Tests.Ui;
 
+/// <summary>Protects bank evidence during incomplete balance delivery, transaction recovery, and consent failures.</summary>
 public sealed class PlaidWorkstationServiceTests
 {
     [Fact]
@@ -80,6 +81,204 @@ public sealed class PlaidWorkstationServiceTests
         lines.Should().HaveCount(2);
         lines.Should().Contain(line => line.Reference == "txn-1" && line.Amount == -25.10m);
         lines.Should().Contain(line => line.Reference == "txn-2" && line.Amount == 100.00m);
+    }
+
+    [Theory]
+    [InlineData("depository", "USD", null, "0", "Recorded", "0")]
+    [InlineData("depository", "usd", null, "-25.25", "Recorded", "-25.25")]
+    [InlineData("depository", "USD", null, "null", "MissingCurrentBalance", null)]
+    [InlineData("depository", null, null, "10", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", null, "BTC", "10", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "USD", "BTC", "10", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "EUR", null, "10", "CurrencyMismatch", null)]
+    [InlineData("credit", "USD", null, "10", "UnsupportedAccountType", null)]
+    [InlineData("investment", "USD", null, "10", "UnsupportedAccountType", null)]
+    [InlineData(null, "USD", null, "10", "UnsupportedAccountType", null)]
+    [InlineData("depository", "USD", null, "1.1234567", "UnrepresentableBalance", null)]
+    public async Task SyncEndpoint_BankReportsIncompleteOrNoncashBalance_ReturnsOutcomeAndPreservesFundCash(
+        string? accountType, string? currency, string? unofficialCurrency, string current, string expectedStatus, string? expectedCash)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var fixture = await PlaidFixture.CreateAsync();
+        try
+        {
+            var accountId = await LinkBankAccountAsync(fixture);
+            await fixture.FundAccounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
+                accountId, new DateOnly(2026, 5, 31), "USD", 123.45m, "BankStatement"), timeout.Token);
+            var wireResponse = $$"""
+                {"accounts":[{"account_id":"plaid-account-1","type":{{JsonSerializer.Serialize(accountType)}},
+                  "balances":{"available":500,"current":{{current}},"iso_currency_code":{{JsonSerializer.Serialize(currency)}},
+                  "unofficial_currency_code":{{JsonSerializer.Serialize(unofficialCurrency)}} }
+                 }],"item":{"item_id":"item-1"},"request_id":"balance-test"}
+                """;
+            using var vendorHttp = new HttpClient(new BalanceResponseHandler(wireResponse));
+            var service = new PlaidWorkstationService(new PlaidHttpClient(vendorHttp), fixture.Repository,
+                fixture.CredentialStore, PlaidOptions.Default, NullLogger<PlaidWorkstationService>.Instance, fixture.FundAccounts);
+            await using var app = await CreateEndpointAppAsync(fixture, true, service);
+            using var workstationHttp = app.GetTestClient();
+            using var response = await workstationHttp.PostAsync(UiApiRoutes.PlaidItemSync.Replace("{itemId}", "item-1"),
+                new StringContent("""{"syncBalances":true,"syncTransactions":false,"syncInvestments":false,"syncIdentity":false}""",
+                    Encoding.UTF8, "application/json"), timeout.Token);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var payload = await response.Content.ReadAsStringAsync(timeout.Token);
+            using var json = JsonDocument.Parse(payload);
+            var outcome = json.RootElement.GetProperty("balanceOutcomes").EnumerateArray().Should().ContainSingle().Which;
+            outcome.GetProperty("meridianAccountId").GetGuid().Should().Be(accountId);
+            outcome.GetProperty("status").GetString().Should().Be(expectedStatus);
+            payload.Should().NotContain("plaid-account-1").And.NotContain("access-token-1");
+            var history = await fixture.FundAccounts.GetBalanceHistoryAsync(accountId, ct: timeout.Token);
+            if (expectedCash is null)
+            {
+                json.RootElement.GetProperty("balanceSnapshotsRecorded").GetInt32().Should().Be(0);
+                history.Should().ContainSingle().Which.CashBalance.Should().Be(123.45m);
+            }
+            else
+            {
+                json.RootElement.GetProperty("balanceSnapshotsRecorded").GetInt32().Should().Be(1);
+                var snapshot = history.Should().ContainSingle(row => row.Source == "PlaidBalance").Which;
+                snapshot.Currency.Should().Be("USD");
+                snapshot.CashBalance.Should().Be(decimal.Parse(expectedCash, System.Globalization.CultureInfo.InvariantCulture));
+            }
+            var item = (await fixture.Repository.GetItemAsync("item-1", timeout.Token))!;
+            item.TransactionsCursor.Should().BeNull();
+            item.LastSyncedAt.HasValue.Should().Be(expectedCash is not null);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Root, recursive: true);
+        }
+    }
+
+    private sealed class BalanceResponseHandler(string payload) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.RequestUri!.AbsolutePath.Should().Be("/accounts/balance/get");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ITEM-1")]
+    [InlineData("other-item")]
+    public async Task SyncItem_BalanceResponseDoesNotIdentifyTheRequestedItem_RejectsTheEntireResponse(string? itemId)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var fixture = await PlaidFixture.CreateAsync();
+        try
+        {
+            var target = await LinkBankAccountAsync(fixture);
+            var payload = $$$"""
+                {"accounts":[{"account_id":"plaid-account-1","type":"depository",
+                  "balances":{"current":100,"iso_currency_code":"USD"}}],
+                 "item":{"item_id":{{{JsonSerializer.Serialize(itemId)}}} },"request_id":"balance-test"}
+                """;
+            using var vendorHttp = new HttpClient(new BalanceResponseHandler(payload));
+            var service = new PlaidWorkstationService(new PlaidHttpClient(vendorHttp), fixture.Repository, fixture.CredentialStore,
+                PlaidOptions.Default, NullLogger<PlaidWorkstationService>.Instance, fixture.FundAccounts);
+
+            var sync = () => service.SyncItemAsync(new PlaidSyncRequest("item-1", SyncTransactions: false,
+                SyncInvestments: false, SyncIdentity: false), timeout.Token);
+
+            await sync.Should().ThrowAsync<InvalidDataException>().WithMessage("*requested item*");
+            (await fixture.FundAccounts.GetBalanceHistoryAsync(target, ct: timeout.Token)).Should().BeEmpty();
+            (await fixture.Repository.GetItemAsync("item-1", timeout.Token))!.LastSyncedAt.Should().BeNull();
+        }
+        finally
+        {
+            Directory.Delete(fixture.Root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SyncItem_SeveralBankAccounts_RecordsOnlyTheUnambiguousObservation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var fixture = await PlaidFixture.CreateAsync();
+        try
+        {
+            async Task<Guid> CreateBankAsync(string code) => (await fixture.FundAccounts.CreateAccountAsync(
+                new CreateAccountRequest(Guid.NewGuid(), AccountTypeDto.Bank, code, code, "USD", DateTimeOffset.UtcNow,
+                    "test", EntityId: fixture.EntityId,
+                    BankDetails: new BankAccountDetailsDto(null, "Test Bank", null, null, null, null, null, null, null, null, null)),
+                timeout.Token)).AccountId;
+
+            var good = await CreateBankAsync("OPERATING");
+            var missing = await CreateBankAsync("RESERVE");
+            var duplicate = await CreateBankAsync("CUSTODY-CASH");
+            var ambiguous = await CreateBankAsync("CONTROL");
+            var wrongEntity = await CreateBankAsync("ESCROW");
+            var competing = await CreateBankAsync("SWEEP");
+            var competingEnvironment = await CreateBankAsync("FX-CASH");
+            var linked = await fixture.Service.ExchangePublicTokenAsync(new PlaidPublicTokenExchangeRequest(
+                "public-sandbox-token", "ins_1", "Test Bank",
+                [Link("good", good), Link("RESERVE", missing), Link("duplicate", duplicate), Link("first", ambiguous),
+                    Link("second", ambiguous), Link("escrow", wrongEntity) with { EntityId = Guid.NewGuid() },
+                    Link("sweep", competing), Link("fx", competingEnvironment)], "operator"), timeout.Token);
+            await fixture.Repository.UpsertItemAsync(linked.Item with { ItemId = "competing-item" },
+                [linked.Accounts.Single(account => account.MeridianAccountId == competing) with
+                {
+                    ItemId = "competing-item",
+                    PlaidAccountId = "competing-sweep"
+                }], timeout.Token);
+            await fixture.Repository.UpsertItemAsync(linked.Item with
+            {
+                ItemId = "production-item",
+                Environment = PlaidEnvironmentDto.Production
+            }, [linked.Accounts.Single(account => account.MeridianAccountId == competingEnvironment) with
+            {
+                ItemId = "production-item"
+            }], timeout.Token);
+            await fixture.Repository.UpsertItemAsync(linked.Item with { ItemId = "revoked-item", Status = PlaidItemStatusDto.Revoked },
+                [linked.Accounts.Single(account => account.MeridianAccountId == good) with { ItemId = "revoked-item" }], timeout.Token);
+
+            var wireResponse = JsonSerializer.Serialize(new
+            {
+                item = new { item_id = "item-1" },
+                accounts = new[] { "good", "reserve", "duplicate", "duplicate", "first", "escrow", "unlinked", "sweep", "fx" }
+                    .Select((accountId, index) => new
+                    {
+                        account_id = accountId,
+                        type = "depository",
+                        balances = new { current = 75.25m + index, iso_currency_code = "USD" }
+                    })
+            });
+            using var vendorHttp = new HttpClient(new BalanceResponseHandler(wireResponse));
+            var service = new PlaidWorkstationService(new PlaidHttpClient(vendorHttp), fixture.Repository, fixture.CredentialStore,
+                PlaidOptions.Default, NullLogger<PlaidWorkstationService>.Instance, fixture.FundAccounts);
+
+            var result = await service.SyncItemAsync(new PlaidSyncRequest("item-1", SyncTransactions: false,
+                SyncInvestments: false, SyncIdentity: false), timeout.Token);
+
+            result.BalanceSnapshotsRecorded.Should().Be(1);
+            result.BalanceOutcomes.Should().BeEquivalentTo(new PlaidBalanceOutcomeDto[]
+            {
+                new(good, PlaidBalanceOutcomeStatusDto.Recorded),
+                new(missing, PlaidBalanceOutcomeStatusDto.NoObservation),
+                new(duplicate, PlaidBalanceOutcomeStatusDto.DuplicateObservation),
+                new(ambiguous, PlaidBalanceOutcomeStatusDto.AmbiguousMapping),
+                new(wrongEntity, PlaidBalanceOutcomeStatusDto.AccountUnavailable),
+                new(competing, PlaidBalanceOutcomeStatusDto.AmbiguousMapping),
+                new(competingEnvironment, PlaidBalanceOutcomeStatusDto.AmbiguousMapping)
+            });
+            result.Warnings.Should().ContainSingle(warning => warning.Contains("balance outcomes"));
+            (await fixture.FundAccounts.GetBalanceHistoryAsync(good, ct: timeout.Token)).Should().ContainSingle()
+                .Which.CashBalance.Should().Be(75.25m);
+            foreach (var accountId in new[] { missing, duplicate, ambiguous, wrongEntity, competing, competingEnvironment })
+                (await fixture.FundAccounts.GetBalanceHistoryAsync(accountId, ct: timeout.Token)).Should().BeEmpty();
+
+            PlaidAccountLinkRequest Link(string id, Guid target) => new(id, id, null, null, "depository", "checking",
+                MeridianAccountId: target, EntityId: fixture.EntityId);
+        }
+        finally
+        {
+            Directory.Delete(fixture.Root, recursive: true);
+        }
     }
 
     [Fact]
@@ -785,11 +984,12 @@ public sealed class PlaidWorkstationServiceTests
         (await fixture.Repository.ListItemsAsync()).Should().BeEmpty();
     }
 
-    private static async Task<WebApplication> CreateEndpointAppAsync(PlaidFixture fixture, bool includeActor)
+    private static async Task<WebApplication> CreateEndpointAppAsync(
+        PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton<IPlaidIngestionService>(fixture.Service);
+        builder.Services.AddSingleton<IPlaidIngestionService>(ingestionService ?? fixture.Service);
         builder.Services.AddSingleton<IPlaidTransferService>(fixture.Service);
         builder.Services.AddSingleton(PlaidOptions.Default);
         builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
@@ -928,7 +1128,7 @@ public sealed class PlaidWorkstationServiceTests
 
         public Task<IReadOnlyList<PlaidBalanceDto>> GetBalancesAsync(PlaidClientCredentials credentials, string accessToken, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<PlaidBalanceDto>>([
-                new PlaidBalanceDto("plaid-account-1", 1200m, 1250.25m, "USD", DateTimeOffset.UtcNow, true)
+                new PlaidBalanceDto("plaid-account-1", 1200m, 1250.25m, "USD", DateTimeOffset.UtcNow, true) { AccountType = "depository" }
             ]);
 
         /// <summary>The next incremental delivery; null returns the initial two-transaction sync.</summary>

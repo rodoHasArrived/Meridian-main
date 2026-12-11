@@ -1394,6 +1394,12 @@ actor with `ManageProviders` and `ModifyConfig`. A relaxation requires a reason 
 confirmation. A reset removes the override. The profile and its before/after audit entry are
 saved together, and a stale requested revision returns a conflict before either can change.
 
+## Plaid balance evidence
+
+Plaid Item sync reports whether each mapped bank account received current balance evidence. The
+service checks Item/account scope, competing links, active bank-account mapping, currency and
+storage precision before writing through PortfolioRecords. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
+
 ## Provider connection templates
 
 The browser Data workspace and WPF Add Provider wizard use the same tenant-owned template library.

@@ -2525,6 +2525,10 @@ optionality and undated index rates remain refused. See
 
 ## API and contract notes
 
+Plaid Item sync exposes additive `balanceOutcomes` records with a Meridian account ID and admission
+status. The aggregate balance count remains the number of snapshots actually saved. The receipt
+contains no provider balance amount or external account identifier. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
+
 `Api/TimeSeriesAlignmentContracts.cs` carries the shared request, aligned rows, coverage,
 price-basis evidence and content hash used by the host and the desktop workstation.
 
