@@ -11,6 +11,18 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui/dashboard
 
+The options chain explorer retains independent quote/trade/underlying source times, collection and
+contract receipt times, and date-only open interest in an accessible per-contract evidence disclosure.
+Feed and entitlement labels come from retained observations; indicative data is not presented as OPRA.
+Exact timestamp text/nanoseconds stay strings, missing values stay unavailable, and price multiplier,
+exercise style, currency and classification remain inspectable. The chain's oldest quote time is
+labelled separately from receipt time; component ages are shown at receipt in whole seconds and
+the collection is explicitly non-atomic. Failed or incomplete
+refresh keeps the prior collection visible with the service's failure explanation. A confirmed-empty
+receipt matching the requested symbol, expiration and strike range clears the old chain and shows
+the provider's empty returned population; generic 404s cannot establish that outcome. Focused tests:
+`options-screen.chain.test.tsx`.
+
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
 arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;

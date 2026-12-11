@@ -6,10 +6,16 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui
+
+The host-served options chain exposes Alpaca contract identity, deliverables, feed/entitlement
+posture and separately retained source and receipt times. A scoped successful-empty acquisition
+clears the displayed population; unavailable or incomplete refreshes retain the previous chain.
+Rebuild `dashboard/` after integration. See the dashboard and UI Shared READMEs for source evidence,
+empty-result receipts and the deterministic browser/API verification boundary.
 
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,

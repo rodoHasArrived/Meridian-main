@@ -11,6 +11,14 @@ last_reviewed: 2026-10-02
 
 # src/Meridian.Core
 
+`AlpacaOptions.OptionsFeed` selects the exact option observation feed (`indicative` or `opra`).
+An omitted/null value retains the explicitly requested `indicative` compatibility default;
+invalid values are refused. `OptionsUnderlyingFeed` independently selects the underlying stock
+trade feed (`iex`, `sip`, or `delayed_sip`, default `iex`). Neither setting infers an entitlement,
+falls back to another feed, or changes `Feed`, which remains the equities streaming setting.
+The environment aliases are `MDC_ALPACA_OPTIONS_FEED` and
+`MDC_ALPACA_OPTIONS_UNDERLYING_FEED`. Provider construction pins these settings until restart.
+
 Subscription import contracts include an explicit broker-account selection and durable import
 run identity, ownership/book scope, immutable source hash, checkpoints and terminal status.
 Missing broker quantities remain invalid source data rather than implicit zero holdings.

@@ -11,10 +11,23 @@ last_reviewed: 2026-11-12
 
 # src/Meridian.Instruments
 
-Options routing retains Polygon observation feed labels, source-time semantics and reported delay
-counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
+Options routing retains provider observation feed labels, entitlement evidence, source-time
+semantics and reported delay counts in `OptionsChainProvenance`. A configured Alpaca provider is
+not labelled indicative before its actual observation is known. Explicit unavailable/incomplete
 errors follow the existing fallback order, and only a successful winner reaches the collector.
-Neither receipt time nor a successful response upgrades an unknown/delayed feed to live.
+`FetchChainSnapshotWithOutcomeAsync` distinguishes complete, returned-empty, unavailable and
+incomplete outcomes without changing the compatibility nullable read. Empty fallback results do
+not erase a prior failed acquisition, and cancellation never publishes a collection. Cached chains
+only answer the same requested strike range. Neither receipt time nor a successful response upgrades
+an unknown/delayed/indicative feed to live. Deterministic consumer cases are in
+`OptionsObservationCollectionTests`.
+Confirmed-empty acquisition invalidates the prior chain for the same requested range, while
+unavailable, incomplete and cancelled reads retain it. A concurrent replacement remains cached;
+the empty read can invalidate only the snapshot present when its acquisition began.
+Only adapters declaring `DistinguishesEmptyFromUnavailable` establish a confirmed-empty outcome;
+legacy null/empty answers retain unavailable provenance and preserve the previous collection.
+The outcome-bearing expiration and strike reads retain the same distinction for operator discovery;
+the original list-only methods preserve compatibility for existing consumers.
 
 Bond analytics identifies contractual maturity and every exactly tied governing issuer-call or
 maturity yield scenario; holder puts remain separate elections and do not determine yield to

@@ -25,7 +25,7 @@ public sealed class OptionsChainProvenance
             }
             return new ProviderProvenanceSource(id, connection?.Id,
                 id == "synthetic" ? "Local" : connection?.Environment ?? ProviderProvenanceLabels.Unknown,
-                id == "alpaca" ? "Indicative options feed" : "Options chain snapshot",
+                "Options feed not yet observed",
                 id == "synthetic" ? "Local simulation" : "Entitlement not reported",
                 id == "synthetic" ? "Synthetic option chain" : "Current options data", provider.ProviderPriority);
         }).ToArray();
@@ -46,6 +46,7 @@ public sealed class OptionsChainProvenance
         _sources[index] = source with
         {
             FeedLabel = observation?.FeedLabel ?? source.FeedLabel,
+            EntitlementLabel = observation?.EntitlementLabel ?? source.EntitlementLabel,
             DataSemantics = observation?.DataSemantics ?? source.DataSemantics,
             Requests = source.Requests + (requested ? 1 : 0),
             ResponsesWithData = source.ResponsesWithData + (hasData == true ? 1 : 0),

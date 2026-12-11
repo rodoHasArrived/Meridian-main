@@ -11,6 +11,25 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Infrastructure
 
+`AlpacaOptionsChainProvider` joins complete native contract metadata with complete snapshot pages
+and verifies identity, expiration, underlying, exercise style, multiplier and supported deliverables.
+It reuses the shared governed option-contract validation and observation provenance introduced for
+Polygon. Source quote, trade and underlying timestamps, open-interest reporting dates and retrieval
+times remain separate. Missing optional values remain unknown; a missing required quote component
+or underlying price is explicitly unavailable. Incomplete pages and conflicting duplicates cannot
+publish a complete chain. Adjusted or otherwise unrepresentable contracts refuse explicitly.
+Alpaca and Polygon declare `DistinguishesEmptyFromUnavailable`; their exhausted empty populations
+can be distinguished from legacy adapters that collapse failed acquisition to null or empty lists.
+
+`Alpaca:OptionsFeed` is sent on every options request; `indicative` (also the omitted/null compatibility
+default) retains modified quote and delayed trade semantics, while `opra` requests the entitled OPRA
+feed. `Alpaca:OptionsUnderlyingFeed` independently selects `iex`, `sip` or `delayed_sip`, defaulting
+to `iex`. Provider-module `optionsFeed` and `optionsUnderlyingFeed` settings override these app
+values. Authentication/entitlement refusal never selects a different feed. The named options HTTP
+client disables redirects and request logging and does not retry below the adapter's physical
+request budget. Provider evidence is synthetic-verified only after its deterministic tests run;
+live compatibility remains live-untested. See [Alpaca option feeds](../../docs/reference/appsettings-schema.md#alpaca-option-observation-feeds).
+
 `PolygonOptionsChainProvider` traverses bounded reference and snapshot pages through
 `PolygonPagination`, rejects malformed/incomplete populations, and validates nested native identity
 against reference and optional current Security Master terms. Missing underlying price, payoff type,

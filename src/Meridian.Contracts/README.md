@@ -24,6 +24,13 @@ independent source timestamps/feed timeframes, response posture, pagination coun
 underlying observation even after strike filtering. Nanosecond values serialize as exact strings;
 missing legacy metadata is omitted. The options API DTOs forward this evidence without changing
 existing constructor signatures or legacy JSON when metadata is absent.
+Alpaca additionally retains exact RFC3339 source strings, distinct component feed identities,
+contract receipt time, native contract/underlying IDs, verified simple-share deliverables and the
+date-only open-interest observation. Indicative quotes and delayed trades remain distinct.
+Chain DTE uses acquisition date when observation metadata exists, so an old source quote does not
+extend the contract's time to expiration. API rows expose the verified multiplier, currency and
+instrument classification; absent legacy fields remain omitted.
+
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 

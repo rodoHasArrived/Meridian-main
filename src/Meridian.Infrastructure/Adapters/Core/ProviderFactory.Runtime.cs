@@ -148,6 +148,8 @@ public sealed partial class ProviderFactory
         return options with
         {
             Feed = context.GetSetting("feed") ?? options.Feed,
+            OptionsFeed = context.GetSetting("optionsFeed") ?? options.OptionsFeed,
+            OptionsUnderlyingFeed = context.GetSetting("optionsUnderlyingFeed") ?? options.OptionsUnderlyingFeed,
             UseSandbox = bool.TryParse(context.GetSetting("useSandbox"), out var sandbox) ? sandbox : options.UseSandbox,
             SubscribeQuotes = bool.TryParse(context.GetSetting("subscribeQuotes"), out var quotes) ? quotes : options.SubscribeQuotes
         };
@@ -196,7 +198,9 @@ public sealed partial class ProviderFactory
         var options = ResolveAlpacaOptions(out var context);
         return ProviderRuntimeProvenance.Attach(new AlpacaOptionsChainProvider(Services.GetRequiredService<IHttpClientFactory>(),
             options.KeyId, options.SecretKey, log: _log,
-            useSandbox: SelectedAlpacaReferenceEnvironment(context)), context);
+            useSandbox: SelectedAlpacaReferenceEnvironment(context), options: options,
+            securityMaster: Services.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+            timeProvider: Services.GetService<TimeProvider>()), context);
     }
 
     /// <summary>

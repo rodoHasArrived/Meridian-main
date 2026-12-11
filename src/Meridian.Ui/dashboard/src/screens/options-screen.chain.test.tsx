@@ -54,7 +54,7 @@ describe("OptionsChainPanel", () => {
     const loaded = screen.getByRole("region", { name: "Loaded option chain" });
     const quoteSources = within(loaded).getByText("Quote sources").closest("div")!;
     expect(within(quoteSources).getByText("alpaca-options")).toBeInTheDocument();
-    const observed = within(loaded).getByText("Snapshot observed").closest("div")!;
+    const observed = within(loaded).getByText("Reported timestamp (source time unverified)").closest("div")!;
     expect(within(observed).getByText("2026-12-08T15:00:00Z")).toBeInTheDocument();
     const results = await axe(container);
     expect(results.violations.map(violation => ({ id: violation.id, targets: violation.nodes.map(node => node.target) }))).toEqual([]);
@@ -68,16 +68,105 @@ describe("OptionsChainPanel", () => {
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
-  it("keeps the loaded chain and explains a failed refresh", async () => {
+  it.each([
+    null, "{", JSON.stringify({ extensions: { outcome: "Empty" } }),
+    JSON.stringify({ type: "https://meridian.io/errors/options-acquisition", extensions: { outcome: "Empty", underlyingSymbol: "OTHER", expiration: "2027-01-15", strikeRange: 10 } }),
+    JSON.stringify({ type: "https://meridian.io/errors/options-acquisition", extensions: { outcome: "Empty", underlyingSymbol: "XYZ", expiration: "2027-01-15", strikeRange: 2 } })
+  ])("keeps the loaded chain when a 404 does not prove completed-empty acquisition for this request (%s)", async responseBody => {
     const user = userEvent.setup();
-    mocks.refresh.mockRejectedValue(new ApiError({ path: "/api/options/refresh", status: 404 }));
+    mocks.refresh.mockRejectedValue(new ApiError({ path: "/api/options/refresh", status: 404, responseBody }));
     renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ&chainExpiration=2027-01-15"] });
     await user.click(await screen.findByRole("button", { name: "Load expirations" }));
     await user.click(await screen.findByRole("button", { name: "Load chain" }));
     await screen.findByRole("table", { name: "XYZ 2027-01-15 calls" });
     await user.click(screen.getByRole("button", { name: "Refresh from provider" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/returned no chain for XYZ expiring 2027-01-15/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No chain is available for XYZ expiring 2027-01-15/);
     expect(screen.getByRole("table", { name: "XYZ 2027-01-15 calls" })).toBeInTheDocument();
+    expect(screen.queryByText("No contracts returned")).not.toBeInTheDocument();
+  });
+
+  it.each(["Load chain", "Refresh from provider"])("clears the previous chain when %s establishes completed-empty acquisition", async button => {
+    const user = userEvent.setup();
+    renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ&chainExpiration=2027-01-15"] });
+    await user.click(await screen.findByRole("button", { name: "Load expirations" }));
+    await user.click(await screen.findByRole("button", { name: "Load chain" }));
+    await screen.findByRole("table", { name: "XYZ 2027-01-15 calls" });
+    const empty = new ApiError({ path: "/api/options/refresh", status: 404, responseBody: JSON.stringify({
+      type: "https://meridian.io/errors/options-acquisition", extensions: { outcome: "Empty", underlyingSymbol: "XYZ", expiration: "2027-01-15", strikeRange: 10 }
+    }) });
+    (button === "Load chain" ? mocks.chain : mocks.refresh).mockRejectedValueOnce(empty);
+
+    await user.click(screen.getByRole("button", { name: button }));
+
+    expect(await screen.findByText("No contracts returned")).toBeInTheDocument();
+    expect(screen.getByText(/completed the requested chain acquisition for XYZ expiring 2027-01-15/)).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "XYZ 2027-01-15 calls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Loaded option chain" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/provider has no credentials|credentials or coverage may be missing/)).not.toBeInTheDocument();
+  });
+
+  it.each(["indicative", "opra"] as const)("shows %s feed, independent observations and date-only open interest", async feed => {
+    const user = userEvent.setup();
+    const provenance = { providerId: "alpaca", environment: "Paper", feedLabel: `${feed} options; IEX underlying`,
+      entitlementLabel: `Requested ${feed} feed accepted; scope not reported`, dataSemantics: "Independent observations",
+      requests: 1, responsesWithData: 1, unavailable: 0, emptyResponses: 0, staleResponses: 1, staleResponsesAccepted: 1, replayEvents: 0 };
+    const receipt = "2026-12-10T15:30:00Z";
+    const underlying = { sourceTimestamp: "2026-12-10T14:59:58Z", timestampNanoseconds: null, timeframe: "REAL-TIME", feed: "iex",
+      receiptTimestamp: "2026-12-10T15:29:58Z" };
+    const observed = { ...quote("Call", 95, null), impliedVolatility: null, volume: null, openInterest: 0,
+      multiplier: 10, currency: "USD", instrumentType: "EquityOption", style: "European",
+      observation: { receiptTimestamp: receipt, provenance,
+        quote: { sourceTimestamp: "2026-12-10T15:00:00.1234567Z", timestampNanoseconds: "1797001200123456789",
+          sourceTimestampText: "2026-12-10T15:00:00.123456789Z", timeframe: feed === "indicative" ? "INDICATIVE" : "REAL-TIME", feed },
+        trade: { sourceTimestamp: "2026-12-10T14:45:00Z", timestampNanoseconds: null, timeframe: "DELAYED", feed },
+        underlying, isIndicative: feed === "indicative", isDelayed: true,
+        openInterestSourceDate: "2026-12-09", contractReceiptTimestamp: "2026-12-10T15:29:59Z",
+        contractNativeId: "contract-001", underlyingNativeId: "asset-001", deliverables: [{ type: "equity", symbol: "XYZ", assetId: "asset-001",
+          amount: 10, allocationPercentage: 100, settlementType: "physical", settlementMethod: "regular", delayedSettlement: false }] } };
+    mocks.chain.mockResolvedValue({ ...chain, timestamp: "2026-12-10T15:00:00.1234567Z", calls: [observed], puts: [], totalContracts: 1,
+      observation: { receiptTimestamp: receipt, provenance, referencePages: 1, snapshotPages: 2, underlying, requestedStrikeRange: 10 } });
+    renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ&chainExpiration=2027-01-15"] });
+    await user.click(await screen.findByRole("button", { name: "Load expirations" }));
+    await user.click(await screen.findByRole("button", { name: "Load chain" }));
+
+    const loaded = await screen.findByRole("region", { name: "Loaded option chain" });
+    expect(within(loaded).getByText("Collection received").nextSibling).toHaveTextContent(receipt);
+    expect(within(loaded).getByText("Earliest quote observed").nextSibling).toHaveTextContent("2026-12-10T15:00:00.1234567Z");
+    expect(within(loaded).getByText(/independently timed observations/)).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Observation evidence for XYZC95"));
+    const details = screen.getByLabelText("Observation evidence for XYZC95").closest("details")!;
+    expect(within(details).getByText("2026-12-10T15:00:00.123456789Z")).toBeInTheDocument();
+    expect(within(details).getByText("1797001200123456789")).toBeInTheDocument();
+    expect(within(details).getByText("2026-12-10T14:45:00Z")).toBeInTheDocument();
+    expect(within(details).getByText("2026-12-09")).toBeInTheDocument();
+    expect(within(details).getByText("Quote age at receipt (whole seconds)").nextSibling).toHaveTextContent("1799 seconds");
+    expect(within(details).getByText("Trade age at receipt (whole seconds)").nextSibling).toHaveTextContent("2700 seconds");
+    expect(within(details).getByText("Underlying age at receipt (whole seconds)").nextSibling).toHaveTextContent("1800 seconds");
+    expect(within(details).getByText("Underlying received").nextSibling).toHaveTextContent("2026-12-10T15:29:58Z");
+    expect(within(details).getByText("Deliverables").nextSibling).toHaveTextContent("10 XYZ (equity; 100% allocation; physical / regular; delayed settlement: false)");
+    expect(within(details).getByText("Price multiplier").nextSibling).toHaveTextContent("10");
+    expect(within(details).getByText("European")).toBeInTheDocument();
+    expect(within(details).getByText(provenance.entitlementLabel)).toBeInTheDocument();
+    const calls = screen.getByRole("table", { name: "XYZ 2027-01-15 calls" });
+    expect(within(calls).getByText("0 / Not available")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Incomplete", "The options provider could not establish complete chain coverage. No partial chain was accepted."],
+    ["Unavailable", "The configured options providers could not supply a usable chain. This does not establish an empty option population."]
+  ])("keeps the previous chain visible when refresh reports %s acquisition", async (outcome, detail) => {
+    const user = userEvent.setup();
+    mocks.refresh.mockRejectedValue(new ApiError({ path: "/api/options/refresh", status: 503,
+      detail, responseBody: JSON.stringify({ type: "https://meridian.io/errors/options-acquisition", extensions: { outcome } }) }));
+    renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ&chainExpiration=2027-01-15"] });
+    await user.click(await screen.findByRole("button", { name: "Load expirations" }));
+    await user.click(await screen.findByRole("button", { name: "Load chain" }));
+    await screen.findByRole("table", { name: "XYZ 2027-01-15 calls" });
+    await user.click(screen.getByRole("button", { name: "Refresh from provider" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    expect(screen.getByRole("table", { name: "XYZ 2027-01-15 calls" })).toBeInTheDocument();
+    expect(screen.queryByText("No contracts returned")).not.toBeInTheDocument();
   });
 
   it("labels a synthetic fallback provider and disables refresh when no provider is configured", async () => {
@@ -110,6 +199,20 @@ describe("OptionsChainPanel", () => {
     await user.click(screen.getByRole("button", { name: "Load expirations" }));
     expect(await screen.findByText("No expirations reported")).toBeInTheDocument();
     expect(screen.getByText(/does not prove the underlying has no listed options/)).toBeInTheDocument();
+    expect(screen.getByText(/completed the expiration listing for XYZ and returned no expirations/)).toBeInTheDocument();
+    expect(screen.queryByText(/credentials or coverage may be missing/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load chain" })).not.toBeInTheDocument();
+  });
+
+  it("shows incomplete expiration acquisition as failure instead of an empty listing", async () => {
+    const user = userEvent.setup();
+    mocks.expirations.mockRejectedValue(new ApiError({ path: "/api/options/expirations/XYZ", status: 503,
+      detail: "The options provider could not establish complete expiration listing coverage. No partial expiration listing was accepted." }));
+    renderWithRouter(<OptionsScreen />, { initialEntries: ["/data/quotes?view=options&chainSymbol=XYZ"] });
+    await screen.findByText(/Provider: Alpaca Options/);
+    await user.click(screen.getByRole("button", { name: "Load expirations" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No partial expiration listing was accepted.");
+    expect(screen.queryByText("No expirations reported")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load chain" })).not.toBeInTheDocument();
   });
 

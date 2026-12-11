@@ -212,14 +212,92 @@ values for JavaScript consumers.
 **Evidence:** deterministic fixtures are `synthetic-verified`; live Polygon compatibility is
 `live-untested`. Tests cover multi-page acquisition, malformed/adjusted/missing terms, absent prices,
 independent delayed feeds, cancellation, routing and retained JSON/API evidence. The existing
-collector's legacy single-quote cache key remains an underlying/expiry/right/two-decimal-strike key;
-this batch does not certify distinct native roots or fractional-mill strikes through that cache.
-The full chain retains the native contract identity on every quote.
+collector now keys contracts by exact strike, native root and economic terms (Batch M), and binds
+cached chains to the requested strike range. The full chain retains native identity on every quote.
 
 Primary wire-format references (checked 2026-12-09):
 [option chain snapshots](https://massive.com/docs/rest/options/snapshots/option-chain-snapshot),
 [contract references](https://massive.com/docs/rest/options/contracts/all-contracts), and
 [contract overview](https://massive.com/docs/rest/options/contracts/contract-overview).
+
+
+### Alpaca option observation integrity
+
+Batch M uses the merged Polygon observation contracts and the shared `OptionContractValidation`
+Security Master checks. Contract metadata is mandatory, not optional open-interest enrichment.
+`/v2/options/contracts` explicitly requests deliverables and the expiration scope, follows bounded
+20-page/10,000-row pagination, and validates native UUID, OCC root/date/right/strike, requested
+underlying/expiration, style and multiplier. An alternate native root requires a complete governed
+standard-option definition, as in the Polygon admission rule. `/v2/assets/{underlying}` independently verifies native
+underlying UUID, symbol and class. Single quotes use the dedicated contract-by-symbol endpoint.
+Expiration discovery is explicitly limited to the current UTC date through five years ahead;
+it does not claim unbounded future listings. Exact-expiration requests use the supplied date.
+
+Native `multiplier` and share-delivery `size` are separate. Admitted contracts require one verified
+underlying-equity deliverable with amount equal to size and multiplier, 100% allocation, known T+0
+through T+5 settlement and CCC settlement method. Native settlement evidence is retained without
+adding settlement-processing capability. Non-100 positive integral multipliers are retained when
+representable. Missing terms, adjusted numeric roots, mixed/cash/unknown deliverables, delayed or
+undetermined settlement, fractional/oversized multipliers and contradictory governed terms refuse
+explicitly. A delayed deliverable amount of zero or null is unresolved. Verified index classification
+is refused as unsupported: this adapter cannot provide the required index spot observation or
+index settlement semantics and never relabels it as an equity option.
+
+Snapshots use ten pages of at most 1,000 rows, with 8 MiB buffered HTTP response limits. Every native
+snapshot must join to validated metadata and the exhausted populations must agree before strike
+filtering. Identical repeated payloads collapse; conflicting duplicates and reused native UUIDs,
+malformed or partial pages, null rows, duplicate JSON properties, repeated/invalid cursors and
+retrieval bounds refuse the result. Continuation tokens are encoded on fixed HTTPS endpoints;
+credentials are request headers, redirects and request loggers are disabled. A credential-keyed
+options budget charges every physical request (200/minute, 300ms spacing); 429 establishes a bounded
+cooldown. It is shared across options instances, not a claim of quota sharing with all Alpaca
+capabilities. There is no hidden retry or feed substitution. Cancellation remains cancellation.
+
+`Alpaca.OptionsFeed` is explicitly `indicative` or `opra`; legacy null resolves to explicit indicative.
+`Alpaca.OptionsUnderlyingFeed` independently chooses `iex`, `sip` or `delayed_sip`. OPRA entitlement
+failure remains unavailable and never retries indicative. Successful explicit selection proves
+request acceptance, not a separately verified subscription or OPRA agreement. Indicative quotes
+are derived prices; indicative trades are derived and delayed 15 minutes. Feed identity remains
+separate from source age: a stale OPRA observation never becomes indicative or newly observed.
+
+Required bid/ask prices, sizes and quote/underlying timestamps must be present; observed zero stays
+zero, and missing values never become zero or a last-trade substitute. Optional IV, Greeks, last
+trade and open interest remain nullable. Alpaca's documented option snapshot has no session volume;
+last-trade size and undocumented daily-bar fields cannot establish it. Source quote, trade and
+underlying RFC3339 timestamps retain exact nanoseconds and original strings. Open interest keeps
+its native date-only observation and metadata receipt time. Acquisition time never replaces them.
+The chain is a non-atomic collection and DTE uses its acquisition date. `strikeRange=null` means all;
+zero selects ATM, and a positive range selects that many listed strikes either side.
+
+Valid exhausted empty metadata and snapshot populations return a successful empty result; failure
+uses `OptionsDataUnavailableException` with unavailable/incomplete outcomes. Provider order and
+fallback remain intact. `DistinguishesEmptyFromUnavailable` explicitly declares successful-empty
+semantics for Alpaca, Polygon and synthetic options. Legacy adapters that can hide failure behind
+null or empty lists keep the conservative false default; these answers remain unavailable and
+cannot clear retained observations. The browser chain, expiration and strike routes distinguish failed coverage
+from empty results; a failed refresh keeps the previous chain. Native contract identities, exact
+strikes and request range survive collection; component source times, feed/entitlement labels and
+receipt time remain inspectable in the browser. Put/call aggregates remain unknown if any
+component is missing or reported open-interest dates disagree.
+Confirmed-empty acquisition clears the prior matching-range chain from the browser and cache;
+it does not erase a concurrent replacement. An unchanged BBO can still carry newer or newly
+established source-dated underlying, trade or open-interest evidence. The quote cache accepts that
+whole observation only when independent evidence improves without comparable regressions or conflicts; retrieval time alone
+never establishes freshness.
+
+**Evidence:** deterministic synthetic fixtures; live compatibility remains `live-untested`. The
+supported contract profile is intentionally narrower than Alpaca's full product set. Current
+Security Master checks are not historical visibility evidence; exhausted pages do not prove an
+atomic market snapshot. No orders or external financial mutations are involved.
+
+Primary schema references, checked December 10, 2026:
+[contract listing](https://docs.alpaca.markets/us/reference/get-options-contracts),
+[single contract](https://docs.alpaca.markets/us/reference/get-option-contract-symbol_or_id),
+[option chain](https://docs.alpaca.markets/us/reference/optionchain),
+[feed semantics](https://docs.alpaca.markets/us/docs/historical-option-data),
+[November feed-default clarification](https://docs.alpaca.markets/us/changelog/2026-11-10-opra-feed-b3cd237),
+[October deliverable-amount clarification](https://docs.alpaca.markets/us/changelog/2026-10-07-option-deliverable-amount-c94a723),
+[index limitations](https://docs.alpaca.markets/us/docs/index-options).
 
 ## 3. Symbol Search Providers (`ISymbolSearchProvider`)
 
