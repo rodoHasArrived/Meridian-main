@@ -326,10 +326,43 @@ public sealed class SetupAssistantTests
             new ServiceCollection().AddSingleton<IRuntimeReadinessService>(new HangingReadiness()),
             TimeSpan.FromMilliseconds(50));
 
-        var plan = await service.GetAsync("operator");
+        var plan = await service.RecheckAsync("operator").WaitAsync(TimeSpan.FromSeconds(5));
 
         Capability(plan, "local-workspace").Status.Should().Be(SetupCapabilityStatus.Unverified);
         plan.Notices.Should().Contain(item => item.Contains("did not finish"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProviderIgnoringCancellation_RecheckHonorsDeadlineAndCallerCancellation(bool cancel)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ProviderIgnoringCancellation_RecheckHonorsDeadlineAndCallerCancellation));
+        var (config, _) = await CreateConfigAsync(artifacts.RootPath, DataSourceKind.Polygon);
+        using var caller = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = CreateService(
+            config,
+            new ServiceCollection().AddSingleton<IRuntimeReadinessService>(new FakeReadiness(HealthyChecks())),
+            cancel ? TimeSpan.FromMinutes(1) : TimeSpan.FromMilliseconds(50),
+            _ =>
+            {
+                entered.SetResult();
+                return new TaskCompletionSource<IReadOnlyList<SetupProviderEvidence>>().Task;
+            });
+
+        var check = service.RecheckAsync("operator", caller.Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (cancel)
+        {
+            caller.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => check.WaitAsync(TimeSpan.FromSeconds(5)));
+            return;
+        }
+
+        var plan = await check.WaitAsync(TimeSpan.FromSeconds(5));
+        Prerequisite(plan, "market-data-source").Status.Should().Be(SetupPrerequisiteStatus.ConfiguredUnverified);
+        Capability(plan, "local-workspace").Status.Should().Be(SetupCapabilityStatus.Ready);
     }
 
     [Fact]
@@ -479,7 +512,8 @@ public sealed class SetupAssistantTests
     private static SetupAssistantService CreateService(
         ConfigStore config,
         IServiceCollection services,
-        TimeSpan? readinessTimeout = null)
+        TimeSpan? readinessTimeout = null,
+        Func<CancellationToken, Task<IReadOnlyList<SetupProviderEvidence>>>? providers = null)
     {
         var provider = services.BuildServiceProvider();
         return new SetupAssistantService(
@@ -498,7 +532,8 @@ public sealed class SetupAssistantTests
             },
             () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
             readinessTimeout ?? TimeSpan.FromSeconds(5),
-            TimeProvider.System);
+            TimeProvider.System,
+            providers);
     }
 
     private sealed class FakeReadiness(IReadOnlyList<RuntimeLifecycleCheckDto> checks) : IRuntimeReadinessService
@@ -520,11 +555,8 @@ public sealed class SetupAssistantTests
 
     private sealed class HangingReadiness : IRuntimeReadinessService
     {
-        public async ValueTask<RuntimeLifecycleSnapshotDto> EvaluateAsync(CancellationToken ct = default)
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
-            throw new InvalidOperationException("unreachable");
-        }
+        public ValueTask<RuntimeLifecycleSnapshotDto> EvaluateAsync(CancellationToken ct = default) =>
+            new(new TaskCompletionSource<RuntimeLifecycleSnapshotDto>().Task);
     }
 
     private sealed class ThrowingReadiness : IRuntimeReadinessService
