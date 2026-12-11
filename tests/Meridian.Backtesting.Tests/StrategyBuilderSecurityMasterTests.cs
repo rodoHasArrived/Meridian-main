@@ -37,6 +37,19 @@ public sealed class StrategyBuilderSecurityMasterTests
         values.Should().Equal(6d, 28d, 0.40d, 1d, 0.775d, 0.775d / 20d);
     }
 
+    [Theory]
+    [InlineData("-X.dividend_rate", -2d)]
+    [InlineData("mean(X.close, X.dividend_rate)", 20d)]
+    public void RecordedConstant_IsObservedOnlyWhenFoldedExpressionOrConfiguredIndicatorRuns(string expression, double expected)
+    {
+        var reference = Reference(new StrategyInstrumentReference(new Dictionary<string, double> { ["dividend_rate"] = 2d }));
+        var strategy = new ComposedStrategy(Definition(expression), referenceData: reference);
+        strategy.HasEvaluatedReferenceConstant("X", "dividend_rate").Should().BeFalse();
+        Drive(strategy, [20m, 20m, 20m]);
+        strategy.Journal[^1].Series["s0"].Should().Be(expected);
+        strategy.HasEvaluatedReferenceConstant("x", "DIVIDEND_RATE").Should().BeTrue();
+    }
+
     [Fact]
     public void DividendFields_AreMissingUntilADistributionHasGoneEx()
     {

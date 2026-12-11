@@ -206,6 +206,9 @@ public sealed class StrategyBuilderEvidenceService(
                             Backtest = new StrategyBuilderBacktestEvidence(
                                 response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
                                 response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response))
+                            {
+                                SecurityTermInputs = response.SecurityTermInputs
+                            }
                         };
                     }
 

@@ -127,6 +127,10 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     /// <summary>One row per trading day: series values and decisions.</summary>
     public IReadOnlyList<ComposedStrategyObservation> Journal => _journal;
 
+    /// <summary>Whether evaluation of this strategy consumed the recorded constant for this alias and field.</summary>
+    public bool HasEvaluatedReferenceConstant(string alias, string field) =>
+        _compiled.EvaluatedReferenceConstants.Contains($"{alias}.{field}");
+
     /// <summary>
     /// Each instrument's close on each journal day, in instrument order and aligned with
     /// <see cref="Journal"/>; null on a day the instrument printed no bar.

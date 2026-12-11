@@ -68,11 +68,17 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
 
     /// <summary>Records preferred terms for a security.</summary>
     public FakeSecurityMaster WithPreferredTerms(
-        Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool cumulative = true)
+        Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool cumulative = true, long version = 1)
     {
         _preferred[id] = new PreferredEquityTermsDto(
             id, "Preferred", dividendRate, cumulative ? "Cumulative" : "Fixed", cumulative, redemptionPrice, null, callable,
-            false, null, "Senior", 1m, 1);
+            false, null, "Senior", 1m, version);
+        return this;
+    }
+
+    public FakeSecurityMaster WithConvertibleTerms(Guid id, decimal ratio, decimal price, long version)
+    {
+        _convertible[id] = new(id, "Convertible", null, ratio, price, null, null, version);
         return this;
     }
 

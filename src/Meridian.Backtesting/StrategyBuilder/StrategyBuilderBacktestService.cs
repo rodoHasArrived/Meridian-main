@@ -250,7 +250,29 @@ public sealed class StrategyBuilderBacktestService(
             TradeSignificance: significance,
             Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
             DataSources: dataSources,
-            WorkingSet: result.ResearchWorkingSet);
+            WorkingSet: result.ResearchWorkingSet)
+        {
+            SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy)
+        };
+    }
+
+    private static IReadOnlyList<StrategyBuilderSecurityTermInput>? EvaluatedTerms(
+        IReadOnlyList<StrategyBuilderInstrumentCard> instruments, ComposedStrategy strategy)
+    {
+        var inputs = new List<StrategyBuilderSecurityTermInput>();
+        foreach (var card in instruments)
+        {
+            foreach (var input in card.VersionedInputs)
+            {
+                if (!strategy.HasEvaluatedReferenceConstant(input.Alias, input.ReferenceField))
+                    continue;
+                // A legacy or inconsistent provider may supply the number without reliable identity.
+                if (input.StreamVersion <= 0 || input.SecurityId == Guid.Empty || input.SecurityId != card.SecurityId)
+                    return null;
+                inputs.Add(input);
+            }
+        }
+        return inputs;
     }
 
     /// <summary>
