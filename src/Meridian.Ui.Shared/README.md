@@ -4707,3 +4707,5 @@ summing placeholder zeros into a total that reads as complete.
   the entity master and a canonical security resolver. The service lives in
   `Meridian.Application.EntityMaster`, not here, under the Ui.Shared decomposition ratchet.
 - **Composition:** the accounting source adapter receives the valid-time reader when one is registered.
+
+The asset `market-valuation` workflow also supports an explicit bond settlement and retained price receipt. Shared retention endpoints revalidate the preview identity and persist the original explanation through Evidence Vault idempotent intake. A durable pending intent precedes publication; reads require its completed internal receipt plus original content integrity. Generic intake refuses the reserved calculation origin. Browser and WPF consume the same scope-checked result. See [bond position valuation](../../docs/operators/bond-position-valuation.md).

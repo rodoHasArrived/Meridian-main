@@ -301,6 +301,11 @@ public static partial class EvidenceEndpoints
                     "Evidence vault intake request body must be a valid JSON object."));
             }
 
+            if (string.Equals(request.SourceSystem?.Trim(), AssetPositionValuationEvidenceService.SourceSystem, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.IntakeChannel?.Trim(), AssetPositionValuationEvidenceService.IntakeChannel, StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(Error("reserved-evidence-origin",
+                    "Position valuation evidence is retained by its server calculation workflow. Use Save explanation after calculating the exact position."));
+
             if (request.IntakeSource?.SourceKind is
                 EvidenceDocumentIntakeSourceKindDto.LocalFile or
                 EvidenceDocumentIntakeSourceKindDto.ImportedFileReference)

@@ -23,6 +23,15 @@ public interface IEvidenceArtifactStore
         EvidenceVaultIntakeRequestDto request,
         CancellationToken ct = default);
 
+    /// <summary>Retains one immutable server artifact per exact scoped idempotency key, including across restarts.</summary>
+    Task<EvidenceVaultIdentityDto> RetainIntakeOnceAsync(EvidenceVaultIntakeRequestDto request,
+        string idempotencyKey, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store does not support durable idempotent intake.");
+
+    /// <summary>Checks the durable server-intake receipt without creating or repairing authority on a read.</summary>
+    Task<bool> VerifyIntakeReceiptAsync(EvidenceVaultIntakeRequestDto request, string idempotencyKey,
+        string vaultId, CancellationToken ct = default) => Task.FromResult(false);
+
     Task<EvidenceManifestFile?> TryOpenManifestAsync(
         string subjectKind,
         string subjectId,
@@ -181,9 +190,15 @@ public sealed partial class FileEvidenceArtifactStore : IEvidenceArtifactStore
         _storageQuota = new EvidenceStorageQuotaCoordinator(
             dataRoot, _quotaOptions, MeasurePublishedTenantBytes, availableDiskBytes, RecoverStorageAttemptAsync);
     }
-    public async Task<EvidenceVaultIntakeResponseDto> WriteIntakeArtifactAsync(
+    public Task<EvidenceVaultIntakeResponseDto> WriteIntakeArtifactAsync(
         EvidenceVaultIntakeRequestDto request,
         CancellationToken ct = default)
+        => WriteIntakeArtifactCoreAsync(request, plannedCapturedAt: null, ct);
+
+    private async Task<EvidenceVaultIntakeResponseDto> WriteIntakeArtifactCoreAsync(
+        EvidenceVaultIntakeRequestDto request,
+        DateTimeOffset? plannedCapturedAt,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         var (tenantId, scope) = RequireWriteScope(request.TenantId, request.Scope);
@@ -205,7 +220,7 @@ public sealed partial class FileEvidenceArtifactStore : IEvidenceArtifactStore
         var intakeContent = await ResolveIntakeContentAsync(request, ct).ConfigureAwait(false);
         var content = intakeContent.Content;
         var contentHash = intakeContent.ContentHashSha256;
-        var capturedAt = DateTimeOffset.UtcNow;
+        var capturedAt = plannedCapturedAt ?? DateTimeOffset.UtcNow;
         var vaultId = BuildIntakeVaultId(
             subjectKind,
             subjectId,

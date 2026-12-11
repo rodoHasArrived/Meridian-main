@@ -2,11 +2,22 @@
 
 # `asset-operations-contracts` data objects - page 2 of 2
 
-Objects 81-154 of 154. References crossing pages remain available in the dependency manifest.
+Objects 81-158 of 158. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% asset-operations-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto["CorporateActionEconomicOperationDto"] {
+        +decimal? Amount
+        +string? Description
+        +CorporateActionEconomicOperationKindDto Kind
+        +Guid? LinkedCaseId
+        +decimal? Quantity
+        +Guid? SecurityId
+        +CorporateActionSuccessorRoleDto? SuccessorRole
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto["CorporateActionEconomicOperationKindDto"] {
+    }
     class Meridian_Contracts_AssetOperations_CorporateActionEconomicsDto["CorporateActionEconomicsDto"] {
         +decimal? AccruedIncome
         +decimal? AffectedQuantity
@@ -418,6 +429,18 @@ classDiagram
         +string Scenario
         +string SourceDomain
     }
+    class Meridian_Contracts_AssetOperations_RetainAssetPositionValuationRequest["RetainAssetPositionValuationRequest"] {
+        +string ExpectedCalculationId
+        +AssetPositionMarketValuationRequest Valuation
+    }
+    class Meridian_Contracts_AssetOperations_RetainedAssetPositionValuationDto["RetainedAssetPositionValuationDto"] {
+        +string CalculationId
+        +string ContentHashSha256
+        +string DocumentId
+        +AssetPositionMarketValuationDto Result
+        +DateTimeOffset RetainedAt
+        +string VaultId
+    }
     class Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityDto["RetainedEvidenceIdentityDto"] {
         +string ContentHashSha256
         +DateOnly EffectiveDate
@@ -454,6 +477,8 @@ classDiagram
         +decimal OriginalFace
         +string? PoolId
     }
+    Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto
+    Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorRoleDto
     Meridian_Contracts_AssetOperations_CorporateActionEconomicsDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorAllocationDto
     Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto --> Meridian_Contracts_AssetOperations_CorporateActionHoldingPeriodTreatmentDto
     Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto --> Meridian_Contracts_AssetOperations_CorporateActionLotMutationKindDto
@@ -473,6 +498,7 @@ classDiagram
     Meridian_Contracts_AssetOperations_CorporateActionPostingSetDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingComponentDto
     Meridian_Contracts_AssetOperations_CorporateActionProjectionEvidenceDependencyDto --> Meridian_Contracts_AssetOperations_CorporateActionProjectionEvidenceRoleDto
     Meridian_Contracts_AssetOperations_CorporateActionSuccessorAllocationDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorRoleDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto
     Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionHoldingPeriodTreatmentDto
     Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionPolicyDependencyDto
     Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionTaxClassificationDto

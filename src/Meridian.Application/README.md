@@ -2230,3 +2230,5 @@ ADR-034 and ADR-033 consumers added by PR #3757.
   and linked with a valid-dated issuer link.
 - **Issuer concentration:** `EntityMaster/IssuerConcentrationService` groups gross exposure by linked
   issuer as of the report date and reports unlinked exposure separately.
+
+Settlement-aware bond position explanations extend `AssetPositionMarketValuationService` through the existing contractual schedule/accrual kernels and retained account pricing receipts. The accounting companion reads original scoped posted lines and proves current-period accrued compatibility with canonical acquisition and native coupon receipts; unknown balances remain null and no journal is created. See [bond position valuation](../../docs/operators/bond-position-valuation.md).
