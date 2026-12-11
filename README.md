@@ -30,7 +30,7 @@
 <p align="center">
   <img src="docs/screenshots/web/web-daily-control-tower.png" alt="Meridian browser workstation Today queue on the seeded demo: nine ranked items including a blocked cash variance, an incomplete promotion checklist, a stale brokerage sync and open reconciliation breaks, with an evidence drawer showing source, freshness, reconciliation and approval state for the selected item" width="900">
 </p>
-<p align="center"><em>The browser workstation's <strong>Today</strong> queue on the seeded demo. Every item carries its source, freshness, reconciliation and approval state, and links to the workspace that resolves it. Synthetic data; captured 2026-11-21.</em></p>
+<p align="center"><em>The browser workstation's <strong>Today</strong> queue shows seeded investigation items and the evidence for the selected item. <a href="docs/screenshots/README.md">Synthetic screenshot catalog and capture history</a>.</em></p>
 
 ## What is Meridian?
 
@@ -65,17 +65,17 @@ An individual running their own capital is supported only as a labeled self-dire
 
 | Principle | What it means in practice |
 | --- | --- |
-| **Every number has evidence** | Report lines, ledger entries and positions link to source files, broker observations, approvals and audit history; the [evidence vault](docs/product/meridian-design-document.md) retains the originals. |
+| **Traceable financial records** | Supported report lines, journals and positions expose their evidence links and gaps. The [Evidence Vault architecture](docs/architecture/evidence-workflow-fabric.md) describes what Meridian retains. |
 | **Honest about what it cannot prove** | Synthetic data is labeled on every screen; unsupported persistence fails closed; stale marks or missing evidence show as `review-required` or `blocked`, never as success. |
 | **One chain from research to the books** | A strategy run, the order it authorized, the broker fill and the posted journal share identifiers, so the front office and the ledger can be checked against each other. |
 | **Data from more than one provider** | 20+ provider adapters share common contracts; historical backfill can validate one provider's bars against another's before they are trusted. |
-| **Controls follow consequence** | Research and simulation need no credentials or approvals; execution, posting, close and release keep pre-trade risk rules, a kill switch, period locks and approval gates. |
+| **Controls follow the workflow** | The seeded demo needs no provider keys. Governed workflows apply their own account, risk, approval or period controls. |
 | **Self-hosted and reproducible** | Data stays on your machine in WAL-backed files and PostgreSQL; accounting audit is hash-chained, and sealed research working sets let a backtest be replayed against the same inputs. |
 
 <p align="center">
   <img src="docs/diagrams/readme/meridian-evidence-trail.svg" alt="Illustrative evidence trail: a realized P&amp;L figure in an approved report pack links to a ledger journal entry, which links to a reconciled broker fill, the governed order, the promoted paper strategy run, and the retained source market data" width="100%">
 </p>
-<p align="center"><em>Illustration with example values. The seeded demo shows the same linkage on real screens.</em></p>
+<p align="center"><em>Conceptual evidence chain with example values. The seeded demo shows casework, a paper run and draft accounting records.</em></p>
 
 ## How the workflow connects
 
@@ -125,13 +125,13 @@ flowchart TB
 
 ## Application experience
 
-Meridian ships two co-equal operator clients over the same API: a **browser workstation** (React)
-and a **Windows desktop workstation** (WPF). Both use the same seven workspaces: Trading,
-Portfolio, Accounting, Reporting, Strategy, Data and Settings.
+Meridian develops two operator clients: a **browser workstation** (React) and a **Windows
+desktop workstation** (WPF). Both organize work under Trading, Portfolio, Accounting, Reporting,
+Strategy, Data and Settings. Consult the [workstation parity plan](docs/engineering/plans/wpf-web-ui-alignment-plan.md)
+for differences in workflow coverage.
 
-All captures below use synthetic fixture data. They come from the maintained
-[screenshot catalog](docs/screenshots/README.md) (browser set captured 2026-11-21 from commit
-`50bef8a`; capture provenance in [capture-manifest.json](docs/screenshots/capture-manifest.json)).
+The [screenshot catalog](docs/screenshots/README.md) records capture provenance. The images below
+show synthetic fixture data.
 
 | Portfolio NAV and exposure | Instrument dossier |
 | --- | --- |
@@ -157,12 +157,12 @@ The table follows the design charter's
 | --- | --- | --- | --- |
 | **Market data** | Implemented | Streaming and historical adapters behind shared contracts, provider trust gates, quota-aware backfill, WAL-backed JSONL and Parquet storage | `Meridian.Infrastructure`, `Meridian.Storage` |
 | **Cross-provider validation** | Limited | Backfill can validate bars across providers through a composite provider; there is no standalone comparison workspace yet | `Adapters/Core/CrossProviderValidator.cs` |
-| **Security Master** | Implemented | Identifiers, provider mappings, asset profiles, bond terms, corporate actions; PostgreSQL-backed when configured | `Meridian.Instruments`, `Meridian.ReferenceData` |
+| **Security Master** | Implemented | Identifiers, provider mappings, asset profiles, bond terms and corporate actions, with PostgreSQL-backed persistence when configured | `Meridian.Instruments`, `Meridian.ReferenceData` |
 | **Research and backtesting** | Implemented | QuantScript scripting, a backtest engine with costs, sealed research working sets, strategy builder | `Meridian.QuantScript`, `Meridian.Backtesting` |
 | **Strategy promotion** | Limited | Research to paper promotion with evidence is proven for a bounded loop; expanded formulation is in progress (`W13-STRAT-001`) | `Meridian.Strategies` |
 | **Orders and execution** | Limited | Paper trading with limit and stop matching and costs; pre-trade fat-finger, notional and collar rules; kill switch with cancel-all; Alpaca fill streaming. IBKR and expanded OMS are not complete (`W13-OMS-001`) | `Meridian.Execution`, `Meridian.Risk` |
 | **Portfolio** | Implemented | Positions, brokerage sync, ledger-backed NAV, return measurement and attribution | `Meridian.PortfolioRecords` |
-| **Accounting** | Implemented | Double-entry ledger, open lots, unitized NAV, fee and waterfall economics, intercompany, period close | `Meridian.Ledger`, `Meridian.FSharp.Ledger` |
+| **Accounting** | Implemented | Double-entry ledger, lots, unitized NAV, fee and waterfall economics, intercompany and close. See the bounded browser workflow to [explain posted balance changes](docs/operators/posted-balance-explanations.md). | `Meridian.Ledger`, `Meridian.FSharp.Ledger`, `Meridian.FinancialOperations` |
 | **Reconciliation** | Implemented | camt.053, BAI2 and CSV statement import, sided matching, break casework; QuickBooks Online posting is in progress | `Meridian.FinancialOperations` |
 | **Reporting** | Implemented | Governed report packs with line provenance and PDF/XLSX export | `Meridian.Reporting`, `Meridian.Documents` |
 | **Lending and margin** | Foundation | Direct-lending F# kernels and margin models with tests; operator workflows are partial | `Meridian.FSharp.DirectLending.Aggregates`, `Execution/Margin` |
@@ -170,35 +170,18 @@ The table follows the design charter's
 | **Governance** | Implemented | Route-level authorization, fail-closed tenancy, hash-chained accounting audit, approvals | `Meridian.Identity`, `Meridian.Audit`, `Meridian.Workflow` |
 | **Automation and AI** | Implemented | CLI host, HTTP API, and an MCP server with read-only ledger, operations (reconciliation, close, Security Master, audit) and strategy-run tools plus repository navigation, guidance and preview-first edit tools | `src/Meridian`, `Meridian.Mcp` |
 
-<details>
-<summary><strong>Provider integrations</strong> (summary; the matrix is authoritative)</summary>
-
-A ✓ means the adapter declares the shared contract, not that a use is validated. Validation and
-sign-off scope lives in the [Provider Validation Matrix](docs/reference/provider-validation-matrix.md);
-full declarations are in the [Provider Capability Matrix](docs/reference/provider-capability-matrix.md).
-
-| Provider | Streaming | Historical | Search | Options | Corp. actions | Brokerage |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Alpaca | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Interactive Brokers | ✓ | ✓ | | | | ✓ |
-| Polygon | ✓ | ✓ | ✓ | ✓ | | |
-| Robinhood (unofficial) | ✓ | ✓ | ✓ | ✓ | | ✓ |
-| NYSE | ✓ | | | | | |
-| Tiingo, Finnhub, Twelve Data, Alpha Vantage, Nasdaq Data Link | | ✓ | ✓ | | ✓ | |
-| FRED | | ✓ | ✓ | | | |
-| Yahoo Finance, Stooq | | ✓ | | | | |
-| SEC EDGAR | | | ✓ | | | |
-| Synthetic (deterministic simulation) | ✓ | ✓ | ✓ | ✓ | | |
-
-Statement connectors cover custodian and broker statements, camt.053, BAI2 and CSV. OpenFIGI
-resolves identifiers and Plaid provides bank connectivity behind its own contracts.
-
-</details>
+For provider selection, consult the [Provider Capability Matrix](docs/reference/provider-capability-matrix.md),
+the [generated Adapter Readiness Matrix](docs/source/generated/adapter-readiness-matrix.md) and the
+[Provider Validation Matrix](docs/reference/provider-validation-matrix.md). They cover adapter
+capabilities, implementation limits and scoped validation evidence. For a connection on your
+installation, start with [Provider Credential Operations](docs/operators/provider-credentials.md).
+Configuration-defined REST/JSON connectors support [daily historical bars](docs/development/declarative-connectors.md).
 
 ## Architecture
 
-Business rules live once, in .NET services. The browser and desktop clients stay thin and read the
-same API and read models, so they cannot disagree about product state.
+The browser calls the local host API. WPF uses shared .NET services and read models in process as
+well as host-backed calls. The [layer boundary guide](docs/architecture/layer-boundaries.md)
+describes the shared contracts and project dependencies.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"primaryColor":"#F8F7F3","primaryBorderColor":"#D2CDC3","primaryTextColor":"#20252B","lineColor":"#AAA49A","clusterBkg":"#F2F0EB","clusterBorder":"#D2CDC3"}}}%%
@@ -254,10 +237,10 @@ flowchart TB
 | --- | --- |
 | Shared contracts and read models for both clients | Two UIs without two copies of business rules |
 | Provider SDK with streaming, historical, search and brokerage contracts | New data sources plug in without touching the pipeline or storage |
-| Bounded channels and a write-ahead log before archives | Bursty feeds cannot exhaust memory, and a crash does not lose acknowledged data |
+| Bounded channels and a write-ahead log (WAL) before archives | Queue admission and durability are separate. With WAL enabled, crash recovery starts at WAL flush and can replay duplicates. See [ingest replay](docs/operators/failover-and-recovery.md#ingest-wal-replay-semantics). |
 | Event-based ledger with approval, period locks and reversal/rebook | Corrections are new entries with history, never silent edits |
 | F# kernels for ledger, trading and direct-lending rules | Financial rules are expressed as small, testable pure functions |
-| Fail-closed startup and labeled synthetic data | A misconfiguration cannot quietly produce numbers that look real |
+| Startup checks and labeled synthetic data | Durable-store requirements depend on deployment posture, and demo records carry seeded provenance. |
 
 More detail: [Architecture overview](docs/architecture/README.md),
 [module map](docs/architecture/module-map.md), [ADRs](docs/adr/README.md), and the generated
@@ -280,9 +263,9 @@ More detail: [Architecture overview](docs/architecture/README.md),
 
 ### Try it in one command
 
-You need **Git** and the **.NET SDK** pinned by [`global.json`](global.json). The browser bundle is
-not committed, so build it once with **Node.js 24** first (or restore the CI artifact for your
-revision; installed builds already include it):
+From a source checkout, use **Git**, the [.NET SDK](global.json), **Node.js 24**, npm and
+Python 3.11 or newer. Build the browser bundle once, then launch the demo. Installed builds
+carry the bundle.
 
 ```bash
 npm --prefix src/Meridian.Ui/dashboard ci --include=optional
@@ -300,49 +283,28 @@ data. Use `--demo` to reopen it and `--reset-demo` to remove it.
 | Goal | Path |
 | --- | --- |
 | Install on Windows | [Windows installer guide](docs/operators/browser-workstation-installer.md) and the [releases page](https://github.com/rodoHasArrived/Meridian-main/releases) |
-| Run against your own data | [Operator preflight](docs/operators/preflight-checklist.md): PostgreSQL governance persistence and an operator credential are required |
+| Prepare a local installation for your own data | [Operator preflight](docs/operators/preflight-checklist.md) covers authenticated startup and required PostgreSQL stores. |
 | Develop the browser workstation | `npm ci`, `npm --prefix src/Meridian.Ui/dashboard ci`, then `npm run dev` ([browser development](docs/engineering/web-development.md)) |
 | Develop the desktop workstation | `pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Development` on Windows |
 | Configure providers | [Provider credentials](docs/operators/provider-credentials.md) and `--detect-providers` |
 | Full setup reference | [Start Here](docs/start/README.md) and [environment variables](docs/reference/environment-variables.md) |
 
-**Supported today:** a single-operator, single-company, single-node workstation on Windows 11 x64
-([ADR-019](docs/adr/019-production-support-matrix-and-deployment-posture.md)). Linux is used for
-development and CI (the WPF project compiles to a stub there); non-Windows hosts are not supported
-for operation. Docker, Kubernetes, systemd and
-multi-node deployments are experimental and fail closed.
+The declared first-release envelope is a single-operator, single-company, single-node workstation
+on Windows 11 x64. The [readiness tracker](docs/product/implementation-todo-list.md) records the
+certification work still required. Linux is a development and CI path with a WPF stub.
+[ADR-019](docs/adr/019-production-support-matrix-and-deployment-posture.md) lists the experimental
+Docker, Kubernetes, systemd and multi-node deployment paths.
 
-### Example workflows
+### Try a workflow
 
-Download daily bars with no credentials (Stooq is the default historical provider):
+- [Connect a provider and retrieve daily bars](docs/start/common-workflows.md#3-retrieve-historical-prices).
+- [Run a backtest and find its evidence](docs/start/common-workflows.md#4-run-a-backtest).
+- [Validate a statement and open governed reconciliation casework](docs/start/common-workflows.md#5-validate-a-statement-and-reconcile).
+- [Inspect a posted balance change or its journal proof](docs/operators/posted-balance-explanations.md).
+- [Connect an MCP client to the host](src/Meridian.Mcp/README.md#accounting-reads).
 
-```bash
-dotnet run --project src/Meridian/Meridian.csproj -- \
-  --backfill --backfill-symbols AAPL,MSFT --backfill-from 2024-01-01 --backfill-to 2024-12-31
-```
-
-Validate configuration offline, then see which providers are available and configured:
-
-```bash
-dotnet run --project src/Meridian/Meridian.csproj -- --check-config
-dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
-```
-
-Walk an evidence chain in the seeded demo (synthetic data):
-
-1. Open **Today** and select *Cash variance needs review*. The drawer shows source, freshness and the blocked approval.
-2. Follow *Open break queue* into **Accounting → Reconciliation** to see expected versus actual, tolerance and history.
-3. Open **Strategy** to inspect the completed paper run, then **Accounting → Ledger** for the journal entries it produced.
-
-Ask an AI assistant about your books through the MCP server, which exposes read-only tools such as
-`get_ledger_trial_balance`, `list_reconciliation_breaks` and `search_security_master`:
-
-```bash
-dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj
-```
-
-Run `dotnet run --project src/Meridian/Meridian.csproj -- --help` for every command, or see the
-[command reference](docs/HELP.md).
+The [Common Workflows guide](docs/start/common-workflows.md) also covers reporting, failure
+diagnosis and recovery.
 
 ## Project status and roadmap
 

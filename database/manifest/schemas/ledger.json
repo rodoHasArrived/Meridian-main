@@ -5837,7 +5837,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "bda7672b09909aa1e167d153b18c15cb1ad0d0a2e3d1cbac52f07df35c7ec1ab",
+  "fingerprint": "1754fd07e30780b9e83c5c37e42c29abcff9f8f2597440c4a9c54142f2b16097",
   "foreign_tables": [],
   "functions": [
     {
@@ -28176,7 +28176,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "73d140378312a5d525d77f6038c6a116ee52ff54c67f4b3e05c186abc48cb51b",
+      "fingerprint": "9f565bbafc514289a58666ac337cdf91d4e96a985796ef98fa331e2c6cf91389",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -28255,6 +28255,23 @@
           "function_signature": "protect_ledger_book_identity_revisions()",
           "level": "row",
           "name": "ledger_book_identity_revisions_immutable",
+          "relation": "ledger_book_identity_revisions",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER ledger_book_identity_revisions_no_truncate BEFORE TRUNCATE ON ledger.ledger_book_identity_revisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_ledger_book_identity_revisions()",
+          "definition_hash": "dc7d7cfd82975c6230744f8e5065ea3ea1b3c9f686e3960e33f1bfddcdeeda0e",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "b1d08920c13f53608737b666959cd9a89ba9d8aaae6480f9cae46137658b657a",
+          "function_schema": "ledger",
+          "function_signature": "protect_ledger_book_identity_revisions()",
+          "level": "statement",
+          "name": "ledger_book_identity_revisions_no_truncate",
           "relation": "ledger_book_identity_revisions",
           "schema": "ledger",
           "timing": "before"
@@ -61225,7 +61242,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "73d140378312a5d525d77f6038c6a116ee52ff54c67f4b3e05c186abc48cb51b",
+      "fingerprint": "9f565bbafc514289a58666ac337cdf91d4e96a985796ef98fa331e2c6cf91389",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -61304,6 +61321,23 @@
           "function_signature": "protect_ledger_book_identity_revisions()",
           "level": "row",
           "name": "ledger_book_identity_revisions_immutable",
+          "relation": "ledger_book_identity_revisions",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER ledger_book_identity_revisions_no_truncate BEFORE TRUNCATE ON ledger.ledger_book_identity_revisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_ledger_book_identity_revisions()",
+          "definition_hash": "dc7d7cfd82975c6230744f8e5065ea3ea1b3c9f686e3960e33f1bfddcdeeda0e",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "b1d08920c13f53608737b666959cd9a89ba9d8aaae6480f9cae46137658b657a",
+          "function_schema": "ledger",
+          "function_signature": "protect_ledger_book_identity_revisions()",
+          "level": "statement",
+          "name": "ledger_book_identity_revisions_no_truncate",
           "relation": "ledger_book_identity_revisions",
           "schema": "ledger",
           "timing": "before"
@@ -74043,6 +74077,23 @@
       "function_signature": "protect_ledger_book_identity_revisions()",
       "level": "row",
       "name": "ledger_book_identity_revisions_immutable",
+      "relation": "ledger_book_identity_revisions",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER ledger_book_identity_revisions_no_truncate BEFORE TRUNCATE ON ledger.ledger_book_identity_revisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_ledger_book_identity_revisions()",
+      "definition_hash": "dc7d7cfd82975c6230744f8e5065ea3ea1b3c9f686e3960e33f1bfddcdeeda0e",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "b1d08920c13f53608737b666959cd9a89ba9d8aaae6480f9cae46137658b657a",
+      "function_schema": "ledger",
+      "function_signature": "protect_ledger_book_identity_revisions()",
+      "level": "statement",
+      "name": "ledger_book_identity_revisions_no_truncate",
       "relation": "ledger_book_identity_revisions",
       "schema": "ledger",
       "timing": "before"

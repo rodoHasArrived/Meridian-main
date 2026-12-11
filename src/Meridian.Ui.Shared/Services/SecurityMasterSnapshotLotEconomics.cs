@@ -5,6 +5,28 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>Projects retained snapshot monetary values without rounding a fractional position to whole shares.</summary>
 internal static class SecurityMasterSnapshotLotEconomics
 {
+    public static Position? ResolvePosition(PortfolioSnapshot snapshot, string? accountId, string symbol, Guid securityId)
+    {
+        var positions = snapshot.Positions;
+        if (!string.IsNullOrWhiteSpace(accountId))
+        {
+            if (!snapshot.Accounts.TryGetValue(accountId, out var account))
+                return null;
+            positions = account.Positions;
+            if (account.OpenLots?.Any(lot => string.Equals(lot.Symbol, symbol, StringComparison.OrdinalIgnoreCase)
+                    && lot.SecurityId.HasValue && lot.SecurityId != securityId) == true)
+                return null;
+        }
+
+        if (!positions.TryGetValue(symbol, out var position))
+            return null;
+
+        // A symbol-level average that includes another security cannot supply this lot's mark.
+        return position.OpenLots?.Any(lot => lot.SecurityId.HasValue && lot.SecurityId != securityId) == true
+            ? null
+            : position;
+    }
+
     public static (bool IsShort, decimal? UnrealizedPnl) Project(OpenLot lot, Position? position)
     {
         ArgumentNullException.ThrowIfNull(lot);

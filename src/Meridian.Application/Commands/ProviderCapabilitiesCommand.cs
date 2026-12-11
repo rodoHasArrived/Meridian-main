@@ -17,6 +17,7 @@ internal sealed class ProviderCapabilitiesCommand : ICliCommand
     internal const string Flag = "--provider-capabilities";
     private const string InstrumentTypeOption = "--instrument-type";
     private const string CapabilityOption = "--capability";
+    private const string FixedIncomeTaskOption = "--fixed-income-task";
     private const string JsonFlag = "--json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -61,12 +62,23 @@ internal sealed class ProviderCapabilitiesCommand : ICliCommand
 
     public IReadOnlyList<string> Triggers { get; } = [Flag];
 
+    // Leave mixed host commands and deployment options to normal startup dispatch.
+    internal static bool IsStandaloneQuery(string[] args)
+    {
+        string[] options = [Flag, InstrumentTypeOption, CapabilityOption, FixedIncomeTaskOption, JsonFlag];
+        return CliArguments.HasFlag(args, Flag) && args.All(arg =>
+            !arg.StartsWith('-') || options.Contains(arg, StringComparer.OrdinalIgnoreCase));
+    }
+
     public bool CanHandle(string[] args) => CliArguments.MatchesAnyFlag(args, Triggers);
 
     public Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
     {
         var output = _out ?? Console.Out;
         var error = _error ?? Console.Error;
+        if (CliArguments.HasFlag(args, FixedIncomeTaskOption))
+            return Task.FromResult(WriteFixedIncomeTask(args, output, error));
+
         var report = ProviderCapabilityReportBuilder.Build(_readEnvironment);
 
         var instrumentType = CliArguments.GetValue(args, InstrumentTypeOption);
@@ -102,6 +114,40 @@ internal sealed class ProviderCapabilitiesCommand : ICliCommand
             ? JsonSerializer.Serialize(filtered, JsonOptions) + Environment.NewLine
             : Format(filtered, report, instrumentType, capability));
         return Task.FromResult(CliResult.Ok());
+    }
+
+    private static CliResult WriteFixedIncomeTask(string[] args, TextWriter output, TextWriter error)
+    {
+        if (CliArguments.HasFlag(args, InstrumentTypeOption) || CliArguments.HasFlag(args, CapabilityOption))
+        {
+            error.WriteLine("Use --fixed-income-task separately from --instrument-type and --capability.");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+
+        var matrix = new ProviderInstrumentCapabilityMatrixService().GetMatrix();
+        var declarations = matrix.Providers.SelectMany(provider => (provider.FixedIncomeTasks ?? [])
+            .Select(task => new { provider.ProviderId, task.Task, task.AdapterSupport, task.Detail })).ToArray();
+        var requested = CliArguments.GetValue(args, FixedIncomeTaskOption)?.Trim();
+        var providers = declarations.Where(row => string.Equals(row.Task, requested, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (providers.Length == 0)
+        {
+            var names = declarations.Select(row => row.Task).Distinct();
+            error.WriteLine($"Valid fixed-income tasks: {string.Join(", ", names)}");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+
+        const string evidenceScope = "Adapter declarations in this build. Account configuration, entitlement, connectivity and observation freshness are unchecked.";
+        if (CliArguments.HasFlag(args, JsonFlag))
+            output.WriteLine(JsonSerializer.Serialize(new { matrix.GeneratedAt, evidenceScope, providers }, JsonOptions));
+        else
+        {
+            output.WriteLine($"Fixed-income task: {providers[0].Task}");
+            output.WriteLine(evidenceScope);
+            foreach (var provider in providers)
+                output.WriteLine($"  {provider.ProviderId}: {provider.AdapterSupport} — {provider.Detail}");
+        }
+
+        return CliResult.Ok();
     }
 
     /// <summary>

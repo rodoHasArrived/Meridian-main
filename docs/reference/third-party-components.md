@@ -42,3 +42,21 @@ for the manifest map. The selection rationale lives in the
 | 30/360 US bond basis (ISDA 2006 §4.16(f)); 30E/360; 30E/360 ISDA | `Thirty360.BondBasis`; `European`; `German` with the maturity as termination date | Mapped. QLNet's `USA` variant (SIFMA February month-end rules) is deliberately not used. |
 | Macaulay duration | `Duration.Type.Simple` is the PV-weighted mean time; `Macaulay` requires compounding | The schedule check compares Meridian's Macaulay with QLNet's `Simple` duration, which is the same definition for every convention. |
 | `BlackScholesCalculator.Ncdf` (Abramowitz & Stegun 26.2.17, max error 7.5e-8) | `CumulativeNormalDistribution` (near machine precision) | Price/delta tolerances are the 7.5e-8 budget propagated through the formula; the measured maximum error is asserted. |
+
+## Math.NET Numerics
+
+Reviewed 2026-12-10. The full component record, package integrity evidence, exact
+source links, upstream and Meridian regression locations, redistribution obligations
+and upgrade procedure are maintained in
+[`Meridian.Optimization/THIRD-PARTY-NOTICES.md`](../../src/Meridian.Optimization/THIRD-PARTY-NOTICES.md#mathnet-numerics--managed-symmetric-eigendecomposition).
+
+| Field | Record |
+| --- | --- |
+| Exact version and source | `MathNet.Numerics` **5.0.0**, reviewed upstream tag `v5.0.0` at `4435308e1b0efcb40dc483140059a4e3a2204044`. The package nuspec contains the repository URL but no commit; tag provenance was checked separately. |
+| License and copyright | MIT, `Copyright (c) 2002-2022 Math.NET`; the exact-version license is retained in [`THIRD-PARTY-NOTICES.MathNet.txt`](../../src/Meridian.Optimization/THIRD-PARTY-NOTICES.MathNet.txt), which must accompany distributions containing the DLL. |
+| Actual reuse | Unmodified `lib/net6.0/MathNet.Numerics.dll`; direct `ManagedLinearAlgebraProvider.Instance.EigenDecomp(true, ...)` from [`QuadraticMatrixAnalyzer`](../../src/Meridian.Optimization/QuadraticMatrixAnalysis.cs). No upstream source file was copied. The resolved dependency group has no transitive dependencies. |
+| Integration and authority | Production analytical input validation for quadratic optimization and the existing QuantScript minimum-variance workflow. Meridian retains financial inputs, feasibility/objective checks, accounting and execution authority. Numerical admission is not a certificate of global optimality; that claim remains solver-reported. |
+| Numerical boundaries | Binary64 eigendecomposition with explicit scale, relative-symmetry and eigenvalue tolerances, residual and orthogonality evidence. The normalized analytical copy averages only within-tolerance symmetric entries; submitted financial coefficients remain unchanged. No diagonal shift, eigenvalue clipping or covariance repair is performed. |
+| Runtime and availability | Explicit managed provider; no MKL/OpenBLAS selection or process-global provider mutation. Loaded assembly version must be `5.0.0.0` and is retained in the result. Missing/incompatible assembly and numerical failure are explicit outcomes. The all-zero analytical shortcut loads no engine and records no runtime version. |
+| Verification scope | Package repository-signature verification succeeded; independently reproduced binary/source correspondence was not tested. The scoped resolved Optimization dependency query reported no known vulnerabilities on 2026-12-10; this is not a full repository audit. Financial regression execution and pending review are reported in the implementation assessment and PR. |
+| Review and upgrades | Level 2; follow the canonical component record's upgrade procedure, preserve the reviewed package/tag/assembly identities and notices, re-run independent synthetic fixtures and failure scenarios, and obtain independent human review before merge. |
