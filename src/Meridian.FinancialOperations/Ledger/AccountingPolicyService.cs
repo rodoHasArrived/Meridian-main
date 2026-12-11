@@ -35,6 +35,11 @@ public interface IAccountingPolicyService
         => Task.FromException<AccountingPolicyResolutionExplanationDto>(
             new NotSupportedException("The accounting policy provider cannot explain policy resolution."));
 
+    /// <summary>Explains the policy and rule using a single snapshot of the current policy versions.</summary>
+    Task<AccountingPolicySelectionReportDto> ExplainSelectionAsync(AccountingPolicyQuery query, AccountingPolicyRuleSelectionRequestDto ruleRequest, CancellationToken ct = default)
+        => Task.FromException<AccountingPolicySelectionReportDto>(
+            new NotSupportedException("The accounting policy provider cannot explain policy and rule selection."));
+
     Task<IReadOnlyList<AccountingPolicyDto>> ListPoliciesAsync(AccountingBasisKindDto? accountingBasis = null, CancellationToken ct = default);
 }
 
@@ -191,6 +196,16 @@ public sealed class AccountingPolicyService : IAccountingPolicyService
         ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(query);
         return Task.FromResult(Evaluate(query).Explanation);
+    }
+
+    public Task<AccountingPolicySelectionReportDto> ExplainSelectionAsync(AccountingPolicyQuery query, AccountingPolicyRuleSelectionRequestDto ruleRequest, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(ruleRequest);
+        var (explanation, selected) = Evaluate(query);
+        var selection = selected is null ? null : AccountingPolicyRuleSelector.Select(selected, ruleRequest);
+        return Task.FromResult(new AccountingPolicySelectionReportDto(explanation, selection));
     }
 
     /// <summary>

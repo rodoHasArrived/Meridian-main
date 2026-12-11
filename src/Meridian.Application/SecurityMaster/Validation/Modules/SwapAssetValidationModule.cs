@@ -59,6 +59,16 @@ internal static class SwapAssetValidationModule
                     "Swap leg notional schedule is out of order",
                     "A leg's notionalSchedule effective dates must be strictly increasing.",
                     "Sort the leg's notional schedule by effective date and combine steps that share a date.",
-                    static leg => leg.ScheduleDatesIncrease("notionalSchedule", "effectiveDate") ? null : "notionalSchedule")
+                    static leg => leg.ScheduleDatesIncrease("notionalSchedule", "effectiveDate") ? null : "notionalSchedule"),
+                TermArrayElementRule.Create(
+                    "legs",
+                    SecurityValidationSeverityDto.Warning,
+                    "SM_SWAP_LEG_FLOOR_ABOVE_CAP",
+                    "Swap leg floor is above its cap",
+                    "A leg's floorRate is above its capRate; an inverted collar has no coherent floating rate.",
+                    "Correct the leg's cap or floor so the floor is at or below the cap.",
+                    static leg => leg.TryGetDecimal("floorRate", out var floor) && leg.TryGetDecimal("capRate", out var cap) && floor > cap
+                        ? "floorRate"
+                        : null)
             ]);
 }

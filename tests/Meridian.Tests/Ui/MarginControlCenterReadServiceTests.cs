@@ -216,6 +216,150 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAsync_ShortBookWithRecalls_SurfacesDueAndScheduledRecallsUnborrowedShortsAndReportedCost()
+    {
+        // Snapshot dated 2026-07-17: TSLA recall date has passed, NVDA is recalled within the 5-day notice
+        // window, AMC is outside it, and RIVN is a short with no borrow row at all.
+        var asOf = new DateTimeOffset(2026, 7, 17, 20, 0, 0, TimeSpan.Zero);
+        var artifact = Artifact("alpaca", "S1", asOf, providerMaintenance: 5000m, providerExcess: 30000m,
+            positions:
+            [
+                Position("S1", "TSLA", -100m, -25000m),
+                Position("S1", "NVDA", -40m, -4000m),
+                Position("S1", "AMC", -1000m, -4000m),
+                Position("S1", "RIVN", -200m, -2400m),
+                Position("S1", "AAPL", 100m, 10000m)
+            ]) with
+        {
+            BorrowPositions =
+            [
+                Borrow("TSLA", -100m, BrokerageBorrowStatus.HardToBorrow, dailyCost: 12.50m, collateral: 26250m, recall: new DateOnly(2026, 7, 16)),
+                Borrow("NVDA", -40m, BrokerageBorrowStatus.EasyToBorrow, dailyCost: 0.30m, collateral: 4200m, recall: new DateOnly(2026, 7, 21)),
+                Borrow("AMC", -1000m, BrokerageBorrowStatus.HardToBorrow, dailyCost: 7.20m, collateral: 4200m, recall: new DateOnly(2026, 7, 30))
+            ]
+        };
+        await WriteArtifactAsync("short-book", artifact);
+
+        var center = await CreateService().GetAsync();
+
+        var account = center.Accounts.Single();
+        var borrow = account.BorrowFinancing.Should().NotBeNull().And.Subject.As<Meridian.Contracts.Workstation.MarginBorrowFinancingDto>();
+        borrow.Currency.Should().Be("USD");
+        borrow.BorrowPositionCount.Should().Be(3);
+        borrow.ReportedDailyBorrowCost.Should().Be(20.00m, "12.50 + 0.30 + 7.20");
+        borrow.ReportedBorrowCollateral.Should().Be(34650m, "26,250 + 4,200 + 4,200");
+        borrow.UnpricedBorrowCount.Should().Be(0);
+        borrow.ProviderReportsBorrows.Should().BeTrue();
+        borrow.ShortSymbolsWithoutBorrow.Should().Equal("RIVN");
+        borrow.RecallsAndUnavailable.Select(recall => (recall.Symbol, recall.Urgency, recall.Quantity))
+            .Should().Equal(("TSLA", "Due", 100m), ("NVDA", "Upcoming", 40m));
+
+        account.RiskLevel.Should().Be("Warning", "a due recall needs attention but is not a provider margin deficit");
+        center.Alerts.Should().ContainSingle(alert => alert.Code == "BORROW_RECALLED" && alert.Severity == "Critical")
+            .Which.Message.Should().Contain("TSLA").And.Contain("2026-07-16");
+        center.Alerts.Should().ContainSingle(alert => alert.Code == "BORROW_RECALL_SCHEDULED" && alert.Severity == "Warning")
+            .Which.Message.Should().Contain("NVDA");
+        center.Alerts.Should().ContainSingle(alert => alert.Code == "SHORT_WITHOUT_BORROW" && alert.Severity == "Warning")
+            .Which.Message.Should().Contain("RIVN").And.NotContain("TSLA");
+        center.Alerts.Should().NotContain(alert => alert.Code == "BORROW_COST_INCOMPLETE");
+        center.Alerts.Should().OnlyContain(alert => !alert.SuggestedAction.Contains("liquidat") || alert.SuggestedAction.Contains("will not"));
+    }
+
+    [Fact]
+    public async Task GetAsync_UnpricedOrMixedCurrencyBorrows_ReportsCostAsUnknownNotZero()
+    {
+        var asOf = new DateTimeOffset(2026, 7, 17, 20, 0, 0, TimeSpan.Zero);
+        await WriteArtifactAsync("unpriced", Artifact("ib-flex", "U-UNPRICED", asOf, 1000m, 9000m,
+            positions: [Position("U-UNPRICED", "GME", -50m, -5000m)]) with
+        {
+            BorrowPositions =
+            [
+                Borrow("GME", -50m, BrokerageBorrowStatus.HardToBorrow, dailyCost: null, collateral: 5250m, account: "U-UNPRICED"),
+                Borrow("BBBY", -10m, BrokerageBorrowStatus.LocateRequired, dailyCost: 0m, collateral: null, account: "U-UNPRICED")
+            ]
+        });
+        await WriteArtifactAsync("mixed", Artifact("ib-flex", "U-MIXED", asOf, 1000m, 9000m,
+            positions: [Position("U-MIXED", "SAP", -10m, -1800m)]) with
+        {
+            BorrowPositions =
+            [
+                Borrow("SAP", -10m, BrokerageBorrowStatus.EasyToBorrow, dailyCost: 0.10m, collateral: 1900m, account: "U-MIXED", currency: "EUR"),
+                Borrow("ASML", -5m, BrokerageBorrowStatus.EasyToBorrow, dailyCost: 0.20m, collateral: 3600m, account: "U-MIXED")
+            ]
+        });
+
+        var center = await CreateService().GetAsync();
+
+        var unpriced = center.Accounts.Single(item => item.AccountId == "U-UNPRICED").BorrowFinancing!;
+        unpriced.ReportedDailyBorrowCost.Should().BeNull("GME reported no daily cost; the zero BBBY cost must not stand in for the total");
+        unpriced.ReportedBorrowCollateral.Should().BeNull("BBBY reported no collateral");
+        unpriced.UnpricedBorrowCount.Should().Be(1);
+        unpriced.RecallsAndUnavailable.Should().ContainSingle().Which.Should().Match<Meridian.Contracts.Workstation.MarginBorrowRecallDto>(
+            recall => recall.Symbol == "BBBY" && recall.Urgency == "Unavailable" && recall.Status == "LocateRequired");
+        center.Alerts.Should().ContainSingle(alert => alert.AccountId == "U-UNPRICED" && alert.Code == "BORROW_COST_INCOMPLETE")
+            .Which.Message.Should().Contain("1 of 2");
+        center.Alerts.Should().ContainSingle(alert => alert.AccountId == "U-UNPRICED" && alert.Code == "BORROW_UNAVAILABLE");
+
+        var mixed = center.Accounts.Single(item => item.AccountId == "U-MIXED").BorrowFinancing!;
+        mixed.Currency.Should().Be(Meridian.Contracts.Workstation.MarginPositionCurrencies.Mixed);
+        mixed.ReportedDailyBorrowCost.Should().BeNull("EUR and USD borrow costs are not added together");
+        mixed.ReportedBorrowCollateral.Should().BeNull();
+        center.Alerts.Should().ContainSingle(alert => alert.AccountId == "U-MIXED" && alert.Code == "BORROW_COST_INCOMPLETE")
+            .Which.Message.Should().Contain("more than one currency");
+    }
+
+    [Fact]
+    public async Task GetAsync_ShortsWithNoBorrowSection_AreUnverifiedNotMissingAndLongOnlyAccountsHaveNoBorrowView()
+    {
+        var asOf = new DateTimeOffset(2026, 7, 17, 20, 0, 0, TimeSpan.Zero);
+        await WriteArtifactAsync("no-section", Artifact("ib-flex", "U-NOSECTION", asOf, 1000m, 9000m,
+            positions: [Position("U-NOSECTION", "GME", -30m, -3000m), Position("U-NOSECTION", "GME", 10m, 1000m)]) with
+        { BorrowPositions = [] });
+        await WriteArtifactAsync("long-only", Artifact("ib-flex", "U-LONG", asOf, 1000m, 9000m,
+            positions: [Position("U-LONG", "MSFT", 10m, 4000m)]) with
+        { BorrowPositions = [] });
+
+        var center = await CreateService().GetAsync();
+
+        var noSection = center.Accounts.Single(item => item.AccountId == "U-NOSECTION").BorrowFinancing!;
+        noSection.ProviderReportsBorrows.Should().BeFalse();
+        noSection.ShortSymbolsWithoutBorrow.Should().Equal(["GME"], "the net GME position is -20");
+        noSection.ReportedDailyBorrowCost.Should().BeNull();
+        center.Alerts.Should().ContainSingle(alert => alert.AccountId == "U-NOSECTION" && alert.Code == "BORROW_NOT_REPORTED" && alert.Severity == "Info");
+        center.Alerts.Should().NotContain(alert => alert.Code == "SHORT_WITHOUT_BORROW");
+
+        center.Accounts.Single(item => item.AccountId == "U-LONG").BorrowFinancing.Should().BeNull();
+        center.Alerts.Should().NotContain(alert => alert.AccountId == "U-LONG" && alert.Code.StartsWith("BORROW", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CertifyAsync_AccountWithDueRecall_RemainsCertifiable()
+    {
+        // The recall is an operating alert; it must not turn into a provider margin deficit that blocks EOD certification.
+        var asOf = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date.AddDays(-1), TimeSpan.Zero);
+        await WriteArtifactAsync("recall", Artifact("ib-flex", "U-RECALL", asOf, 1000m, 9000m,
+            positions: [Position("U-RECALL", "GME", -50m, -5000m)]) with
+        {
+            BorrowPositions = [Borrow("GME", -50m, BrokerageBorrowStatus.Recalled, dailyCost: 2m, collateral: 5250m, account: "U-RECALL")]
+        });
+        var service = CreateService();
+        var account = (await service.GetAsync()).Accounts.Single();
+        account.RiskLevel.Should().Be("Warning");
+
+        var result = await service.CertifyAsync(
+            new Meridian.Contracts.Workstation.MarginCertificationRequestDto(
+                account.ProviderId, account.AccountId, account.AsOf, account.EvidencePath, "Recall acknowledged with broker."),
+            "fund-controller");
+
+        result.Status.Should().Be("Certified");
+    }
+
+    private static BrokerageBorrowPositionSnapshotDto Borrow(
+        string symbol, decimal quantity, BrokerageBorrowStatus status, decimal? dailyCost, decimal? collateral,
+        DateOnly? recall = null, string account = "S1", string currency = "USD")
+        => new(symbol, quantity, status, currency, DailyCost: dailyCost, Collateral: collateral, RecallDate: recall, AccountId: account);
+
+    [Fact]
     public void IsMarginEvidenceVisible_RequiresTheOwnedFundAccountAndOneOfItsIdentifiers()
     {
         var owned = Guid.NewGuid();

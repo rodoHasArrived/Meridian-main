@@ -216,6 +216,13 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   GET-only through the operator's own workstation session; none assigns, resolves, approves or
   posts. A "not found or not visible" answer is not evidence that a record does not exist. The
   question-to-tool table is under "Operations tool routing" in `src/Meridian.Mcp/README.md`.
+- Strategy-run reads over MCP: to find runs or ask whether a paper or live run is behaving like its
+  research, use `list_strategy_runs`, `compare_run_with_research`,
+  `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or
+  `get_strategy_run_review_packet`. They are GET-only through the operator's session; none starts,
+  stops, promotes or approves a run. Comparison readings are observations, not a statistical test or
+  a cause. The question-to-tool table is under "Strategy-run tool routing" in
+  `src/Meridian.Mcp/README.md`.
 - Web workstation dashboard: `src/Meridian.Ui/dashboard`
 - Host-served workstation route: `http://localhost:8080/workstation/`
 - Active WPF desktop workstation: `src/Meridian.Wpf/Meridian.Wpf.csproj`

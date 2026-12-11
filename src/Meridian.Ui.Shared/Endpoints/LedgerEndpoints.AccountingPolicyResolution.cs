@@ -116,27 +116,14 @@ public static partial class LedgerEndpoints
         CancellationToken ct)
     {
         var fund = query.FundProfileId?.Trim() ?? string.Empty;
-        var explanation = await policies.ExplainResolutionAsync(query, ct).ConfigureAwait(false);
-        explanation = explanation with
+        var report = await policies.ExplainSelectionAsync(query, ruleRequest, ct).ConfigureAwait(false);
+        return report with
         {
-            Candidates = explanation.Candidates.Where(candidate => IsVisibleToFund(candidate.FundProfileId, fund)).ToArray()
-        };
-
-        AccountingPolicyRuleSelectionDto? ruleSelection = null;
-        if (explanation.Outcome == AccountingPolicyResolutionOutcomeDto.Selected)
-        {
-            // Pinned to the explained policy version: retained versions are immutable, so this reads
-            // exactly the policy the explanation selected even if another version is added meanwhile.
-            var selected = await policies.ResolvePolicyAsync(query with
+            Resolution = report.Resolution with
             {
-                EffectiveDate = explanation.EffectiveDate,
-                PolicyId = explanation.SelectedPolicyId,
-                PolicyVersion = explanation.SelectedVersion
-            }, ct).ConfigureAwait(false);
-            ruleSelection = AccountingPolicyRuleSelector.Select(selected, ruleRequest);
-        }
-
-        return new AccountingPolicySelectionReportDto(explanation, ruleSelection);
+                Candidates = report.Resolution.Candidates.Where(candidate => IsVisibleToFund(candidate.FundProfileId, fund)).ToArray()
+            }
+        };
     }
 
     private static bool IsVisibleToFund(string? policyFundProfileId, string fundProfileId)

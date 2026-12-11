@@ -111,6 +111,9 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
         }
     }
 
+    /// <summary>Daily candles are split-adjusted.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.SplitAdjusted;
+
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
         var adjustedBars = await GetAdjustedDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);

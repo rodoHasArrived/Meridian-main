@@ -11,6 +11,11 @@ last_reviewed: 2026-11-12
 
 # src/Meridian.Instruments
 
+Options routing retains Polygon observation feed labels, source-time semantics and reported delay
+counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
+errors follow the existing fallback order, and only a successful winner reaches the collector.
+Neither receipt time nor a successful response upgrades an unknown/delayed feed to live.
+
 Bond analytics identifies contractual maturity and every exactly tied governing issuer-call or
 maturity yield scenario; holder puts remain separate elections and do not determine yield to
 worst. General option-screen validation preserves resolved contract identities, signed delta,

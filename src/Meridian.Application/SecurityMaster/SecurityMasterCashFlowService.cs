@@ -644,6 +644,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 sourceLastUpdatedUtc, factorSchedule, terms, BlockedReason: ex.Message)
             { Blocker = new SecurityCashFlowBlockerDto(HistoricalFixingMissingException.Code, ex.Message) };
         }
+        catch (InvertedCapFloorException ex)
+        {
+            return new StructuredCashFlowProjectionDto(
+                security.SecurityId, sourceKind, scenario, asOf, [], staleness,
+                sourceLastUpdatedUtc, factorSchedule, terms, BlockedReason: ex.Message)
+            { Blocker = new SecurityCashFlowBlockerDto(InvertedCapFloorException.Code, ex.Message) };
+        }
         catch (RateUnitUnavailableException ex)
         {
             // A retained rate without a declared unit blocks every leg: a partial net schedule would
@@ -795,10 +802,15 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         var indexFraction = forecastRate ? index
             : LegRateFraction(assetClass, leg, recordedFixing is not null ? "resetSchedule.fixingRate" : "currentIndexRate", index, recordUnit);
         var rate = indexFraction + ((leg.SpreadBps ?? 0m) / 10_000m) + ScenarioRateShift(scenario);
-        if (leg.CapRate is { } cap)
-            rate = Math.Min(rate, LegRateFraction(assetClass, leg, "capRate", cap, recordUnit));
-        if (leg.FloorRate is { } floor)
-            rate = Math.Max(rate, LegRateFraction(assetClass, leg, "floorRate", floor, recordUnit));
+        decimal? capFraction = leg.CapRate is { } cap ? LegRateFraction(assetClass, leg, "capRate", cap, recordUnit) : null;
+        decimal? floorFraction = leg.FloorRate is { } floor ? LegRateFraction(assetClass, leg, "floorRate", floor, recordUnit) : null;
+        // An inverted collar has no coherent rate: clamping would silently discard the cap.
+        if (capFraction is { } capValue && floorFraction is { } floorValue && floorValue > capValue)
+            throw new InvertedCapFloorException(leg.LegId);
+        if (capFraction is { } capBound)
+            rate = Math.Min(rate, capBound);
+        if (floorFraction is { } floorBound)
+            rate = Math.Max(rate, floorBound);
         if (rate < 0m && rejectNegativeInterest)
             throw new NegativeInterestUnsupportedException();
         return rate < 0m ? 0m : rate;
@@ -899,6 +911,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     }
 
     private sealed class RateUnitUnavailableException(string message) : Exception(message);
+
+    /// <summary>A floating leg whose floor is above its cap; nothing is clamped or substituted.</summary>
+    internal sealed class InvertedCapFloorException(string legId)
+        : Exception($"Leg '{legId}' declares a floor above its cap; an inverted collar has no coherent floating rate. No cash flows were generated.")
+    {
+        public const string Code = "InvertedCapFloor";
+    }
 
     private static decimal ScenarioRateShift(StructuredCashFlowScenario scenario)
         => scenario switch

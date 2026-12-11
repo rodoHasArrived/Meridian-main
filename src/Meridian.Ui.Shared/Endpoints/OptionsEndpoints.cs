@@ -232,7 +232,17 @@ public static class OptionsEndpoints
                 var chain = await service.FetchChainSnapshotAsync(
                     request.UnderlyingSymbol, expDate, request.StrikeRange, ct);
 
-                return Results.Json(chain, jsonOptions);
+                // Same contract as GET /api/options/chains: callers render one chain shape,
+                // and an empty provider answer is a not-found rather than a 200 with null.
+                if (chain is null)
+                {
+                    return Results.Json(
+                        ErrorResponse.NotFound("OptionChain", $"{request.UnderlyingSymbol}/{request.Expiration}"),
+                        jsonOptions,
+                        statusCode: StatusCodes.Status404NotFound);
+                }
+
+                return Results.Json(MapChainToResponse(chain), jsonOptions);
             }
 
             return Results.Json(
@@ -241,8 +251,9 @@ public static class OptionsEndpoints
                 statusCode: StatusCodes.Status400BadRequest);
         })
         .WithName("RefreshOptionsData").RequirePermission(UserPermission.ViewMarketData)
-        .Produces(200)
+        .Produces<OptionsChainResponse>(200)
         .Produces(400)
+        .Produces(404)
         .Produces(503);
     }
 
@@ -283,7 +294,10 @@ public static class OptionsEndpoints
             Calls: chain.Calls.Select(MapQuoteToDto).ToList(),
             Puts: chain.Puts.Select(MapQuoteToDto).ToList(),
             TotalContracts: chain.TotalContracts,
-            Timestamp: chain.Timestamp);
+            Timestamp: chain.Timestamp)
+        {
+            Observation = chain.Observation
+        };
     }
 
     private static OptionQuoteDto MapQuoteToDto(OptionQuote q)
@@ -315,6 +329,9 @@ public static class OptionsEndpoints
             NotionalValue: q.NotionalValue,
             SequenceNumber: q.SequenceNumber,
             Source: q.Source,
-            Timestamp: q.Timestamp);
+            Timestamp: q.Timestamp)
+        {
+            Observation = q.Observation
+        };
     }
 }

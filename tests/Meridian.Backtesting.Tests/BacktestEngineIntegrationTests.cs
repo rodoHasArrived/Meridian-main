@@ -460,6 +460,38 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         adjustment.PrepareCallCount.Should().Be(adjust ? 2 : 0);
     }
 
+    [Fact]
+    public async Task BuildSymbolStreamsAsync_DefaultWindowedSource_ReplaysSameEventsAsUnwindowedReplay()
+    {
+        // History is wider than the request on both sides, in per-symbol and flat roots.
+        WriteBarJsonl("AAPL", new DateOnly(2023, 12, 20), new DateOnly(2024, 1, 20), basePrice: 185m, dailyGain: 0.37m);
+        WriteBarJsonl("MSFT", new DateOnly(2023, 12, 28), new DateOnly(2024, 1, 9), basePrice: 370m, dailyGain: -0.11m);
+        WriteFlatEventJsonl("GOOG", new DateTimeOffset(2024, 1, 4, 21, 0, 0, TimeSpan.Zero));
+        WriteFlatEventJsonl("NVDA", new DateTimeOffset(2024, 1, 1, 21, 0, 0, TimeSpan.Zero));
+        var request = new BacktestRequest(new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 8),
+            DataRoot: _dataRoot, Symbols: ["MSFT", "AAPL", "GOOG", "NVDA"]);
+
+        static IAsyncEnumerable<MarketEvent> Unwindowed(
+            string root, IReadOnlyDictionary<string, int> symbols, CancellationToken token) =>
+            new JsonlReplayer(root, symbols).ReadEventsAsync(token);
+
+        var expected = await ReadMergedJsonAsync(await _engine.BuildSymbolStreamsAsync(
+            request.Symbols!, request, CancellationToken.None, Unwindowed));
+        var windowed = await ReadMergedJsonAsync(await _engine.BuildSymbolStreamsAsync(
+            request.Symbols!, request, CancellationToken.None));
+
+        expected.Should().HaveCount(7 + 7 + 1, "AAPL and MSFT have one bar for each of 2 to 8 January, GOOG one, NVDA none");
+        windowed.Should().Equal(expected);
+    }
+
+    private static async Task<List<string>> ReadMergedJsonAsync(IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams)
+    {
+        var events = new List<string>();
+        await foreach (var evt in MultiSymbolMergeEnumerator.MergeAsync(streams))
+            events.Add(JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
+        return events;
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

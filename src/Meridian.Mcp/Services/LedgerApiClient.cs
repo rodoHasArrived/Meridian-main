@@ -57,6 +57,12 @@ public sealed class LedgerApiClient
         "api/workstation/security-master/securities/{securityId}",
         "api/workstation/security-master/securities/{securityId}/history",
         "api/execution/audit/search",
+        "api/workstation/runs/history",
+        "api/workstation/runs/{runId}/research-comparison",
+        "api/workstation/runs/{runId}/revision-assessment",
+        "api/workstation/runs/{runId}/strategy-version-diff",
+        "api/workstation/runs/{runId}/review-packet",
+        "api/workstation/runs/{runId}/attribution",
     };
 
     /// <summary>

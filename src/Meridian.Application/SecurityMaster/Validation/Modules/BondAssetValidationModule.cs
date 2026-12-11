@@ -15,6 +15,11 @@ internal static class BondAssetValidationModule
                 FieldRule.OptionalNonNegative("couponRate", "SM_BOND_COUPON_RATE_INVALID", "Bond coupon rate is invalid", "Fixed coupon rates must be zero or greater."),
                 DateOrderRule.Optional("issueDate", "maturity", "SM_BOND_ISSUE_DATE_INVALID", "Bond issue date is invalid", "Bond issue date must be on or before maturity."),
                 DateOrderRule.Optional("callDate", "maturity", "SM_BOND_CALL_DATE_INVALID", "Bond call date is invalid", "Bond call date must be on or before maturity."),
+                // An inverted collar (floor above cap) has no coherent coupon: clamping applies the cap
+                // and then the floor, so the cap would be silently ignored. Cap and floor share the
+                // record's declared rate unit, so their raw values compare directly. Warning while
+                // existing records are measured; cash-flow projection refuses the inversion outright.
+                NumericOrderRule.Optional("floorRate", "capRate", SecurityValidationSeverityDto.Warning, "SM_BOND_FLOOR_ABOVE_CAP", "Bond coupon floor is above its cap", "A floating bond's floorRate must be at or below its capRate; an inverted collar has no coherent coupon."),
                 // ADR-022 canonical-home enforcement: securitized products (MBS/ABS/CLO/CMBS/CDO
                 // tranches and IO/PO strips) have ONE canonical home — StructuredCredit, which
                 // carries the tranche, pool, factor-schedule, and maturity economics that pool

@@ -245,7 +245,15 @@ public sealed record BacktestRequest(
                 .Append(rules.AnnualMarginRate.ToString("R", CultureInfo.InvariantCulture)).Append(':')
                 .Append(rules.AnnualShortRebateRate.ToString("R", CultureInfo.InvariantCulture)).Append(':')
                 .Append(rules.AnnualCashInterestRate.ToString("R", CultureInfo.InvariantCulture)).Append(':')
-                .Append(rules.LotSelection).Append(';');
+                .Append(rules.LotSelection);
+            // Cash-account rules are appended only when set, so the canonical text of runs that
+            // do not use them, and every fingerprint derived from it, is unchanged.
+            if (rules.RequireNominatedLot || rules.SettlementDays != 0 || rules.BuysRequireSettledCash)
+                builder.Append(":cash-account:")
+                    .Append(rules.RequireNominatedLot ? '1' : '0')
+                    .Append(rules.BuysRequireSettledCash ? '1' : '0').Append(':')
+                    .Append(rules.SettlementDays.ToString(CultureInfo.InvariantCulture));
+            builder.Append(';');
         }
 
         return builder.ToString();

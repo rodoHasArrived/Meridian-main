@@ -26,6 +26,8 @@ using PolygonBackfillConfig = Meridian.Core.Config.PolygonConfig;
 using StooqBackfillConfig = Meridian.Core.Config.StooqConfig;
 using TiingoBackfillConfig = Meridian.Core.Config.TiingoConfig;
 
+using Meridian.Infrastructure.Adapters.Declarative;
+
 namespace Meridian.Infrastructure.Adapters.Core;
 
 /// <summary>
@@ -243,7 +245,62 @@ public sealed partial class ProviderFactory
             }
         }
 
+        if (typeof(T) == typeof(IHistoricalDataProvider))
+        {
+            foreach (var declarative in CreateDeclarativeBackfillProviders())
+            {
+                if (filter?.Invoke(declarative.Name) == false)
+                {
+                    declarative.Dispose();
+                    continue;
+                }
+
+                providers.Add((T)(object)declarative);
+            }
+        }
+
         return providers.OrderBy(priority).ToList();
+    }
+
+    /// <summary>
+    /// Evidence from the most recent declarative-connector discovery: registered instances,
+    /// disabled instances and every instance rejected with its diagnostics.
+    /// </summary>
+    public DeclarativeConnectorDiscoveryReport LastDeclarativeConnectorReport { get; private set; } = DeclarativeConnectorDiscoveryReport.Empty;
+
+    /// <summary>
+    /// Activates the configuration-only historical providers declared in
+    /// <c>Backfill.DeclarativeConnectors</c>. Each instance's failure is isolated and reported.
+    /// </summary>
+    private IReadOnlyList<DeclarativeHistoricalDataProvider> CreateDeclarativeBackfillProviders()
+    {
+        var configured = _config.Backfill?.DeclarativeConnectors;
+        if (configured is not { Length: > 0 })
+            return Array.Empty<DeclarativeHistoricalDataProvider>();
+
+        var runtime = _services?.GetService(typeof(DeclarativeConnectorRuntime)) as DeclarativeConnectorRuntime
+            ?? DeclarativeConnectorRuntime.Shared;
+        var (providers, report) = runtime.CreateProviders(configured, _log);
+        LastDeclarativeConnectorReport = report;
+        foreach (var failure in report.Failures)
+        {
+            foreach (var diagnostic in failure.Diagnostics)
+            {
+                _log.Warning(
+                    "Declarative connector instance {InstanceId} was not registered: {Code} at {Path}: {Message}",
+                    failure.InstanceId, diagnostic.Code, diagnostic.Path, diagnostic.Message);
+            }
+        }
+
+        foreach (var provider in providers)
+        {
+            _log.Information(
+                "Declarative connector instance {InstanceId} registered from {ConnectorId} v{ConnectorVersion} ({Revision})",
+                provider.Provenance.InstanceId, provider.Provenance.ConnectorId, provider.Provenance.ConnectorVersion,
+                provider.Provenance.DefinitionRevision);
+        }
+
+        return providers;
     }
 
 

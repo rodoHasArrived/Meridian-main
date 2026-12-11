@@ -2,11 +2,134 @@
 
 # `ledger-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 642. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 661. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto["ClosePlanTemplateTaskDto"] {
+        +CloseTaskConfigurationDto Configuration
+        +CloseDeadlineRuleDto DeadlineRule
+        +DateOnly SourceDueDate
+    }
+    class Meridian_Contracts_Ledger_ClosePostingBalanceDto["ClosePostingBalanceDto"] {
+        +string AccountName
+        +string AccountType
+        +decimal Balance
+        +LedgerDimensionSetDto? Dimensions
+        +string? FinancialAccountId
+        +string? Symbol
+    }
+    class Meridian_Contracts_Ledger_ClosePostingGateDto["ClosePostingGateDto"] {
+        +IReadOnlyList~ClosePostingBalanceDto~ Balances
+        +IReadOnlyList~Guid~ ClosingBatchJournalEntryIds
+        +string Detail
+        +Guid? DraftJournalEntryId
+        +ManualJournalEntryStatusDto? DraftStatus
+        +IReadOnlyList~string~ EvidenceLinks
+        +string GateId
+        +string? IdempotencyKey
+        +bool IsReadyForLock
+        +string Label
+        +decimal NetIncomeRoll
+        +IReadOnlyList~Guid~ ReversalDraftJournalEntryIds
+    }
+    class Meridian_Contracts_Ledger_ClosePostingGateStateDto["ClosePostingGateStateDto"] {
+    }
+    class Meridian_Contracts_Ledger_ClosePreparationCalendarDto["ClosePreparationCalendarDto"] {
+        +string CalendarId
+        +IReadOnlyList~DateOnly~ Holidays
+        +string Version
+        +IReadOnlyList~int~ WeekendDays
+    }
+    class Meridian_Contracts_Ledger_ClosePreparationHistoryDto["ClosePreparationHistoryDto"] {
+        +string Actor
+        +string Description
+        +string EventType
+        +DateTimeOffset OccurredAtUtc
+    }
+    class Meridian_Contracts_Ledger_ClosePreparationIssueDto["ClosePreparationIssueDto"] {
+        +string Code
+        +bool IsBlocking
+        +string Message
+        +string? TaskId
+    }
+    class Meridian_Contracts_Ledger_ClosePreparationOwnerMappingDto["ClosePreparationOwnerMappingDto"] {
+        +string SourceOwner
+        +string TargetOwner
+    }
+    class Meridian_Contracts_Ledger_ClosePreparationPreviewDto["ClosePreparationPreviewDto"] {
+        +ClosePreparationCalendarDto Calendar
+        +bool CanCreate
+        +DateTimeOffset CreatedAtUtc
+        +DateTimeOffset ExpiresAtUtc
+        +IReadOnlyList~ClosePreparationIssueDto~ Issues
+        +bool PolicyChanged
+        +Guid PreviewId
+        +Guid SourceWorkflowId
+        +LedgerBookDto TargetBook
+        +LedgerPeriodDto TargetPeriod
+        +IReadOnlyList~ClosePreparationTaskDto~ Tasks
+        +Guid TemplateId
+    }
+    class Meridian_Contracts_Ledger_ClosePreparationTaskDto["ClosePreparationTaskDto"] {
+        +CloseDeadlineRuleDto DeadlineRule
+        +IReadOnlyList~CloseTaskDependencyConfigurationDto~ Dependencies
+        +string DisplayName
+        +DateOnly DueDate
+        +string Owner
+        +bool OwnerChanged
+        +IReadOnlyList~CloseTaskSignOffRequirementConfigurationDto~ SignOffRequirements
+        +DateOnly SourceDueDate
+        +string SourceOwner
+        +string TaskId
+    }
+    class Meridian_Contracts_Ledger_CloseSignOffDto["CloseSignOffDto"] {
+        +string? Actor
+        +ManualJournalEntryStatusDto ApprovalState
+        +IReadOnlyList~string~ EvidenceLinks
+        +string? Notes
+        +string Role
+        +DateTimeOffset? SignedAtUtc
+        +string SignOffId
+    }
+    class Meridian_Contracts_Ledger_CloseSignOffRequirementDto["CloseSignOffRequirementDto"] {
+        +int ApprovedCount
+        +string EvidenceRequirement
+        +bool IsSatisfied
+        +int RequiredApprovalCount
+        +string RequirementId
+        +string Role
+    }
+    class Meridian_Contracts_Ledger_CloseTaskConfigurationDto["CloseTaskConfigurationDto"] {
+        +IReadOnlyList~CloseTaskDependencyConfigurationDto~ DependencyConfigurations
+        +IReadOnlyList~string~ DependsOnTaskIds
+        +string? DisplayName
+        +DateOnly? DueDate
+        +bool HasExplicitDependencies
+        +string? Owner
+        +int? RequiredApprovalCount
+        +string? RequiredApprovalRole
+        +string? RequiredEvidence
+        +IReadOnlyList~CloseTaskSignOffRequirementConfigurationDto~ SignOffRequirementConfigurations
+        +string TaskId
+    }
+    class Meridian_Contracts_Ledger_CloseTaskDependencyConfigurationDto["CloseTaskDependencyConfigurationDto"] {
+        +string DependsOnTaskId
+        +string? Reason
+    }
+    class Meridian_Contracts_Ledger_CloseTaskDto["CloseTaskDto"] {
+        +string? BlockerReason
+        +IReadOnlyList~CloseDependencyDto~ Dependencies
+        +string DisplayName
+        +DateOnly DueDate
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Owner
+        +IReadOnlyList~CloseSignOffRequirementDto~ SignOffRequirements
+        +IReadOnlyList~CloseSignOffDto~ SignOffs
+        +CloseTaskStatusDto Status
+        +string TaskId
+    }
     class Meridian_Contracts_Ledger_CloseTaskSignOffRequirementConfigurationDto["CloseTaskSignOffRequirementConfigurationDto"] {
         +string? EvidenceRequirement
         +int RequiredApprovalCount
@@ -557,85 +680,19 @@ classDiagram
         +string Message
         +Guid? PeriodId
     }
-    class Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto["FiscalYearCloseBookEvidenceDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string AccountingPolicyId
-        +string AccountingPolicyVersion
-        +DateTimeOffset BookUpdatedAt
-        +string FunctionalCurrency
-        +Guid OwningEntityId
-    }
-    class Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto["FiscalYearClosePeriodEvidenceDto"] {
-        +DateOnly EndDate
-        +string Label
-        +Guid PeriodId
-        +int PeriodNo
-        +long PeriodVersion
-        +string? SnapshotHashSha256
-        +long? SnapshotVersion
-        +DateOnly StartDate
-        +string Status
-    }
-    class Meridian_Contracts_Ledger_FiscalYearClosePlanDto["FiscalYearClosePlanDto"] {
-        +IReadOnlyList~FiscalYearCloseBlockerDto~ Blockers
-        +FiscalYearCloseBookEvidenceDto? Book
-        +bool CanFinalizeFiscalYearClose
-        +int FiscalYear
-        +DateOnly? FiscalYearEnd
-        +DateOnly? FiscalYearStart
-        +bool IsReady
-        +Guid LedgerBookId
-        +IReadOnlyList~FiscalYearCloseBalanceDto~ NextYearOpeningBalances
-        +decimal OpeningEquity
-        +IReadOnlyList~FiscalYearClosePeriodEvidenceDto~ Periods
-        +string? PlanHashSha256
-    }
-    class Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto["FiscalYearCloseReceiptDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string AccountingPolicyId
-        +string AccountingPolicyVersion
-        +string AuthorizedBy
-        +IReadOnlyList~Guid~ ClosingJournalEntryIds
-        +string ControllerRole
-        +string FunctionalCurrency
-        +FiscalYearClosePlanDto Plan
-        +string Reason
-        +Guid ReceiptId
-        +DateTimeOffset RecordedAt
-        +Guid? SupersedesReceiptId
-    }
-    class Meridian_Contracts_Ledger_GeneratePrivateCapitalNoticeRequest["GeneratePrivateCapitalNoticeRequest"] {
-        +string? CommitmentId
-        +Guid OperationId
-    }
-    class Meridian_Contracts_Ledger_GeneratedPostingLineDto["GeneratedPostingLineDto"] {
-        +string AccountPath
-        +decimal Amount
-        +string AmountFormulaId
-        +string Currency
-        +string? Description
-        +LedgerDimensionSetDto? Dimensions
-        +string LineId
-        +AccountingTemplateLineSideDto Side
-    }
-    class Meridian_Contracts_Ledger_IAccountingActionAuditStore["IAccountingActionAuditStore"] {
-    }
-    class Meridian_Contracts_Ledger_IAccountingAuditChainVerifier["IAccountingAuditChainVerifier"] {
-    }
-    class Meridian_Contracts_Ledger_IAccountingAuditPendingMarkerStore["IAccountingAuditPendingMarkerStore"] {
-    }
-    class Meridian_Contracts_Ledger_IAccountingAutomaticPostingPolicyValidator["IAccountingAutomaticPostingPolicyValidator"] {
-    }
-    class Meridian_Contracts_Ledger_IAccountingConfigurationRevisionService["IAccountingConfigurationRevisionService"] {
-    }
-    class Meridian_Contracts_Ledger_IAccountingConfigurationRevisionStore["IAccountingConfigurationRevisionStore"] {
-    }
-    class Meridian_Contracts_Ledger_IAccountingConfigurationService["IAccountingConfigurationService"] {
-    }
-    class Meridian_Contracts_Ledger_IAccountingConfigurationStore["IAccountingConfigurationStore"] {
-    }
-    class Meridian_Contracts_Ledger_IAutomatedPostingGrantStore["IAutomatedPostingGrantStore"] {
-    }
+    Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto --> Meridian_Contracts_Ledger_CloseTaskConfigurationDto
+    Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingBalanceDto
+    Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingGateStateDto
+    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
+    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationIssueDto
+    Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationTaskDto
+    Meridian_Contracts_Ledger_ClosePreparationTaskDto --> Meridian_Contracts_Ledger_CloseTaskDependencyConfigurationDto
+    Meridian_Contracts_Ledger_ClosePreparationTaskDto --> Meridian_Contracts_Ledger_CloseTaskSignOffRequirementConfigurationDto
+    Meridian_Contracts_Ledger_CloseTaskConfigurationDto --> Meridian_Contracts_Ledger_CloseTaskDependencyConfigurationDto
+    Meridian_Contracts_Ledger_CloseTaskConfigurationDto --> Meridian_Contracts_Ledger_CloseTaskSignOffRequirementConfigurationDto
+    Meridian_Contracts_Ledger_CloseTaskDto --> Meridian_Contracts_Ledger_CloseSignOffDto
+    Meridian_Contracts_Ledger_CloseTaskDto --> Meridian_Contracts_Ledger_CloseSignOffRequirementDto
+    Meridian_Contracts_Ledger_CloseTaskDto --> Meridian_Contracts_Ledger_CloseTaskStatusDto
     Meridian_Contracts_Ledger_ConsolidationBalanceDto --> Meridian_Contracts_Ledger_ConsolidationSourceDto
     Meridian_Contracts_Ledger_ConsolidationEvidenceDto --> Meridian_Contracts_Ledger_ConsolidationBookVersionDto
     Meridian_Contracts_Ledger_ConsolidationEvidenceDto --> Meridian_Contracts_Ledger_ConsolidationRequestDto
@@ -670,9 +727,4 @@ classDiagram
     Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
     Meridian_Contracts_Ledger_ExternalGlMappingProfileDto --> Meridian_Contracts_Ledger_DimensionMappingProfileDto
-    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBalanceDto
-    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto
-    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto
-    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto
-    Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto --> Meridian_Contracts_Ledger_FiscalYearClosePlanDto
 ```

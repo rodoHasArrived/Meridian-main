@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "connectorId": "example-daily-prices",
+  "displayName": "Example Daily Prices",
+  "connectorVersion": "1.0.0",
+  "transport": "rest",
+  "baseUrl": "https://api.example.com",
+  "authentication": {
+    "type": "bearer",
+    "secretReference": "example-daily-prices-key"
+  },
+  "rateLimit": {
+    "requests": 60,
+    "windowSeconds": 60,
+    "scope": "credential",
+    "maxConcurrentRequests": 2
+  },
+  "timeoutSeconds": 30,
+  "maxResponseBytes": 8388608,
+  "symbol": {
+    "case": "upper"
+  },
+  "historicalBars": {
+    "method": "GET",
+    "path": "/v1/prices/{{symbol}}",
+    "query": {
+      "start": "{{startDate}}",
+      "end": "{{endDate}}"
+    },
+    "requestDateFormat": "yyyy-MM-dd",
+    "rowsPath": "$.data",
+    "fields": {
+      "date": "$.date",
+      "open": "$.open",
+      "high": "$.high",
+      "low": "$.low",
+      "close": "$.close",
+      "volume": "$.volume",
+      "symbol": "$.symbol",
+      "currency": "$.currency"
+    },
+    "pagination": {
+      "type": "cursor",
+      "cursorPath": "$.next",
+      "cursorParameter": "cursor",
+      "maxPages": 20
+    },
+    "semantics": {
+      "priceBasis": "raw",
+      "interval": "daily",
+      "timestampMeaning": "sessionDate",
+      "dateFormat": "yyyy-MM-dd",
+      "currency": "USD",
+      "markets": ["US"]
+    }
+  }
+}

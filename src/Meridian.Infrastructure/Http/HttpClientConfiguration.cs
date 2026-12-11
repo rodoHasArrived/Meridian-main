@@ -46,6 +46,7 @@ public static class HttpClientNames
     public const string OpenFigi = "openfigi";
     public const string EdgarSymbolSearch = "edgar-symbol-search";
     public const string EdgarSecurityMaster = "edgar-security-master";
+    public const string NasdaqTraderSymbolDirectory = "nasdaq-trader-symbol-directory";
 
     // Options chain providers
     public const string AlpacaOptions = "alpaca-options";
@@ -89,6 +90,8 @@ public static class HttpClientConfiguration
     /// </summary>
     public static IServiceCollection AddMarketDataHttpClients(this IServiceCollection services)
     {
+        services.AddPolygonOptionsHttpClient().AddSharedResiliencePolicy();
+
         // Default client
         services.AddHttpClient(HttpClientNames.Default)
             .ConfigureHttpClient(client =>
@@ -453,6 +456,9 @@ public static class HttpClientConfiguration
         this IServiceCollection services,
         Func<IServiceProvider, Action<string, string, string?>> onStateChanged)
     {
+        services.AddPolygonOptionsHttpClient()
+            .AddSharedResiliencePolicyTracked(HttpClientNames.PolygonOptions, onStateChanged);
+
         // Default client
         services.AddHttpClient(HttpClientNames.Default)
             .ConfigureHttpClient(client =>

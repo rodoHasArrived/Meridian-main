@@ -49,6 +49,7 @@ on:
       - "src/Meridian.Launcher/**"
       - "src/Meridian.Ledger/**"
       - "src/Meridian.LifecycleSupervisor/**"
+      - "src/Meridian.Optimization/**"
       - "src/Meridian.Platform/**"
       - "src/Meridian.PortfolioRecords/**"
       - "src/Meridian.ProcessIsolation/**"

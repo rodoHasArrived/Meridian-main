@@ -28,11 +28,14 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
     private readonly ISecurityForwardCurveProvider? _forwardCurves;
     private readonly ISecurityMasterPricingService? _pricing;
     private readonly IBondObservedFixingStore? _observedFixings;
+    private readonly IBondPricingIndependentCheck? _independentCheck;
 
     public BondAnalyticsService(ISecurityMasterQueryService query, IBusinessDayCalendarSource? calendars = null,
         IBondCalculationPolicy? policy = null, ISecurityForwardCurveProvider? forwardCurves = null,
-        ISecurityMasterPricingService? pricing = null, IBondObservedFixingStore? observedFixings = null)
+        ISecurityMasterPricingService? pricing = null, IBondObservedFixingStore? observedFixings = null,
+        IBondPricingIndependentCheck? independentCheck = null)
     {
+        _independentCheck = independentCheck;
         _query = query;
         _calendars = calendars;
         _policy = policy;
@@ -245,12 +248,14 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
             diagnostics.Add("An exercise notice deadline precedes the analysis date; retained notice evidence is required to determine actual exercise status.");
         if (context.KnownAt is not null)
             diagnostics.Add("Recorded timestamps establish retained-row eligibility, not historical transaction visibility.");
+        var independentCheck = IndependentCheck(request, priceFlows, convention.Value, paymentsPerYear, yield, measures, ct);
         return new(security.SecurityId, security.Currency, model.Version, context, convention,
             clean, measures.DirtyPrice, accrued, yield, annualRate * 100m / clean,
             measures.MacaulayDuration, measures.ModifiedDuration, measures.Convexity, measures.Dv01,
             worst, flows, exerciseYields, inputs, [], Capabilities(true), diagnostics)
         {
             MaturityDate = maturity,
+            IndependentCheck = independentCheck,
             GoverningYieldScenarios = exerciseYields
                 .Where(item => item.Kind == "Call")
                 .Select(item => new BondGoverningYieldScenario(item.Kind, item.ExerciseDate, item.Yield))
@@ -370,7 +375,7 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
             clean, measures.DirtyPrice, accrued, yield, currentRate * 100m / clean,
             measures.MacaulayDuration, measures.ModifiedDuration, measures.Convexity, measures.Dv01,
             yield, flows, [], inputs, [], Capabilities(true), diagnostics)
-        { SpreadDv01 = spreadDv01 };
+        { SpreadDv01 = spreadDv01, IndependentCheck = IndependentCheck(request, priceFlows, convention, paymentsPerYear, yield, measures, ct) };
     }
 
     private static bool TryBuildFloating(Guid securityId, StructuredCashFlowLeg leg, DeclaredScheduleResolution declared,
@@ -448,6 +453,30 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
         accrued = decimal.Round(accrued, 12, MidpointRounding.AwayFromZero);
         flows = result;
         return true;
+    }
+
+    /// <summary>
+    /// Runs the opt-in independent engine on exactly the kernel inputs just priced. Any engine
+    /// failure is reported in the check and never alters or blocks the Meridian result.
+    /// </summary>
+    private BondPricingIndependentCheckResult? IndependentCheck(BondAnalyticsRequest request,
+        IReadOnlyList<BondPricingCashFlow> priceFlows, BondYieldConvention convention, int paymentsPerYear,
+        decimal yield, BondPriceMeasures measures, CancellationToken ct)
+    {
+        if (!request.IncludeIndependentCheck)
+            return null;
+        if (_independentCheck is null)
+            return BondPricingIndependentCheckResult.Unavailable("None", null,
+                "No independent pricing engine is registered on this host.");
+        try
+        {
+            return _independentCheck.Check(new(priceFlows, convention, paymentsPerYear, yield, measures), ct);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return BondPricingIndependentCheckResult.Unavailable(_independentCheck.GetType().Name, null,
+                "The independent pricing engine failed: " + ex.Message);
+        }
     }
 
     private static BondAnalyticsResult Blocked(BondAnalyticsRequest request, BondCalculationContext context,

@@ -2,11 +2,15 @@
 
 # `security-master-contracts` data objects - page 9 of 9
 
-Objects 641-655 of 655. References crossing pages remain available in the dependency manifest.
+Objects 641-656 of 656. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_StructuredFactorScheduleEntry["StructuredFactorScheduleEntry"] {
+        +DateOnly AsOfDate
+        +decimal Factor
+    }
     class Meridian_Contracts_SecurityMaster_StructuredPrincipalScheduleEntry["StructuredPrincipalScheduleEntry"] {
         +decimal Amount
         +DateOnly PaymentDate

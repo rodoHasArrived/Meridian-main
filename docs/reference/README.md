@@ -37,7 +37,7 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | --- | --- | --- |
 | HTTP and local API contracts | [API Reference](api-reference.md), [API Conflict Contract](api-conflict-contract.md), [Verified Operation Outcomes](verified-operation-outcomes.md), [Lifecycle Control Plane](lifecycle-control-plane.md), [OMS/EMS Integration](oms-ems-integration.md), [Accounting Configuration](accounting-configuration.md), [Governed Accounting Reporting](accounting-report-packs.md) | Keep route, request, response, idempotency, and storage-shape details here. |
 | Data fields and normalization | [Data Dictionary](data-dictionary.md), [Data Uniformity](data-uniformity.md), [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md), [Statement Transaction Lineage](statement-transaction-lineage.md) | Stable field/type definitions and cross-provider terminology. |
-| Environment and config | [Environment Variables](environment-variables.md), [Appsettings Schema Reference](appsettings-schema.md), [EDGAR Reference Data](edgar-reference-data.md) | Lookup details only; setup procedures belong in operators/start docs. |
+| Environment and config | [Environment Variables](environment-variables.md), [Appsettings Schema Reference](appsettings-schema.md), [EDGAR Reference Data](edgar-reference-data.md), [Nasdaq Trader Symbol Directory](nasdaq-trader-symbol-directory.md) | Lookup details only; setup procedures belong in operators/start docs. |
 | Provider capability and readiness lookup | [Provider Capability Matrix](provider-capability-matrix.md), [Provider Validation Matrix](provider-validation-matrix.md), [IB API Compatibility](interactive-brokers-api-compatibility.md) | Keep capability/evidence scope separate from runtime registration; provider setup belongs in Operators. |
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md), [Adapter Readiness Registry](../source/data/adapter-readiness.yml) | Source-owned implementation inventory and targeted evidence; live-provider validation and operator sign-off remain separate gates. |
 | Contract compatibility and schemas | [Contract Compatibility Matrix](contract-compatibility-matrix.md), [Provider Validation Evidence Schema](provider-validation-evidence-schema.md), [Provider Validation Matrix](provider-validation-matrix.md) | Keep generated or matrix-owned content in place until moved through a focused migration. |
@@ -46,7 +46,7 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | Ledger, accounting, and reporting contracts | [Ledger Journal Store](ledger-journal-store.md), [Export Preflight Rules](export-preflight-rules.md), [Accounting Configuration](accounting-configuration.md), [Accounting Report Packs](accounting-report-packs.md) | Stable contracts and artifact layouts. |
 | Database schema | [Database Schema](database-schema.md) | Schema-control entrypoint for authoritative SQL migrations, generated `pg_catalog` manifests, DTO/data-object diagrams, policies, and dependency maps. |
 | Strategy contracts | [Backtest Preflight and Stage Telemetry](backtest-preflight-and-stage-telemetry.md), [Strategy Briefing Workflow](strategy-briefing-workflow.md), [Strategy Promotion History](strategy-promotion-history.md) | DTOs, persistence fields, and workflow contract shapes. |
-| Dependencies and open-source notices | [Open Source References](open-source-references.md), [Dependencies](../DEPENDENCIES.md) | Package inventory and third-party acknowledgement lookup. |
+| Dependencies and open-source notices | [Open Source References](open-source-references.md), [Third-Party Component Records](third-party-components.md), [Dependencies](../DEPENDENCIES.md) | Package inventory and third-party acknowledgement lookup. |
 
 ## Provider Lookup Rule
 
@@ -79,6 +79,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Data Uniformity](data-uniformity.md) | Cross-provider consistency guidelines. |
 | [Database Schema](database-schema.md) | Maintained PostgreSQL schema-control map with generated ER diagrams, public contract-object diagrams, migration inventory, policy results, and dependency metadata. |
 | [EDGAR Reference Data](edgar-reference-data.md) | EDGAR filer, ticker association, XBRL fact, filing-derived security data, CLI, API, and local storage reference. |
+| [Nasdaq Trader Symbol Directory](nasdaq-trader-symbol-directory.md) | Listed-security and preferred-share discovery from the public Nasdaq Trader directories, preferred-series symbol conventions, CLI, and metrics. |
 | [Contract Compatibility Matrix](contract-compatibility-matrix.md) | Shared contract/versioning baseline for workstation routes, DTOs, services, and migration behavior. |
 | [Provider Capability Matrix](provider-capability-matrix.md) | Shared provider-contract coverage, runtime boundaries, and validation links. |
 | [Interactive Brokers and Alpaca Capability Expansion Review](broker-provider-capability-expansion-review.md) | Evidence-based provider expansion opportunities, priorities, and safety boundaries. |
@@ -96,6 +97,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Ledger Journal Store](ledger-journal-store.md) | Postgres journal-entry, accounting-period, migration, and DI contract. |
 | [OMS/EMS Integration](oms-ems-integration.md) | Versioned integration endpoint contracts, idempotent ingest semantics, adapter diagnostics, Excel sync policy, signing, and runbook steps. |
 | [Open Source References](open-source-references.md) | Third-party library acknowledgements. |
+| [Third-Party Component Records](third-party-components.md) | Exact version, licence, mechanism and upgrade procedure for incorporated open-source components (QLNet). |
 | [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md) | Versioned canonical break classes and reason codes used by ledger reconciliation. |
 | [Strategy Briefing Workflow](strategy-briefing-workflow.md) | Shared Strategy workspace briefing contracts, endpoint, and shell binding flow. |
 | [Strategy Promotion History Persistence](strategy-promotion-history.md) | Durable promotion decision chain fields and JSONL-backed history behavior. |

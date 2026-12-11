@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
@@ -7,6 +8,9 @@ using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
 using Meridian.Testing;
+using Meridian.Tests.TestHelpers;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -15,9 +19,9 @@ namespace Meridian.Tests.Ui;
 public sealed class FirstRunExperienceServiceTests
 {
     [Fact]
-    public async Task CompleteAsync_SampleMode_ProvisionsGovernedPackAndOutcomeEvidence()
+    public async Task CompleteAsync_WithoutDeskProvisioner_CreatesPreviewWithoutImportEvidence()
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(CompleteAsync_SampleMode_ProvisionsGovernedPackAndOutcomeEvidence));
+        using var artifacts = TestArtifactDirectory.Create(nameof(CompleteAsync_WithoutDeskProvisioner_CreatesPreviewWithoutImportEvidence));
         var configPath = Path.Combine(artifacts.RootPath, "appsettings.json");
         var config = new ConfigStore(configPath);
         await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
@@ -30,7 +34,7 @@ public sealed class FirstRunExperienceServiceTests
         result.Workspace.IsSample.Should().BeTrue();
         result.Workspace.Badge.Should().Contain("SAMPLE");
         result.Outcomes.Single(item => item.Key == "workspace-opened").IsComplete.Should().BeTrue();
-        result.Outcomes.Single(item => item.Key == "data-imported").IsComplete.Should().BeTrue();
+        result.Outcomes.Single(item => item.Key == "data-imported").IsComplete.Should().BeFalse();
         File.Exists(Path.Combine(artifacts.RootPath, "workspaces", "local-admin", "sample-pack.json")).Should().BeTrue();
     }
 
@@ -50,12 +54,7 @@ public sealed class FirstRunExperienceServiceTests
         status.SampleWorkspace!.Holdings.Should().NotBeEmpty();
         status.SampleWorkspace.ReconciliationBreaks.Should().HaveCount(DemoTenantBlueprint.BreakDefinitions.Count);
         status.SampleWorkspace.PortfolioValue.Should().BeGreaterThan(DemoTenantBlueprint.Cash);
-        status.SampleWorkspace.Highlights.Should().NotBeEmpty();
-        // Highlights may advertise only desks that are genuinely seeded, so a click-through never
-        // contradicts onboarding. The illustrative sample portfolio is not advertised as a loaded desk.
-        status.SampleWorkspace.Highlights.Select(highlight => highlight.Route).Should()
-            .OnlyContain(route => route == DemoTenantBlueprint.ReconciliationRoute
-                || route == DemoTenantBlueprint.StrategyRoute);
+        status.SampleWorkspace.Highlights.Should().BeEmpty();
     }
 
     [Fact]
@@ -130,6 +129,10 @@ public sealed class FirstRunExperienceServiceTests
         await service.CompleteAsync("local-admin", new CompleteFirstRunRequestDto(
             "monitor-investments", "personal-portfolio", "sample", true));
 
+        var status = await new FirstRunExperienceService(config, provisioner).GetAsync("local-admin");
+        status.Outcomes.Single(item => item.Key == "data-imported").IsComplete.Should().BeTrue();
+        status.SampleWorkspace!.Highlights.Select(item => item.Route).Should().BeEquivalentTo(
+            new[] { DemoTenantBlueprint.ReconciliationRoute, DemoTenantBlueprint.StrategyRoute });
         (await breaks.GetAllAsync()).Should().HaveCount(DemoTenantBlueprint.BreakDefinitions.Count);
         (await strategyStore.GetRunByIdAsync(DemoTenantBlueprint.StrategyRunId)).Should().NotBeNull();
     }
@@ -222,6 +225,134 @@ public sealed class FirstRunExperienceServiceTests
 
         status.RecommendedActions[0].Route.Should().Be("/portfolio");
         status.RecommendedActions[1].Label.Should().Be("Review the sample statement");
+    }
+
+    [Fact]
+    public async Task CompleteAsync_OnlyReportStoreAvailable_RecordsImportAndLeavesUnseededDesksUnavailable()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(CompleteAsync_OnlyReportStoreAvailable_RecordsImportAndLeavesUnseededDesksUnavailable));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
+        var reports = new FileGovernanceReportPackRepository(artifacts.RootPath, NullLogger<FileGovernanceReportPackRepository>.Instance);
+        var service = new FirstRunExperienceService(config, new DemoTenantProvisioner(reportPacks: reports));
+
+        var status = await service.CompleteAsync("operator", new("operate-fund", "fund-operations", "sample", true), timeout.Token);
+
+        status.Outcomes.Single(item => item.Key == "data-imported").IsComplete.Should().BeTrue();
+        status.SampleWorkspace!.Highlights.Should().BeEmpty();
+        (await reports.GetAsync(DemoTenantBlueprint.ReportPackId, timeout.Token)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CompleteAsync_StoreFailureWithSensitiveMessage_RetainsSafeReceiptAndLog()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(CompleteAsync_StoreFailureWithSensitiveMessage_RetainsSafeReceiptAndLog));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        const string syntheticSecret = "fixture-provider-token-123";
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
+        var reports = Substitute.For<IGovernanceReportPackRepository>();
+        reports.GetAsync(DemoTenantBlueprint.ReportPackId, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new IOException(syntheticSecret));
+        var logger = new RecordingLogger<DemoTenantProvisioner>();
+        var service = new FirstRunExperienceService(config, new DemoTenantProvisioner(reportPacks: reports, logger: logger));
+
+        var status = await service.CompleteAsync("operator", new("operate-fund", "fund-operations", "sample", true), timeout.Token);
+
+        status.Outcomes.Single(item => item.Key == "data-imported").IsComplete.Should().BeFalse();
+        var receipt = await File.ReadAllTextAsync(Path.Combine(artifacts.RootPath, "workspaces", "operator", "sample-pack.json"), timeout.Token);
+        receipt.Should().Contain("Sample report pack could not be seeded.").And.NotContain(syntheticSecret);
+        logger.Entries.Should().ContainSingle().Which.Exception.Should().BeNull();
+        logger.Entries.Single().Message.Should().NotContain(syntheticSecret);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_SamplePackCannotBeWritten_PreservesEarlierWorkspaceAndAllowsRetry()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(CompleteAsync_SamplePackCannotBeWritten_PreservesEarlierWorkspaceAndAllowsRetry));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
+        var service = new FirstRunExperienceService(config);
+        await service.CompleteAsync("operator", new("collect-market-data", "market-data", "skip", false), timeout.Token);
+        var packPath = Path.Combine(artifacts.RootPath, "workspaces", "operator", "sample-pack.json");
+        Directory.CreateDirectory(packPath);
+        var sample = new CompleteFirstRunRequestDto("research-strategies", "strategy-research", "sample", true);
+
+        var failure = await Record.ExceptionAsync(() => service.CompleteAsync("operator", sample, timeout.Token));
+
+        (failure is IOException or UnauthorizedAccessException).Should().BeTrue();
+        var resumed = new FirstRunExperienceService(config);
+        var previous = await resumed.GetAsync("operator", timeout.Token);
+        previous.StarterKitId.Should().Be("market-data");
+        previous.Workspace.IsSample.Should().BeFalse();
+        Directory.Delete(packPath);
+        var retried = await resumed.CompleteAsync("operator", sample, timeout.Token);
+        retried.Workspace.IsSample.Should().BeTrue();
+        File.Exists(packPath).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetAsync_LegacySampleWithoutProvisioningEvidence_PreservesFileAndOmitsDeskHighlights(bool hasLegacyFlags)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(GetAsync_LegacySampleWithoutProvisioningEvidence_PreservesFileAndOmitsDeskHighlights));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
+        var service = new FirstRunExperienceService(config);
+        await service.CompleteAsync("operator", new("research-strategies", "strategy-research", "sample", true), timeout.Token);
+        var path = Path.Combine(artifacts.RootPath, "workspaces", "operator", "first-run.json");
+        var legacy = JsonNode.Parse(await File.ReadAllTextAsync(path, timeout.Token))!.AsObject();
+        legacy.Remove("hasProvisioningEvidence");
+        if (hasLegacyFlags)
+        {
+            legacy["reconciliationLoaded"] = true;
+            legacy["strategyLoaded"] = true;
+        }
+        else
+        {
+            legacy.Remove("reconciliationLoaded");
+            legacy.Remove("strategyLoaded");
+        }
+        var original = legacy.ToJsonString();
+        await File.WriteAllTextAsync(path, original, timeout.Token);
+
+        var restored = await new FirstRunExperienceService(config).GetAsync("operator", timeout.Token);
+
+        restored.IsComplete.Should().BeTrue();
+        restored.SampleWorkspace!.Highlights.Should().BeEmpty();
+        (await File.ReadAllTextAsync(path, timeout.Token)).Should().Be(original);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_RetryAfterConcurrentWorkflowsAndRestart_PreservesOutcomeEvidence()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(CompleteAsync_RetryAfterConcurrentWorkflowsAndRestart_PreservesOutcomeEvidence));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
+        var service = new FirstRunExperienceService(config);
+        var setup = new CompleteFirstRunRequestDto("monitor-investments", "personal-portfolio", "skip", false);
+        var initial = await service.CompleteAsync("operator", setup, timeout.Token);
+        var outcomes = new[] { "validation-resolved", "report-run", "result-saved" };
+
+        var responses = await Task.WhenAll(outcomes.Select(key => service.CompleteOutcomeAsync("operator", key, timeout.Token)));
+        var resumed = new FirstRunExperienceService(config);
+        await resumed.CompleteOutcomeAsync("operator", "report-run", timeout.Token);
+        var retried = await resumed.CompleteAsync("operator", setup, timeout.Token);
+
+        retried.Outcomes.Single(item => item.Key == "workspace-opened").Should()
+            .Be(initial.Outcomes.Single(item => item.Key == "workspace-opened"));
+        foreach (var (key, response) in outcomes.Zip(responses))
+        {
+            var firstCompletion = response.Outcomes.Single(item => item.Key == key);
+            firstCompletion.IsComplete.Should().BeTrue();
+            retried.Outcomes.Single(item => item.Key == key).Should().Be(firstCompletion);
+        }
+        retried.Outcomes.Single(item => item.Key == "data-imported").IsComplete.Should().BeFalse();
     }
 
     [Fact]

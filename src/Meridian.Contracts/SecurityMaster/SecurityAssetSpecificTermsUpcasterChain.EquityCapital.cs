@@ -54,11 +54,9 @@ public sealed partial class SecurityEconomicTermsV2ToAssetSpecificTermsUpcaster
 
     private static bool CompletePreferred(JsonElement value)
     {
-        if (!HasExactMembers(value, "dividendRate", "dividendType", "redemptionPrice", "redemptionDate", "callableDate", "participationTerms", "liquidationPreference")
+        if (!CompleteDividendMembers(value)
             || !NullableDecimal(value, "dividendRate") || !NullableDecimal(value, "redemptionPrice")
-            || !NullableDate(value, "redemptionDate") || !NullableDate(value, "callableDate")
-            || value.GetProperty("dividendType").ValueKind != JsonValueKind.String
-            || value.GetProperty("dividendType").GetString() is not ("Fixed" or "Floating" or "Cumulative"))
+            || !NullableDate(value, "redemptionDate") || !NullableDate(value, "callableDate"))
             return false;
         var participation = value.GetProperty("participationTerms");
         if (participation.ValueKind != JsonValueKind.Null
@@ -87,6 +85,29 @@ public sealed partial class SecurityEconomicTermsV2ToAssetSpecificTermsUpcaster
             && value.GetProperty("conversionRatio").TryGetDecimal(out _)
             && NullableDecimal(value, "conversionPrice")
             && NullableDate(value, "conversionStartDate") && NullableDate(value, "conversionEndDate");
+
+    // Two complete writer shapes: the retired single dividendType, and the split
+    // dividendCalculation/dividendAccumulation pair (each nullable, at least one stated).
+    private static bool CompleteDividendMembers(JsonElement value)
+    {
+        if (HasExactMembers(value, "dividendRate", "dividendType", "redemptionPrice", "redemptionDate", "callableDate", "participationTerms", "liquidationPreference"))
+        {
+            return value.GetProperty("dividendType").ValueKind == JsonValueKind.String
+                && value.GetProperty("dividendType").GetString() is "Fixed" or "Floating" or "Cumulative";
+        }
+
+        if (!HasExactMembers(value, "dividendRate", "dividendCalculation", "dividendAccumulation", "redemptionPrice", "redemptionDate", "callableDate", "participationTerms", "liquidationPreference"))
+            return false;
+
+        var calculation = value.GetProperty("dividendCalculation");
+        var accumulation = value.GetProperty("dividendAccumulation");
+        var calculationOk = calculation.ValueKind == JsonValueKind.Null
+            || calculation.ValueKind == JsonValueKind.String && calculation.GetString() is "Fixed" or "Floating";
+        var accumulationOk = accumulation.ValueKind == JsonValueKind.Null
+            || accumulation.ValueKind == JsonValueKind.String && accumulation.GetString() is "Cumulative" or "NonCumulative";
+        return calculationOk && accumulationOk
+            && (calculation.ValueKind != JsonValueKind.Null || accumulation.ValueKind != JsonValueKind.Null);
+    }
 
     private static bool HasExactMembers(JsonElement value, params string[] names)
         => value.ValueKind == JsonValueKind.Object
