@@ -96,6 +96,16 @@ public sealed class FixExecutionReportAdmissionTests
     }
 
     [Fact]
+    public void ForeignCommissionCurrency_IsNotReportedInTradeCurrency()
+    {
+        var report = Trade("E1");
+        report.Set(new CommCurrency("EUR"));
+        var record = _admission.Admit(report, Received).Record!;
+        record.Commission.Should().BeNull();
+        record.CommissionNote.Should().Contain("EUR").And.Contain("USD");
+    }
+
+    [Fact]
     public void AbsentCommission_IsUnknownNotZero()
     {
         var r = _admission.Admit(Trade("E1", commission: null, commType: null), Received).Record!;

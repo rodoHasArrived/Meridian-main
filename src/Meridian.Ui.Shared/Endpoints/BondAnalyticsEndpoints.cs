@@ -47,6 +47,7 @@ public static class BondAnalyticsEndpoints
             [FromQuery] string? priceAccountId,
             [FromQuery] string? calculationVersion,
             [FromQuery] string? observedFixingReceiptIds,
+            [FromQuery] bool? independentCheck,
             [FromServices] IBondAnalyticsService service,
             CancellationToken ct) =>
         {
@@ -91,7 +92,8 @@ public static class BondAnalyticsEndpoints
             {
                 SelectionReceiptId = selectionReceiptId,
                 PriceAccountId = priceAccountId,
-                CalculationVersion = calculationVersion
+                CalculationVersion = calculationVersion,
+                IncludeIndependentCheck = independentCheck == true
             }, ct).ConfigureAwait(false);
             return result is null ? Results.NotFound() : Results.Json(result, jsonOptions);
         })

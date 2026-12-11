@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Application.FundStructure;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;

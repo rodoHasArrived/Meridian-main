@@ -2,7 +2,7 @@
 
 # `fund-governance-contracts` data objects - page 3 of 4
 
-Objects 161-240 of 247. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 257. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -563,30 +563,23 @@ classDiagram
         +bool IsAvailable
         +bool TradingParametersAccessible
     }
-    class Meridian_Contracts_FundStructure_SleeveSummaryDto["SleeveSummaryDto"] {
-        +IReadOnlyList~Guid~ AccountIds
+    class Meridian_Contracts_FundStructure_SleeveCapitalBudget["SleeveCapitalBudget"] {
+        +decimal BudgetAmount
+        +string SleeveId
+    }
+    class Meridian_Contracts_FundStructure_SleeveCapitalPlanDiagnostic["SleeveCapitalPlanDiagnostic"] {
         +string Code
-        +DateTimeOffset EffectiveFrom
-        +DateTimeOffset? EffectiveTo
-        +Guid FundId
-        +IReadOnlyList~Guid~ InvestmentPortfolioIds
-        +bool IsActive
-        +string? Mandate
-        +string Name
-        +Guid SleeveId
-        +IReadOnlyList~Guid~ StrategyIds
+        +string Message
     }
-    class Meridian_Contracts_FundStructure_TransferMatchDto["TransferMatchDto"] {
-        +decimal? AmountVariance
-        +string? EvidencePath
-        +DateTimeOffset MatchedAt
-        +Guid? MatchedTransferId
-        +int? SettlementDateDeltaDays
-        +Guid SourceTransferId
-        +TransferMatchStatusDto Status
-        +Guid TransferMatchId
-    }
-    class Meridian_Contracts_FundStructure_TransferMatchStatusDto["TransferMatchStatusDto"] {
+    class Meridian_Contracts_FundStructure_SleeveCapitalPosition["SleeveCapitalPosition"] {
+        +decimal Budget
+        +decimal OpeningBudget
+        +decimal Reserved
+        +string SleeveId
+        +decimal TransfersIn
+        +decimal TransfersOut
+        +decimal Unreserved
+        +decimal? Utilization
     }
     Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementStatusDto
     Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementTypeDto
@@ -630,7 +623,6 @@ classDiagram
     Meridian_Contracts_FundStructure_OrganizationStructureGraphDto --> Meridian_Contracts_FundStructure_LegalEntitySummaryDto
     Meridian_Contracts_FundStructure_OrganizationStructureGraphDto --> Meridian_Contracts_FundStructure_OrganizationSummaryDto
     Meridian_Contracts_FundStructure_OrganizationStructureGraphDto --> Meridian_Contracts_FundStructure_OwnershipLinkDto
-    Meridian_Contracts_FundStructure_OrganizationStructureGraphDto --> Meridian_Contracts_FundStructure_SleeveSummaryDto
     Meridian_Contracts_FundStructure_OwnershipGraphValidationResultDto --> Meridian_Contracts_FundStructure_OwnershipGraphValidationIssueDto
     Meridian_Contracts_FundStructure_OwnershipLinkDto --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
     Meridian_Contracts_FundStructure_RecordMarginSnapshotRequest --> Meridian_Contracts_FundStructure_MarginCallStatusDto
@@ -639,5 +631,4 @@ classDiagram
     Meridian_Contracts_FundStructure_ReplaceOwnershipLinkRequest --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
     Meridian_Contracts_FundStructure_ResolvedIntercompanyAccountingArrangementDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementRevisionDto
     Meridian_Contracts_FundStructure_ReviseIntercompanyAccountingArrangementRequest --> Meridian_Contracts_FundStructure_IntercompanyPartyMappingDto
-    Meridian_Contracts_FundStructure_TransferMatchDto --> Meridian_Contracts_FundStructure_TransferMatchStatusDto
 ```

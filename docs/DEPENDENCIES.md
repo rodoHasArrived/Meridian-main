@@ -109,6 +109,8 @@ for them.
 | QuantConnect.Common | Lean shared types |
 | QuantConnect.Indicators | Technical indicators |
 | Skender.Stock.Indicators | Technical analysis helpers |
+| Highs.Native | HiGHS LP/MIP/convex-QP solver behind `src/Meridian.Optimization` (MIT; provenance in [`THIRD-PARTY-NOTICES.md`](../src/Meridian.Optimization/THIRD-PARTY-NOTICES.md)) |
+| QLNet | Independent bond-pricing cross-check engine (BSD-3-Clause; see [third-party components](reference/third-party-components.md)) |
 | System.Reactive | Reactive extensions |
 
 ### Desktop, scripting, and interoperability

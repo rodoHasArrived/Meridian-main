@@ -1,5 +1,7 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermUnitStatus["SecurityInstrumentTermUnitStatus"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto["SecurityInstrumentTermsDto"] {
         +string AssetClass
         +int AssetClassTermsVersion
@@ -425,8 +427,6 @@ classDiagram
         +string? SourceRecordId
         +string SourceSystem
         +string? UpdatedBy
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRecordRateUnit["SecurityRecordRateUnit"] {
     }
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSchemaDto
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSourceDto

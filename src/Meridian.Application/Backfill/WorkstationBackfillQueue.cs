@@ -36,11 +36,14 @@ public sealed class WorkstationBackfillQueue(
             if (history.GetWorkstationQueue().Count >= QueueCapacity)
                 throw new BackfillSubmissionConflictException("The backfill queue is full. Try again when a job completes.");
 
-            var plan = await coordinator.PlanSubmissionAsync(request, tenantId, alternativeFor, _clock, ct).ConfigureAwait(false);
+            // Admission is serialized, so each plan sees the commitments of every job admitted before it.
+            var plan = await coordinator.PlanSubmissionAsync(request, tenantId, alternativeFor, _clock, ct,
+                history.GetWorkstationQueue(), runAt).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             now = plan.PlannedAt;
             if (runAt <= now)
                 throw new InvalidOperationException("Choose a future start time for a scheduled backfill.");
+            BackfillQuotaCommitments.EnsureAdmissible(plan.Quota, plan.Request.Provider);
             var execution = new BackfillExecutionLog
             {
                 ExecutionId = id,
@@ -60,6 +63,13 @@ public sealed class WorkstationBackfillQueue(
             _admission.Release();
         }
     }
+
+    /// <summary>
+    /// Previews a backfill against the provider allowance already committed to this workspace's
+    /// outstanding jobs. Sends no provider requests.
+    /// </summary>
+    public Task<BackfillPreviewResult> PreviewAsync(BackfillRequest request, string? tenantId, CancellationToken ct = default) =>
+        coordinator.PreviewAsync(request, tenantId, history.GetWorkstationQueue(), ct);
 
     public static string GetStatus(BackfillExecutionLog execution, DateTimeOffset now) => execution.Status switch
     {

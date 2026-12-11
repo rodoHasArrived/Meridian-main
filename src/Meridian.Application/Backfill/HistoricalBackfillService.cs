@@ -82,8 +82,33 @@ public sealed class HistoricalBackfillService : IDisposable
 
     public void Dispose() => _ownedProvider?.Dispose();
 
-    internal BackfillProvenanceCapture DescribeRoute(BackfillRequest request) => new(
-        _providers[request.Provider.ToLowerInvariant()], request.Granularity,
+    /// <summary>Operator declarations for compiled providers, used when a request carries a source policy.</summary>
+    public IReadOnlyList<HistoricalSourceDeclarationConfig>? SourceDeclarations { get; init; }
+
+    /// <summary>
+    /// The provider a run uses: the named provider, or — when the request carries a
+    /// <see cref="BackfillRequest.SourcePolicy"/> — a gate over the sources the policy may use.
+    /// A named composite contributes its underlying providers; any other named provider is the only
+    /// candidate, so the policy confirms or refuses it.
+    /// </summary>
+    internal IHistoricalDataProvider ResolveRunProvider(BackfillRequest request)
+    {
+        var provider = _providers[request.Provider.ToLowerInvariant()];
+        if (request.SourcePolicy is not { } policy)
+            return provider;
+
+        var sources = provider is CompositeHistoricalDataProvider composite
+            ? composite.Providers
+            : string.Equals(provider.Name, "composite", StringComparison.OrdinalIgnoreCase)
+                ? _providers.Values.Where(static p => !string.Equals(p.Name, "composite", StringComparison.OrdinalIgnoreCase)).ToList()
+                : [provider];
+        return new SourcePolicyHistoricalDataProvider(provider.Name, sources, policy, SourceDeclarations, _log);
+    }
+
+    internal BackfillProvenanceCapture DescribeRoute(BackfillRequest request) => DescribeRoute(request, ResolveRunProvider(request));
+
+    private BackfillProvenanceCapture DescribeRoute(BackfillRequest request, IHistoricalDataProvider routed) => new(
+        routed, request.Granularity,
         !request.Granularity.IsIntraday() && request.From.HasValue && _symbolTimelineResolver is not null,
         resolveStaleToleranceDays: ResolveStaleToleranceDays, resolvePriority: ResolveRoutingPriority);
 
@@ -100,6 +125,15 @@ public sealed class HistoricalBackfillService : IDisposable
 
         if (!_providers.TryGetValue(request.Provider.ToLowerInvariant(), out var provider))
             throw new InvalidOperationException($"Unknown backfill provider '{request.Provider}'.");
+
+        if (request.SourcePolicy is { } policy)
+        {
+            var problems = policy.Validate();
+            if (problems.Count > 0)
+                throw new InvalidOperationException($"Invalid source policy: {string.Join(" ", problems)}");
+            if (request.Granularity != DataGranularity.Daily)
+                throw new InvalidOperationException("A source policy applies to daily bars only.");
+        }
 
         if (!request.Granularity.IsIntraday())
             return;
@@ -127,11 +161,11 @@ public sealed class HistoricalBackfillService : IDisposable
         var started = DateTimeOffset.UtcNow;
         var symbols = BackfillSymbolNormalizer.Normalize(request.Symbols);
         ValidateRequest(request);
-        var provider = _providers[request.Provider.ToLowerInvariant()];
+        var provider = ResolveRunProvider(request);
         var aggregateProvider = provider as IHistoricalAggregateBarProvider;
         var observation = HistoricalBackfillRequestScope.Current;
         var composite = provider as CompositeHistoricalDataProvider;
-        var provenance = DescribeRoute(request);
+        var provenance = DescribeRoute(request, provider);
         await using var receiptLease = _checkpointStore is not null
             ? await _checkpointStore.Batches.AcquireRunLeaseAsync(ct).ConfigureAwait(false)
             : null;

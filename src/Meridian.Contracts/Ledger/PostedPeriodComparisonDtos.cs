@@ -8,7 +8,12 @@ public sealed record PostedPeriodComparisonLineDto(
     string AccountKey, string AccountName, string AccountType, string? Symbol, string? FinancialAccountId,
     decimal CurrentDebit, decimal CurrentCredit, decimal CurrentBalance,
     decimal PriorDebit, decimal PriorCredit, decimal PriorBalance, decimal Change, decimal? PercentChange,
-    LedgerDimensionSetDto? Dimensions);
+    LedgerDimensionSetDto? Dimensions)
+{
+    /// <summary>Canonical instrument identity; Symbol is display-only when this key is present.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+}
 
 /// <summary>What a posted-period comparison measures.</summary>
 public enum PostedComparisonMeasureDto
@@ -30,4 +35,9 @@ public sealed record PostedPeriodComparisonDto(
     PostedPeriodComparisonRangeDto Current, PostedPeriodComparisonRangeDto? Baseline,
     IReadOnlyList<PostedPeriodComparisonLineDto> Lines, IReadOnlyList<Guid> CurrentJournalIds,
     IReadOnlyList<Guid> BaselineJournalIds, string? PopulationHash, LedgerDimensionSetDto? Dimensions,
-    PostedComparisonMeasureDto Measure = PostedComparisonMeasureDto.Movements);
+    PostedComparisonMeasureDto Measure = PostedComparisonMeasureDto.Movements)
+{
+    /// <summary>Optional read-only explanation bound to this exact population and selected row.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PostedBalanceExplanationDto? Explanation { get; init; }
+}

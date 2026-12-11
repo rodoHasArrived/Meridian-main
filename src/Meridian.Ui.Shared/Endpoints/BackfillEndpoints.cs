@@ -175,7 +175,11 @@ public static class BackfillEndpoints
             try
             {
                 var tenantId = HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId;
-                var preview = await backfill.PreviewAsync(request, tenantId, ct).ConfigureAwait(false);
+                // The workstation queue adds the allowance already committed to outstanding jobs.
+                var queue = context.RequestServices.GetService<WorkstationBackfillQueue>();
+                var preview = queue is null
+                    ? await backfill.PreviewAsync(request, tenantId, ct).ConfigureAwait(false)
+                    : await queue.PreviewAsync(request, tenantId, ct).ConfigureAwait(false);
                 return Results.Json(preview, jsonOptionsIndented);
             }
             catch (InvalidOperationException ex)
@@ -656,6 +660,18 @@ public static class BackfillEndpoints
             req.From,
             req.To,
             granularity,
-            ResumeFromCheckpoint: req.ResumeFromCheckpoint);
+            ResumeFromCheckpoint: req.ResumeFromCheckpoint)
+        {
+            SourcePolicy = req.SourcePolicy is not { } policy
+                ? null
+                : new Meridian.ProviderSdk.HistoricalSourcePolicy
+                {
+                    PriceBasis = policy.PriceBasis,
+                    Currency = policy.Currency,
+                    Use = policy.Use,
+                    Market = policy.Market,
+                    PinnedSources = policy.PinnedSources
+                }
+        };
     }
 }

@@ -202,6 +202,8 @@ public sealed class PolygonHistoricalResponseParsingTests
         var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
 
         bars.Should().HaveCount(2, "GetDailyBarsAsync must surface the same data as the adjusted endpoint");
+        bars.Should().OnlyContain(b => b.PriceBasis == provider.DeclaredDailyPriceBasis,
+            "source resolution relies on the declared daily basis before any request is sent");
     }
 
     // ── IsAvailableAsync ──────────────────────────────────────────────────────

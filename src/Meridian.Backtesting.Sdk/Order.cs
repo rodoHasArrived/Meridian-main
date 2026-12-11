@@ -83,7 +83,16 @@ public sealed record OrderRequest(
     ExecutionModel ExecutionModel = ExecutionModel.Auto,
     bool AllowPartialFills = true,
     IReadOnlyDictionary<string, string>? ProviderParameters = null,
-    string? AccountId = null);
+    string? AccountId = null)
+{
+    /// <summary>
+    /// For a sell that closes long inventory: the open lot this order is permitted to relieve.
+    /// The simulator stamps it on every fill of the order. An account whose rules set
+    /// <see cref="FinancialAccountRules.RequireNominatedLot"/> refuses a fill whose nominated lot
+    /// is missing or too small instead of relieving a different lot.
+    /// </summary>
+    public Guid? TargetLotId { get; init; }
+}
 
 /// <summary>
 /// Immutable order record submitted to the backtest context. Parent entry orders can
@@ -111,6 +120,9 @@ public sealed record Order(
     Guid? ParentOrderId = null,
     Guid? OcoGroupId = null)
 {
+    /// <summary>Open lot a closing sell is permitted to relieve; see <see cref="OrderRequest.TargetLotId"/>.</summary>
+    public Guid? TargetLotId { get; init; }
+
     /// <summary>Commission already charged on accepted fills of this order.</summary>
     public decimal CommissionCharged { get; init; }
 

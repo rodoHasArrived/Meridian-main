@@ -325,6 +325,57 @@ adapters:
   owner: Data Confidence and Validation
   next_action: Retain current SEC discovery and ingestion evidence, including source refresh behavior and deployment
     User-Agent policy.
+- folder: Declarative
+  provider_id: null
+  aliases: []
+  state: experimental
+  capabilities:
+    streaming: false
+    historical: false
+    symbol_search: false
+    options: false
+    corporate_actions: false
+    brokerage: false
+  adapter_types:
+    streaming: null
+    historical: null
+    symbol_search: null
+    options: null
+    corporate_actions: null
+    brokerage: null
+  other_types:
+    symbol_resolver: null
+    compatibility_data_source: null
+  requirements:
+    credentials: Each configured instance names a secret reference resolved at activation (default
+      MERIDIAN_CONNECTOR_SECRET__<REFERENCE>); definitions never contain credentials.
+    optional_sdk: None; definitions are data executed by the shared HTTP provider base.
+  risks:
+  - Each instance's financial meaning is only as accurate as its declared price basis, currency and timestamp semantics.
+  - Schema version 1 covers daily historical bars over REST/JSON only; acquisition evidence is held in memory, not persisted.
+  - Vendor terms, entitlements and quotas must be checked by the operator for each configured instance.
+  degradation: Rows with missing, non-numeric, inconsistent, foreign-instrument or foreign-currency values are rejected
+    with reason codes rather than coerced; a non-empty response with no admissible row fails so composite routing tries
+    another provider. Requests are host-confined, never follow redirects and are bounded by timeout, size, page,
+    budget and concurrency limits.
+  registration:
+  - path: src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs
+    symbol: ProviderFactory
+  - path: src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs
+    symbol: DeclarativeConnectorRuntime
+  evidence:
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs
+    symbol: DeclarativeHistoricalDataProviderTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs
+    symbol: DeclarativeConnectorRegistrationTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs
+    symbol: DeclarativeConnectorDocumentTests
+    kind: test
+  owner: Data Confidence and Validation
+  next_action: Persist acquisition evidence and definition revisions, then converge with ProviderIntegrationManifest
+    templates before adding capabilities beyond daily bars.
 - folder: Failover
   provider_id: null
   aliases: []

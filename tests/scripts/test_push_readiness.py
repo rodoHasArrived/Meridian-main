@@ -45,7 +45,9 @@ class PushReadinessTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.git("init", "--template=", "-b", "main")
         self.git("config", "commit.gpgsign", "false")
-        self.write(".githooks/pre-push", (REPO / ".githooks/pre-push").read_text(encoding="utf-8"))
+        (self.repo / ".githooks").mkdir()
+        for name in ("pre-commit", "pre-push", "post-merge"):
+            shutil.copy2(REPO / ".githooks" / name, self.repo / ".githooks" / name)
         self.write("README.md", "fixture\n")
         self.write(".gitignore", "artifacts/\n")
         self.write("docs/guide.md", "guide\n")
@@ -151,8 +153,19 @@ class PushReadinessTests(unittest.TestCase):
 
     def test_hooks_not_installed_is_attention(self) -> None:
         self.assertEqual(self.status(self.inspect(), "hooks"), "attention")
-        self.git("config", "core.hooksPath", ".githooks")
+        self.git("config", "core.hooksPath", str(self.repo / ".githooks"))
         self.assertEqual(self.status(self.inspect(), "hooks"), "pass")
+
+    def test_hooks_require_executable_files_and_effective_path(self) -> None:
+        self.git("config", "core.hooksPath", ".githooks")
+        hook = self.repo / ".githooks/pre-push"
+        hook.chmod(0o644)
+        self.assertEqual(self.status(self.inspect(), "hooks"), "attention")
+        hook.chmod(0o755)
+        self.assertEqual(self.status(self.inspect(), "hooks"), "pass")
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.git("config", "--worktree", "core.hooksPath", ".githooks ")
+        self.assertEqual(self.status(self.inspect(), "hooks"), "attention")
 
     def test_run_pre_push_executes_the_tracked_hook(self) -> None:
         self.write("docs/guide.md", "changed\n")
@@ -174,6 +187,18 @@ class PushReadinessTests(unittest.TestCase):
             report = self.inspect(run_pre_push=True)
         self.assertEqual(self.status(report, "pre-push-run"), "attention")
         self.assertNotIn("prePushExitCode", report)
+
+    def test_explicit_rehearsal_refuses_symlinked_hook(self) -> None:
+        self.write("README.md", "changed\n")
+        self.commit("Change to push")
+        outside = self.base / "outside.sh"
+        outside.write_text("touch should-not-exist\n", encoding="utf-8")
+        hook = self.repo / ".githooks/pre-push"
+        hook.unlink()
+        hook.symlink_to(outside)
+        report = self.inspect(run_pre_push=True)
+        self.assertEqual(self.status(report, "pre-push-run"), "blocked")
+        self.assertFalse((self.repo / "should-not-exist").exists())
 
     def test_branch_without_remotes_uses_the_empty_tree_like_the_hook(self) -> None:
         self.git("remote", "remove", "origin")

@@ -39,6 +39,13 @@ public sealed record BondAnalyticsRequest(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RetainedSecurityTermsSha256 { get; init; }
+
+    /// <summary>
+    /// Opt-in: also re-derive the reported pricing measures with the registered independent engine
+    /// (<see cref="IBondPricingIndependentCheck"/>). Never changes the Meridian figures.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IncludeIndependentCheck { get; init; }
 }
 
 public sealed record BondAnalyticsBlocker(string Code, string Reason);
@@ -132,4 +139,11 @@ public sealed record BondAnalyticsResult(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? SpreadDv01 { get; init; }
+
+    /// <summary>
+    /// Present only when <see cref="BondAnalyticsRequest.IncludeIndependentCheck"/> was requested on an
+    /// unblocked result. An analytical cross-check; the Meridian measures above remain authoritative.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BondPricingIndependentCheckResult? IndependentCheck { get; init; }
 }

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Meridian.Application.FundStructure;
+namespace Meridian.Contracts.FundStructure;
 
 /// <summary>A sleeve's analytical capital budget within one parent portfolio or fund account.</summary>
 public sealed record SleeveCapitalBudget(string SleeveId, decimal BudgetAmount);

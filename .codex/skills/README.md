@@ -1,9 +1,9 @@
 # Meridian Codex Skills
 
 This folder contains Meridian's repo-local Codex skills. These are the primary project-scoped
-skills for the current AI workflow and should stay aligned with Meridian's active desktop and
-browser operator UI direction, fund-management/trading-platform scope, closed W1-W5 operational
-record baseline, active W5X productization targets, and no-mobile development policy.
+skills for the current AI workflow. Ground them in Meridian's current operational-finance and
+trading-platform charter, active desktop and browser workstations, shared contracts, source evidence,
+and no-mobile development policy. Historical delivery waves describe evidence, not scope ceilings.
 
 Last verified against `README.md`, `docs/roadmap/data/*.yml`,
 `docs/roadmap/generated/ROADMAP_SUMMARY.md`, and `docs/ai/assistant-workflow-contract.md`:
@@ -109,18 +109,15 @@ different work:
   `Workflow`, `Handoffs`, `Validation`, and `Output Standards`.
 - Every current Codex skill must include lightweight trigger and non-trigger examples so routing
   boundaries remain inspectable without running a full eval harness.
-- Treat `src/Meridian.Ui/dashboard/` and `/workstation/` as the active browser workstation
-  surfaces. Treat `src/Meridian.Wpf/` product/UI work as deferred until explicitly reactivated,
-  while retaining WPF compatibility, validation, and maintenance guidance.
+- Treat `src/Meridian.Ui/dashboard/` and `/workstation/` as active browser workstation surfaces.
+  Treat `src/Meridian.Wpf/` as an active co-equal workstation lane and preserve shared service and
+  read-model ownership; use the current project context for its delivery priorities.
 - For browser workstation visual or interaction checks, keep package tests as the proof baseline
   and use the Codex Browser plugin only for scoped unauthenticated local routes or file-backed
   previews that need rendered-state evidence.
-- Keep skill descriptions and product examples centered on the closed W1-W5 operational record
-  baseline plus active W5X productization targets: shared Financial Record Explorers and the
-  Financial Operations control center. Treat Backtesting Studio, live-readiness, full treasury
-  payment execution, full alternative asset operations, forecasting/scenario engines, enterprise
-  risk, client portal, no-code workflow design, mobile, and other broad expansion lanes as deferred
-  unless roadmap data moves them into active scope.
+- Evaluate product examples and expansion against current source, the charter, roadmap evidence,
+  and the user's request. Do not copy stale wave/count snapshots into skills or treat planned,
+  registered, implemented, tested, and released capabilities as interchangeable.
 - Do not introduce mobile development guidance unless the roadmap or user explicitly reopens that
   lane.
 - Keep `agents/openai.yaml` synchronized with the skill text so Codex UI metadata stays current.
@@ -159,6 +156,27 @@ different work:
   the changed workflow is shared across hosts, not when the change is Codex-specific structure or
   execution guidance.
 - Keep Codex-only package hardening in `.codex/skills/`: skill-owned evals, scripts, Codex agent profiles, route coverage, and package-audit fixtures are not mirrored into `.agents/skills/` or `.claude/skills/` unless a host-neutral package contract is explicitly introduced.
+
+## Skill Evaluation Evidence
+
+Standard deterministic packages share `_shared/scripts/simple_skill_eval_runner.py`; nine former
+copies use the same wrapper as the other compact packages. A fixture pass proves only the declared
+checks. Shape/keyword checks and mocked workflows do not measure agent quality or live integration.
+The runner fails missing JSON evidence and malformed fixtures, bounds commands, and identifies live
+traces as unreviewed instead of passing from a successful process exit. See
+[`skill-package-checklist.md`](meridian-codex-skill-builder/references/skill-package-checklist.md)
+for result codes, legacy metadata compatibility, and the distinction from specialized runners.
+
+When changing shared validation, run its regression checks and every consuming package's fixtures:
+
+```bash
+python -m unittest tests.scripts.test_simple_skill_eval_runner tests.scripts.test_skill_package_audit
+python .codex/skills/<skill>/scripts/run_evals.py --all --dry-run --summary
+```
+
+For substantive instruction changes, also use independent representative tasks and review their
+observed outputs. Keep historical behavioral baselines unless comparable evidence supports a
+change; report unmeasured behavior explicitly.
 
 ## Recommended Flow
 

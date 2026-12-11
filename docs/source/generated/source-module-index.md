@@ -51,6 +51,7 @@ do_not_edit: true
 | `SRC-LEDGER` | Meridian ledger | `src/Meridian.Ledger` | Ledger | active | Accounting and Ledger | `src/Meridian.Ledger/README.md` |
 | `SRC-LIFECYCLE-SUPERVISOR` | Meridian lifecycle supervisor | `src/Meridian.LifecycleSupervisor` | Host | active | Runtime Host | `src/Meridian.LifecycleSupervisor/README.md` |
 | `SRC-MCP` | Meridian MCP host | `src/Meridian.Mcp` | MCP | active | Docs and Automation | `src/Meridian.Mcp/README.md` |
+| `SRC-OPTIMIZATION` | Optimization | `src/Meridian.Optimization` | Strategy Analytics | active | Strategy Analytics | `src/Meridian.Optimization/README.md` |
 | `SRC-PROVIDER-SDK` | Provider SDK | `src/Meridian.ProviderSdk` | Provider SDK | active | Data Confidence and Validation | `src/Meridian.ProviderSdk/README.md` |
 | `SRC-QUANTSCRIPT` | QuantScript | `src/Meridian.QuantScript` | Strategy Analytics | active | Strategy Analytics | `src/Meridian.QuantScript/README.md` |
 | `SRC-REPORTING-READMODELS` | Reporting and journal-backed read models | `src/Meridian.Reporting.ReadModels` | Read Model Adapter | active | Workstation Shell and UX | `src/Meridian.Reporting.ReadModels/README.md` |

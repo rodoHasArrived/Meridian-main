@@ -1044,6 +1044,20 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// The gate a job with a source policy is served through: the routing snapshot's providers when
+    /// one was captured, otherwise the composite's underlying providers.
+    /// </summary>
+    internal static SourcePolicyHistoricalDataProvider CreateSourcePolicyGate(
+        HistoricalSourcePolicy policy,
+        BackfillRoutingSnapshot? routing,
+        CompositeHistoricalDataProvider composite,
+        IEnumerable<HistoricalSourceDeclarationConfig>? declarations,
+        ILogger? log)
+        => new(composite.Name,
+            routing is not null ? routing.Providers.Select(static entry => entry.Provider) : composite.Providers,
+            policy, declarations, log);
+
+    /// <summary>
     /// Fetch bars from the assigned provider.
     /// </summary>
     private async Task<IReadOnlyList<HistoricalBar>> FetchBarsAsync(BackfillRequest request, CancellationToken ct)
@@ -1060,6 +1074,19 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         }
 
         var job = _jobManager.GetJob(request.JobId);
+        if (job?.Options.SourcePolicy is { } policy)
+        {
+            // A source policy replaces priority routing for this job: only sources that satisfy it
+            // are asked, and a request none of them can serve fails rather than falling back.
+            var gated = CreateSourcePolicyGate(policy, request.RoutingSnapshot, _provider, _appConfig.Backfill?.SourceDeclarations, _log);
+            gated.Resolved += result =>
+            {
+                foreach (var attempt in result.Attempts.Where(static a => a.Outcome != "empty"))
+                    _rateLimitTracker.RecordRequest(attempt.SourceId);
+            };
+            return await gated.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false);
+        }
+
         if (request.RoutingSnapshot is { } routing)
         {
             using var provider = routing.CreateComposite(request.PreferredProviders, _symbolResolver, _log,

@@ -115,6 +115,32 @@ public sealed class ScriptRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_IsolatedWorker_SolvesCashFlowMatchingWithHighs()
+    {
+        // End-to-end: the script runs in the isolated QuantScript worker, which must load the HiGHS
+        // native runtime from its own sidecar output and return a verified, decimal-checked result.
+        var runner = BuildRunner(runTimeoutSeconds: 30);
+        const string source = """
+            var availability = OptimizerAvailability();
+            Print($"solver:{availability.IsAvailable}:{availability.Identity?.RuntimeVersion}");
+            var d1 = new DateOnly(2027, 6, 30);
+            var request = new CashFlowMatchingRequest("USD",
+                new[] { new MatchingInstrument("ZCB-1", "USD", 97m, new Dictionary<DateOnly, decimal> { [d1] = 100m }) },
+                new[] { new MatchingLiability(d1, 1000m) });
+            var result = MatchCashFlows(request);
+            Print($"status:{result.Status}");
+            Print($"cost:{result.TotalCost:0.00}");
+            """;
+
+        var result = await runner.RunAsync(source, NoParams);
+
+        result.Success.Should().BeTrue("{0}", Describe(result));
+        result.ConsoleOutput.Should().Contain("solver:True:1.16.0");
+        result.ConsoleOutput.Should().Contain("status:Optimal");
+        result.ConsoleOutput.Should().Contain("cost:970.00");
+    }
+
+    [Fact]
     public async Task RunAsync_PrintMetricCall_AppearsInMetrics()
     {
         var runner = BuildRunner();

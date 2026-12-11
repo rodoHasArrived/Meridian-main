@@ -169,6 +169,68 @@ treats as a delisting. Daily history for symbols no provider covers is loaded wi
 `--import-bars-csv` (see [`docs/HELP.md`](../../docs/HELP.md)). The put-hedge layer of the source
 strategy is not modelled: the engine does not hold option positions.
 
+## Preferred liquidity ladder
+
+`Strategies/PreferredLiquidity/PreferredLiquidityHarvestingStrategy` (`preferred-liquidity-harvesting-v1`)
+is a cash-funded ladder in one preferred share (default `PCG-PA`). Defaults describe one $10,000
+strategy: a $3,000 core position, a $3,000 trading budget spread over four resting limit buys
+($750 each, 1% apart starting 1% below the reference), and a $4,000 protected reserve.
+
+- **Capital.** Every buy is admitted by `LadderCapitalGate`, which runs the shared
+  `SleeveCapitalReservationPlanner` (`Meridian.Contracts.FundStructure`) with a core and a trading
+  sleeve. A sleeve's remaining budget is its budget less the fee-inclusive cost of the lots it
+  holds, so a lower market price frees nothing; working buys count as existing reservations until
+  the engine reports them ended; available cash is settled cash above the reserve. Each rung is
+  granted or refused whole, and refusals are journaled with the planner's outcome.
+- **Lots.** Each buy fill becomes a `TradingLot` linked to its rung, order, fill and portfolio lot.
+  Its exit is one good-til-cancelled limit sell that nominates that lot (`OrderRequest.TargetLotId`)
+  at `cost per share × (1 + target) / (1 − cost rate)`, rounded up to the tick: the target return
+  is net of costs on both sides. A partial buy produces a lot and exit for the shares bought. If
+  the nominated lot is no longer held, the exit is not placed and `ExitBlocked` is recorded. Core
+  lots are tracked separately and never nominated; `RequestReclassifyToCore` moves a trading lot
+  into the core as a recorded decision.
+- **Rungs.** Limits are taken below the prior close or a rolling median, widened by
+  `InventoryStepUpBps` per trading lot held, rounded down to the tick, and sized in whole shares
+  including the buy-side cost. An untouched rung is repriced after `RepriceAfterSessions`; a rung
+  whose lot has exited is placed again after `ReplenishCooldownSessions`, funded only by settled
+  cash.
+- **Pauses.** Buying stops and working buys are cancelled on a stale price, an equity drawdown from
+  the high-water mark, or a five- or twenty-session decline; exits keep working. `Paused` and
+  `Resumed` are journaled with the condition.
+- **Ages.** Each trading lot keeps weekday sessions held and bars observed separately, so a data gap
+  cannot make old inventory look young; `LotAgingReview` is recorded at `LotAgingReviewSessions`.
+- **Attribution.** `Attribute(price)` splits the result into core unrealized, trading realized
+  (net of both commissions), open trading inventory, and commissions. Ending equity equals starting
+  equity plus that price result plus dividends.
+
+Run it with `PreferredLiquidityHarvestingParameters.RequiredAccountRules()` (no margin, no shorts,
+`SpecificId` lots with `RequireNominatedLot`, T+1 settlement, buys from settled cash),
+`MaxParticipationRate` set so the rungs share each bar's volume, a commission model matching
+`CostRate` (for example `CommissionKind.Percentage`, `CommissionRate: 25`, `CommissionMinimum: 0`),
+raw bars, and dividends from canonical corporate actions or `PreferredDividendSchedule`.
+
+`ReferencePrice` chooses the rung anchor. `PriorClose` and `RollingMedian` use PCG-A's own closes.
+`RequiredYield` prices PCG-A at `AnnualDividendPerShare / RequiredYield` (1.50 / 7.5% = $20).
+`RelativeValue` prices it at `D_A / (y_B + Δŷ)`, where `y_B` is the reference security's current
+yield on `ReferenceAnnualDividendPerShare` and `Δŷ` is the mean PCG-A − PCG-B yield spread over the
+last `RelativeValueWindowSessions` sessions on which both printed; it waits for
+`RelativeValueMinimumObservations`. The dividend inputs are governed forward assumptions, not
+trailing payments, so catch-up payments never move them, and the perpetual-yield formula does not
+describe a security whose dividends are suspended. When `AnchorAtOrBelowMarket` is set the anchor
+never exceeds the last close. Every valuation, including an unavailable one and its reason, is kept
+in `Valuations`. Under `RelativeValue`, a reference that has not printed for more than
+`MaxReferenceStaleDays` pauses buying with `reference_stale` (working rungs are cancelled, exits keep
+working) and clears the spread window; it is never read as a zero spread. `InventorySizeStepDown`
+shrinks each new rung by that fraction per held trading lot.
+
+`PreferredLadderStudy.RunAsync` (in `Meridian.Backtesting.Research`) runs `cash`, `core-only` and the
+three ladder variants on one request, so data, dividends, costs, participation and account rules
+are identical, and reports for each row whether ending equity equals starting equity plus price
+results, dividends and cash interest. Chronological holdouts can pass a ladder factory to the
+existing `WalkForwardService`. Limits of this version: daily-bar fills with no queue model; paper
+execution and execution markouts are later work. It is not registered as a strategy-builder
+template.
+
 ## Shared close and lot convergence
 
 `CanonicalOpenLotAdapter` checks backtest/ledger identity and economics against the shared canonical lot contract. It compares exact component basis after validating a governed unit successor's immediate predecessor, component quantities, acquisition dates and internally consistent source fills. Components must represent one source pool, with positive quantities and nonnegative basis that reconcile exactly to the retained current open quantity and carrying basis. Ordinary lots cannot use components to override their entry quote. It preserves ticker-rename continuity while rejecting quantity, basis, date, or durable-ID differences. Explicit direction must match the retained lot, matching the Execution adapter; simulation does not become ledger authority.

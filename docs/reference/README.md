@@ -46,7 +46,7 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | Ledger, accounting, and reporting contracts | [Ledger Journal Store](ledger-journal-store.md), [Export Preflight Rules](export-preflight-rules.md), [Accounting Configuration](accounting-configuration.md), [Accounting Report Packs](accounting-report-packs.md) | Stable contracts and artifact layouts. |
 | Database schema | [Database Schema](database-schema.md) | Schema-control entrypoint for authoritative SQL migrations, generated `pg_catalog` manifests, DTO/data-object diagrams, policies, and dependency maps. |
 | Strategy contracts | [Backtest Preflight and Stage Telemetry](backtest-preflight-and-stage-telemetry.md), [Strategy Briefing Workflow](strategy-briefing-workflow.md), [Strategy Promotion History](strategy-promotion-history.md) | DTOs, persistence fields, and workflow contract shapes. |
-| Dependencies and open-source notices | [Open Source References](open-source-references.md), [Dependencies](../DEPENDENCIES.md) | Package inventory and third-party acknowledgement lookup. |
+| Dependencies and open-source notices | [Open Source References](open-source-references.md), [Third-Party Component Records](third-party-components.md), [Dependencies](../DEPENDENCIES.md) | Package inventory and third-party acknowledgement lookup. |
 
 ## Provider Lookup Rule
 
@@ -97,6 +97,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Ledger Journal Store](ledger-journal-store.md) | Postgres journal-entry, accounting-period, migration, and DI contract. |
 | [OMS/EMS Integration](oms-ems-integration.md) | Versioned integration endpoint contracts, idempotent ingest semantics, adapter diagnostics, Excel sync policy, signing, and runbook steps. |
 | [Open Source References](open-source-references.md) | Third-party library acknowledgements. |
+| [Third-Party Component Records](third-party-components.md) | Exact version, licence, mechanism and upgrade procedure for incorporated open-source components (QLNet). |
 | [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md) | Versioned canonical break classes and reason codes used by ledger reconciliation. |
 | [Strategy Briefing Workflow](strategy-briefing-workflow.md) | Shared Strategy workspace briefing contracts, endpoint, and shell binding flow. |
 | [Strategy Promotion History Persistence](strategy-promotion-history.md) | Durable promotion decision chain fields and JSONL-backed history behavior. |

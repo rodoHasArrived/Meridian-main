@@ -11,6 +11,12 @@ last_reviewed: 2026-09-28
 
 # src/Meridian.ProviderSdk
 
+`OptionsDataUnavailableException` gives options adapters explicit `Unavailable` and `Incomplete`
+outcomes with fixed reason codes and page counts. It distinguishes failed acquisition from a
+successful empty listing while preserving existing `IOptionsChainProvider` signatures and fallback
+routing. Caller cancellation remains cancellation; exception messages must not contain credentials,
+request URLs or raw provider bodies.
+
 `ProviderRateLimitDiagnosticSnapshot.QuotaUnit` identifies weighted credits versus requests.
 Optional daily usage, maximum, reset time and reset-policy fields preserve vendor account semantics
 alongside compatibility counters. Numeric request-named counters must be labeled with `QuotaUnit`.
@@ -30,6 +36,23 @@ replacement without exposing credential values to operator responses.
 boundary for certified journal exports. The provider receives an exact owned destination and
 balanced document with a retained Meridian idempotency key. Lookup can authorize a replay only
 after a conclusive absence check and with the same document identity.
+
+`Declarative/` defines configuration-only provider definitions (schema version 1: daily historical
+bars over REST/JSON). `DeclarativeConnectorDocument` parses with unknown properties rejected,
+validates identity, network policy, templates, constrained JSON paths and required financial
+semantics, and exports credential-free definitions with a `sha256:` revision.
+`DeclarativeConnectorEvidence` defines the durable evidence contract (revision records, sealed
+acquisition receipts, `IDeclarativeConnectorEvidenceStore`) and replay verification.
+`DeclarativeInstanceHealth` derives instance status and attributed drift signals (`shape-drift`
+versus `configuration-regression`) from retained receipts only, and
+`DeclarativeAcquisitionFailureCodes` names the stable codes of `failed` receipts (credential refused,
+throttled, timeout, transport failure).
+`DeclarativeInstrumentMap` holds an instance's effective-dated canonical-to-provider identifier
+windows. `HistoricalSourceResolution.cs` defines `HistoricalSourceRequirement` and
+`HistoricalSourceResolver`, which evaluates price basis, currency, entitlement by use, market,
+instrument identity and pinning before ranking sources by priority. The runtime that
+executes definitions lives in `Meridian.Infrastructure/Adapters/Declarative/`; see
+`docs/development/declarative-connectors.md`.
 
 ## Purpose
 
@@ -178,6 +201,7 @@ New SDK types that have no existing callers should use `Meridian.ProviderSdk` or
 ## Related docs
 
 - `docs/development/provider-implementation.md`
+- `docs/development/declarative-connectors.md`
 - `docs/reference/provider-capability-matrix.md`
 - `docs/architecture/module-map.md`
 - `docs/source/generated/source-module-index.md`

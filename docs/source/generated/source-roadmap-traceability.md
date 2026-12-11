@@ -151,6 +151,7 @@ do_not_edit: true
 | `SRC-LEDGER` | Meridian ledger | `W10-PERF-001` | Portfolio and investor return measurement |
 | `SRC-LEDGER` | Meridian ledger | `W10-CONSOL-001` | Intercompany elimination on consolidated ledger views |
 | `SRC-MCP` | Meridian MCP host | `W7-LIVE-001` | Live-readiness governance |
+| `SRC-OPTIMIZATION` | Optimization | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
 | `SRC-PROVIDER-SDK` | Provider SDK | `W1-DATA-001` | Provider trust gate and data confidence baseline |
 | `SRC-PROVIDER-SDK` | Provider SDK | `W7-LIVE-001` | Live-readiness governance |
 | `SRC-QUANTSCRIPT` | QuantScript | `W3-CONT-001` | Research to paper continuity |

@@ -108,7 +108,7 @@ public sealed class FixExecutionReportAdmission
                     $"Currency '{currency}' differs from account currency '{_options.AccountCurrency}'; no FX conversion is performed.");
             lastQty = qty;
             lastPx = px;
-            (commission, commissionNote) = ReadCommission(message);
+            (commission, commissionNote) = ReadCommission(message, currency);
             if (commissionNote == InvalidCommission)
                 return FixAdmissionResult.Reject("Commission (12) is present but is not a valid non-negative amount.");
         }
@@ -158,13 +158,16 @@ public sealed class FixExecutionReportAdmission
     /// Only an absolute commission (CommType 13=3) is an amount. Per-unit, percentage and other
     /// bases are reported as unknown rather than converted, so absence never reads as zero.
     /// </summary>
-    private static (decimal? Amount, string? Note) ReadCommission(Message message)
+    private static (decimal? Amount, string? Note) ReadCommission(Message message, string tradeCurrency)
     {
         if (!message.IsSetField(Tags.Commission))
             return (null, "Commission (12) not reported.");
         if (!TryGetDecimal(message, Tags.Commission, out var amount) || amount < 0m)
             return (null, InvalidCommission);
         var commType = message.IsSetField(Tags.CommType) ? message.GetChar(Tags.CommType) : (char?)null;
+        if (TryGetString(message, Tags.CommCurrency, out var commissionCurrency) &&
+            !string.Equals(commissionCurrency, tradeCurrency, StringComparison.Ordinal))
+            return (null, $"Commission currency (479) '{commissionCurrency}' differs from trade currency '{tradeCurrency}'; no FX conversion is performed.");
         return commType == CommType.ABSOLUTE
             ? (amount, null)
             : (null, $"Commission basis CommType (13) '{commType?.ToString() ?? "absent"}' is not absolute; amount not interpreted.");

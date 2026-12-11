@@ -103,7 +103,7 @@ modules:
     layer: Contracts
     status: active
     owner_lane: Contract Compatibility
-    purpose: Versioned contractual cash-flow calculation contracts and pure exercise/make-whole/prepayment kernels, canonical Security Master resolver, query slices and live-position adjustment contracts, shared DTOs, pipeline statistics DTOs, monitoring webhook sink contracts, backfill run-result and per-symbol completeness payloads, coordination lease/leadership/ownership contracts, acceptance evidence payloads, provider integration template catalog/manifest/raw-payload/quarantine/staging contracts, fund-structure service contracts, accounting configuration and private-capital ledger payloads, canonical reporting run parameters, readiness, governance/action-availability, restatement, schedule-handoff, artifact, grant, delivery, and provider-receipt contracts, report-writer contracts, ETL job-definition store and SFTP publisher contracts, operational scheduler contracts, event-pipeline metrics contracts, and cross-layer contracts used by host, services, dashboard, and WPF.
+    purpose: Versioned contractual cash-flow calculation contracts and pure exercise/make-whole/prepayment kernels, canonical Security Master resolver, query slices and live-position adjustment contracts, shared DTOs, pipeline statistics DTOs, monitoring webhook sink contracts, backfill run-result and per-symbol completeness payloads, coordination lease/leadership/ownership contracts, acceptance evidence payloads, provider integration template catalog/manifest/raw-payload/quarantine/staging contracts, fund-structure service contracts, accounting configuration and private-capital ledger payloads, canonical reporting run parameters, readiness, governance/action-availability, restatement, schedule-handoff, artifact, grant, delivery, and provider-receipt contracts, report-writer contracts, ETL job-definition store and SFTP publisher contracts, operational scheduler contracts, event-pipeline metrics contracts, and cross-layer contracts used by host, services, dashboard, and WPF. Population-bound posted-balance explanation DTOs retain canonical account identity, exact financial contributions and explicit independent-verification status.
     readme: src/Meridian.Contracts/README.md
     roadmap_items:
       - W14-ATTEST-001
@@ -141,6 +141,7 @@ modules:
       - AccountingRecords
       - BacktestingEvidence
     validation:
+      - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --configuration Release --filter "FullyQualifiedName~PostedBalanceExplanation|FullyQualifiedName~PostedPeriodComparison"
       - dotnet test tests/Meridian.Contracts.UnitTests/Meridian.Contracts.UnitTests.csproj --filter "FullyQualifiedName~LedgerAgreementDimensionsTests|FullyQualifiedName~FundStructureContractsJsonContextTests|FullyQualifiedName~IntercompanyAgreementRatePrecisionTests"
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~SecurityMasterContractOwnershipTests|FullyQualifiedName~SecurityMasterContractAdapterTests|FullyQualifiedName~StorageFeatureRegistrationTests" --logger "console;verbosity=normal"
       - dotnet build src/Meridian.Contracts/Meridian.Contracts.csproj /p:EnableWindowsTargeting=true /p:NodeReuse=false
@@ -159,7 +160,7 @@ modules:
     diagrams:
       - DIA-ASSURANCE-LOOP
     todos: []
-    last_reviewed: 2026-11-23
+    last_reviewed: 2026-12-09
 
   - id: SRC-CORE
     path: src/Meridian.Core
@@ -638,6 +639,25 @@ modules:
     todos: []
     last_reviewed: 2026-05-20
 
+  - id: SRC-OPTIMIZATION
+    path: src/Meridian.Optimization
+    name: Optimization
+    layer: Strategy Analytics
+    status: active
+    owner_lane: Strategy Analytics
+    purpose: Governed optimization seam over the HiGHS solver (LP, MIP, convex QP) with explicit outcomes, independent verification, minimum-variance portfolios and cash-flow matching.
+    readme: src/Meridian.Optimization/README.md
+    roadmap_items:
+      - W6-BTSTUDIO-001
+    stage_gates:
+      - ResearchContinuity
+    validation:
+      - dotnet test tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj --filter "FullyQualifiedName~Optimization"
+    diagrams:
+      - DIA-ASSURANCE-LOOP
+    todos: []
+    last_reviewed: 2026-12-07
+
   - id: SRC-MCP
     path: src/Meridian.Mcp
     name: Meridian MCP host
@@ -854,7 +874,7 @@ modules:
     layer: Design Module
     status: active
     owner_lane: Accounting and Ledger
-    purpose: Physical bounded-context module project for reconciliation, portfolio-vs-ledger reconciliation engine behavior, accounting records, concurrent legacy external-GL review state and mapping-content pinning, accounting-close projections, accounting-basis policy, ledger text-journal reporting, payment approvals, bank-transaction records, close workflows, casework, and operational-record ownership conformance.
+    purpose: Physical bounded-context module project for reconciliation, portfolio-vs-ledger reconciliation engine behavior, accounting records, concurrent legacy external-GL review state and mapping-content pinning, accounting-close projections, accounting-basis policy, ledger text-journal reporting, payment approvals, bank-transaction records, close workflows, casework, and operational-record ownership conformance. Read-only posted-balance explanation derives declared activity contributions, preserves unclassified offsets and residuals, and binds immutable source identity.
     readme: src/Meridian.FinancialOperations/README.md
     roadmap_items:
       - W14-ATTEST-001
@@ -882,6 +902,7 @@ modules:
       - AccountingRecords
       - GovernedReportPack
     validation:
+      - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --configuration Release --filter "FullyQualifiedName~PostedBalanceExplanation|FullyQualifiedName~PostedPeriodComparison"
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~IntercompanyAgreementWorkQueue" /p:EnableWindowsTargeting=true
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~DimensionSignatureBackwardCompatibilityTests|FullyQualifiedName~ConsolidationServiceTests" /p:EnableWindowsTargeting=true
       - dotnet build src/Meridian.FinancialOperations/Meridian.FinancialOperations.csproj /p:EnableWindowsTargeting=true
@@ -898,7 +919,7 @@ modules:
     diagrams:
       - DIA-ASSURANCE-LOOP
     todos: []
-    last_reviewed: 2026-11-23
+    last_reviewed: 2026-12-09
 
   - id: SRC-DESIGN-WORKFLOW
     path: src/Meridian.Workflow
@@ -1038,7 +1059,7 @@ modules:
     layer: UI Host Assets
     status: active
     owner_lane: Workstation Shell and UX
-    purpose: Browser workstation source and built host-served workstation assets.
+    purpose: Browser workstation source and built host-served workstation assets, including existing Accounting comparisons with population-bound posted-balance explanations, exact source inspection and reproducible receipts over shared authorized services.
     readme: src/Meridian.Ui/README.md
     roadmap_items:
       - W14-ATTEST-001
@@ -1052,7 +1073,7 @@ modules:
     diagrams:
       - DIA-BROWSER-WORKSTATION
     todos: []
-    last_reviewed: 2026-11-23
+    last_reviewed: 2026-12-09
 
   - id: SRC-UI-SERVICES
     path: src/Meridian.Ui.Services
@@ -1091,7 +1112,7 @@ modules:
     layer: UI Shared
     status: active
     owner_lane: Workstation Shell and UX
-    purpose: Shared UI read models, permissioned contractual cash-flow preview/retention APIs and endpoint adapters, including authoritative reporting capture, exact reconciliation readiness, certified artifact production/retention, governed lifecycle/restatement coordination, tenant-safe action projections, release-gated scheduling, recipient-bound secure distribution, provider receipts, and credential-free legacy reporting compatibility and adapters over Reporting-owned template governance and access policy; also owns Security Master workbench projections, ledger/accounting configuration services, private-capital drill-through, identity/auth adapters, and acceptance filters consumed by browser and desktop surfaces. Whole-journal downloads use retained period membership unless an effective-date window is supplied. Provider projection watches own and drain source subscriptions, preserve tenant selection, coalesce invalidation-only refreshes, and surface source failures.
+    purpose: Shared UI read models, permissioned contractual cash-flow preview/retention APIs and endpoint adapters, including authoritative reporting capture, exact reconciliation readiness, certified artifact production/retention, governed lifecycle/restatement coordination, tenant-safe action projections, release-gated scheduling, recipient-bound secure distribution, provider receipts, and credential-free legacy reporting compatibility and adapters over Reporting-owned template governance and access policy; also owns Security Master workbench projections, ledger/accounting configuration services, private-capital drill-through, identity/auth adapters, and acceptance filters consumed by browser and desktop surfaces. Whole-journal downloads use retained period membership unless an effective-date window is supplied. Provider projection watches own and drain source subscriptions, preserve tenant selection, coalesce invalidation-only refreshes, and surface source failures. Posted comparisons expose population-bound explanations through their existing authorized stable read, preserving tenant, book, period, policy and cutoff boundaries.
     readme: src/Meridian.Ui.Shared/README.md
     roadmap_items:
       - W14-ATTEST-001
@@ -1129,6 +1150,7 @@ modules:
       - AccountingRecords
       - BacktestingEvidence
     validation:
+      - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --configuration Release --filter "FullyQualifiedName~PostedBalanceExplanation|FullyQualifiedName~PostedPeriodComparison"
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ProviderDataProjectionLifecycleTests|FullyQualifiedName~ProviderDataProjectionEndpointsTests" /p:EnableWindowsTargeting=true
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ExecutionGovernanceEndpointsTests|FullyQualifiedName~EquityOrderSessionPolicyTests" /p:EnableWindowsTargeting=true
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~CrossProviderToleranceEndpointTests" /p:EnableWindowsTargeting=true
@@ -1141,7 +1163,7 @@ modules:
     diagrams:
       - DIA-BROWSER-WORKSTATION
     todos: []
-    last_reviewed: 2026-12-05
+    last_reviewed: 2026-12-09
 
   - id: SRC-UI-DASHBOARD
     path: src/Meridian.Ui/dashboard
@@ -1149,7 +1171,7 @@ modules:
     layer: UI Surface
     status: active
     owner_lane: Workstation Shell and UX
-    purpose: Active browser operator workstation for the canonical Trading, Portfolio, Accounting, Reporting, Strategy, Data, and Settings roots, including governed reporting parameters/readiness, immutable run evidence, action availability, restatements, release-gated schedules, transport capabilities, delivery receipts, and access-grant history over shared contracts, plus W1-W5 accounting, private-capital, and multi-asset operational-record workflows.
+    purpose: Active browser operator workstation for the canonical Trading, Portfolio, Accounting, Reporting, Strategy, Data, and Settings roots, including governed reporting parameters/readiness, immutable run evidence, action availability, restatements, release-gated schedules, transport capabilities, delivery receipts, and access-grant history over shared contracts, plus W1-W5 accounting, private-capital, and multi-asset operational-record workflows. Existing Accounting comparisons provide exact change explanations, source drilldown and reproducible JSON receipts with explicit classification and verification limits.
     readme: src/Meridian.Ui/dashboard/README.md
     roadmap_items:
       - W14-ATTEST-001
@@ -1174,6 +1196,8 @@ modules:
       - AccountingRecords
       - BacktestingEvidence
     validation:
+      - npm --prefix src/Meridian.Ui/dashboard run test -- --run src/lib/posted-period-comparison-api.test.ts src/screens/accounting-period-comparison.test.tsx src/screens/accounting-period-explanation.test.tsx
+      - node src/Meridian.Ui/dashboard/scripts/e2e-posted-balance-explanation.mjs
       - npm --prefix src/Meridian.Ui/dashboard run test -- --run src/screens/accounting-screen.intercompany-work-queue.test.tsx src/lib/api/intercompany-work-queue.api.test.ts src/screens/accounting-screen.entity-obligations.test.tsx
       - npm --prefix src/Meridian.Ui/dashboard run test -- --run src/screens/accounting-screen.intercompany-agreements.test.tsx src/components/accounting/intercompany-journal-reference.test.tsx src/components/accounting/intercompany-agreement-journals.test.tsx src/lib/api/intercompany-agreements.api.test.ts
       - npm --prefix src/Meridian.Ui/dashboard run test
@@ -1184,7 +1208,7 @@ modules:
       - DIA-BROWSER-WORKSTATION-ROUTES
     todos:
       - TODO-SRC-UI-DASHBOARD-001
-    last_reviewed: 2026-11-23
+    last_reviewed: 2026-12-09
 
   - id: SRC-WPF
     path: src/Meridian.Wpf

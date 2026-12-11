@@ -30,7 +30,7 @@ using Meridian.Wpf.Workstation.Models;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
-public sealed class FundLedgerViewModelTests
+public sealed partial class FundLedgerViewModelTests
 {
     /// <summary>
     /// A counterpart-journal deep link opens the Journal tab with the requested entry selected, and says plainly

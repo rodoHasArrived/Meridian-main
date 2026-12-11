@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Backtesting.Sdk;
 
 /// <summary>Supported account categories used by the simulator and ledger.</summary>
@@ -18,7 +20,40 @@ public sealed record FinancialAccountRules(
     double AnnualMarginRate = 0.05,
     double AnnualShortRebateRate = 0.02,
     double AnnualCashInterestRate = 0.0,
-    LotSelectionMethod LotSelection = LotSelectionMethod.Fifo);
+    LotSelectionMethod LotSelection = LotSelectionMethod.Fifo)
+{
+    private int _settlementDays;
+
+    /// <summary>
+    /// When <c>true</c>, a sell fill that nominates a lot (<see cref="FillEvent.TargetLotId"/>) is
+    /// refused unless that open lot exists in the account and holds the whole sold quantity. The
+    /// default <c>false</c> keeps the specific-identification fallback to FIFO.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireNominatedLot { get; init; }
+
+    /// <summary>
+    /// Weekdays after the trade date on which sale proceeds settle (1 = T+1). Exchange holidays
+    /// are not modelled. Proceeds are in <see cref="FinancialAccountSnapshot.Cash"/> at once and
+    /// in <see cref="FinancialAccountSnapshot.UnsettledProceeds"/> until they settle. The default
+    /// 0 settles immediately, the historical simulator behaviour.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int SettlementDays
+    {
+        get => _settlementDays;
+        init => _settlementDays = value >= 0
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(SettlementDays), value, "Settlement days cannot be negative.");
+    }
+
+    /// <summary>
+    /// When <c>true</c>, a buy fill whose cost plus commission exceeds settled cash
+    /// (<see cref="FinancialAccountSnapshot.SettledCash"/>) is refused.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BuysRequireSettledCash { get; init; }
+}
 
 /// <summary>
 /// Configures a user-owned cash or brokerage account participating in a simulation.

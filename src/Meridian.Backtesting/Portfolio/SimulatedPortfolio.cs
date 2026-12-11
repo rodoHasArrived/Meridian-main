@@ -169,8 +169,10 @@ internal sealed partial class SimulatedPortfolio
         var projectedCash = account.Cash + cashImpact;
         if (projectedCash < 0m && !account.Rules.AllowMargin)
             throw new FillRejectedException($"Account '{accountId}' does not permit margin borrowing.");
+        EnforceCashAccountRules(account, fill, cashImpact);
 
         account.Cash = projectedCash;
+        RecordUnsettledProceeds(account, fill, cashImpact);
         account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
 
         var newQty = existingQty + qty;
@@ -1790,5 +1792,7 @@ internal sealed partial class SimulatedPortfolio
         public Dictionary<string, decimal> AvgCost { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> RealizedPnl { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<Guid, (decimal Amount, long Shares)> DividendEntitlements { get; } = new();
+        public List<PendingSettlement> PendingSettlements { get; } = [];
+        public decimal UnsettledProceeds => PendingSettlements.Sum(static pending => pending.Amount);
     }
 }
