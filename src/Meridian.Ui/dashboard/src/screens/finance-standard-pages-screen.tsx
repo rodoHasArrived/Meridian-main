@@ -522,6 +522,7 @@ export function LedgerExplorerScreen(_props: FinanceStandardScreenProps) {
 
   return (
     <Tabs
+      className="min-w-0 grid-cols-1"
       tabs={LEDGER_EXPLORER_TABS}
       value={view}
       onValueChange={(nextView) => {

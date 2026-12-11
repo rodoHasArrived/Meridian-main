@@ -4,7 +4,25 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 **MINOR** = new components/tokens/templates, behavior changes with compatible APIs ·
 **PATCH** = fixes with no API surface change.
 
-## [Unreleased] — increment A · semantic safety
+## [Unreleased] — work after 4.3.0
+
+### Documentation — contributor and consumer refresh (2026-12-10)
+
+- Reorganized the package entry point and developer index around previewing,
+  contributing, integration, and export; distinguished the package, synthetic
+  templates, native React workstation, and WPF resources.
+- Aligned the entry point with the project README's branded introduction,
+  navigation, capabilities, architecture, setup, status, and contribution sections;
+  kept the generated component inventory in an expandable reference section.
+- Added accessible Mermaid diagrams for composition, workstation integration,
+  build ownership, runtime dependencies, contribution, and export, with linked
+  prose explanations and a diagram index.
+- Corrected setup, component examples, theme/density contracts, migration notes,
+  and build/metadata command responsibilities against the current source.
+- Routed census and maturity to generated inventories; labeled release-time QA,
+  the PR #3501 audit, post-release increments, and remaining proposals by scope.
+- Retained the declared 4.3.0 version, public API, design tokens, historical test
+  evidence, and generated runtime. This entry records a documentation change.
 
 ### Fixed — public API review completion (#3520)
 - **`ActionQueue` / `ActionEnvelopeProvider`** — a queue retry binds to the selected instruction, retaining its key, payload and next attempt. Action-only consumers keep their existing behavior; duplicate retries share one dispatch.

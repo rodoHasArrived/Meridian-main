@@ -89,6 +89,7 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
     <section aria-label="Setup Assistant" className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">Setup Assistant</h2>
+        <Link className="ml-auto text-sm underline underline-offset-4" to="/setup">Review workspace setup</Link>
         <Button size="sm" variant="outline" busy={busy} busyLabel="Rechecking…" onClick={() => void run(api.recheck)}>
           Recheck readiness
         </Button>

@@ -207,10 +207,29 @@ Run it with `PreferredLiquidityHarvestingParameters.RequiredAccountRules()` (no 
 `SpecificId` lots with `RequireNominatedLot`, T+1 settlement, buys from settled cash),
 `MaxParticipationRate` set so the rungs share each bar's volume, a commission model matching
 `CostRate` (for example `CommissionKind.Percentage`, `CommissionRate: 25`, `CommissionMinimum: 0`),
-raw bars, and dividends from canonical corporate actions or `PreferredDividendSchedule`. Limits of
-this version: daily-bar fills with no queue model; the reference security is recorded but not
-used; required-yield and relative-value rungs, paper execution and execution markouts are later
-work. It is not registered as a strategy-builder template.
+raw bars, and dividends from canonical corporate actions or `PreferredDividendSchedule`.
+
+`ReferencePrice` chooses the rung anchor. `PriorClose` and `RollingMedian` use PCG-A's own closes.
+`RequiredYield` prices PCG-A at `AnnualDividendPerShare / RequiredYield` (1.50 / 7.5% = $20).
+`RelativeValue` prices it at `D_A / (y_B + Δŷ)`, where `y_B` is the reference security's current
+yield on `ReferenceAnnualDividendPerShare` and `Δŷ` is the mean PCG-A − PCG-B yield spread over the
+last `RelativeValueWindowSessions` sessions on which both printed; it waits for
+`RelativeValueMinimumObservations`. The dividend inputs are governed forward assumptions, not
+trailing payments, so catch-up payments never move them, and the perpetual-yield formula does not
+describe a security whose dividends are suspended. When `AnchorAtOrBelowMarket` is set the anchor
+never exceeds the last close. Every valuation, including an unavailable one and its reason, is kept
+in `Valuations`. Under `RelativeValue`, a reference that has not printed for more than
+`MaxReferenceStaleDays` pauses buying with `reference_stale` (working rungs are cancelled, exits keep
+working) and clears the spread window; it is never read as a zero spread. `InventorySizeStepDown`
+shrinks each new rung by that fraction per held trading lot.
+
+`PreferredLadderStudy.RunAsync` (in `Meridian.Backtesting.Research`) runs `cash`, `core-only` and the
+three ladder variants on one request, so data, dividends, costs, participation and account rules
+are identical, and reports for each row whether ending equity equals starting equity plus price
+results, dividends and cash interest. Chronological holdouts can pass a ladder factory to the
+existing `WalkForwardService`. Limits of this version: daily-bar fills with no queue model; paper
+execution and execution markouts are later work. It is not registered as a strategy-builder
+template.
 
 ## Shared close and lot convergence
 

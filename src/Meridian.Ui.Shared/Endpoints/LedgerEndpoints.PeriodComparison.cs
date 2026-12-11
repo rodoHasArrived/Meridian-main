@@ -18,7 +18,8 @@ public static partial class LedgerEndpoints
         exactJson.Converters.Insert(0, new AccountOversightDecimalJsonConverter());
         app.MapGet("/api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/comparison", async (
             Guid ledgerBookId, Guid periodId, Guid? baselinePeriodId, DateTimeOffset? asOf,
-            AccountingBasisKindDto? accountingBasis, PostedComparisonMeasureDto? measure, HttpContext context) =>
+            AccountingBasisKindDto? accountingBasis, PostedComparisonMeasureDto? measure,
+            string? explainAccountKey, string? expectedPopulationHash, HttpContext context) =>
         {
             if (!HasLedgerReadPermission(context))
                 return EndpointHelpers.Forbidden();
@@ -43,7 +44,9 @@ public static partial class LedgerEndpoints
                     periodId, baselinePeriodId, asOf ?? DateTimeOffset.UtcNow, dimensions,
                     records => BuildJournalEntryDtos(records, _ => ledgerBookId, filter), context.RequestAborted,
                     accountingBasis: accountingBasis,
-                    measure: measure ?? PostedComparisonMeasureDto.Movements).ConfigureAwait(false);
+                    measure: measure ?? PostedComparisonMeasureDto.Movements,
+                    explainAccountKey: explainAccountKey,
+                    expectedPopulationHash: expectedPopulationHash).ConfigureAwait(false);
                 return Results.Json(comparison, exactJson);
             }
             catch (UnauthorizedAccessException) { return EndpointHelpers.Forbidden(); }
@@ -110,7 +113,8 @@ public static partial class LedgerEndpoints
             "portfolioId", "bookId", "accountId", "customerId", "vendorId", "projectId"];
         var known = new HashSet<string>(dimensions, StringComparer.OrdinalIgnoreCase)
         {
-            "baselinePeriodId", "asOf", "accountingBasis", "measure", "fundProfileId", "ledgerBookDimensionId", "externalGlDimensionKey", "externalGlDimensionValue"
+            "baselinePeriodId", "asOf", "accountingBasis", "measure", "explainAccountKey", "expectedPopulationHash",
+            "fundProfileId", "ledgerBookDimensionId", "externalGlDimensionKey", "externalGlDimensionValue"
         };
         foreach (var dimension in dimensions)
         {

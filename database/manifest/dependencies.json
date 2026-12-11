@@ -6508,6 +6508,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot"
     },
     {
@@ -6515,6 +6521,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionContractSpec"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata"
     },
     {
       "kind": "contract-set-member",
@@ -13307,6 +13325,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostPostingRuleJournalCandidateRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDriverDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEvidenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -34438,6 +34480,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDriverDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PostedComparisonMeasureDto"
     },
     {
@@ -40935,8 +41001,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.OptionQuoteDto",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.OptionsChainResponse",
       "target": "contract:Meridian.Contracts.Api.OptionQuoteDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.OptionsChainResponse",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
     },
     {
       "kind": "contract-reference",
@@ -45357,6 +45435,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata",
+      "target": "contract:Meridian.Contracts.Operations.ProviderProvenanceSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
       "target": "contract:Meridian.Contracts.Domain.Enums.InstrumentType"
     },
@@ -45365,6 +45455,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
     },
     {
       "kind": "contract-reference",
@@ -45393,6 +45489,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
+      "target": "contract:Meridian.Contracts.Operations.ProviderProvenanceSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionQuote",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
     },
@@ -45401,6 +45509,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.OptionQuote",
       "target": "contract:Meridian.Contracts.Domain.Models.OptionContractSpec"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.OptionQuote",
+      "target": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata"
     },
     {
       "kind": "contract-reference",
@@ -52971,6 +53085,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDriverDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostedComparisonMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerPostingKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PostedLedgerJournalEntryResultDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
     },
@@ -52985,6 +53129,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PostedPeriodComparisonDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerDimensionSetDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PostedPeriodComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDto"
     },
     {
       "kind": "contract-reference",
@@ -79496,7 +79646,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c2db8f8af361acdaaffa93dc3fd0cdf193fb3367ab667c0e83bc93d38ea57e8e",
+  "fingerprint": "03789463d11c712a80c67831f85c18f1a3d54b32e49fcf497689719563df24c6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86055,6 +86205,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.OptionChainObservationMetadata",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.OptionChainObservationMetadata"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Domain.Models.OptionChainSnapshot",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.OptionChainSnapshot"
@@ -86064,6 +86220,18 @@
       "id": "contract:Meridian.Contracts.Domain.Models.OptionContractSpec",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.OptionContractSpec"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.OptionObservationComponent",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.OptionObservationComponent"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.OptionObservationMetadata",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.OptionObservationMetadata"
     },
     {
       "classification": "record",
@@ -92856,6 +93024,30 @@
       "id": "contract:Meridian.Contracts.Ledger.PostPostingRuleJournalCandidateRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.PostPostingRuleJournalCandidateRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDriverDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostedBalanceExplanationDriverDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostedBalanceExplanationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostedBalanceExplanationEntryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PostedBalanceExplanationEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PostedBalanceExplanationEvidenceDto"
     },
     {
       "classification": "enum",
@@ -116943,11 +117135,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4871,
-    "contract_set_memberships": 6513,
-    "edges": 13209,
+    "contract_references": 4885,
+    "contract_set_memberships": 6524,
+    "edges": 13234,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6500
+    "nodes": 6507
   }
 }

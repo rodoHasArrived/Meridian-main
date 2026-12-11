@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Research;
 using Meridian.Backtesting.Sdk.Strategies.PreferredLiquidity;
 using Meridian.Backtesting.Sdk.Strategies.PreferredRotation;
 using Meridian.Contracts.Domain.Enums;
@@ -20,6 +21,7 @@ namespace Meridian.Backtesting.Tests;
 public sealed class PreferredLiquidityHarvestingEngineTests : IDisposable
 {
     private const string Symbol = "PCG-PA";
+    private const string ReferenceSymbol = "PCG-PB";
     private const string AccountId = "cash";
     private const long Volume = 400L;
     private static readonly DateOnly From = new(2024, 1, 2);
@@ -89,8 +91,37 @@ public sealed class PreferredLiquidityHarvestingEngineTests : IDisposable
         second.Metrics.FinalEquity.Should().Be(first.Metrics.FinalEquity);
     }
 
-    private BacktestRequest Request() =>
-        new(From, To, Symbols: [Symbol],
+    [Fact]
+    public async Task Study_RunsEveryVariantOnTheSameRequest_AndEachRowReconciles()
+    {
+        var variants = PreferredLadderStudy.StandardVariants(new PreferredLiquidityHarvestingParameters
+        {
+            RelativeValueWindowSessions = 20,
+            RelativeValueMinimumObservations = 10
+        });
+
+        var rows = await PreferredLadderStudy.RunAsync(_engine, Request(includeReference: true), variants);
+
+        rows.Select(row => row.Name).Should().Equal("cash", "core-only", "ladder-prior-close", "ladder-required-yield", "ladder-relative-value");
+        rows.Should().OnlyContain(row => row.Reconciles, "every comparison row accounts for each amount exactly once");
+        rows.Should().OnlyContain(row => row.StrategyVersion == PreferredLiquidityHarvestingStrategy.Version);
+
+        var cash = rows.Single(row => row.Name == "cash");
+        cash.FinalEquity.Should().Be(10_000m);
+        cash.Fills.Should().Be(0);
+
+        rows.Single(row => row.Name == "core-only").Attribution.TradingLotsClosed.Should().Be(0);
+        rows.Single(row => row.Name == "core-only").DividendIncome.Should().BeGreaterThan(0m);
+        rows.Single(row => row.Name == "ladder-relative-value").Attribution.TradingLotsClosed
+            .Should().BeGreaterThan(0, "the relative-value ladder trades once its spread window fills");
+
+        var rerun = await PreferredLadderStudy.RunAsync(_engine, Request(includeReference: true), variants);
+        rerun.Select(row => (row.Name, row.FinalEquity, row.Fills))
+            .Should().Equal(rows.Select(row => (row.Name, row.FinalEquity, row.Fills)));
+    }
+
+    private BacktestRequest Request(bool includeReference = false) =>
+        new(From, To, Symbols: includeReference ? [Symbol, ReferenceSymbol] : [Symbol],
             Accounts: [new FinancialAccount(AccountId, "Cash", FinancialAccountKind.Brokerage, InitialCash: 10_000m,
                 Rules: PreferredLiquidityHarvestingParameters.RequiredAccountRules())],
             DefaultBrokerageAccountId: AccountId,
@@ -108,10 +139,16 @@ public sealed class PreferredLiquidityHarvestingEngineTests : IDisposable
 
     private void WriteBars()
     {
-        var symbolDir = Path.Combine(_dataRoot, Symbol.ToUpperInvariant());
+        WriteSeries(Symbol, session => 20.00m + 0.45m * (decimal)Math.Sin(2 * Math.PI * session / 10.0), _closes);
+        WriteSeries(ReferenceSymbol, session => 18.40m + 0.30m * (decimal)Math.Sin(2 * Math.PI * session / 13.0), []);
+    }
+
+    private void WriteSeries(string symbol, Func<int, decimal> path, Dictionary<DateOnly, decimal> closes)
+    {
+        var symbolDir = Path.Combine(_dataRoot, symbol.ToUpperInvariant());
         Directory.CreateDirectory(symbolDir);
-        using var writer = new StreamWriter(Path.Combine(symbolDir, $"{Symbol}_bars_{From:yyyy-MM-dd}.jsonl"));
-        var previous = 20.00m;
+        using var writer = new StreamWriter(Path.Combine(symbolDir, $"{symbol}_bars_{From:yyyy-MM-dd}.jsonl"));
+        var previous = path(0);
         var seq = 1L;
         var session = 0;
         for (var date = From; date <= To; date = date.AddDays(1))
@@ -119,12 +156,12 @@ public sealed class PreferredLiquidityHarvestingEngineTests : IDisposable
             if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
                 continue;
 
-            var close = Math.Round(20.00m + 0.45m * (decimal)Math.Sin(2 * Math.PI * session++ / 10.0), 2);
-            var bar = new HistoricalBar(Symbol, date, previous, Math.Max(previous, close) + 0.10m,
+            var close = Math.Round(path(session++), 2);
+            var bar = new HistoricalBar(symbol, date, previous, Math.Max(previous, close) + 0.10m,
                 Math.Min(previous, close) - 0.10m, close, Volume, "test", SequenceNumber: seq++, PriceBasis: HistoricalPriceBasis.Raw);
-            writer.WriteLine(JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), Symbol, bar, "test", seq),
+            writer.WriteLine(JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), symbol, bar, "test", seq),
                 MarketDataJsonContext.HighPerformanceOptions));
-            _closes[date] = close;
+            closes[date] = close;
             previous = close;
         }
     }
