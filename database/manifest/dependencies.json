@@ -14962,6 +14962,102 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAcquisitionMode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAdmission"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAdmissionStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicConnectorBinding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDataset"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetReceipt"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetSlice"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicInformationAdmission"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicReceiptJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicRevision"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicSeriesBinding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicWindowPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource"
     },
     {
@@ -15017,6 +15113,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.ReferenceRates.ReferenceRateSourceKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.RetainedFredEconomicDataset"
     },
     {
       "kind": "contract-set-member",
@@ -54861,6 +54963,84 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAdmission",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAdmissionStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAdmission",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicRevision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDataset",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDataset",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetSlice"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetPreview",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAcquisitionMode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetPreview",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicConnectorBinding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetPreview",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicRevision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetPreview",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicWindowPreview"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetReceipt",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicConnectorBinding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetReceipt",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDataset"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetRequest",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAcquisitionMode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetSlice",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetSlice",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicRevision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.ReferenceRates.ReferenceFxFixingBatch",
       "target": "contract:Meridian.Contracts.ReferenceRates.ReferenceFxFixingDto"
     },
@@ -54893,6 +55073,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.ReferenceRates.ReferenceRateSourceDto",
       "target": "contract:Meridian.Contracts.ReferenceRates.ReferenceRateSourceKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.ReferenceRates.RetainedFredEconomicDataset",
+      "target": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetReceipt"
     },
     {
       "kind": "contract-reference",
@@ -79646,7 +79832,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "03789463d11c712a80c67831f85c18f1a3d54b32e49fcf497689719563df24c6",
+  "fingerprint": "210cadcb77813c6198d5c68ccf6e4e5b8ec451509feb90b50144cfa041336222",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -94658,6 +94844,102 @@
       "label": "Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAcquisitionMode",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicAcquisitionMode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAdmission",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicAdmission"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicAdmissionStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicAdmissionStatus"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicConnectorBinding",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicConnectorBinding"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDataset",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicDataset"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetPreview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicDatasetPreview"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetReceipt",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicDatasetReceipt"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicDatasetRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicDatasetSlice",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicDatasetSlice"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicEvidence"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicInformationAdmission",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicInformationAdmission"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicJsonContext"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicReceiptJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicReceiptJsonContext"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicRevision",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicRevision"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicSeriesBinding",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicSeriesBinding"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.FredEconomicWindowPreview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.FredEconomicWindowPreview"
+    },
+    {
       "classification": "service_contract",
       "id": "contract:Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource",
       "kind": "contract-type",
@@ -94716,6 +94998,12 @@
       "id": "contract:Meridian.Contracts.ReferenceRates.ReferenceRateSourceKind",
       "kind": "contract-type",
       "label": "Meridian.Contracts.ReferenceRates.ReferenceRateSourceKind"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.ReferenceRates.RetainedFredEconomicDataset",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.RetainedFredEconomicDataset"
     },
     {
       "classification": "dto",
@@ -117135,11 +117423,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4885,
-    "contract_set_memberships": 6524,
-    "edges": 13234,
+    "contract_references": 4899,
+    "contract_set_memberships": 6541,
+    "edges": 13265,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6507
+    "nodes": 6524
   }
 }

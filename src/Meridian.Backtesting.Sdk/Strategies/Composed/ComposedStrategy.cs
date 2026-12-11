@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Meridian.Contracts.ReferenceRates;
 
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 
@@ -72,7 +73,7 @@ public sealed record ComposedStrategyObservation(
 /// <see cref="StrategyDefinitionException"/> carries every finding.
 /// </para>
 /// </remarks>
-public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTerminationObserver
+public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTerminationObserver
 {
     private readonly StrategyDefinition _definition;
     private readonly CompiledStrategyDefinition _compiled;
@@ -81,6 +82,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     private readonly TradeRuleState[] _rules;
     private readonly RebalanceState[] _rebalances;
     private readonly StrategyEvaluationContext _context;
+    private readonly IReadOnlyDictionary<string, FredEconomicDataset> _economicDatasets;
     private readonly Dictionary<Guid, WorkingOrder> _orders = [];
     private readonly List<ComposedStrategyObservation> _journal = [];
     private readonly List<decimal?[]> _dailyCloses = [];
@@ -96,15 +98,22 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     /// <param name="definition">What to run.</param>
     /// <param name="extensions">Vocabulary the definition is written in; the built-in one when omitted.</param>
     /// <param name="referenceData">Recorded instrument terms and dividend history the definition may read; none when omitted.</param>
-    /// <exception cref="StrategyDefinitionException">The definition has errors.</exception>
+    /// <param name="economicDatasets">Verified retained research datasets keyed by immutable receipt SHA-256. Omit outside a scoped research run.</param>
+    /// <exception cref="StrategyDefinitionException">The definition has errors or lacks required economic evidence.</exception>
     public ComposedStrategy(
-        StrategyDefinition definition, StrategyExtensions? extensions = null, StrategyReferenceData? referenceData = null)
+        StrategyDefinition definition, StrategyExtensions? extensions = null, StrategyReferenceData? referenceData = null,
+        IReadOnlyDictionary<string, FredEconomicDataset>? economicDatasets = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         _definition = definition;
         _compiled = CompiledStrategyDefinition.Compile(definition, extensions ?? StrategyExtensions.CreateDefault(), referenceData);
         if (_compiled.HasErrors)
             throw new StrategyDefinitionException(_compiled.Diagnostics);
+
+        _economicDatasets = economicDatasets is null
+            ? new Dictionary<string, FredEconomicDataset>(StringComparer.Ordinal)
+            : new Dictionary<string, FredEconomicDataset>(economicDatasets, StringComparer.Ordinal);
+        ValidateEconomicDatasets();
 
         _instruments = _compiled.Instruments;
         for (var i = 0; i < _instruments.Length; i++)
@@ -324,9 +333,15 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         Array.Clear(_context.SeriesValues);
         for (var i = 0; i < _compiled.Series.Length; i++)
         {
-            foreach (var call in _compiled.Series[i].Stateful)
+            var series = _compiled.Series[i];
+            if (series.EconomicInput is { } binding)
+            {
+                _context.SeriesValues[i] = EvaluateEconomicInput(binding);
+                continue;
+            }
+            foreach (var call in series.Stateful)
                 call.Advance(_context);
-            _context.SeriesValues[i] = _compiled.Series[i].Expression!.Evaluate(_context);
+            _context.SeriesValues[i] = series.Expression!.Evaluate(_context);
         }
     }
 

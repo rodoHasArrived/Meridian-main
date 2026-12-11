@@ -1,14 +1,17 @@
 // Strategy Builder: a form editor for a strategy described as data, with live validation, a
 // vocabulary reference, saved definitions, a research backtest, research studies, scans, retained
-// research and imported dividend histories. Sibling of the Strategy Designer; state lives in
+// research, discovery screens and research populations, and imported dividend histories. Sibling of the Strategy Designer; state lives in
 // `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderScans`, `useStrategyBuilderEvidence` and
 // `useStrategyBuilderDividends` beside it), decisions in the view-models.
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Braces, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { StrategyBuilderEconomicDataPanel } from "@/screens/strategy-builder-economic-data";
 import { StrategyBuilderBacktestPanel } from "@/screens/strategy-builder-backtest";
+import { StrategyBuilderDiscoveryPanel } from "@/screens/strategy-builder-discovery";
+import { useStrategyBuilderDiscovery } from "@/screens/strategy-builder-discovery.state";
 import { StrategyBuilderDividendsPanel } from "@/screens/strategy-builder-dividends";
 import { useStrategyBuilderDividends } from "@/screens/strategy-builder-dividends.state";
 import { StrategyBuilderEvidencePanel } from "@/screens/strategy-builder-evidence";
@@ -43,6 +46,12 @@ export function StrategyBuilderScreen() {
   const builder = useStrategyBuilder();
   const studies = useStrategyBuilderStudies(builder);
   const scans = useStrategyBuilderScans(builder);
+  const { updateUniverse } = scans;
+  const listInUniverseScan = useCallback(
+    (symbols: string[]) => updateUniverse({ mode: "symbols", symbolsText: symbols.join(", ") }),
+    [updateUniverse]
+  );
+  const discovery = useStrategyBuilderDiscovery({ checkedBacktestRequest: builder.checkedBacktestRequest, listInUniverseScan });
   const seriesNames = useMemo(() => builder.definition.series.map((series) => series.name), [builder.definition.series]);
   const dividends = useStrategyBuilderDividends(builder.definition);
   const evidence = useStrategyBuilderEvidence(builder, studies);
@@ -113,6 +122,9 @@ export function StrategyBuilderScreen() {
         </div>
       )}
 
+      <StrategyBuilderEconomicDataPanel existingNames={seriesNames}
+        onAdd={(series) => builder.applyDefinition({ ...builder.definition, series: [...builder.definition.series, series] }, "Bound retained economic input")} />
+
       <StrategyBuilderBacktestPanel
         form={builder.backtestForm}
         formErrors={builder.backtestFormErrors}
@@ -129,6 +141,8 @@ export function StrategyBuilderScreen() {
       />
 
       <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} />
+
+      <StrategyBuilderDiscoveryPanel discovery={discovery} />
 
       <StrategyBuilderScansPanel scans={scans} definition={builder.definition} onUseInstruments={builder.applyInstrumentSymbols} />
       <StrategyBuilderEvidencePanel evidence={evidence} />

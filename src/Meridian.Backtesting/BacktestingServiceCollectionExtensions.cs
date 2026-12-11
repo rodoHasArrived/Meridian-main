@@ -4,8 +4,10 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Instruments.AssetOperations;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Services;
+using Meridian.Strategies.Artifacts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -109,7 +111,8 @@ public static class BacktestingServiceCollectionExtensions
 
     /// <summary>
     /// Registers the Strategy Builder: saved definitions, imported dividends, Security Master
-    /// reference data, the research backtest and studies, and retained research evidence.
+    /// reference data, the research backtest and studies, discovery screens and research populations,
+    /// and retained research evidence.
     /// </summary>
     /// <param name="services">The container to add to.</param>
     /// <param name="resolveDataRoot">Resolves the data root the builder stores under and reads bars from.</param>
@@ -119,11 +122,13 @@ public static class BacktestingServiceCollectionExtensions
     /// are used when the host registers them and left out otherwise.
     /// </remarks>
     public static IServiceCollection AddMeridianStrategyBuilder(
-        this IServiceCollection services, Func<IServiceProvider, string> resolveDataRoot)
+        this IServiceCollection services, Func<IServiceProvider, string> resolveDataRoot,
+        Func<IServiceProvider, (string TenantId, string CompanyId)?>? resolveEconomicScope = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(resolveDataRoot);
 
+        services.TryAddSingleton(sp => new FileFredEconomicDatasetStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyDefinitionStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDividendStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderReferenceService(sp.GetService<ISecurityMasterQueryService>()));
@@ -131,20 +136,29 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
             resolveDataRoot(sp),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
-            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDividendStore>()));
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDividendStore>(),
+            sp.GetRequiredService<FileFredEconomicDatasetStore>(),
+            resolveEconomicScope is null ? null : () => resolveEconomicScope(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderResearchService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSavedScanStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
             resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryService(
+            resolveDataRoot(sp),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
+            sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryStore(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyArtifactRegistry(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetRequiredService<StrategyArtifactRegistry>()));
         return services;
     }
 }

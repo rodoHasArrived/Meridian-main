@@ -19,7 +19,7 @@ public sealed class BondObservedFixingEndpointsTests
     private static readonly Guid SecurityId = Guid.Parse("5d1e7c3a-9b2f-4e6a-8c1d-3f4a5b6c7d8e");
     private static readonly DateOnly ResetDate = new(2026, 1, 15);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly SecurityRateObservationDto Observation = new("fred", "SOFR", 3m, "3", SecurityRateUnit.Percent,
+    private static readonly SecurityRateObservationDto Observation = new("nyfed", "SOFR", 3m, "3", SecurityRateUnit.Percent,
         "Percent", ResetDate, null, new DateOnly(2026, 1, 16), new DateOnly(9999, 12, 31),
         new DateTimeOffset(2026, 1, 16, 12, 0, 0, TimeSpan.Zero), "lin", SecurityRateObservationKind.ObservedFixing, "USD");
 
@@ -94,6 +94,19 @@ public sealed class BondObservedFixingEndpointsTests
         (await retained.Content.ReadAsStringAsync()).Should().Contain("Reload retained receipts before retrying");
     }
 
+    [Fact]
+    public async Task Retain_RefusesFredDateOnlyEvidenceAsContractualFixing()
+    {
+        var store = Substitute.For<IBondObservedFixingStore>();
+        var indicative = Observation with { Provider = "fred" };
+        await using var app = await CreateAppAsync(store, indicative);
+        using var response = await app.GetTestClient().PostAsJsonAsync(Route,
+            new RetainBondObservedFixingRequest(7, ResetDate, indicative, "Reviewed indicative observation"), Json);
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("contractual fixing authority");
+        await store.DidNotReceive().RetainAsync(Arg.Any<BondObservedFixingCandidate>(), Arg.Any<CancellationToken>());
+    }
+
     private static string Route => $"/api/security-master/{SecurityId}/observed-bond-fixings";
     private static async Task<WebApplication> CreateAppAsync(IBondObservedFixingStore store, SecurityRateObservationDto observation,
         bool tenant = true, UserPermission permission = UserPermission.ModifySecurityMaster)
@@ -115,7 +128,7 @@ public sealed class BondObservedFixingEndpointsTests
         query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(SecurityId, "Bond", SecurityStatusDto.Active,
             "Floater", "USD", JsonSerializer.SerializeToElement(new { }), terms, [], [], 7, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), null));
         var provider = Substitute.For<ISecurityRateObservationProvider>();
-        provider.Name.Returns("fred");
+        provider.Name.Returns(observation.Provider);
         provider.GetRateObservationsAsync("SOFR", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>()).Returns(new[] { observation });
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();

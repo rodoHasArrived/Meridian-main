@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Meridian.Contracts.ReferenceRates;
+
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 
 /// <summary>
@@ -93,6 +96,10 @@ public sealed record SeriesDefinition
 
     /// <summary>Expression evaluated once per trading day.</summary>
     public string Expression { get; set; } = "";
+
+    /// <summary>Immutable economic research input instead of an expression. Missing evidence stays missing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FredEconomicSeriesBinding? EconomicInput { get; set; }
 }
 
 /// <summary>A base position, as a fraction of portfolio value when it is first bought.</summary>

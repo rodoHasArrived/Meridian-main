@@ -38,7 +38,7 @@ public sealed class StrategyLiveAuthorizationService(
             return (null, "Enter a positive USD per-order ceiling and a future expiry.");
         if (await artifacts.GetAsync(artifactId, ct).ConfigureAwait(false) is not { } artifact ||
             !string.Equals(artifact.StrategyId, source.StrategyId, StringComparison.Ordinal) ||
-            artifact.Route == StrategyAuthoringRoute.QuantScript)
+            artifact.Route is StrategyAuthoringRoute.QuantScript or StrategyAuthoringRoute.ComposedResearch)
             return (null, "The reviewed strategy artifact is missing or its runtime is deferred.");
 
         var symbols = (request.AllowedSymbols ?? [])

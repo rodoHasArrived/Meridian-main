@@ -63,7 +63,8 @@ public sealed record StrategyBuilderBacktestEvidence(
     StrategyBuilderAttribution? Attribution,
     ComposedTradeStatistics? TradeStatistics,
     IReadOnlyList<string> DataQualityWarnings,
-    string OutcomeFingerprint);
+    string OutcomeFingerprint,
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null);
 
 /// <summary>What a retained walk-forward study found.</summary>
 /// <param name="TrainingDays">Days in each training period.</param>
@@ -237,7 +238,8 @@ public sealed record StrategyBuilderEvidenceRecord(
     StrategyBuilderWalkForwardEvidence? WalkForward = null,
     StrategyBuilderCostEvidence? CostSensitivity = null,
     StrategyBuilderSweepEvidence? Sweep = null,
-    StrategyBuilderSourceEvidence? SourceAgreement = null);
+    StrategyBuilderSourceEvidence? SourceAgreement = null,
+    string? StrategyArtifactId = null);
 
 /// <summary>Outcome of running a retained backtest again.</summary>
 public enum StrategyBuilderReproductionOutcome

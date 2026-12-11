@@ -206,7 +206,13 @@ function SeriesSection({ counts }: SectionProps) {
                   onRemove={() => list.remove(index)} />
               }>
               <TextField path={`${path}.name`} label="Name" context={context} placeholder="spread" />
-              <ExpressionField path={`${path}.expression`} label="Expression" context={context} placeholder="A.close - B.close" />
+              {rows[index].economicInput ? (
+                <div className="min-w-0 space-y-1 text-sm">
+                  <p>Retained economic input · {rows[index].economicInput?.nativeUnits}</p>
+                  <code className="break-all text-xs">{rows[index].economicInput?.receiptSha256}</code>
+                  <p>Maximum observation age: {rows[index].economicInput?.maxObservationAgeDays} days</p>
+                </div>
+              ) : <ExpressionField path={`${path}.expression`} label="Expression" context={context} placeholder="A.close - B.close" />}
             </Row>
           );
         })}

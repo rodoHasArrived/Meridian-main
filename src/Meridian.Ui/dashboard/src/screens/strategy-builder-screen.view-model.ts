@@ -384,8 +384,16 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     parameters: reader.numberMap(root, "parameters", ""),
     series: reader.list(root, "series", "", (item, path) => {
-      const series = reader.object(item, path, ["name", "expression"]) ?? {};
-      return { name: reader.text(series, "name", path, ""), expression: reader.text(series, "expression", path, "") };
+      const series = reader.object(item, path, ["name", "expression", "economicInput"]) ?? {};
+      const binding = series.economicInput == null ? null
+        : reader.object(series.economicInput, path + ".economicInput", ["receiptSha256", "nativeUnits", "maxObservationAgeDays"]);
+      const bindingPath = path + ".economicInput";
+      return { name: reader.text(series, "name", path, ""), expression: reader.text(series, "expression", path, ""),
+        ...(binding === null ? {} : { economicInput: {
+          receiptSha256: reader.text(binding, "receiptSha256", bindingPath, ""),
+          nativeUnits: reader.text(binding, "nativeUnits", bindingPath, ""),
+          maxObservationAgeDays: reader.number(binding, "maxObservationAgeDays", bindingPath, -1)
+        } }) };
     }),
     baseAllocations: reader.list(root, "baseAllocations", "", (item, path) => {
       const allocation = reader.object(item, path, ["instrument", "weight"]) ?? {};
@@ -507,7 +515,8 @@ const DEFINITION_SCHEMA = object({
   data: object({ maxStaleDays: LEAF, resetWindowsOnGap: LEAF, requireFreshPrices: LEAF }),
   instruments: list(object({ alias: LEAF, symbol: LEAF, constants: MAP })),
   parameters: MAP,
-  series: list(object({ name: LEAF, expression: LEAF })),
+  series: list(object({ name: LEAF, expression: LEAF,
+    economicInput: object({ receiptSha256: LEAF, nativeUnits: LEAF, maxObservationAgeDays: LEAF }) })),
   baseAllocations: list(object({ instrument: LEAF, weight: LEAF })),
   rules: list(object({
     name: LEAF,

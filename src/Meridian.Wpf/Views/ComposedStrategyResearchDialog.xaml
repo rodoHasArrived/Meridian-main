@@ -1,0 +1,89 @@
+<Window x:Class="Meridian.Wpf.Views.ComposedStrategyResearchDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Composed strategy research" Width="1180" Height="820" MinWidth="720" MinHeight="580"
+        WindowStartupLocation="CenterOwner" FontFamily="{DynamicResource MeridianBodyFontFamily}"
+        Background="{DynamicResource ShellWindowBackgroundBrush}" Foreground="{DynamicResource ConsoleTextPrimaryBrush}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Text="Composed strategy authoring and backtesting" FontSize="22" FontWeight="SemiBold"/>
+            <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Text="Research only. Edit the complete Strategy Builder definition, bind retained economic evidence, validate, save an immutable revision and run on the authenticated workstation server. No orders or trading authority are created."/>
+        </StackPanel>
+        <WrapPanel Grid.Row="1" Margin="0,0,0,10">
+            <Button x:Name="RefreshButton" Content="Refresh library" Click="RefreshClick" Margin="0,0,6,6" Padding="10,6"/>
+            <ComboBox x:Name="SavedInput" DisplayMemberPath="Name" MinWidth="180" Margin="0,0,6,6" AutomationProperties.Name="Saved definitions"/>
+            <Button x:Name="OpenButton" Content="Open saved" Click="OpenClick" Margin="0,0,6,6" Padding="10,6"/>
+            <ComboBox x:Name="ExampleInput" DisplayMemberPath="Title" MinWidth="180" Margin="0,0,6,6" AutomationProperties.Name="Starter examples"/>
+            <Button x:Name="ExampleButton" Content="Load example" Click="ExampleClick" Margin="0,0,6,6" Padding="10,6"/>
+            <Button x:Name="NewButton" Content="New definition" Click="NewClick" Margin="0,0,6,6" Padding="10,6"/>
+            <Button x:Name="BindButton" Content="Bind economic series" Click="BindClick" Margin="0,0,6,6" Padding="10,6"/>
+        </WrapPanel>
+        <TabControl Grid.Row="2" x:Name="ResearchTabs">
+            <TabItem Header="Author definition">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <WrapPanel Margin="0,0,0,8">
+                        <Label Content="Definition ID" Target="{Binding ElementName=DefinitionIdInput}"/>
+                        <TextBox x:Name="DefinitionIdInput" Width="210" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="RevisionText" VerticalAlignment="Center" Text="Unsaved definition" TextWrapping="Wrap"/>
+                    </WrapPanel>
+                    <TextBlock Grid.Row="1" Margin="0,0,0,8" TextWrapping="Wrap" Text="Full schema editor: instruments, parameters, derived and economic series, allocations, trade rules, rebalances, halts, data policy and shorting controls. JSON is validated against the same model as the browser. Unknown fields are rejected."/>
+                    <TextBox Grid.Row="2" x:Name="DefinitionInput" AcceptsReturn="True" AcceptsTab="True"
+                             FontFamily="Consolas" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                             TextChanged="DefinitionChanged" AutomationProperties.Name="Composed strategy definition JSON"/>
+                    <WrapPanel Grid.Row="3" Margin="0,8,0,0">
+                        <Button x:Name="ValidateButton" Content="Validate definition" Click="ValidateClick" Margin="0,0,6,0" Padding="12,6"/>
+                        <Button x:Name="SaveButton" Content="Save revision" Click="SaveClick" Margin="0,0,6,0" Padding="12,6"/>
+                        <Button x:Name="FormatButton" Content="Format JSON" Click="FormatClick" Padding="12,6"/>
+                    </WrapPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Backtest assumptions">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="Edit the complete backtest assumptions (dates, capital, costs, volume limits, cash events, corporate-action basis, source selection and sealed working set). The current editor definition is injected at execution; a second definition in this document is refused."/>
+                    <TextBox Grid.Row="1" x:Name="AssumptionsInput" AcceptsReturn="True" AcceptsTab="True" FontFamily="Consolas"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextChanged="DefinitionChanged"
+                             AutomationProperties.Name="Backtest assumptions JSON"/>
+                    <Button Grid.Row="2" x:Name="RunButton" Content="Run composed backtest" Click="RunClick" Margin="0,8,0,0" HorizontalAlignment="Left" Padding="12,6"/>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Validation and evidence">
+                <TextBox x:Name="DiagnosticsText" Margin="12" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Validation and evidence"/>
+            </TabItem>
+            <TabItem Header="Research results">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <TextBox x:Name="SummaryText" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="170" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Backtest summary and warnings"/>
+                    <TabControl Grid.Row="1" Margin="0,8,0,0">
+                        <TabItem Header="Equity"><DataGrid x:Name="EquityRows" IsReadOnly="True" AutoGenerateColumns="False"><DataGrid.Columns>
+                            <DataGridTextColumn Header="Date" Binding="{Binding Date}"/>
+                            <DataGridTextColumn Header="Equity" Binding="{Binding Equity}"/>
+                            <DataGridTextColumn Header="Baseline" Binding="{Binding BaselineEquity}"/>
+                        </DataGrid.Columns></DataGrid></TabItem>
+                        <TabItem Header="Fills"><DataGrid x:Name="FillRows" IsReadOnly="True" AutoGenerateColumns="False"><DataGrid.Columns>
+                            <DataGridTextColumn Header="Date" Binding="{Binding Date}"/>
+                            <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}"/>
+                            <DataGridTextColumn Header="Quantity" Binding="{Binding Quantity}"/>
+                            <DataGridTextColumn Header="Price" Binding="{Binding Price}"/>
+                            <DataGridTextColumn Header="Commission" Binding="{Binding Commission}"/>
+                        </DataGrid.Columns></DataGrid></TabItem>
+                        <TabItem Header="Decision journal"><TextBox x:Name="JournalText" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Decision journal"/></TabItem>
+                        <TabItem Header="Economic series"><DataGrid x:Name="EconomicRows" IsReadOnly="True" AutoGenerateColumns="False"><DataGrid.Columns>
+                            <DataGridTextColumn Header="Trading date" Binding="{Binding Date}"/>
+                            <DataGridTextColumn Header="Series" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="Admitted value" Binding="{Binding DisplayValue}"/>
+                        </DataGrid.Columns></DataGrid></TabItem>
+                    </TabControl>
+                </Grid>
+            </TabItem>
+        </TabControl>
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel request" Click="CancelClick" IsEnabled="False" Padding="12,6"/>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.Name="Research status"/>
+        </DockPanel>
+    </Grid>
+</Window>

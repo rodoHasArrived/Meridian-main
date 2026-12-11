@@ -57,12 +57,17 @@ public sealed partial class FredHistoricalDataProvider
             throw new InvalidDataException("FRED economic response was truncated; no partial observation population was accepted.");
         var observations = new List<BondMarketObservationInput>();
         var missing = new List<DateOnly>();
+        var seen = new HashSet<DateOnly>();
         foreach (var row in rows.EnumerateArray())
         {
             if (!row.TryGetProperty("date", out var dateNode) || !DateOnly.TryParseExact(dateNode.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                 throw new InvalidDataException("A FRED economic observation has an invalid economic date.");
-            if (date < from || date > to)
-                continue;
+            if (date < from || date > to || !seen.Add(date))
+                throw new InvalidDataException("FRED returned an out-of-window or duplicate economic date.");
+            if (!row.TryGetProperty("realtime_start", out var revisionNode) || revisionNode.ValueKind != JsonValueKind.String
+                || !DateOnly.TryParseExact(revisionNode.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sourceVintage)
+                || sourceVintage > vintageDate)
+                throw new InvalidDataException("FRED returned missing, malformed or future source vintage evidence.");
             var rawValue = row.TryGetProperty("value", out var valueNode) ? valueNode.GetString() : null;
             if (string.IsNullOrWhiteSpace(rawValue) || rawValue == ".")
             {
@@ -71,11 +76,6 @@ public sealed partial class FredHistoricalDataProvider
             }
             if (!decimal.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
                 throw new InvalidDataException("A supplied FRED economic value was malformed; it was not converted into zero or silently dropped.");
-            var sourceVintage = row.TryGetProperty("realtime_start", out var revisionNode)
-                && DateOnly.TryParseExact(revisionNode.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var revision)
-                ? revision : vintageDate;
-            if (sourceVintage > vintageDate)
-                throw new InvalidDataException("FRED returned an observation outside the requested vintage cutoff.");
             // Per-row evidence stays stable when the same value is fetched in a different date window.
             var sourceFacts = JsonSerializer.Serialize(new[] { series, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rawValue, sourceVintage.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
             observations.Add(BondMarketDataRules.Normalize(new BondMarketObservationInput(

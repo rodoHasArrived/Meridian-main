@@ -1757,7 +1757,12 @@ public static partial class WorkstationServiceCollectionExtensions
         // ISecurityMasterQueryService the extension resolves.
         services.AddMeridianBacktesting();
 
-        services.AddMeridianStrategyBuilder(ResolveConfigDataRoot);
+        services.AddMeridianStrategyBuilder(ResolveConfigDataRoot, sp =>
+        {
+            var accessor = sp.GetRequiredService<IWorkstationTenantContextAccessor>();
+            return accessor.TryGetCurrent(out var scope) && !string.IsNullOrWhiteSpace(scope.TenantId)
+                && !string.IsNullOrWhiteSpace(scope.CompanyId) ? (scope.TenantId, scope.CompanyId) : null;
+        });
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),

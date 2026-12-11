@@ -194,6 +194,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
                 }
                 if (artifact is null || artifact.StrategyId != run.StrategyId)
                     return await DeferAsync(run, "The exact retained strategy artifact could not be verified.", ct).ConfigureAwait(false);
+                if (artifact.Route == StrategyAuthoringRoute.ComposedResearch)
+                    return await DeferAsync(run, "Composed research artifacts are not approved for paper or live execution.", ct).ConfigureAwait(false);
                 if (artifact.Route == StrategyAuthoringRoute.QuantScript)
                     return await DeferAsync(run, "QuantScript activation requires a supported execution runtime.", ct).ConfigureAwait(false);
                 if (artifact.Route == StrategyAuthoringRoute.Designer)

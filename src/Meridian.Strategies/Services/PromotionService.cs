@@ -903,6 +903,8 @@ public sealed class PromotionService
 
     private async Task<string?> CheckDesignerPromotionAsync(StrategyRunEntry run, CancellationToken ct)
     {
+        if (run.StrategyId.StartsWith(Meridian.Strategies.Artifacts.StrategyArtifact.ComposedResearchPrefix, StringComparison.Ordinal))
+            return "Composed economic research artifacts cannot be promoted without an approved execution adapter.";
         if (DesignerStrategyVersion.Read(run) is null)
             return null;
         if (!DesignerStrategyVersion.HasRetainedProvenance(run) ||
