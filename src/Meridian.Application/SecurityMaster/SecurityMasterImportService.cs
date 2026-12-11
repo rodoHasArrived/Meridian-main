@@ -1,7 +1,5 @@
 using System.Text.Json;
-using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Core.Serialization;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
@@ -14,7 +12,16 @@ public sealed record SecurityMasterImportResult(
     int Skipped,
     int Failed,
     int ConflictsDetected,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors)
+{
+    /// <summary>A refusal of the entire input file, before any row can be processed.</summary>
+    public string? FileError { get; init; }
+
+    public bool HasFailures => FileError is not null || Failed > 0;
+
+    internal static SecurityMasterImportResult RefusedFile(string error, IReadOnlyList<string>? diagnostics = null)
+        => new(0, 0, 0, 0, diagnostics ?? [error]) { FileError = error };
+}
 
 /// <summary>
 /// Progress update for ongoing Security Master imports.
@@ -108,65 +115,18 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         var startedAtUtc = DateTimeOffset.UtcNow;
         var normalizedFileExtension = NormalizeFileExtension(fileExtension);
 
-        List<CreateSecurityRequest> requests;
-        List<string> errors;
-
+        IReadOnlyList<SecurityMasterImportSourceRow> rows;
         try
         {
-            if (normalizedFileExtension.Equals(".csv", StringComparison.OrdinalIgnoreCase))
-            {
-                requests = _csvParser.Parse(fileContent, out var parseErrors, actor, startedAtUtc)
-                    .Select(request => StampImportAuthority(request, actor, startedAtUtc))
-                    .ToList();
-                errors = parseErrors.ToList();
-            }
-            else if (normalizedFileExtension.Equals(".json", StringComparison.OrdinalIgnoreCase))
-            {
-                // A bulk-import file is untrusted payload, not authority for attribution, source,
-                // or valid time. Restamp every row and nested identifier from one server timestamp;
-                // otherwise a forged file could backdate a golden record, expire an identifier, or
-                // claim another operator/provider's precedence and source-record lineage.
-                // A meridian.security-master-exchange package is verified (schema, version, content
-                // hash) before any row is trusted; a package that does not verify imports nothing.
-                if (!SecurityMasterExchangePackageReader.TryReadImportRequests(fileContent, out var parsed, out var packageErrors))
-                {
-                    return RecordCompleted(
-                        importId: null,
-                        normalizedFileExtension,
-                        total: 0,
-                        processed: 0,
-                        startedAtUtc,
-                        new SecurityMasterImportResult(0, 0, 0, 0, packageErrors.ToList()));
-                }
-
-                requests = parsed
-                    .Select(request => StampImportAuthority(request, actor, startedAtUtc))
-                    .ToList();
-                errors = new List<string>();
-            }
-            else
-            {
-                errors = new List<string> { $"Unsupported file extension: {fileExtension}" };
-                return RecordCompleted(
-                    importId: null,
-                    normalizedFileExtension,
-                    total: 0,
-                    processed: 0,
-                    startedAtUtc,
-                    new SecurityMasterImportResult(0, 0, 0, 0, errors));
-            }
+            rows = SecurityMasterImportFileReader.ReadRows(
+                _csvParser, fileContent, normalizedFileExtension, actor, startedAtUtc, ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is JsonException or FormatException)
         {
-            _logger.LogError(ex, "Failed to parse import file");
-            errors = new List<string> { $"Parse error: {ex.Message}" };
-            return RecordCompleted(
-                importId: null,
-                normalizedFileExtension,
-                total: 0,
-                processed: 0,
-                startedAtUtc,
-                new SecurityMasterImportResult(0, 0, 0, 0, errors));
+            ct.ThrowIfCancellationRequested();
+            _logger.LogWarning(ex, "Failed to read Security Master import file");
+            return RecordCompleted(null, normalizedFileExtension, startedAtUtc,
+                SecurityMasterImportResult.RefusedFile(ex.Message, (ex as SecurityMasterPackageRefusal)?.Errors));
         }
 
         // Snapshot open conflict count before import so we can report the delta.
@@ -180,38 +140,47 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         int imported = 0;
         int skipped = 0;
         int failed = 0;
-        var total = requests.Count;
+        var errors = new List<string>();
+        var total = rows.Count;
+        var sourceUnit = normalizedFileExtension.Equals(".csv", StringComparison.OrdinalIgnoreCase) ? "CSV line" : "JSON item";
         var importId = BeginImport(normalizedFileExtension, total, startedAtUtc);
         var completed = false;
 
         try
         {
-            foreach (var (index, request) in requests.WithIndex())
+            for (var index = 0; index < total; index++)
             {
                 ct.ThrowIfCancellationRequested();
+                var row = rows[index];
 
-                try
+                if (row.Request is { } request)
                 {
-                    await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
-                    imported++;
-                    _logger.LogDebug("Imported security {Ticker}", request.Identifiers.FirstOrDefault()?.Value ?? "?");
+                    try
+                    {
+                        await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
+                        imported++;
+                        _logger.LogDebug("Imported security {Ticker}", request.Identifiers.FirstOrDefault()?.Value ?? "?");
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex) when (SecurityMasterIngestFailureClassifier.IsAlreadyMastered(ex))
+                    {
+                        skipped++;
+                        _logger.LogDebug("Skipped security already mastered: {Message}", ex.Message);
+                    }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        errors.Add($"{sourceUnit} {row.SourceRowNumber}, security {request.Identifiers.FirstOrDefault()?.Value ?? "?"}: {ex.Message}");
+                        _logger.LogError(ex, "Failed to import security at {SourceUnit} {SourceRowNumber}", sourceUnit, row.SourceRowNumber);
+                    }
                 }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    // Cancellation is not an import outcome. Counting it as a failed row would report
-                    // a partial import as a completed one with failures the operator never caused.
-                    throw;
-                }
-                catch (Exception ex) when (SecurityMasterIngestFailureClassifier.IsAlreadyMastered(ex))
-                {
-                    skipped++;
-                    _logger.LogDebug("Skipped security already mastered: {Message}", ex.Message);
-                }
-                catch (Exception ex)
+                else
                 {
                     failed++;
-                    errors.Add($"Security {request.Identifiers.FirstOrDefault()?.Value ?? "?"}: {ex.Message}");
-                    _logger.LogError(ex, "Failed to import security");
+                    errors.Add(row.Error!);
                 }
 
                 UpdateActiveImport(
@@ -225,7 +194,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                     DateTimeOffset.UtcNow);
 
                 // Delay between requests to avoid overwhelming the service
-                if (index < total - 1)
+                if (row.Request is not null && index < total - 1)
                     await Task.Delay(DelayBetweenRequestsMs, ct).ConfigureAwait(false);
 
                 // Report progress every N rows
@@ -251,8 +220,9 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                 conflictsDetected);
 
             var result = new SecurityMasterImportResult(imported, skipped, failed, conflictsDetected, errors);
+            ct.ThrowIfCancellationRequested();
             completed = true;
-            return RecordCompleted(importId, normalizedFileExtension, total, total, startedAtUtc, result);
+            return RecordCompleted(importId, normalizedFileExtension, startedAtUtc, result);
         }
         finally
         {
@@ -263,10 +233,11 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         }
     }
 
-    private static string NormalizeFileExtension(string fileExtension)
-        => string.IsNullOrWhiteSpace(fileExtension)
-            ? string.Empty
-            : fileExtension.StartsWith(".", StringComparison.Ordinal) ? fileExtension : $".{fileExtension}";
+    internal static string NormalizeFileExtension(string fileExtension)
+    {
+        var extension = fileExtension?.Trim().TrimStart('.').ToLowerInvariant();
+        return string.IsNullOrEmpty(extension) ? string.Empty : $".{extension}";
+    }
 
     internal static CreateSecurityRequest StampImportAuthority(
         CreateSecurityRequest request,
@@ -359,23 +330,10 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
     private SecurityMasterImportResult RecordCompleted(
         Guid? importId,
         string fileExtension,
-        int total,
-        int processed,
         DateTimeOffset startedAtUtc,
         SecurityMasterImportResult result)
     {
-        var completedAtUtc = DateTimeOffset.UtcNow;
-        var completedImport = new SecurityMasterCompletedImportStatus(
-            FileExtension: fileExtension,
-            Total: total,
-            Processed: processed,
-            Imported: result.Imported,
-            Skipped: result.Skipped,
-            Failed: result.Failed,
-            ConflictsDetected: result.ConflictsDetected,
-            ErrorCount: result.Errors.Count,
-            StartedAtUtc: startedAtUtc,
-            CompletedAtUtc: completedAtUtc);
+        var completedImport = SecurityMasterCompletedImportStatus.FromResult(fileExtension, startedAtUtc, result);
 
         lock (_statusGate)
         {
@@ -389,21 +347,5 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         }
 
         return result;
-    }
-}
-
-/// <summary>
-/// Extension method for enumerating with index.
-/// </summary>
-internal static class EnumerableExtensions
-{
-    public static IEnumerable<(int Index, T Item)> WithIndex<T>(this IEnumerable<T> source)
-    {
-        int index = 0;
-        foreach (var item in source)
-        {
-            yield return (index, item);
-            index++;
-        }
     }
 }

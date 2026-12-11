@@ -149,6 +149,13 @@ public sealed partial class SecurityMasterViewModel
             return;
         }
 
+        if (status.LastCompleted?.FileError is { } fileError)
+        {
+            WorkflowStatusText = $"Last ingest refused {FormatHelpers.FormatDisplayTimestamp(status.LastCompleted.CompletedAtUtc)}.";
+            ImportSessionSummary = $"Import file refused: {fileError}";
+            return;
+        }
+
         if (status.LastCompleted is not null)
         {
             WorkflowStatusText = $"Last ingest completed {FormatHelpers.FormatDisplayTimestamp(status.LastCompleted.CompletedAtUtc)}.";
