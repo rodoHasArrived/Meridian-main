@@ -512,6 +512,12 @@ export const BACKFILL_API_ENDPOINTS = {
   runPreview: UI_API_ROUTES.BackfillRunPreview
 } as const;
 
+export function backfillExecutionReceiptEndpoint(executionId: string, revisionId: string): string {
+  return UI_API_ROUTES.BackfillExecutionReceipt
+    .replace("{executionId}", encodeURIComponent(executionId))
+    .replace("{revisionId}", encodeURIComponent(revisionId));
+}
+
 export function backfillCloneEndpoint(receiptId: string): string {
   return BACKFILL_API_ENDPOINTS.clone.replace("{receiptId:guid}", encodeURIComponent(receiptId));
 }
