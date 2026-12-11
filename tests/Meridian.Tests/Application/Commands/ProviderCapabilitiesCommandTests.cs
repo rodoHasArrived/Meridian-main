@@ -102,6 +102,43 @@ public sealed class ProviderCapabilitiesCommandTests
         output.Should().Contain("Other Bond capabilities:").And.Contain("ibkr (Historical)");
     }
 
+    [Theory]
+    [InlineData("terms", "AdapterDeclared")]
+    [InlineData("ExecutableQuotes", "Unsupported")]
+    public async Task BondDesk_SeparatesReferenceTermsFromExecutableQuotes(string task, string expected)
+    {
+        var (result, output, _) = await RunAsync(["--provider-capabilities", "--fixed-income-task", task, "--json"]);
+
+        result.Success.Should().BeTrue();
+        using var json = JsonDocument.Parse(output);
+        var ibkr = json.RootElement.GetProperty("providers").EnumerateArray()
+            .Single(row => row.GetProperty("providerId").GetString() == "ibkr");
+        ibkr.GetProperty("adapterSupport").GetString().Should().Be(expected);
+        ibkr.GetProperty("detail").GetString().Should().NotBeNullOrWhiteSpace();
+        json.RootElement.GetProperty("evidenceScope").GetString().Should().Contain("unchecked");
+    }
+
+    [Fact]
+    public async Task CurveResearch_TextReportExplainsFredInputLimitations()
+    {
+        var (result, output, _) = await RunAsync(["--provider-capabilities", "--fixed-income-task", "curves"]);
+        result.Success.Should().BeTrue();
+        output.Should().Contain("Fixed-income task: Curves").And.Contain("fred: AdapterDeclared")
+            .And.Contain("construction method").And.Contain("unchecked");
+    }
+
+    [Theory]
+    [InlineData("--fixed-income-task")]
+    [InlineData("--fixed-income-task", "MadeUp")]
+    [InlineData("--fixed-income-task", "Terms", "--capability", "streaming")]
+    public async Task InvalidTaskQuery_FailsWithoutWritingAReport(params string[] options)
+    {
+        var (result, output, error) = await RunAsync(["--provider-capabilities", .. options]);
+        result.Error.Should().Be(ErrorCode.ValidationFailed);
+        output.Should().BeEmpty();
+        error.Should().Contain("fixed-income");
+    }
+
     [Fact]
     public void ProvidersHelp_IsGeneratedFromTheCatalog()
     {
