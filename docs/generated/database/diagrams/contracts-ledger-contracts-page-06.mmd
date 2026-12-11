@@ -1,5 +1,7 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto["IntercompanyBalanceConfirmationPartyDto"] {
+    }
     class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationSideDto["IntercompanyBalanceConfirmationSideDto"] {
         +Guid EntityId
         +string FunctionalCurrency
@@ -575,8 +577,6 @@ classDiagram
         +LedgerAdjustmentApprovalStatusDto Status
     }
     class Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto["LedgerAdjustmentApprovalStatusDto"] {
-    }
-    class Meridian_Contracts_Ledger_LedgerAgreementDimensions["LedgerAgreementDimensions"] {
     }
     Meridian_Contracts_Ledger_IntercompanyBalanceScheduleDto --> Meridian_Contracts_Ledger_IntercompanyBalanceScheduleIssueDto
     Meridian_Contracts_Ledger_IntercompanyBalanceScheduleDto --> Meridian_Contracts_Ledger_IntercompanyBalanceScheduleRowDto
