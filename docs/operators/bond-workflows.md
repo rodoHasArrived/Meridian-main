@@ -500,3 +500,21 @@ evidence is not production certification.
 Legacy floating-v3 observed-fixing receipt pins remain replayable through floating-v3 analytics.
 The new workflow explicitly refuses those receipt pins and uses retained typed bond-market inputs;
 no selected receipt silently becomes a latest observation.
+
+## Review execution costs for a session
+
+With trade-view permission for the session, request
+`GET /api/execution/sessions/{sessionId}/tca`. For fills recorded as face
+value at a percentage of par, total notional is clean principal. A sale of
+10,000 face at 98.5 contributes 9,850 to sell notional. The symbol's average
+sell price stays in quote units (98.5). A commission of 9.85 is 10 basis
+points of clean principal. Review accrued interest, settlement cash and posted
+fees using the financial records for the trade.
+
+Compare `executionQuality.benchmarkedFillCount` with `costSummary.totalFills`
+before interpreting average limit-price improvement. Each included fill uses
+its reported limit when terms are explicit, otherwise the latest available
+order snapshot at the fill timestamp. Market fills and fills lacking a usable
+limit are excluded from the average. A count of zero means the reported
+average carries no benchmark evidence. Commission totals include only reported
+amounts. A missing commission can therefore understate the reported rate.

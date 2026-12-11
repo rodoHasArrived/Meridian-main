@@ -39,16 +39,8 @@ public static class SessionTcaReporter
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(fills);
 
-        // Last-writer-wins on duplicate order updates: the latest OrderState for an order id
-        // carries the final limit price, creation timestamp, and executed quantity.
-        var ordersById = new Dictionary<string, OrderState>(StringComparer.Ordinal);
-        if (orders is not null)
-        {
-            foreach (var order in orders)
-                ordersById[order.OrderId] = order;
-        }
-
-        var normalized = NormalizeFills(fills, ordersById);
+        var history = (orders ?? []).ToLookup(order => order.OrderId, StringComparer.Ordinal);
+        var normalized = NormalizeFills(fills, history);
 
         if (normalized.Count == 0)
         {
@@ -65,7 +57,7 @@ public static class SessionTcaReporter
         var costSummary = BuildCostSummary(normalized);
         var symbolSummaries = BuildSymbolSummaries(normalized);
         var outliers = DetectOutliers(normalized);
-        var executionQuality = BuildExecutionQuality(normalized, ordersById);
+        var executionQuality = BuildExecutionQuality(normalized);
 
         return new SessionTcaReport(
             sessionId,
@@ -86,14 +78,19 @@ public static class SessionTcaReporter
         decimal Price,
         decimal Commission,
         DateTimeOffset Timestamp,
-        decimal Multiplier = 1m)
+        decimal Multiplier,
+        decimal? LimitAtFill,
+        DateTimeOffset? CreatedAt,
+        bool UsesFaceValuePercentageOfPar)
     {
         /// <summary>
-        /// Economic principal: quantity × price × contract multiplier, the same principal the
+        /// Clean principal for percentage-of-par quotes, otherwise the multiplied principal the
         /// paper cost model charges notional-based commission on. Without the multiplier a
         /// 10 bp commission on one 100-multiplier contract would report as 1,000 bp.
         /// </summary>
-        public decimal Notional => Quantity * Price * Multiplier;
+        public decimal Notional => UsesFaceValuePercentageOfPar
+            ? Quantity * (Price / 100m)
+            : Quantity * Price * Multiplier;
     }
 
     /// <summary>
@@ -110,7 +107,7 @@ public static class SessionTcaReporter
     /// </summary>
     private static List<TcaFill> NormalizeFills(
         IReadOnlyList<ExecutionReport> fills,
-        IReadOnlyDictionary<string, OrderState> ordersById)
+        ILookup<string, OrderState> history)
     {
         var usable = new List<ExecutionReport>(fills.Count);
         foreach (var fill in fills)
@@ -127,9 +124,26 @@ public static class SessionTcaReporter
         foreach (var orderGroup in usable.GroupBy(static f => f.OrderId, StringComparer.Ordinal))
         {
             var sequence = orderGroup.OrderBy(static f => f.Timestamp).ToList();
-            ordersById.TryGetValue(orderGroup.Key, out var orderState);
-            var isCumulative = IsCumulativeSequence(sequence, orderState);
-
+            var orderHistory = history[orderGroup.Key];
+            var snapshots = orderHistory.GroupBy(o => o.LastUpdatedAt ?? o.CreatedAt)
+                .OrderBy(group => group.Key)
+                .Select(group =>
+                {
+                    var first = group.First();
+                    return new
+                    {
+                        At = group.Key,
+                        Limit = group.All(o => o.LimitPrice == first.LimitPrice) ? first.LimitPrice : null,
+                        Filled = group.All(o => o.FilledQuantity == first.FilledQuantity) ? (decimal?)first.FilledQuantity : null
+                    };
+                })
+                .ToArray();
+            var isCumulative = IsCumulativeSequence(sequence, snapshots.LastOrDefault()?.Filled);
+            var creationTimes = orderHistory.Select(o => o.CreatedAt).Distinct().Take(2).ToArray();
+            DateTimeOffset? createdAt = creationTimes.Length == 1 ? creationTimes[0] : null;
+            var snapshotIndex = 0;
+            decimal? retainedLimit = null;
+            decimal? simultaneousLimit = null;
             decimal previousCumulative = 0m;
             foreach (var report in sequence)
             {
@@ -141,6 +155,21 @@ public static class SessionTcaReporter
                 if (quantity <= 0m)
                     continue;
 
+                while (snapshotIndex < snapshots.Length)
+                {
+                    var snapshot = snapshots[snapshotIndex];
+                    if (snapshot.At > report.Timestamp)
+                        break;
+                    // An amendment stamped at the fill time has no reliable ordering
+                    // against that fill. A later fill can use its agreed terms.
+                    simultaneousLimit = snapshot.At == createdAt || retainedLimit == snapshot.Limit
+                        ? snapshot.Limit : null;
+                    retainedLimit = snapshot.Limit;
+                    snapshotIndex++;
+                }
+
+                var limitAtFill = snapshotIndex > 0 && snapshots[snapshotIndex - 1].At == report.Timestamp
+                    ? simultaneousLimit : retainedLimit;
                 result.Add(new TcaFill(
                     report.OrderId,
                     report.Symbol,
@@ -149,7 +178,10 @@ public static class SessionTcaReporter
                     report.FillPrice!.Value,
                     report.Commission ?? 0m,
                     report.Timestamp,
-                    report.LotMultiplier is > 0m and var multiplier ? multiplier : 1m));
+                    report.LotMultiplier is > 0m and var multiplier ? multiplier : 1m,
+                    report.HasOrderTerms ? report.OrderLimitPrice : limitAtFill,
+                    createdAt,
+                    report.UsesFaceValuePercentageOfPar));
             }
         }
 
@@ -157,7 +189,7 @@ public static class SessionTcaReporter
         return result;
     }
 
-    private static bool IsCumulativeSequence(List<ExecutionReport> sequence, OrderState? orderState)
+    private static bool IsCumulativeSequence(List<ExecutionReport> sequence, decimal? retainedFilledQuantity)
     {
         if (sequence.Count < 2)
             return false;
@@ -178,7 +210,7 @@ public static class SessionTcaReporter
 
         // Order still working: compare against the executed quantity the order history knows
         // about. A cumulative tape always sums past it; an incremental tape sums exactly to it.
-        return orderState is { FilledQuantity: > 0m } && sum > orderState.FilledQuantity;
+        return retainedFilledQuantity is > 0m && sum > retainedFilledQuantity.Value;
     }
 
     private static SessionTcaCostSummary BuildCostSummary(List<TcaFill> fills)
@@ -326,31 +358,27 @@ public static class SessionTcaReporter
         return outliers;
     }
 
-    private static SessionTcaExecutionQuality BuildExecutionQuality(
-        List<TcaFill> fills,
-        IReadOnlyDictionary<string, OrderState> ordersById)
+    private static SessionTcaExecutionQuality BuildExecutionQuality(List<TcaFill> fills)
     {
-        if (ordersById.Count == 0)
-            return SessionTcaExecutionQuality.Empty;
-
         var timesToFillSeconds = new List<double>();
+        var benchmarkedFillCount = 0;
         decimal improvementWeightedBps = 0m;
         decimal improvementNotional = 0m;
         var limitOrderIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var fill in fills)
         {
-            if (!ordersById.TryGetValue(fill.OrderId, out var order))
-                continue;
-
-            var elapsed = (fill.Timestamp - order.CreatedAt).TotalSeconds;
-            if (elapsed >= 0)
-                timesToFillSeconds.Add(elapsed);
-
-            if (order.LimitPrice is > 0m)
+            if (fill.CreatedAt is { } createdAt)
             {
-                limitOrderIds.Add(order.OrderId);
-                var limit = order.LimitPrice.Value;
+                var elapsed = (fill.Timestamp - createdAt).TotalSeconds;
+                if (elapsed >= 0)
+                    timesToFillSeconds.Add(elapsed);
+            }
+
+            if (fill.LimitAtFill is > 0m and var limit)
+            {
+                benchmarkedFillCount++;
+                limitOrderIds.Add(fill.OrderId);
 
                 // Positive = filled better than the limit (price improvement).
                 var improvementBps = fill.Side == OrderSide.Buy
@@ -380,7 +408,10 @@ public static class SessionTcaReporter
             limitOrderIds.Count,
             Math.Round(avgImprovementBps, 2),
             Math.Round(medianTimeToFill, 3),
-            timesToFillSeconds.Count);
+            timesToFillSeconds.Count)
+        {
+            BenchmarkedFillCount = benchmarkedFillCount
+        };
     }
 }
 
@@ -436,5 +467,8 @@ public sealed record SessionTcaExecutionQuality(
     double MedianTimeToFillSeconds,
     int TimedFillCount)
 {
+    /// <summary>Normalized fills included in the limit improvement average. Compare with CostSummary.TotalFills.</summary>
+    public int BenchmarkedFillCount { get; init; }
+
     public static SessionTcaExecutionQuality Empty { get; } = new(0, 0.0, 0.0, 0);
 }

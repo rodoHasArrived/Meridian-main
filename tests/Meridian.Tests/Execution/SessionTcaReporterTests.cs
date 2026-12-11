@@ -106,6 +106,21 @@ public sealed class SessionTcaReporterTests
     }
 
     [Fact]
+    public void Generate_FaceValueBond_UsesCleanPrincipalForCostsAndRetainsQuotedVwap()
+    {
+        var fill = MakeFill("BOND", OrderSide.Sell, 10_000m, 98.5m, commission: 9.85m)
+            with { UsesFaceValuePercentageOfPar = true };
+
+        var report = SessionTcaReporter.Generate("s", "strat", [fill]);
+
+        report.CostSummary.TotalSellNotional.Should().Be(9_850m);
+        report.CostSummary.CommissionRateBps.Should().Be(10);
+        var symbol = report.SymbolSummaries.Should().ContainSingle().Subject;
+        symbol.TotalSellNotional.Should().Be(9_850m);
+        symbol.AvgSellPrice.Should().Be(98.5m);
+    }
+
+    [Fact]
     public void Generate_MultipliedContract_ReportsCommissionRateOnTheMultipliedPrincipal()
     {
         // One contract at $10 with multiplier 100 is $1,000 of principal; a $1 commission is
@@ -237,6 +252,67 @@ public sealed class SessionTcaReporterTests
         report.ExecutionQuality.OrdersWithLimitPrice.Should().Be(2);
         // Both legs improve by 10 bps; the notional-weighted average stays ≈ 10 bps.
         report.ExecutionQuality.AvgLimitPriceImprovementBps.Should().BeApproximately(10.0, 0.05);
+    }
+
+    [Fact]
+    public void Generate_AmendedLimitUsesTermsAvailableAtEachFill()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var original = MakeOrder("o", "SPY", OrderSide.Buy, 2m, 100m, start);
+        var amended = original with { LastUpdatedAt = start.AddSeconds(2), LimitPrice = 105m };
+        var first = MakeFill("SPY", OrderSide.Buy, 1m, 99m, orderId: "o", timestamp: start.AddSeconds(1),
+            orderQuantity: 2m);
+        var second = first with { Timestamp = start.AddSeconds(3), FillPrice = 105m };
+
+        var report = SessionTcaReporter.Generate("s", "strat", [first, second], [original, amended]);
+
+        report.ExecutionQuality.BenchmarkedFillCount.Should().Be(2);
+        // 100 bp on 99 dollars, zero on 105 dollars.
+        report.ExecutionQuality.AvgLimitPriceImprovementBps.Should().Be(48.53);
+        SessionTcaReporter.Generate("s", "strat", [first], [amended])
+            .ExecutionQuality.OrdersWithLimitPrice.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Generate_TiedAmendmentsRemainAmbiguousUntilLaterEvidence(bool reverseHistory)
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var original = MakeOrder("o", "SPY", OrderSide.Buy, 100m, 100m, start) with { FilledQuantity = 5m };
+        var amended = original with { LastUpdatedAt = start.AddSeconds(1), LimitPrice = 105m };
+        var conflict = amended with { LimitPrice = 110m };
+        var settled = amended with { LastUpdatedAt = start.AddSeconds(3), FilledQuantity = 30m };
+        OrderState[] history = [original, amended, conflict, settled];
+        if (reverseHistory)
+            Array.Reverse(history);
+        var fill = MakeFill("SPY", OrderSide.Buy, 10m, 105m, orderId: "o", timestamp: start.AddSeconds(1),
+            orderQuantity: 100m);
+        var afterConflict = fill with { Timestamp = start.AddSeconds(2) };
+        var afterResolution = fill with { Timestamp = start.AddSeconds(4) };
+
+        var report = SessionTcaReporter.Generate("s", "strat", [fill, afterConflict, afterResolution], history);
+
+        // Three ten-share executions at $105. Only the last has an unambiguous $105 limit.
+        report.CostSummary.TotalBuyNotional.Should().Be(3150m);
+        report.ExecutionQuality.BenchmarkedFillCount.Should().Be(1);
+        report.ExecutionQuality.AvgLimitPriceImprovementBps.Should().Be(0);
+        SessionTcaReporter.Generate("s", "strat", [fill], [original, amended])
+            .ExecutionQuality.BenchmarkedFillCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void Generate_AuthoritativeFillTermsIncludeAnExplicitlyAbsentLimit()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var fill = MakeFill("SPY", OrderSide.Sell, 1m, 101m, orderId: "o", timestamp: start.AddSeconds(1))
+            with { HasOrderTerms = true, OrderLimitPrice = 100m };
+        var snapshot = MakeOrder("o", "SPY", OrderSide.Sell, 1m, 90m, start);
+
+        SessionTcaReporter.Generate("s", "strat", [fill])
+            .ExecutionQuality.AvgLimitPriceImprovementBps.Should().Be(100);
+        SessionTcaReporter.Generate("s", "strat", [fill with { OrderLimitPrice = null }], [snapshot])
+            .ExecutionQuality.OrdersWithLimitPrice.Should().Be(0);
     }
 
     [Fact]
