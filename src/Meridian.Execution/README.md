@@ -991,6 +991,7 @@ Keep live actions explicitly gated and paper-first unless roadmap acceptance evi
 ## Related docs
 
 - [Wave 2 Cockpit Reliability Evidence Runbook](../../docs/testing/wave2-cockpit-reliability-evidence-runbook.md)
+- [Wave 2 cockpit reliability evidence runbook](../../docs/testing/wave2-cockpit-reliability-evidence-runbook.md)
 - `docs/source/generated/source-roadmap-traceability.md`
 
 Both paper gateway implementations retain their aggregate-query constructor signatures and optional

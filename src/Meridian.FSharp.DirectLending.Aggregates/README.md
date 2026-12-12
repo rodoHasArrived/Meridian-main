@@ -76,7 +76,7 @@ Preserve accounting evidence and test direct-lending calculations with scenario 
 ## Related docs
 
 - `docs/source/generated/source-roadmap-traceability.md`
-- `docs/status/contract-compatibility-matrix.md`
+- [Contract compatibility matrix](../../docs/reference/contract-compatibility-matrix.md)
 
 Contract activation and amendment preserve collateral, unamortized discount/premium and the PIK
 toggle. The SCH-DEF-008 characterization now asserts that preservation. No servicing formula or event
