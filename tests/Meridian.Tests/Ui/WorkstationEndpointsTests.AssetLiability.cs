@@ -111,6 +111,13 @@ public sealed partial class WorkstationEndpointsTests
         retained.Request.Liabilities.Should().BeNull();
         retained.Result.ArrangementLiability.Should().BeEquivalentTo(evidence);
 
+        var malformed = System.Text.Json.JsonSerializer.SerializeToNode(request, BondWorkflowEndpointsTests.Transport)!;
+        malformed["arrangementDefinition"]!["rateRevisions"] = new System.Text.Json.Nodes.JsonArray(
+            new System.Text.Json.Nodes.JsonObject { ["effectiveDate"] = date.AddYears(1), ["reason"] = "missing rate" });
+        Action read = () => System.Text.Json.JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(
+            malformed.ToJsonString(), BondWorkflowEndpointsTests.Transport);
+        read.Should().Throw<System.Text.Json.JsonException>();
+
         var changed = request with { ArrangementDefinition = definition with { FixedRate = 7m } };
         using var conflict = await client.PostAsJsonAsync(path, changed, BondWorkflowEndpointsTests.Transport, ct);
         conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -122,6 +129,7 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Theory]
+    [InlineData("annual", HttpStatusCode.UnprocessableEntity, "Annual opening-balance fees")]
     [InlineData("call", HttpStatusCode.UnprocessableEntity, "without call provisions")]
     [InlineData("lender", HttpStatusCode.UnprocessableEntity, "fixed-rate borrower terms")]
     [InlineData("floating", HttpStatusCode.UnprocessableEntity, "fixed-rate borrower terms")]
@@ -143,6 +151,10 @@ public sealed partial class WorkstationEndpointsTests
             new(ArrangementRepaymentKind.Bullet), FixedRate: 6m, Perspective: ArrangementPerspective.Borrower);
         definition = variant switch
         {
+            "annual" => definition with
+            {
+                Fees = [new("annual", ArrangementFeeKind.AnnualOpeningBalance, ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods, 1m)]
+            },
             "call" => definition with { Calls = [new(date.AddYears(1), 100m)] },
             "lender" => definition with { Perspective = ArrangementPerspective.Lender },
             "floating" => definition with { Floating = new("Synthetic index", 2m), FixedRate = null },

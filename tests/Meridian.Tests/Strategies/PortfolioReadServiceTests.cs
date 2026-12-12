@@ -13,7 +13,7 @@ using LedgerImpl = Meridian.Ledger.Ledger;
 
 namespace Meridian.Tests.Strategies;
 
-public sealed class PortfolioReadServiceTests
+public sealed partial class PortfolioReadServiceTests
 {
     // ── BuildSummary (synchronous) ───────────────────────────────────────────
 

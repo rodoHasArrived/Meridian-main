@@ -4255,6 +4255,51 @@ items:
       - type: reference
         path: docs/engineering/plans/wpf-web-ui-alignment-plan.md
     last_reviewed: 2026-12-11
+  - id: W10-STRESS-001
+    title: Bounded portfolio rate and credit stress with comparable retained evidence
+    wave: W10
+    stage_gates:
+      - PortfolioLedgerReview
+    workspace:
+      - Portfolio
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: yellow
+    priority: high
+    evidence_posture: in_progress
+    status_note: User-authorized joint rate/spread revaluation adds native-currency paired coverage, interaction and retained inspection. Draft implementation; independent human review and hosted checks remain required. No transaction authority is introduced.
+    decision_ids: []
+    pr_references: []
+    exit_criteria:
+      - Opt-in joint rate and spread shocks reuse the baseline-selected bond pricing method, terms, curves and accepted quote; missing calibration or changed dependencies remain unavailable.
+      - Native-currency baseline and stressed subtotals use identical covered positions, retain excluded holding identities, distinguish unavailable from zero, and never imply complete coverage from a priced subset.
+      - Rate and spread effects plus the explicit interaction residual reconcile to the joint change using independent synthetic financial fixtures.
+      - Existing authorized account routes retain immutable assumptions and results; reopening after source revision preserves original values and never grants financial action authority.
+      - Browser authoring and retained inspection consume shared contracts, with WPF authoring follow-up sequenced under W8-WPF-PARITY-001.
+      - Legacy opt-out requests and snapshots preserve their original four-scenario behavior and optional-field serialization; no historical result is rewritten.
+    source_modules:
+      - SRC-CONTRACTS
+      - SRC-DESIGN-INSTRUMENTS
+      - SRC-UI
+      - SRC-UI-DASHBOARD
+    evidence:
+      - type: source
+        path: src/Meridian.Instruments/FixedIncome/BondPortfolioWorkflowServices.cs
+      - type: source
+        path: src/Meridian.Instruments/FixedIncome/BondPortfolioScenarioAnalysisBuilder.cs
+      - type: source
+        path: src/Meridian.Ui/dashboard/src/components/meridian/account-bond-risk-result.tsx
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/BondPortfolioCombinedStressPricingTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/WorkstationEndpointsTests.BondPortfolioStress.cs
+      - type: reference
+        path: docs/engineering/plans/financial-scenario-resilience.md
+      - type: reference
+        path: docs/operators/bond-workflows.md
+    last_reviewed: 2026-12-10
+
   - id: W10-ALM-001
     title: Bounded asset-liability analysis over posted positions and declared terms
     wave: W10

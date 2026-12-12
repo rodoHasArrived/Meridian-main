@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Core.Serialization;
 using Meridian.Storage.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster;
@@ -43,6 +42,9 @@ public sealed record SecurityMasterImportPlanRow(
     IReadOnlyList<string> ChangedFields,
     string? Message)
 {
+    /// <summary>One-based physical CSV line or JSON array ordinal. RowIndex retains its legacy compacted index.</summary>
+    public int SourceRowNumber { get; init; }
+
     /// <summary>
     /// The validation issues a create of this row would meet: the refusal for a <c>Refused</c> row,
     /// any warnings for a <c>Create</c> row. Empty when the planner has no create validator.
@@ -56,11 +58,21 @@ public sealed record SecurityMasterImportPlanRow(
     public Guid? PendingRevisionId { get; init; }
 }
 
-/// <summary>A dry-run of an import file: nothing is written.</summary>
+/// <summary>A source row rejected before identity matching and governed draft staging.</summary>
+public sealed record SecurityMasterImportParseRefusal(int SourceRowNumber, string Message);
+
+/// <summary>The classified rows, source locations and parse issues from import planning.</summary>
 public sealed record SecurityMasterImportPlan(
     IReadOnlyList<SecurityMasterImportPlanRow> Rows,
     IReadOnlyList<string> ParseErrors)
 {
+    /// <summary>Unit of SourceRowNumber: "csvLine" or "jsonItem" for a recognized format.</summary>
+    public string? SourceRowKind { get; init; }
+
+    public IReadOnlyList<SecurityMasterImportParseRefusal> ParseRefusals { get; init; } = [];
+
+    public string? FileError { get; init; }
+
     public int Count(SecurityMasterImportRowDisposition disposition)
         => Rows.Count(row => row.Disposition == disposition);
 }
@@ -104,56 +116,42 @@ public sealed class SecurityMasterImportPlanner
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var now = DateTimeOffset.UtcNow;
-        var extension = (fileExtension ?? string.Empty).Trim().TrimStart('.').ToLowerInvariant();
-        List<CreateSecurityRequest> requests;
-        var parseErrors = new List<string>();
+        var isCsv = SecurityMasterImportService.NormalizeFileExtension(fileExtension) == ".csv";
+        IReadOnlyList<SecurityMasterImportSourceRow> sourceRows;
         try
         {
-            if (extension == "csv")
-            {
-                requests = _csvParser.Parse(fileContent, out var csvErrors, actor, now)
-                    .Select(request => SecurityMasterImportService.StampImportAuthority(request, actor, now))
-                    .ToList();
-                parseErrors.AddRange(csvErrors);
-            }
-            else if (extension == "json")
-            {
-                if (!SecurityMasterExchangePackageReader.TryReadImportRequests(fileContent, out var parsed, out var packageErrors))
-                {
-                    return new SecurityMasterImportPlan([], packageErrors);
-                }
-
-                requests = parsed
-                    .Select(request => SecurityMasterImportService.StampImportAuthority(request, actor, now))
-                    .ToList();
-            }
-            else
-            {
-                throw new FormatException($"Unsupported file extension: {fileExtension}");
-            }
+            sourceRows = SecurityMasterImportFileReader.ReadRows(_csvParser, fileContent, fileExtension, actor, now, ct);
         }
         catch (Exception ex) when (ex is FormatException or JsonException)
         {
-            return new SecurityMasterImportPlan([], [ex.Message]);
+            ct.ThrowIfCancellationRequested();
+            return new SecurityMasterImportPlan([], ex is SecurityMasterPackageRefusal package ? package.Errors : [ex.Message]) { FileError = ex.Message };
         }
 
-        var rows = new List<SecurityMasterImportPlanRow>(requests.Count);
+        var rows = new List<SecurityMasterImportPlanRow>(sourceRows.Count);
+        var refusals = new List<SecurityMasterImportParseRefusal>();
         var seenPrimaries = new Dictionary<(SecurityIdentifierKind Kind, string Value), int>();
-        foreach (var (request, index) in requests.Select((request, index) => (request, index)))
+        foreach (var source in sourceRows)
         {
             ct.ThrowIfCancellationRequested();
-            var primary = PrimaryOf(request);
-            if (primary is not null && !string.IsNullOrWhiteSpace(primary.Value))
+            if (source.Error is { } error)
             {
-                var key = (primary.Kind, SecurityIdentifierNormalizer.NormalizeValue(primary.Kind, primary.Value));
-                if (seenPrimaries.TryGetValue(key, out var firstIndex))
-                {
-                    rows.Add(new(index, primary.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
-                        $"Row {firstIndex} already carries {primary.Kind} '{primary.Value}'; this row is skipped."));
-                    continue;
-                }
+                refusals.Add(new(source.SourceRowNumber, error));
+                continue;
+            }
 
-                seenPrimaries[key] = index;
+            var request = source.Request!;
+            var index = rows.Count;
+            var primary = PrimaryOf(request);
+            (SecurityIdentifierKind Kind, string Value)? key = primary is null || string.IsNullOrWhiteSpace(primary.Value)
+                ? null
+                : (primary.Kind, SecurityIdentifierNormalizer.NormalizeValue(primary.Kind, primary.Value));
+            if (key.HasValue && seenPrimaries.TryGetValue(key.Value, out var firstNumber))
+            {
+                rows.Add(new(index, primary!.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
+                    $"{(isCsv ? "CSV line" : "JSON item")} {firstNumber} already carries {primary.Kind} '{primary.Value}'; this row is skipped.")
+                { SourceRowNumber = source.SourceRowNumber });
+                continue;
             }
 
             var row = await ClassifyAsync(index, request, now, ct).ConfigureAwait(false);
@@ -169,10 +167,21 @@ public sealed class SecurityMasterImportPlanner
                 }
             }
 
-            rows.Add(row);
+            // An unresolved row reserves no identity. A corrected row still needs its own decision.
+            if (key is { } resolvedKey && row.Disposition is SecurityMasterImportRowDisposition.Create
+                or SecurityMasterImportRowDisposition.Unchanged or SecurityMasterImportRowDisposition.AmendProposal)
+            {
+                seenPrimaries[resolvedKey] = source.SourceRowNumber;
+            }
+
+            rows.Add(row with { SourceRowNumber = source.SourceRowNumber });
         }
 
-        return new SecurityMasterImportPlan(rows, parseErrors);
+        return new SecurityMasterImportPlan(rows, refusals.Select(refusal => refusal.Message).ToArray())
+        {
+            SourceRowKind = isCsv ? "csvLine" : "jsonItem",
+            ParseRefusals = refusals
+        };
     }
 
     private static SecurityIdentifierDto? PrimaryOf(CreateSecurityRequest request)
@@ -219,7 +228,11 @@ public sealed class SecurityMasterImportPlanner
                 .ConfigureAwait(false));
         }
 
-        var candidates = claims.Select(static claim => claim.SecurityId).Distinct().OrderBy(static id => id).ToArray();
+        var byId = request.SecurityId == Guid.Empty ? null : await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
+        var candidateIds = claims.Select(static claim => claim.SecurityId).ToHashSet();
+        if (byId is not null)
+            candidateIds.Add(byId.SecurityId);
+        var candidates = candidateIds.Order().ToArray();
         if (candidates.Length == 0)
         {
             return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
@@ -228,13 +241,20 @@ public sealed class SecurityMasterImportPlanner
         if (candidates.Length > 1)
         {
             return new(index, primary.Value, SecurityMasterImportRowDisposition.Ambiguous, null, candidates, [],
-                $"The row's identifiers are claimed by {candidates.Length} securities; resolve the duplicate before importing.");
+                $"The row's identity resolves to {candidates.Length} securities; resolve the duplicate before importing.");
         }
 
-        var existing = await _store.GetProjectionAsync(candidates[0], ct).ConfigureAwait(false);
+        var existing = candidates[0] == request.SecurityId
+            ? byId
+            : await _store.GetProjectionAsync(candidates[0], ct).ConfigureAwait(false);
         if (existing is null)
         {
-            return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
+            const string message = "An identity claim exists but its security projection is unavailable. Resolve the claim before staging a creation.";
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, candidates, [], message)
+            {
+                Issues = [new(SecurityValidationSeverityDto.Error, "identity_projection_unavailable", "Identity projection unavailable",
+                    message, ["identifiers"], "Inspect the receiving security and retry the import plan.", [])]
+            };
         }
 
         var changed = new List<string>();
@@ -242,6 +262,12 @@ public sealed class SecurityMasterImportPlanner
             changed.Add("assetClass");
         changed.AddRange(DiffTopLevel("commonTerms", existing.CommonTerms, request.CommonTerms));
         changed.AddRange(DiffTopLevel("assetSpecificTerms", existing.AssetSpecificTerms, request.AssetSpecificTerms));
+
+        var identities = ImportIdentifierComparison.Compare(request.Identifiers, existing.Identifiers, asOf);
+        if (identities.Missing.Length > 0)
+            changed.Add("identifiers");
+        if (identities.PrimaryDiffers)
+            changed.Add("identifiers.primary");
 
         return changed.Count == 0
             ? new(index, primary.Value, SecurityMasterImportRowDisposition.Unchanged, existing.SecurityId, candidates, [], null)

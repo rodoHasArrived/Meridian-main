@@ -114,6 +114,8 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             (conventions.BusinessDayConvention is not (null or "Unadjusted") || conventions.AccrualAdjusted == true
                 || conventions.PaymentLagBusinessDays is not (null or 0) || conventions.PaymentCalendars is { Count: > 0 }))
             throw new ArgumentException("Arrangement liabilities require unadjusted dates with no payment lag or payment calendar.");
+        if (definition.Fees?.Any(f => f?.Kind == ArrangementFeeKind.AnnualOpeningBalance) == true)
+            throw new ArgumentException("Annual opening-balance fees require a full arrangement preview and cannot be projected as a standalone contract.");
         if (definition.StartDate > start)
             throw new ArgumentException("The arrangement must start on or before the analysis date. Opening liquidity is supplied separately.");
 

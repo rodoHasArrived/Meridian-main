@@ -74,6 +74,7 @@ internal sealed class AlmArrangementDefinitionConverter : JsonConverter<Financia
         => JsonSerializer.Deserialize<FinancialArrangementDefinition>(ref reader, new JsonSerializerOptions(options)
         {
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            RespectRequiredConstructorParameters = true,
             AllowDuplicateProperties = false
         });
 

@@ -6,10 +6,18 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Contracts
+
+`FixedIncome/BondPortfolioWorkflowDtos.cs` adds opt-in combined rate/spread stress and optional
+native-currency comparison/attribution evidence. `IncludeCombinedRateSpread=false` is omitted
+from JSON, and absent `ScenarioAnalysis`/`RateSpreadAttribution` remain absent for old snapshots.
+Known baseline and shocked totals share the same covered population; unsupported source holdings
+are identified separately. These are hypothetical analytical contracts with no transaction authority.
+See [bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and `W10-STRESS-001` in the roadmap registry.
 
 Account asset-liability requests can carry a versioned hypothetical arrangement definition as an
 alternative to a manual profile. Derived evidence retains the definition hash, projection
@@ -2491,6 +2499,7 @@ optionality and undated index rates remain refused. See
 <!-- source-roadmap-traceability:begin module=SRC-CONTRACTS -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `W1-DATA-001` | Provider trust gate and data confidence baseline |
