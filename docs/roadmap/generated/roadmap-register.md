@@ -135,6 +135,44 @@ W1-DATA-DEDUP-001: planned; health yellow; evidence planned_evidence. The deskto
 - `SRC-UI-SHARED`
 - `SRC-UI-SERVICES`
 
+## W1-DATA-OBS-001 - Provider historical observation integrity and source agreement
+| Field | Value |
+| --- | --- |
+| Wave | W1 |
+| Status | in_progress |
+| Health | green |
+| Priority | high |
+| Owner lane | Data Confidence and Validation |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor provider admission batches merged without a roadmap item: Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batches M, N and O are open PRs. No provider certification is claimed.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#3974](https://github.com/rodoHasArrived/Meridian-main/pull/3974), [#3975](https://github.com/rodoHasArrived/Meridian-main/pull/3975), [#4045](https://github.com/rodoHasArrived/Meridian-main/pull/4045), [#4092](https://github.com/rodoHasArrived/Meridian-main/pull/4092), [#4103](https://github.com/rodoHasArrived/Meridian-main/pull/4103)
+- Evidence: [docs/reference/provider-validation-matrix.md](../../reference/provider-validation-matrix.md)
+- Evidence: [tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs)
+- Evidence: [tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs)
+- Evidence: [tests/Meridian.Tests/DataIntegration/Monitoring/DataQuality/SourceAgreementProjectorTests.cs](../../../tests/Meridian.Tests/DataIntegration/Monitoring/DataQuality/SourceAgreementProjectorTests.cs)
+
+
+### Exit Criteria
+
+- Each covered provider refuses defective bars, trades, quotes and corporate-action observations at admission instead of storing them, and names the defect.
+- Disagreement between providers about an instrument is visible against the tolerance in force, with the observations that disagreed retained.
+- The provider validation matrix records which providers and data kinds have passed admission integrity work and which have not.
+- Acceptance links the admission tests for every provider the row claims.
+
+### Source Modules
+
+- `SRC-INFRASTRUCTURE`
+- `SRC-DESIGN-DATA-INTEGRATION`
+- `SRC-CONTRACTS`
+
 ## W1-DATA-PROVCFG-001 - Provider configuration, connection templates and quota-aware backfill
 | Field | Value |
 | --- | --- |
@@ -144,16 +182,16 @@ W1-DATA-DEDUP-001: planned; health yellow; evidence planned_evidence. The deskto
 | Priority | medium |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Registered 2026-11-25 to anchor provider-configuration work merged since 2026-11-11 without a roadmap item. Connection templates, secret-free effective configuration, provenance receipts and quota-aware backfill are bounded implementation; acceptance remains open.
+W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), one-source provider capabilities (#4043), declarative daily-bar connectors (#4050, #4057) and modeled backfill cost (#4047, #4056). Acceptance open.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3572](https://github.com/rodoHasArrived/Meridian-main/pull/3572), [#3664](https://github.com/rodoHasArrived/Meridian-main/pull/3664), [#3693](https://github.com/rodoHasArrived/Meridian-main/pull/3693), [#3694](https://github.com/rodoHasArrived/Meridian-main/pull/3694), [#3695](https://github.com/rodoHasArrived/Meridian-main/pull/3695), [#3696](https://github.com/rodoHasArrived/Meridian-main/pull/3696), [#3698](https://github.com/rodoHasArrived/Meridian-main/pull/3698), [#3701](https://github.com/rodoHasArrived/Meridian-main/pull/3701), [#3706](https://github.com/rodoHasArrived/Meridian-main/pull/3706)
+- PR references (not inferred acceptance): [#3572](https://github.com/rodoHasArrived/Meridian-main/pull/3572), [#3664](https://github.com/rodoHasArrived/Meridian-main/pull/3664), [#3693](https://github.com/rodoHasArrived/Meridian-main/pull/3693), [#3694](https://github.com/rodoHasArrived/Meridian-main/pull/3694), [#3695](https://github.com/rodoHasArrived/Meridian-main/pull/3695), [#3696](https://github.com/rodoHasArrived/Meridian-main/pull/3696), [#3698](https://github.com/rodoHasArrived/Meridian-main/pull/3698), [#3701](https://github.com/rodoHasArrived/Meridian-main/pull/3701), [#3706](https://github.com/rodoHasArrived/Meridian-main/pull/3706), [#3923](https://github.com/rodoHasArrived/Meridian-main/pull/3923), [#3962](https://github.com/rodoHasArrived/Meridian-main/pull/3962), [#4003](https://github.com/rodoHasArrived/Meridian-main/pull/4003), [#4018](https://github.com/rodoHasArrived/Meridian-main/pull/4018), [#4043](https://github.com/rodoHasArrived/Meridian-main/pull/4043), [#4047](https://github.com/rodoHasArrived/Meridian-main/pull/4047), [#4050](https://github.com/rodoHasArrived/Meridian-main/pull/4050), [#4056](https://github.com/rodoHasArrived/Meridian-main/pull/4056), [#4057](https://github.com/rodoHasArrived/Meridian-main/pull/4057)
 - Evidence: [src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateService.cs](../../../src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateService.cs)
 - Evidence: [src/Meridian.Application/Http/EffectiveConfigurationProjection.cs](../../../src/Meridian.Application/Http/EffectiveConfigurationProjection.cs)
 - Evidence: [tests/Meridian.Tests/Application/Ui/EffectiveConfigurationProjectionTests.cs](../../../tests/Meridian.Tests/Application/Ui/EffectiveConfigurationProjectionTests.cs)
@@ -177,6 +215,79 @@ W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Registered
 - `SRC-UI-SHARED`
 - `SRC-UI-DASHBOARD`
 - `SRC-WPF`
+
+## W1-DATA-RETAIN-001 - Dependency-aware market-data retention and sealed research working sets
+| Field | Value |
+| --- | --- |
+| Wave | W1 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Data Confidence and Validation |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W1-DATA-RETAIN-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor retention work merged without a roadmap item: preservation holds and retained-backtest dependencies (#4021), visible and real Apply Retention (#4049), and sealed offline research working sets with a replay gate (#4040). Acceptance remains open.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#4021](https://github.com/rodoHasArrived/Meridian-main/pull/4021), [#4040](https://github.com/rodoHasArrived/Meridian-main/pull/4040), [#4049](https://github.com/rodoHasArrived/Meridian-main/pull/4049)
+- Evidence: [docs/architecture/storage-design.md](../../architecture/storage-design.md)
+- Evidence: [tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionTests.cs](../../../tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/RetentionSafetyWorkflowTests.cs](../../../tests/Meridian.Tests/Ui/RetentionSafetyWorkflowTests.cs)
+- Evidence: [tests/Meridian.Backtesting.Tests/ResearchWorkingSetReplayTests.cs](../../../tests/Meridian.Backtesting.Tests/ResearchWorkingSetReplayTests.cs)
+
+
+### Exit Criteria
+
+- Retention never removes market data that a preservation hold, a retained backtest or a sealed research working set depends on, and the operator can see why data is kept.
+- Applying retention reports what it removed and what it kept, and a dry run changes nothing.
+- A sealed working set can be verified offline and a backtest replay refuses to run against a working set that fails verification.
+- Browser and WPF expose retention status over shared contracts, or the WPF gap is sequenced under W8-WPF-PARITY-001.
+
+### Source Modules
+
+- `SRC-STORAGE`
+- `SRC-APP`
+- `SRC-BACKTESTING-SDK`
+- `SRC-UI-SHARED`
+
+## W1-DATA-SYNTH-001 - Synthetic financial worlds with an independent oracle and fault-detection coverage
+| Field | Value |
+| --- | --- |
+| Wave | W1 |
+| Status | in_progress |
+| Health | green |
+| Priority | low |
+| Owner lane | Data Confidence and Validation |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W1-DATA-SYNTH-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor synthetic-finance test work merged without a roadmap item: seeded scenarios checked by an independent oracle (#4013), plus leveraged, treasury and fixed-income worlds with pinned fault-coverage maps (#4046, #4054). Test infrastructure only; confers no product acceptance.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#4013](https://github.com/rodoHasArrived/Meridian-main/pull/4013), [#4046](https://github.com/rodoHasArrived/Meridian-main/pull/4046), [#4054](https://github.com/rodoHasArrived/Meridian-main/pull/4054)
+- Evidence: [tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFinanceReferenceFixtureTests.cs](../../../tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFinanceReferenceFixtureTests.cs)
+- Evidence: [tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFaultDetectionCoverageTests.cs](../../../tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFaultDetectionCoverageTests.cs)
+
+
+### Exit Criteria
+
+- Each synthetic world is seeded and deterministic, and its expected figures come from an oracle that does not share Meridian's calculation code.
+- Injected faults are listed in a pinned coverage map that states which checks detect each fault, and a fault that no check detects is reported rather than hidden.
+- The worlds run in CI within the existing test lanes.
+
+### Source Modules
+
+- `SRC-BACKTESTING`
+- `SRC-LEDGER`
 
 ## W2-PROMO-001 - Paper promotion evidence and operator acceptance
 | Field | Value |
@@ -859,16 +970,16 @@ W7-LIVE-001: done; health green; evidence complete. Bounded live-readiness gover
 | Priority | medium |
 | Owner lane | Workstation Shell and UX |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W8-UX-CONSOL-001: in_progress; health on_track; evidence in_progress. Screen consolidation only. Formula Workbench fold remains withdrawn pending a real catalog endpoint. The 2026-11 trust-and-figures UX program is tracked separately under W8-UX-TRUST-001.
+W8-UX-CONSOL-001: in_progress; health on_track; evidence in_progress. Screen consolidation only. Ui.Shared decomposition plan, growth ratchet and Workstation.Abstractions merged (#3750, #3801, #3804), and the options chain explorer is active in the browser (#4079). Formula Workbench fold stays withdrawn. Trust-and-figures work is under W8-UX-TRUST-001.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#3750](https://github.com/rodoHasArrived/Meridian-main/pull/3750), [#3801](https://github.com/rodoHasArrived/Meridian-main/pull/3801), [#3804](https://github.com/rodoHasArrived/Meridian-main/pull/3804), [#4079](https://github.com/rodoHasArrived/Meridian-main/pull/4079)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W8-UX-CONSOL-001.md)
 - Evidence: [docs/development/web-ui-structural-improvement-proposal.md](../../development/web-ui-structural-improvement-proposal.md)
 - Evidence: [docs/engineering/plans/wpf-web-ui-alignment-plan.md](../../engineering/plans/wpf-web-ui-alignment-plan.md)
@@ -895,16 +1006,16 @@ W8-UX-CONSOL-001: in_progress; health on_track; evidence in_progress. Screen con
 | Priority | medium |
 | Owner lane | Workstation Shell and UX |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W8-UX-TRUST-001: in_progress; health green; evidence in_progress. Registered 2026-11-25 to anchor the 2026-11 workstation UX program (Phases A-F, casework, command-palette record search, chart evidence inspectors, Asset Detail, shortcut editors). Presentation work over shared contracts; acceptance remains open.
+W8-UX-TRUST-001: in_progress; health green; evidence in_progress. Anchors the 2026-11 workstation UX program. Dec added truthful settings and run assumptions (#3836), honest Data headline figures (#3893), financial visualization inspection (#3930) and honest feature toggle states (#4009). Presentation work only; acceptance remains open.
 
 ### Status References
 
 - Decisions: DEC-UI-CONSOLIDATION-001
-- PR references (not inferred acceptance): [#3605](https://github.com/rodoHasArrived/Meridian-main/pull/3605), [#3631](https://github.com/rodoHasArrived/Meridian-main/pull/3631), [#3638](https://github.com/rodoHasArrived/Meridian-main/pull/3638), [#3643](https://github.com/rodoHasArrived/Meridian-main/pull/3643), [#3663](https://github.com/rodoHasArrived/Meridian-main/pull/3663), [#3665](https://github.com/rodoHasArrived/Meridian-main/pull/3665), [#3699](https://github.com/rodoHasArrived/Meridian-main/pull/3699), [#3700](https://github.com/rodoHasArrived/Meridian-main/pull/3700), [#3711](https://github.com/rodoHasArrived/Meridian-main/pull/3711), [#3713](https://github.com/rodoHasArrived/Meridian-main/pull/3713)
+- PR references (not inferred acceptance): [#3605](https://github.com/rodoHasArrived/Meridian-main/pull/3605), [#3631](https://github.com/rodoHasArrived/Meridian-main/pull/3631), [#3638](https://github.com/rodoHasArrived/Meridian-main/pull/3638), [#3643](https://github.com/rodoHasArrived/Meridian-main/pull/3643), [#3663](https://github.com/rodoHasArrived/Meridian-main/pull/3663), [#3665](https://github.com/rodoHasArrived/Meridian-main/pull/3665), [#3699](https://github.com/rodoHasArrived/Meridian-main/pull/3699), [#3700](https://github.com/rodoHasArrived/Meridian-main/pull/3700), [#3711](https://github.com/rodoHasArrived/Meridian-main/pull/3711), [#3713](https://github.com/rodoHasArrived/Meridian-main/pull/3713), [#3836](https://github.com/rodoHasArrived/Meridian-main/pull/3836), [#3893](https://github.com/rodoHasArrived/Meridian-main/pull/3893), [#3930](https://github.com/rodoHasArrived/Meridian-main/pull/3930), [#4009](https://github.com/rodoHasArrived/Meridian-main/pull/4009)
 - Evidence: [docs/engineering/plans/web-workstation-ux-review-plan-2026-11.md](../../engineering/plans/web-workstation-ux-review-plan-2026-11.md)
 - Evidence: [docs/engineering/plans/wpf-web-ui-alignment-plan.md](../../engineering/plans/wpf-web-ui-alignment-plan.md)
 
@@ -931,16 +1042,16 @@ W8-UX-TRUST-001: in_progress; health green; evidence in_progress. Registered 202
 | Priority | high |
 | Owner lane | Desktop Workstation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remains an active co-equal lane; shared-contract parity and the recorded acceptance matrix remain open.
+W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Shared-contract parity and the recorded acceptance matrix remain open.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#3854](https://github.com/rodoHasArrived/Meridian-main/pull/3854), [#3894](https://github.com/rodoHasArrived/Meridian-main/pull/3894), [#3908](https://github.com/rodoHasArrived/Meridian-main/pull/3908), [#4014](https://github.com/rodoHasArrived/Meridian-main/pull/4014), [#4112](https://github.com/rodoHasArrived/Meridian-main/pull/4112)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W8-WPF-PARITY-001.md)
 - Evidence: [docs/engineering/plans/wpf-web-ui-alignment-plan.md](../../engineering/plans/wpf-web-ui-alignment-plan.md)
 - Evidence: [docs/development/wpf-implementation-notes.md](../../development/wpf-implementation-notes.md)
@@ -1650,16 +1761,16 @@ W10-ARRANGE-001: in_progress; health yellow; evidence in_progress. Registered 20
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W10-BOND-001: in_progress; health green; evidence in_progress. Bond analytics, schedule/cutover tools, fixed-coupon paper settlement and a book-scoped coupon/principal receipt queue are bounded implementation. Curve pins, batch staging, ledger settlement posting and floating-rate analytics remain open; no live cutover or acceptance.
+W10-BOND-001: in_progress; health green; evidence in_progress. Bond analytics, schedule tools, fixed-coupon settlement and a coupon/principal receipt queue are bounded implementation; Dec work added an IRS profile, measured coupon periods and percent-of-par marks. Curve pins, batch staging, settlement posting and acceptance remain open.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3328](https://github.com/rodoHasArrived/Meridian-main/pull/3328)
+- PR references (not inferred acceptance): [#3328](https://github.com/rodoHasArrived/Meridian-main/pull/3328), [#3803](https://github.com/rodoHasArrived/Meridian-main/pull/3803), [#3950](https://github.com/rodoHasArrived/Meridian-main/pull/3950), [#3953](https://github.com/rodoHasArrived/Meridian-main/pull/3953), [#4022](https://github.com/rodoHasArrived/Meridian-main/pull/4022)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-BOND-001.md)
 - Evidence: [docs/engineering/plans/bond-capability-expansion.md](../../engineering/plans/bond-capability-expansion.md)
 - Evidence: [docs/testing/evidence/next-work-20261029/README.md](../../testing/evidence/next-work-20261029/README.md)
@@ -1857,6 +1968,44 @@ W10-STRESS-001: in_progress; health yellow; evidence in_progress. User-authorize
 - `SRC-UI`
 - `SRC-UI-DASHBOARD`
 
+## W10-VERIFY-001 - Independent numerical verification of analytics kernels (QLNet and HiGHS)
+| Field | Value |
+| --- | --- |
+| Wave | W10 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W10-VERIFY-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor verification work merged without a roadmap item: QLNet checks of bond, day-count, XIRR and Black-Scholes kernels with an opt-in API and browser panel (#4060, #4078, #4082), and HiGHS minimum-variance and cash-flow matching with independent verification (#4063).
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#4060](https://github.com/rodoHasArrived/Meridian-main/pull/4060), [#4063](https://github.com/rodoHasArrived/Meridian-main/pull/4063), [#4078](https://github.com/rodoHasArrived/Meridian-main/pull/4078), [#4082](https://github.com/rodoHasArrived/Meridian-main/pull/4082)
+- Evidence: [docs/reference/third-party-components.md](../../reference/third-party-components.md)
+- Evidence: [tests/Meridian.Backtesting.Tests/IndependentVerification/QLNetBlackScholesDifferentialTests.cs](../../../tests/Meridian.Backtesting.Tests/IndependentVerification/QLNetBlackScholesDifferentialTests.cs)
+- Evidence: [tests/Meridian.QuantScript.Tests/Optimization/CashFlowMatchingOptimizerTests.cs](../../../tests/Meridian.QuantScript.Tests/Optimization/CashFlowMatchingOptimizerTests.cs)
+
+
+### Exit Criteria
+
+- Each verified kernel has a differential test against the independent library with a declared tolerance.
+- The independent check is opt-in and read-only; a disagreement is shown to the operator and never replaces Meridian's figure.
+- Third-party versions and license notices are recorded for every independent library used.
+- Acceptance names the supported kernels and links their differential tests.
+
+### Source Modules
+
+- `SRC-BACKTESTING-SDK`
+- `SRC-OPTIMIZATION`
+- `SRC-QUANTSCRIPT`
+- `SRC-UI-SHARED`
+
 ## W10-RECON-001 - Durable break lineage identity and run-over-run break diff
 | Field | Value |
 | --- | --- |
@@ -2027,16 +2176,16 @@ W10-RECON-002: planned; health green; evidence planned_evidence. Activate existi
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-11 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W10-JRNL-001: in_progress; health green; evidence in_progress. Recurring journals create governed drafts only; no submit/approve/post authority. Acceptance remains open; hosts with a ledger database share one PostgreSQL occurrence store across processes and hosts, and hosts without one share one filesystem root.
+W10-JRNL-001: in_progress; health green; evidence in_progress. Recurring journals create governed drafts only, with no submit, approve or post authority. Depreciation evidence now carries a content hash (#3786) and a fixed-rate bullet CD accrual policy was added (#3800). Acceptance remains open.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#3786](https://github.com/rodoHasArrived/Meridian-main/pull/3786), [#3800](https://github.com/rodoHasArrived/Meridian-main/pull/3800)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-JRNL-001.md)
 - Evidence: [docs/domain/recurring-journal.md](../../domain/recurring-journal.md)
 - Evidence: [src/Meridian.FinancialOperations/FundAdministration/RecurringJournalState.cs](../../../src/Meridian.FinancialOperations/FundAdministration/RecurringJournalState.cs)
@@ -2202,21 +2351,21 @@ W10-SEAM-001: in_progress; health green; evidence in_progress. Shared authority 
 | Field | Value |
 | --- | --- |
 | Wave | W10 |
-| Status | planned |
+| Status | in_progress |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
-| Evidence posture | planned_evidence |
-| Last reviewed | 2026-07-31 |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W10-RECON-003: planned; health green; evidence planned_evidence. Matching-tolerance preview requires complete propagation and retained comparison evidence before operator acceptance.
+W10-RECON-003: in_progress; health green; evidence in_progress. Governed, versioned statement tolerance profiles with impact preview merged in #4001. One engine-wide model, retained-run replay and the determinism proof are not yet evidenced; no acceptance is claimed.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#4001](https://github.com/rodoHasArrived/Meridian-main/pull/4001)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-RECON-003.md)
 
 
@@ -2285,16 +2434,16 @@ W10-RECON-004: planned; health green; evidence planned_evidence. Operator-taught
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-16 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W10-PERF-001: in_progress; health green; evidence in_progress. Shared return kernel and brokerage-seam extension are implemented with golden tests; ledger-derived fund, class, and investor figures, the operator surface, and acceptance remain open.
+W10-PERF-001: in_progress; health green; evidence in_progress. Shared return kernel and brokerage-seam extension are implemented with golden tests; investor and fund-LP since-inception DPI, RVPI, TVPI and net IRR from certified capital merged (#3979). The operator surface and acceptance remain open.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#3979](https://github.com/rodoHasArrived/Meridian-main/pull/3979)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-PERF-001.md)
 - Evidence: [src/Meridian.FSharp.Ledger/ReturnMeasurement.fs](../../../src/Meridian.FSharp.Ledger/ReturnMeasurement.fs)
 - Evidence: [src/Meridian.Contracts/Workstation/PerformanceReturnDtos.cs](../../../src/Meridian.Contracts/Workstation/PerformanceReturnDtos.cs)
@@ -2392,16 +2541,16 @@ W10-CONSOL-001: in_progress; health green; evidence in_progress. Retained consol
 | Priority | critical |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-10-28 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W10-LOT-002: in_progress; health green; evidence in_progress. Canonical lots and bounded amortization are implemented; consumer parity, broader corrections/successor schedules, compatibility retirement, independent reviews and live shadow acceptance remain open.
+W10-LOT-002: in_progress; health green; evidence in_progress. Canonical lots and bounded amortization are implemented, and ledger security accounts are keyed by SecurityId (#3770). Consumer parity, broader corrections, compatibility retirement, independent reviews and live shadow acceptance remain open.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3102](https://github.com/rodoHasArrived/Meridian-main/pull/3102), [#3296](https://github.com/rodoHasArrived/Meridian-main/pull/3296), [#3328](https://github.com/rodoHasArrived/Meridian-main/pull/3328)
+- PR references (not inferred acceptance): [#3102](https://github.com/rodoHasArrived/Meridian-main/pull/3102), [#3296](https://github.com/rodoHasArrived/Meridian-main/pull/3296), [#3328](https://github.com/rodoHasArrived/Meridian-main/pull/3328), [#3770](https://github.com/rodoHasArrived/Meridian-main/pull/3770)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-LOT-002.md)
 - Evidence: [src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.AssetApproval.cs](../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.AssetApproval.cs)
 - Evidence: [src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.AssetPosting.cs](../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.AssetPosting.cs)
@@ -2823,21 +2972,21 @@ W11-PACK-002: accepted; health green; evidence complete. Accepted by the owner (
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | planned |
+| Status | in_progress |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
-| Evidence posture | planned_evidence |
-| Last reviewed | 2026-10-17 |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W12-BOOK-001: planned; health green; evidence planned_evidence. Unranked fund-operations direction; connect existing book, FX and lot foundations through governed setup and retained acceptance gates.
+W12-BOOK-001: in_progress; health green; evidence in_progress. Multi-book foundations merged: comparing a Primary book with a GAAP, Cash, Tax or Statutory book and the events that explain differences (#4005), a projection-set guard (#4016), and frozen basis, currency and scope on posted books (#4087). FX translation and cutover acceptance remain open.
 
 ### Status References
 
 - Decisions: DEC-FUND-OPERATIONS-DIRECTION-001
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#4005](https://github.com/rodoHasArrived/Meridian-main/pull/4005), [#4016](https://github.com/rodoHasArrived/Meridian-main/pull/4016), [#4087](https://github.com/rodoHasArrived/Meridian-main/pull/4087)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W12-BOOK-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
 
@@ -2873,16 +3022,16 @@ W12-BOOK-001: planned; health green; evidence planned_evidence. Unranked fund-op
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-10 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W12-CAPITAL-001: in_progress; health green; evidence in_progress. Unranked fund-operations direction; deepen existing capital-account and share-class seams with retained operator and accounting controls.
+W12-CAPITAL-001: in_progress; health green; evidence in_progress. Deepens capital-account and share-class seams with retained controls. Unit dealing priced only on a complete valuation, largest-remainder allocation and protected sleeve reservations merged (#3985). Operator workflow and acceptance remain open.
 
 ### Status References
 
 - Decisions: DEC-FUND-OPERATIONS-DIRECTION-001
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#3985](https://github.com/rodoHasArrived/Meridian-main/pull/3985)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W12-CAPITAL-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
 - Evidence: [docs/engineering/plans/carta-inspired-capital-lifecycle.md](../../engineering/plans/carta-inspired-capital-lifecycle.md)
@@ -2918,21 +3067,21 @@ W12-CAPITAL-001: in_progress; health green; evidence in_progress. Unranked fund-
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | planned |
+| Status | in_progress |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
-| Evidence posture | planned_evidence |
-| Last reviewed | 2026-10-17 |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W12-CREDIT-001: planned; health green; evidence planned_evidence. Converge existing Direct Lending terms, servicing and atomic loan/ledger evidence through the governed operator workflow.
+W12-CREDIT-001: in_progress; health green; evidence in_progress. Direct lending shows what each obligation expected, what receipts covered and what is outstanding (#3986), and servicer statements are imported and applied once (#3966). Cutover snapshot, PIK, covenant review and acceptance remain open.
 
 ### Status References
 
 - Decisions: DEC-FUND-OPERATIONS-DIRECTION-001
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#3966](https://github.com/rodoHasArrived/Meridian-main/pull/3966), [#3986](https://github.com/rodoHasArrived/Meridian-main/pull/3986)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W12-CREDIT-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
 - Evidence: [docs/engineering/blueprints/direct-lending-pik-capitalization-and-rate-resets.md](../../engineering/blueprints/direct-lending-pik-capitalization-and-rate-resets.md)
@@ -3612,6 +3761,82 @@ W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready
 - `SRC-WPF`
 - `SRC-UI-DASHBOARD`
 
+## W12-INTEROP-001 - File-based financial interoperability for ledgers, holdings, statements and reference data
+| Field | Value |
+| --- | --- |
+| Wave | W12 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor file-exchange work merged without a roadmap item: trial balance files (#4042), general-ledger journal import as drafts (#4010), Security Master exchange packages (#4038), holdings migration (#3984), statement lineage (#4004) and CSV price history (#4006). Acceptance open.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#3984](https://github.com/rodoHasArrived/Meridian-main/pull/3984), [#4004](https://github.com/rodoHasArrived/Meridian-main/pull/4004), [#4006](https://github.com/rodoHasArrived/Meridian-main/pull/4006), [#4010](https://github.com/rodoHasArrived/Meridian-main/pull/4010), [#4038](https://github.com/rodoHasArrived/Meridian-main/pull/4038), [#4042](https://github.com/rodoHasArrived/Meridian-main/pull/4042)
+- Evidence: [docs/reference/security-master-exchange.md](../../reference/security-master-exchange.md)
+- Evidence: [docs/operators/external-gl-providers.md](../../operators/external-gl-providers.md)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs](../../../tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs)
+- Evidence: [tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs](../../../tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs)
+
+
+### Exit Criteria
+
+- Every supported file format is declared with a versioned contract, and unsupported files are refused with a reason rather than partly imported.
+- Imports land as reviewable drafts or staged revisions with retained receipts, and repeats, revisions and conflicts across overlapping deliveries are reported.
+- Meridian's own exports round-trip through its own importers without changing any amount.
+- Acceptance links round-trip and refusal tests for each supported format.
+
+### Source Modules
+
+- `SRC-DESIGN-FINANCIAL-OPERATIONS`
+- `SRC-APP`
+- `SRC-CONTRACTS`
+- `SRC-LEDGER`
+
+## W12-RULES-001 - Governed accounting rules with retained revisions and explainable policy selection
+| Field | Value |
+| --- | --- |
+| Wave | W12 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W12-RULES-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor accounting-rules work merged without a roadmap item: retained configuration revisions, immutable rule versions and rule-change impact assessment (#4026), and deterministic, explainable policy and rule selection (#4080). Acceptance remains open.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#4026](https://github.com/rodoHasArrived/Meridian-main/pull/4026), [#4080](https://github.com/rodoHasArrived/Meridian-main/pull/4080)
+- Evidence: [docs/reference/accounting-configuration.md](../../reference/accounting-configuration.md)
+- Evidence: [tests/Meridian.Tests/Storage/AccountingConfigurationRevisionPostgresStoreTests.cs](../../../tests/Meridian.Tests/Storage/AccountingConfigurationRevisionPostgresStoreTests.cs)
+- Evidence: [tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPolicySelectionGovernanceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPolicySelectionGovernanceTests.cs)
+
+
+### Exit Criteria
+
+- Every posting names the rule version and policy revision that produced it, and an operator can see why that rule was selected.
+- A rule change shows its impact on retained events before activation and is a governed, versioned change.
+- Rule versions are immutable once used, so a past posting can always be explained by the rule that made it.
+- Acceptance links the selection, immutability and impact-assessment tests.
+
+### Source Modules
+
+- `SRC-DESIGN-FINANCIAL-OPERATIONS`
+- `SRC-STORAGE-ACCOUNTING`
+- `SRC-CONTRACTS`
+
 ## W12-YEND-001 - Fiscal year-end close and opening-balance roll-forward
 | Field | Value |
 | --- | --- |
@@ -3662,6 +3887,81 @@ W12-YEND-001: in_progress; health green; evidence in_progress. A read-only fisca
 - `SRC-UI-DASHBOARD`
 - `SRC-WPF`
 
+## W13-CONNECT-001 - Truthful broker, bank and reference-rate connectivity
+| Field | Value |
+| --- | --- |
+| Wave | W13 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Execution and Fund Accounts |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W13-CONNECT-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor connectivity work merged without a roadmap item: connection capability vs broker reports (#3968), Plaid fail-closed and sync recovery, cash and margin by currency, NY Fed and ECB rates (#4012), borrow recalls (#4077) and a read-only FIX drop copy (#4093). No live authority.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#3928](https://github.com/rodoHasArrived/Meridian-main/pull/3928), [#3935](https://github.com/rodoHasArrived/Meridian-main/pull/3935), [#3936](https://github.com/rodoHasArrived/Meridian-main/pull/3936), [#3937](https://github.com/rodoHasArrived/Meridian-main/pull/3937), [#3943](https://github.com/rodoHasArrived/Meridian-main/pull/3943), [#3949](https://github.com/rodoHasArrived/Meridian-main/pull/3949), [#3968](https://github.com/rodoHasArrived/Meridian-main/pull/3968), [#4012](https://github.com/rodoHasArrived/Meridian-main/pull/4012), [#4077](https://github.com/rodoHasArrived/Meridian-main/pull/4077), [#4093](https://github.com/rodoHasArrived/Meridian-main/pull/4093)
+- Evidence: [docs/architecture/provider-management.md](../../architecture/provider-management.md)
+- Evidence: [tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs](../../../tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs)
+- Evidence: [tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs](../../../tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs)
+
+
+### Exit Criteria
+
+- A figure a broker or bank does not report is shown as unreported, never as zero.
+- Each connection declares what it is set up to do, and read-only connections never receive orders.
+- Reference rates and fixings name their publisher and date and are checked against the publisher where one is available.
+- Interrupted syncs recover without duplicating or dropping activity, with retained evidence.
+- Acceptance links the refusal, unreported-figure and recovery tests for each supported connection kind.
+
+### Source Modules
+
+- `SRC-APP`
+- `SRC-CONNECTIVITY-FIX`
+- `SRC-INFRASTRUCTURE`
+- `SRC-CONTRACTS`
+
+## W13-INTEROP-001 - External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader)
+| Field | Value |
+| --- | --- |
+| Wave | W13 |
+| Status | in_progress |
+| Health | green |
+| Priority | medium |
+| Owner lane | Strategy Analytics |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-11 |
+
+### Current Summary
+
+W13-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor interop work merged without a roadmap item: LEAN broker fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), then limit and stop orders and LEAN fill-rule ports (#4075). Research evidence only; confers no execution authority.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#4062](https://github.com/rodoHasArrived/Meridian-main/pull/4062), [#4075](https://github.com/rodoHasArrived/Meridian-main/pull/4075)
+- Evidence: [docs/integrations/external-engine-interop.md](../../integrations/external-engine-interop.md)
+- Evidence: [tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs)
+- Evidence: [tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs)
+
+
+### Exit Criteria
+
+- The same strategy and data run in Meridian and each supported external engine produce results that reconcile within declared tolerances, and each difference is named.
+- External engines run isolated from the host, and a run manifest records engine version, data and settings.
+- Supported order types and fee models are declared per engine; anything outside them is refused.
+- Acceptance links the cross-engine reconciliation tests for every supported engine.
+
+### Source Modules
+
+- `SRC-BACKTESTING`
+- `SRC-HOST`
+
 ## W13-OMS-001 - Governed order management and broker execution workbench
 | Field | Value |
 | --- | --- |
@@ -3671,16 +3971,16 @@ W12-YEND-001: in_progress; health green; evidence in_progress. A read-only fisca
 | Priority | medium |
 | Owner lane | Execution and Fund Accounts |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-30 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W13-OMS-001: in_progress; health green; evidence in_progress. Bounded slices landed (order command boundary Phases 0-5, governed live order authority, retained cancel-all evidence) under accepted DEC-W13-STATUS-001. Manual-intent contract, recovery, broker reconciliation, live-support evidence and acceptance remain open.
+W13-OMS-001: in_progress; health green; evidence in_progress. Order admission now enforces account permissions (#3954) and broker connection terms (#4032); order reasons and quick trades go through maker-checker; IOrderGateway is read-only by type (#3942). Manual-intent contract, recovery, broker reconciliation and acceptance remain open.
 
 ### Status References
 
 - Decisions: DEC-TRADING-STRATEGY-DIRECTION-001
-- PR references (not inferred acceptance): [#3644](https://github.com/rodoHasArrived/Meridian-main/pull/3644), [#3708](https://github.com/rodoHasArrived/Meridian-main/pull/3708), [#3731](https://github.com/rodoHasArrived/Meridian-main/pull/3731)
+- PR references (not inferred acceptance): [#3644](https://github.com/rodoHasArrived/Meridian-main/pull/3644), [#3708](https://github.com/rodoHasArrived/Meridian-main/pull/3708), [#3731](https://github.com/rodoHasArrived/Meridian-main/pull/3731), [#3838](https://github.com/rodoHasArrived/Meridian-main/pull/3838), [#3885](https://github.com/rodoHasArrived/Meridian-main/pull/3885), [#3896](https://github.com/rodoHasArrived/Meridian-main/pull/3896), [#3931](https://github.com/rodoHasArrived/Meridian-main/pull/3931), [#3942](https://github.com/rodoHasArrived/Meridian-main/pull/3942), [#3954](https://github.com/rodoHasArrived/Meridian-main/pull/3954), [#3967](https://github.com/rodoHasArrived/Meridian-main/pull/3967), [#4032](https://github.com/rodoHasArrived/Meridian-main/pull/4032)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W13-OMS-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
 - Evidence: [docs/product/implementation-todo-list.md](../../product/implementation-todo-list.md)
@@ -3727,16 +4027,16 @@ W13-OMS-001: in_progress; health green; evidence in_progress. Bounded slices lan
 | Priority | medium |
 | Owner lane | Strategy Analytics |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-30 |
+| Last reviewed | 2026-12-11 |
 
 ### Current Summary
 
-W13-STRAT-001: in_progress; health green; evidence in_progress. Bounded slices landed (strategy-artifact identity, governed versions, scoped Designer paper execution, Designer artifact binding) under accepted DEC-W13-STATUS-001. Supported envelope, recovery, end-to-end rehearsal and acceptance remain open. No live authority.
+W13-STRAT-001: in_progress; health green; evidence in_progress. Generic strategy builder merged (#3867) and grew through sweeps, walk-forward, scans, per-revision research, pause/stop previews and point-in-time discovery (#4058) under DEC-W13-STATUS-001. Supported envelope, recovery, rehearsal and acceptance remain open. No live authority.
 
 ### Status References
 
 - Decisions: DEC-TRADING-STRATEGY-DIRECTION-001
-- PR references (not inferred acceptance): [#3644](https://github.com/rodoHasArrived/Meridian-main/pull/3644), [#3686](https://github.com/rodoHasArrived/Meridian-main/pull/3686), [#3708](https://github.com/rodoHasArrived/Meridian-main/pull/3708), [#3731](https://github.com/rodoHasArrived/Meridian-main/pull/3731)
+- PR references (not inferred acceptance): [#3644](https://github.com/rodoHasArrived/Meridian-main/pull/3644), [#3686](https://github.com/rodoHasArrived/Meridian-main/pull/3686), [#3708](https://github.com/rodoHasArrived/Meridian-main/pull/3708), [#3731](https://github.com/rodoHasArrived/Meridian-main/pull/3731), [#3867](https://github.com/rodoHasArrived/Meridian-main/pull/3867), [#3889](https://github.com/rodoHasArrived/Meridian-main/pull/3889), [#3905](https://github.com/rodoHasArrived/Meridian-main/pull/3905), [#3915](https://github.com/rodoHasArrived/Meridian-main/pull/3915), [#3938](https://github.com/rodoHasArrived/Meridian-main/pull/3938), [#3940](https://github.com/rodoHasArrived/Meridian-main/pull/3940), [#3945](https://github.com/rodoHasArrived/Meridian-main/pull/3945), [#3946](https://github.com/rodoHasArrived/Meridian-main/pull/3946), [#3955](https://github.com/rodoHasArrived/Meridian-main/pull/3955), [#3960](https://github.com/rodoHasArrived/Meridian-main/pull/3960), [#3961](https://github.com/rodoHasArrived/Meridian-main/pull/3961), [#3963](https://github.com/rodoHasArrived/Meridian-main/pull/3963), [#3965](https://github.com/rodoHasArrived/Meridian-main/pull/3965), [#4035](https://github.com/rodoHasArrived/Meridian-main/pull/4035), [#4058](https://github.com/rodoHasArrived/Meridian-main/pull/4058), [#4073](https://github.com/rodoHasArrived/Meridian-main/pull/4073)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W13-STRAT-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
 - Evidence: [docs/development/policies/promotion-policy-matrix.md](../../development/policies/promotion-policy-matrix.md)

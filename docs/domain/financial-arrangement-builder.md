@@ -2,7 +2,7 @@
 
 **Status:** calculation capability; hypothetical only, no persistence or posting
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-11
 
 The builder lets an analyst describe a supported financial arrangement — a fixed-rate bullet bond or
 loan, an amortizing loan, an interest-only-then-amortizing loan, or a floating-rate loan — from a
@@ -33,8 +33,8 @@ authority.
 | Template | Interest | Repayment | Fees | Calls |
 | --- | --- | --- | --- | --- |
 | `fixed-rate-bullet` | Fixed, optional dated revisions | Bullet | Upfront, periodic fixed, exit | Bermudan issuer call from a first call date (retained, never assumed) |
-| `fixed-rate-amortizing-loan` | Fixed, optional dated revisions | Equal principal, level payment, explicit schedule (residual is a disclosed balloon) | Upfront, periodic fixed, exit | — |
-| `interest-only-then-amortizing-loan` | Fixed, optional dated revisions | N interest-only periods, then equal principal on the engine's payment dates | Upfront, periodic fixed, exit | — |
+| `fixed-rate-amortizing-loan` | Fixed, optional dated revisions | Equal principal, level payment, explicit schedule (residual is a disclosed balloon) | Upfront, periodic fixed, exit, annual on opening balance | — |
+| `interest-only-then-amortizing-loan` | Fixed, optional dated revisions | N interest-only periods, then equal principal on the engine's payment dates | Upfront, periodic fixed, exit, annual on opening balance | — |
 | `floating-rate-loan` | Reference + spread, all-in floor/cap, observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — |
 
 Everything else is refused with a typed diagnostic (`Error` or `Unsupported`) rather than
@@ -57,8 +57,7 @@ principal, and unknown templates.
   calculation is blocked and no cash is shown; zero is never substituted. A "fixing" dated after the
   as-of date is flagged and not used.
 - **Fees** are computed outside the engine as separate lines: upfront on the start date, periodic on
-  each engine payment date, exit on the final payment date; percentage fees apply to original
-  principal. Fees never change the principal balance. No accounting recognition is implied.
+  each engine payment date, exit on the final payment date; the existing percentage-of-original-principal basis uses the amount at origination. Fees never change the principal balance. No accounting recognition is implied.
 - **Totals** are unsigned for the perspective. Weighted-average life is principal-weighted
   Act/365F years from the as-of date.
 - **Comparison** (same currency and perspective only; no FX conversion) reports component totals and
@@ -70,13 +69,82 @@ principal, and unknown templates.
   dated before the effective date is refused as a history rewrite. `accountingImpact` is always
   `NotDetermined`.
 
+## Annual fee on opening loan principal
+
+For the two fixed-rate amortizing templates, elect `AnnualOpeningBalance` with the basis
+`AnnualRateOnLoanAccrualPeriods`. The amount is an annual rate in the definition’s explicit
+rate unit. This election uses the loan’s accrual boundaries, day count and payment schedule.
+The borrower pays the lender in the loan currency. The fee is due even for a zero-coupon period.
+Negative fixed coupons and negative coupon revisions are outside this combination. A comparison
+including this fee refuses a competing offer with interest cash flows in the opposite direction.
+
+For each period, multiply the balance at the start of accrual by the annual rate fraction and
+the contractual year fraction. Round the result once to eight decimal places, midpoint away
+from zero. A repayment effective at the opening boundary is reflected in that period’s balance.
+A repayment later in the period affects subsequent opening balances. Moving the payment date
+alone leaves that period’s accrual fraction intact. A later as-of date filters obligations by
+payment date after the engine has reconstructed the balances from origination.
+
+For example, a USD 100,000 five-year loan repays USD 20,000 annually. With five exact one-year
+periods, a 6% coupon and a 1% annual fee, the first period incurs USD 6,000 interest and a
+USD 1,000 fee. The fifth incurs USD 1,200 interest and a USD 200 fee. Across the loan, the
+borrower pays USD 100,000 principal, USD 18,000 interest and USD 3,000 fees. An alternative
+with a single 1% upfront fee costs USD 2,000 less in undiscounted payments. The comparison
+uses the respective payment dates when discounting each alternative.
+
+In the browser, open **Portfolio → Loan book → Model a hypothetical loan or bond**, choose a supported
+amortizing template, enter the coupon and repayment terms, then elect the annual fee. Its rate uses
+the same unit selector as the coupon. The browser supports equal principal, level payment and the
+interest-only lead-in. Callers can also submit explicit principal installments through the API.
+
+For the five-year example, submit the following body to `POST /api/financial-arrangements/preview`.
+The comparison endpoint accepts the same definition in its `alternatives` array.
+
+```json
+{
+  "definition": {
+    "schemaVersion": 1,
+    "templateId": "fixed-rate-amortizing-loan",
+    "name": "Synthetic five-year borrower",
+    "currency": "USD",
+    "principal": 100000,
+    "startDate": "2026-01-01",
+    "maturityDate": "2031-01-01",
+    "paymentMonths": 12,
+    "dayCount": "Thirty360",
+    "rateUnit": "Percent",
+    "fixedRate": 6,
+    "perspective": "Borrower",
+    "repayment": { "kind": "EqualPrincipal" },
+    "fees": [{
+      "feeId": "servicing",
+      "kind": "AnnualOpeningBalance",
+      "basis": "AnnualRateOnLoanAccrualPeriods",
+      "amount": 1
+    }]
+  }
+}
+```
+
+Each nonzero fee line identifies the fee and accrual period, including when two explicit
+contractual periods pay on the same date. Formula repayment schedules with colliding installments
+and periods paying before accrual ends are outside this methodology. A required calendar must
+cover the relevant dates.
+
 ## Evidence and reproducibility
 
 Each preview carries the definition hash, the engine result with its input/output hashes,
-calendar snapshots and curve versions, with `sourceVersion = financial-arrangement-builder-v1` and
+calendar snapshots and curve versions, with a builder methodology identifier and
 `hasContractOverride = true`. The definition round-trips through `FinancialArrangementJsonContext`
 and reproduces identical lines and output hash. Nothing is retained server-side; the caller keeps
 the definition.
+
+A definition electing the opening-balance charge uses source version
+`financial-arrangement-opening-balance-fee-v1`. The engine output hash covers the underlying
+loan projection. Reproduce fee obligations using the definition, fee methodology, request and
+applicable calendar evidence, and compare the returned arrangement lines. The existing schema
+version remains 1. Older clients must recognize the new fee kind and basis to calculate it.
+Every fee row must supply an explicit JSON `amount`, including a contractual zero.
 
 ## API
 
@@ -87,9 +155,10 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/compare` — `{ "alternatives": [...], "discountRate", "discountRateUnit", ... }`
 - `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate" } }`
 
-The `contract` member of a preview is a `ContractualCashFlowContract` and can be supplied as the
-explicitly hypothetical `contractOverride` of the Security Master or direct-lending projection
-preview.
+The base engine contract carries principal and coupon economics. Arrangement-level fees are
+calculated in the workbench. For a fee-bearing definition, retain the complete arrangement
+definition and preview for replay. The Security Master and direct-lending override paths cannot
+reproduce those fee obligations from a base engine contract.
 
 ## Not supported
 
@@ -106,3 +175,11 @@ fees, call retention, invalid and balloon principal schedules, rate and maturity
 unsupported combinations, currency refusal, round-trip replay, hypothetical isolation, business-day
 adjustment and comparison present value / effective cost. `FinancialArrangementEndpointTests`
 (`Meridian.Tests`) covers the HTTP routes, permissions, and curve-pin cutoff resolution.
+
+A Chromium walkthrough submitted a two-year USD 100,000 borrower example through an isolated
+adapter to the C# builder. At 6% interest with equal principal repayments and a 1% annual fee,
+the workbench showed USD 9,000 interest, USD 1,500 fees and USD 110,500 total payments.
+[Browser calculation evidence](../status/evidence/arrangement-opening-balance-fee.png)
+
+The [baseline capability matrix and scenario review](../status/financial-arrangement-economics-assessment.md)
+and [ranked opportunities](../status/financial-arrangement-opportunities.md) record the evidence behind this increment.

@@ -8,7 +8,7 @@ registry:
   title: Meridian Roadmap Items
   owner: Core Team
   # Inventory snapshot only; individual rows retain their own evidence review dates.
-  snapshot_date: 2026-11-25
+  snapshot_date: 2026-12-11
 
 items:
   - id: W1-DATA-001
@@ -885,9 +885,14 @@ items:
     health: on_track
     priority: high
     evidence_posture: in_progress
-    status_note: WPF remains an active co-equal lane; shared-contract parity and the recorded acceptance matrix remain open.
+    status_note: "WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Shared-contract parity and the recorded acceptance matrix remain open."
     decision_ids: []
-    pr_references: []
+    pr_references:
+    - 3854
+    - 3894
+    - 3908
+    - 4014
+    - 4112
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W8-WPF-PARITY-001.md
     exit_criteria:
       - The WPF lane is documented as active and co-equal with the browser workstation across the design charter, product README, CLAUDE.md, and desktop policy.
@@ -917,7 +922,7 @@ items:
         path: src/Meridian.Ui.Shared/Services/WorkstationKpiDefinitions.cs
       - type: test
         path: tests/Meridian.Tests/Ui/WorkstationKpiDefinitionsTests.cs
-    last_reviewed: 2026-11-25
+    last_reviewed: 2026-12-11
 
   - id: W8-UX-CONSOL-001
     title: Browser workstation screen consolidation
@@ -932,9 +937,13 @@ items:
     health: on_track
     priority: medium
     evidence_posture: in_progress
-    status_note: Screen consolidation only. Formula Workbench fold remains withdrawn pending a real catalog endpoint. The 2026-11 trust-and-figures UX program is tracked separately under W8-UX-TRUST-001.
+    status_note: "Screen consolidation only. Ui.Shared decomposition plan, growth ratchet and Workstation.Abstractions merged (#3750, #3801, #3804), and the options chain explorer is active in the browser (#4079). Formula Workbench fold stays withdrawn. Trust-and-figures work is under W8-UX-TRUST-001."
     decision_ids: []
-    pr_references: []
+    pr_references:
+    - 3750
+    - 3801
+    - 3804
+    - 4079
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W8-UX-CONSOL-001.md
     exit_criteria:
       - Retired screen routes redirect to their host screens with query and hash scope preserved.
@@ -949,7 +958,7 @@ items:
         path: docs/development/web-ui-structural-improvement-proposal.md
       - type: reference
         path: docs/engineering/plans/wpf-web-ui-alignment-plan.md
-    last_reviewed: 2026-11-25
+    last_reviewed: 2026-12-11
 
   - id: W9-TRUTH-001
     title: Loud fail-closed handling of simulated data and in-memory persistence
@@ -1925,9 +1934,11 @@ items:
     health: green
     priority: high
     evidence_posture: in_progress
-    status_note: Recurring journals create governed drafts only; no submit/approve/post authority. Acceptance remains open; hosts with a ledger database share one PostgreSQL occurrence store across processes and hosts, and hosts without one share one filesystem root.
+    status_note: "Recurring journals create governed drafts only, with no submit, approve or post authority. Depreciation evidence now carries a content hash (#3786) and a fixed-rate bullet CD accrual policy was added (#3800). Acceptance remains open."
     decision_ids: []
-    pr_references: []
+    pr_references:
+    - 3786
+    - 3800
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-JRNL-001.md
     exit_criteria:
       - Recurring schedules, their posting history, the template versions occurrences materialize from, and the period-lock state they honor all survive a restart, and the runner fails closed when any of that durable state is unavailable rather than treating a locked period as open.
@@ -2023,7 +2034,7 @@ items:
         path: tests/Meridian.Wpf.Tests/ViewModels/RecurringJournalQueueViewModelTests.cs
       - type: test
         path: tests/Meridian.Wpf.Tests/Services/WorkstationRecurringJournalQueueClientTests.cs
-    last_reviewed: 2026-11-11
+    last_reviewed: 2026-12-11
 
   - id: W10-TAX-001
     title: Tax character, wash-sale, and lot-relief operator surface
@@ -2156,13 +2167,14 @@ items:
       - Accounting
       - Settings
     owner_lane: Accounting and Ledger
-    status: planned
+    status: in_progress
     health: green
     priority: medium
-    evidence_posture: planned_evidence
-    status_note: Matching-tolerance preview requires complete propagation and retained comparison evidence before operator acceptance.
+    evidence_posture: in_progress
+    status_note: "Governed, versioned statement tolerance profiles with impact preview merged in #4001. One engine-wide model, retained-run replay and the determinism proof are not yet evidenced; no acceptance is claimed."
     decision_ids: []
-    pr_references: []
+    pr_references:
+    - 4001
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-RECON-003.md
     exit_criteria:
       - One tolerance model reaches the matching engine, so every tolerance an operator can configure is one the engine actually applies.
@@ -2178,7 +2190,7 @@ items:
       - SRC-WPF
     diagrams:
       - DIA-ASSURANCE-LOOP
-    last_reviewed: 2026-07-31
+    last_reviewed: 2026-12-11
 
   - id: W10-RECON-004
     title: Operator-taught match rules with promotion gate
@@ -2231,9 +2243,10 @@ items:
     health: green
     priority: high
     evidence_posture: in_progress
-    status_note: Shared return kernel and brokerage-seam extension are implemented with golden tests; ledger-derived fund, class, and investor figures, the operator surface, and acceptance remain open.
+    status_note: "Shared return kernel and brokerage-seam extension are implemented with golden tests; investor and fund-LP since-inception DPI, RVPI, TVPI and net IRR from certified capital merged (#3979). The operator surface and acceptance remain open."
     decision_ids: []
-    pr_references: []
+    pr_references:
+    - 3979
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-PERF-001.md
     exit_criteria:
       - Operators and investors can see portfolio and investor-level returns derived from Meridian's own records rather than only from a brokerage feed.
@@ -2268,7 +2281,7 @@ items:
         path: tests/Meridian.Tests/Ui/PerformanceReturnFiguresTests.cs
       - type: doc
         path: docs/engineering/blueprints/investor-performance-pack-blueprint.md
-    last_reviewed: 2026-11-16
+    last_reviewed: 2026-12-11
 
   - id: W10-CONSOL-001
     title: Intercompany elimination on consolidated ledger views
@@ -2359,12 +2372,13 @@ items:
     health: green
     priority: critical
     evidence_posture: in_progress
-    status_note: Canonical lots and bounded amortization are implemented; consumer parity, broader corrections/successor schedules, compatibility retirement, independent reviews and live shadow acceptance remain open.
+    status_note: "Canonical lots and bounded amortization are implemented, and ledger security accounts are keyed by SecurityId (#3770). Consumer parity, broader corrections, compatibility retirement, independent reviews and live shadow acceptance remain open."
     decision_ids: []
     pr_references:
     - 3102
     - 3296
     - 3328
+    - 3770
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-LOT-002.md
     exit_criteria:
       - Every authoritative open lot requires SecurityId and BookPositionId, uses decimal original/open quantity, and declares Units or Face quantity basis; symbols remain effective-dated display evidence only.
@@ -2563,7 +2577,7 @@ items:
         path: src/Meridian.Application/SecurityMaster/CashFlow/SecurityPrincipalBalance.cs
       - type: test
         path: tests/Meridian.Tests/SecurityMaster/QuotedPriceValuationModelTests.cs
-    last_reviewed: 2026-10-28
+    last_reviewed: 2026-12-11
 
   - id: W10-DEBT-001
     title: God-file burn-down against the file-size ratchet
@@ -2611,10 +2625,14 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: Bond analytics, schedule/cutover tools, fixed-coupon paper settlement and a book-scoped coupon/principal receipt queue are bounded implementation. Curve pins, batch staging, ledger settlement posting and floating-rate analytics remain open; no live cutover or acceptance.
+    status_note: "Bond analytics, schedule tools, fixed-coupon settlement and a coupon/principal receipt queue are bounded implementation; Dec work added an IRS profile, measured coupon periods and percent-of-par marks. Curve pins, batch staging, settlement posting and acceptance remain open."
     decision_ids: []
     pr_references:
     - 3328
+    - 3803
+    - 3950
+    - 3953
+    - 4022
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-BOND-001.md
     exit_criteria:
       - Bond analytics, migration preview, cutover, keyset ladders and contractual cash-flow projection have browser and WPF consumers over shared contracts, with displayed amounts never resubmitted and every blocker surfaced as a refusal rather than a silent fallback.
@@ -2635,7 +2653,7 @@ items:
         path: docs/engineering/plans/bond-capability-expansion.md
       - type: reference
         path: docs/testing/evidence/next-work-20261029/README.md
-    last_reviewed: 2026-11-25
+    last_reviewed: 2026-12-11
   - id: W11-PASSPORT-001
     title: Number Passport contract across amount surfaces
     wave: W11
@@ -2972,14 +2990,17 @@ items:
       - Accounting
       - Settings
     owner_lane: Accounting and Ledger
-    status: planned
+    status: in_progress
     health: green
     priority: medium
-    evidence_posture: planned_evidence
-    status_note: Unranked fund-operations direction; connect existing book, FX and lot foundations through governed setup and retained acceptance gates.
+    evidence_posture: in_progress
+    status_note: "Multi-book foundations merged: comparing a Primary book with a GAAP, Cash, Tax or Statutory book and the events that explain differences (#4005), a projection-set guard (#4016), and frozen basis, currency and scope on posted books (#4087). FX translation and cutover acceptance remain open."
     decision_ids:
     - DEC-FUND-OPERATIONS-DIRECTION-001
-    pr_references: []
+    pr_references:
+    - 4005
+    - 4016
+    - 4087
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W12-BOOK-001.md
     exit_criteria:
       - Full-row acceptance demonstrates two books for one entity with declared supported accounting bases, functional currencies, fiscal calendars, chart mappings, policy versions, and independent period states. Financial-account, ledger-account, and accounting-book identities remain distinct.
@@ -3002,7 +3023,7 @@ items:
     evidence:
       - type: reference
         path: docs/product/meridian-design-document.md
-    last_reviewed: 2026-10-17
+    last_reviewed: 2026-12-11
 
   - id: W12-CAPITAL-001
     title: Governed investor capital and allocation lifecycle
@@ -3019,10 +3040,11 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: Unranked fund-operations direction; deepen existing capital-account and share-class seams with retained operator and accounting controls.
+    status_note: "Deepens capital-account and share-class seams with retained controls. Unit dealing priced only on a complete valuation, largest-remainder allocation and protected sleeve reservations merged (#3985). Operator workflow and acceptance remain open."
     decision_ids:
     - DEC-FUND-OPERATIONS-DIRECTION-001
-    pr_references: []
+    pr_references:
+    - 3985
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W12-CAPITAL-001.md
     exit_criteria:
       - Fund, feeder, SPV, class, series, and investor participation retain effective dates, source terms, and approved policy versions. Commitment, subscription request, approved dealing, unit issuance, and observed cash receipt remain distinct linked events.
@@ -3051,7 +3073,7 @@ items:
         path: docs/product/meridian-design-document.md
       - type: reference
         path: docs/engineering/plans/carta-inspired-capital-lifecycle.md
-    last_reviewed: 2026-11-10
+    last_reviewed: 2026-12-11
 
   - id: W12-YEND-001
     title: Fiscal year-end close and opening-balance roll-forward
@@ -3158,14 +3180,16 @@ items:
       - Portfolio
       - Accounting
     owner_lane: Accounting and Ledger
-    status: planned
+    status: in_progress
     health: green
     priority: medium
-    evidence_posture: planned_evidence
-    status_note: Converge existing Direct Lending terms, servicing and atomic loan/ledger evidence through the governed operator workflow.
+    evidence_posture: in_progress
+    status_note: "Direct lending shows what each obligation expected, what receipts covered and what is outstanding (#3986), and servicer statements are imported and applied once (#3966). Cutover snapshot, PIK, covenant review and acceptance remain open."
     decision_ids:
     - DEC-FUND-OPERATIONS-DIRECTION-001
-    pr_references: []
+    pr_references:
+    - 3966
+    - 3986
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W12-CREDIT-001.md
     exit_criteria:
       - Every financial transition binds canonical Security Master identity, exact tenant/company/entity/account/book scope, approved terms and servicing revisions, source observations, and rule versions. Missing or changed authority blocks; servicing cannot create a competing instrument master.
@@ -3193,7 +3217,7 @@ items:
         path: docs/product/meridian-design-document.md
       - type: reference
         path: docs/engineering/blueprints/direct-lending-pik-capitalization-and-rate-resets.md
-    last_reviewed: 2026-10-17
+    last_reviewed: 2026-12-11
 
   - id: W13-STRAT-001
     title: Governed strategy formulation and execution lifecycle
@@ -3211,7 +3235,7 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: Bounded slices landed (strategy-artifact identity, governed versions, scoped Designer paper execution, Designer artifact binding) under accepted DEC-W13-STATUS-001. Supported envelope, recovery, end-to-end rehearsal and acceptance remain open. No live authority.
+    status_note: "Generic strategy builder merged (#3867) and grew through sweeps, walk-forward, scans, per-revision research, pause/stop previews and point-in-time discovery (#4058) under DEC-W13-STATUS-001. Supported envelope, recovery, rehearsal and acceptance remain open. No live authority."
     decision_ids:
     - DEC-TRADING-STRATEGY-DIRECTION-001
     pr_references:
@@ -3219,6 +3243,22 @@ items:
     - 3686
     - 3708
     - 3731
+    - 3867
+    - 3889
+    - 3905
+    - 3915
+    - 3938
+    - 3940
+    - 3945
+    - 3946
+    - 3955
+    - 3960
+    - 3961
+    - 3963
+    - 3965
+    - 4035
+    - 4058
+    - 4073
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W13-STRAT-001.md
     exit_criteria:
       - The declared slice identifies a supported strategy family, authoring route, instruments, data dependencies, execution modes, account, and broker capability. Existing definitions, Designer documents, QuantScript, and retained run/artifact records converge on one versioned strategy-artifact identity; parameters, universe, decision rules, cost assumptions, risk limits, and approval history remain reproducible after edits.
@@ -3261,7 +3301,7 @@ items:
         path: src/Meridian.Strategies/Services/StrategyVersionDiffService.cs
       - type: test
         path: tests/Meridian.Tests/Strategies/StrategyVersionDiffTests.cs
-    last_reviewed: 2026-11-30
+    last_reviewed: 2026-12-11
 
   - id: W13-OMS-001
     title: Governed order management and broker execution workbench
@@ -3278,13 +3318,21 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: Bounded slices landed (order command boundary Phases 0-5, governed live order authority, retained cancel-all evidence) under accepted DEC-W13-STATUS-001. Manual-intent contract, recovery, broker reconciliation, live-support evidence and acceptance remain open.
+    status_note: "Order admission now enforces account permissions (#3954) and broker connection terms (#4032); order reasons and quick trades go through maker-checker; IOrderGateway is read-only by type (#3942). Manual-intent contract, recovery, broker reconciliation and acceptance remain open."
     decision_ids:
     - DEC-TRADING-STRATEGY-DIRECTION-001
     pr_references:
     - 3644
     - 3708
     - 3731
+    - 3838
+    - 3885
+    - 3896
+    - 3931
+    - 3942
+    - 3954
+    - 3967
+    - 4032
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W13-OMS-001.md
     exit_criteria:
       - The declared slice names supported broker/account ownership, instrument classes, sizing conventions, order types, time-in-force rules, paper/live modes, and deployment posture. Capability evidence and refusal behavior cover unsupported combinations; configured integration alone cannot imply tested live support.
@@ -3326,7 +3374,7 @@ items:
         path: tests/Meridian.Tests/Execution/CancelAllIncidentTests.cs
       - type: reference
         path: docs/engineering/plans/governed-strategy-oms-execution-plan.md
-    last_reviewed: 2026-11-30
+    last_reviewed: 2026-12-11
   - id: W14-ATTEST-001
     title: Single-principal attestation for governed approvals in the single-operator envelope
     wave: W14
@@ -4107,7 +4155,7 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: Registered 2026-11-25 to anchor provider-configuration work merged since 2026-11-11 without a roadmap item. Connection templates, secret-free effective configuration, provenance receipts and quota-aware backfill are bounded implementation; acceptance remains open.
+    status_note: "Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), one-source provider capabilities (#4043), declarative daily-bar connectors (#4050, #4057) and modeled backfill cost (#4047, #4056). Acceptance open."
     decision_ids: []
     pr_references:
     - 3572
@@ -4119,6 +4167,15 @@ items:
     - 3698
     - 3701
     - 3706
+    - 3923
+    - 3962
+    - 4003
+    - 4018
+    - 4043
+    - 4047
+    - 4050
+    - 4056
+    - 4057
     exit_criteria:
       - Provider connection templates create configuration through one shared service and endpoint consumed by both workstations.
       - Effective configuration never exposes provider secrets, and the redaction rules are covered by tests.
@@ -4145,7 +4202,7 @@ items:
         path: docs/operators/provider-credentials.md
       - type: reference
         path: docs/operators/provider-backfill-operations.md
-    last_reviewed: 2026-11-25
+    last_reviewed: 2026-12-11
 
   - id: W8-UX-TRUST-001
     title: Workstation trust-and-figures UX program
@@ -4165,7 +4222,7 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: Registered 2026-11-25 to anchor the 2026-11 workstation UX program (Phases A-F, casework, command-palette record search, chart evidence inspectors, Asset Detail, shortcut editors). Presentation work over shared contracts; acceptance remains open.
+    status_note: "Anchors the 2026-11 workstation UX program. Dec added truthful settings and run assumptions (#3836), honest Data headline figures (#3893), financial visualization inspection (#3930) and honest feature toggle states (#4009). Presentation work only; acceptance remains open."
     decision_ids:
     - DEC-UI-CONSOLIDATION-001
     pr_references:
@@ -4179,6 +4236,10 @@ items:
     - 3700
     - 3711
     - 3713
+    - 3836
+    - 3893
+    - 3930
+    - 4009
     exit_criteria:
       - Every financial figure states its trust, scope and freshness once, with the same formatting across workspaces.
       - Scope survives navigation between linked records, and exceptions are listed once with a path to closure.
@@ -4193,7 +4254,7 @@ items:
         path: docs/engineering/plans/web-workstation-ux-review-plan-2026-11.md
       - type: reference
         path: docs/engineering/plans/wpf-web-ui-alignment-plan.md
-    last_reviewed: 2026-11-25
+    last_reviewed: 2026-12-11
   - id: W10-STRESS-001
     title: Bounded portfolio rate and credit stress with comparable retained evidence
     wave: W10
@@ -4371,3 +4432,308 @@ items:
       - type: reference
         path: docs/domain/financial-arrangement-builder.md
     last_reviewed: 2026-12-08
+
+  - id: W1-DATA-OBS-001
+    title: Provider historical observation integrity and source agreement
+    wave: W1
+    stage_gates:
+      - DataConfidence
+    workspace:
+      - Data
+    owner_lane: Data Confidence and Validation
+    status: in_progress
+    health: green
+    priority: high
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor provider admission batches merged without a roadmap item: Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batches M, N and O are open PRs. No provider certification is claimed."
+    decision_ids: []
+    pr_references:
+    - 3974
+    - 3975
+    - 4045
+    - 4092
+    - 4103
+    exit_criteria:
+      - Each covered provider refuses defective bars, trades, quotes and corporate-action observations at admission instead of storing them, and names the defect.
+      - Disagreement between providers about an instrument is visible against the tolerance in force, with the observations that disagreed retained.
+      - The provider validation matrix records which providers and data kinds have passed admission integrity work and which have not.
+      - Acceptance links the admission tests for every provider the row claims.
+    source_modules:
+      - SRC-INFRASTRUCTURE
+      - SRC-DESIGN-DATA-INTEGRATION
+      - SRC-CONTRACTS
+    evidence:
+      - type: reference
+        path: docs/reference/provider-validation-matrix.md
+      - type: test
+        path: tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs
+      - type: test
+        path: tests/Meridian.Tests/DataIntegration/Monitoring/DataQuality/SourceAgreementProjectorTests.cs
+    last_reviewed: 2026-12-11
+
+  - id: W1-DATA-RETAIN-001
+    title: Dependency-aware market-data retention and sealed research working sets
+    wave: W1
+    stage_gates:
+      - DataConfidence
+    workspace:
+      - Data
+    owner_lane: Data Confidence and Validation
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor retention work merged without a roadmap item: preservation holds and retained-backtest dependencies (#4021), visible and real Apply Retention (#4049), and sealed offline research working sets with a replay gate (#4040). Acceptance remains open."
+    decision_ids: []
+    pr_references:
+    - 4021
+    - 4040
+    - 4049
+    exit_criteria:
+      - Retention never removes market data that a preservation hold, a retained backtest or a sealed research working set depends on, and the operator can see why data is kept.
+      - Applying retention reports what it removed and what it kept, and a dry run changes nothing.
+      - A sealed working set can be verified offline and a backtest replay refuses to run against a working set that fails verification.
+      - Browser and WPF expose retention status over shared contracts, or the WPF gap is sequenced under W8-WPF-PARITY-001.
+    source_modules:
+      - SRC-STORAGE
+      - SRC-APP
+      - SRC-BACKTESTING-SDK
+      - SRC-UI-SHARED
+    evidence:
+      - type: reference
+        path: docs/architecture/storage-design.md
+      - type: test
+        path: tests/Meridian.Tests/Storage/Lifecycle/MarketDataDispositionTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/RetentionSafetyWorkflowTests.cs
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/ResearchWorkingSetReplayTests.cs
+    last_reviewed: 2026-12-11
+
+  - id: W1-DATA-SYNTH-001
+    title: Synthetic financial worlds with an independent oracle and fault-detection coverage
+    wave: W1
+    stage_gates:
+      - DataConfidence
+    workspace:
+      - Data
+    owner_lane: Data Confidence and Validation
+    status: in_progress
+    health: green
+    priority: low
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor synthetic-finance test work merged without a roadmap item: seeded scenarios checked by an independent oracle (#4013), plus leveraged, treasury and fixed-income worlds with pinned fault-coverage maps (#4046, #4054). Test infrastructure only; confers no product acceptance."
+    decision_ids: []
+    pr_references:
+    - 4013
+    - 4046
+    - 4054
+    exit_criteria:
+      - Each synthetic world is seeded and deterministic, and its expected figures come from an oracle that does not share Meridian's calculation code.
+      - Injected faults are listed in a pinned coverage map that states which checks detect each fault, and a fault that no check detects is reported rather than hidden.
+      - The worlds run in CI within the existing test lanes.
+    source_modules:
+      - SRC-BACKTESTING
+      - SRC-LEDGER
+    evidence:
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFinanceReferenceFixtureTests.cs
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFaultDetectionCoverageTests.cs
+    last_reviewed: 2026-12-11
+
+  - id: W10-VERIFY-001
+    title: Independent numerical verification of analytics kernels (QLNet and HiGHS)
+    wave: W10
+    stage_gates:
+      - AccountingRecords
+    workspace:
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor verification work merged without a roadmap item: QLNet checks of bond, day-count, XIRR and Black-Scholes kernels with an opt-in API and browser panel (#4060, #4078, #4082), and HiGHS minimum-variance and cash-flow matching with independent verification (#4063)."
+    decision_ids: []
+    pr_references:
+    - 4060
+    - 4063
+    - 4078
+    - 4082
+    exit_criteria:
+      - Each verified kernel has a differential test against the independent library with a declared tolerance.
+      - The independent check is opt-in and read-only; a disagreement is shown to the operator and never replaces Meridian's figure.
+      - Third-party versions and license notices are recorded for every independent library used.
+      - Acceptance names the supported kernels and links their differential tests.
+    source_modules:
+      - SRC-BACKTESTING-SDK
+      - SRC-OPTIMIZATION
+      - SRC-QUANTSCRIPT
+      - SRC-UI-SHARED
+    evidence:
+      - type: reference
+        path: docs/reference/third-party-components.md
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/IndependentVerification/QLNetBlackScholesDifferentialTests.cs
+      - type: test
+        path: tests/Meridian.QuantScript.Tests/Optimization/CashFlowMatchingOptimizerTests.cs
+    last_reviewed: 2026-12-11
+
+  - id: W12-INTEROP-001
+    title: File-based financial interoperability for ledgers, holdings, statements and reference data
+    wave: W12
+    stage_gates:
+      - AccountingRecords
+    workspace:
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor file-exchange work merged without a roadmap item: trial balance files (#4042), general-ledger journal import as drafts (#4010), Security Master exchange packages (#4038), holdings migration (#3984), statement lineage (#4004) and CSV price history (#4006). Acceptance open."
+    decision_ids: []
+    pr_references:
+    - 3984
+    - 4004
+    - 4006
+    - 4010
+    - 4038
+    - 4042
+    exit_criteria:
+      - Every supported file format is declared with a versioned contract, and unsupported files are refused with a reason rather than partly imported.
+      - Imports land as reviewable drafts or staged revisions with retained receipts, and repeats, revisions and conflicts across overlapping deliveries are reported.
+      - Meridian's own exports round-trip through its own importers without changing any amount.
+      - Acceptance links round-trip and refusal tests for each supported format.
+    source_modules:
+      - SRC-DESIGN-FINANCIAL-OPERATIONS
+      - SRC-APP
+      - SRC-CONTRACTS
+      - SRC-LEDGER
+    evidence:
+      - type: reference
+        path: docs/reference/security-master-exchange.md
+      - type: reference
+        path: docs/operators/external-gl-providers.md
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs
+      - type: test
+        path: tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs
+    last_reviewed: 2026-12-11
+
+  - id: W12-RULES-001
+    title: Governed accounting rules with retained revisions and explainable policy selection
+    wave: W12
+    stage_gates:
+      - AccountingRecords
+    workspace:
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor accounting-rules work merged without a roadmap item: retained configuration revisions, immutable rule versions and rule-change impact assessment (#4026), and deterministic, explainable policy and rule selection (#4080). Acceptance remains open."
+    decision_ids: []
+    pr_references:
+    - 4026
+    - 4080
+    exit_criteria:
+      - Every posting names the rule version and policy revision that produced it, and an operator can see why that rule was selected.
+      - A rule change shows its impact on retained events before activation and is a governed, versioned change.
+      - Rule versions are immutable once used, so a past posting can always be explained by the rule that made it.
+      - Acceptance links the selection, immutability and impact-assessment tests.
+    source_modules:
+      - SRC-DESIGN-FINANCIAL-OPERATIONS
+      - SRC-STORAGE-ACCOUNTING
+      - SRC-CONTRACTS
+    evidence:
+      - type: reference
+        path: docs/reference/accounting-configuration.md
+      - type: test
+        path: tests/Meridian.Tests/Storage/AccountingConfigurationRevisionPostgresStoreTests.cs
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/Ledger/AccountingPolicySelectionGovernanceTests.cs
+    last_reviewed: 2026-12-11
+
+  - id: W13-CONNECT-001
+    title: Truthful broker, bank and reference-rate connectivity
+    wave: W13
+    stage_gates:
+      - LiveReadiness
+    workspace:
+      - Trading
+    owner_lane: Execution and Fund Accounts
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor connectivity work merged without a roadmap item: connection capability vs broker reports (#3968), Plaid fail-closed and sync recovery, cash and margin by currency, NY Fed and ECB rates (#4012), borrow recalls (#4077) and a read-only FIX drop copy (#4093). No live authority."
+    decision_ids: []
+    pr_references:
+    - 3928
+    - 3935
+    - 3936
+    - 3937
+    - 3943
+    - 3949
+    - 3968
+    - 4012
+    - 4077
+    - 4093
+    exit_criteria:
+      - A figure a broker or bank does not report is shown as unreported, never as zero.
+      - Each connection declares what it is set up to do, and read-only connections never receive orders.
+      - Reference rates and fixings name their publisher and date and are checked against the publisher where one is available.
+      - Interrupted syncs recover without duplicating or dropping activity, with retained evidence.
+      - Acceptance links the refusal, unreported-figure and recovery tests for each supported connection kind.
+    source_modules:
+      - SRC-APP
+      - SRC-CONNECTIVITY-FIX
+      - SRC-INFRASTRUCTURE
+      - SRC-CONTRACTS
+    evidence:
+      - type: reference
+        path: docs/architecture/provider-management.md
+      - type: test
+        path: tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs
+      - type: test
+        path: tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs
+    last_reviewed: 2026-12-11
+
+  - id: W13-INTEROP-001
+    title: External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader)
+    wave: W13
+    stage_gates:
+      - BacktestingEvidence
+    workspace:
+      - Strategy
+    owner_lane: Strategy Analytics
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: in_progress
+    status_note: "Registered 2026-12-11 to anchor interop work merged without a roadmap item: LEAN broker fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), then limit and stop orders and LEAN fill-rule ports (#4075). Research evidence only; confers no execution authority."
+    decision_ids: []
+    pr_references:
+    - 4062
+    - 4075
+    exit_criteria:
+      - The same strategy and data run in Meridian and each supported external engine produce results that reconcile within declared tolerances, and each difference is named.
+      - External engines run isolated from the host, and a run manifest records engine version, data and settings.
+      - Supported order types and fee models are declared per engine; anything outside them is refused.
+      - Acceptance links the cross-engine reconciliation tests for every supported engine.
+    source_modules:
+      - SRC-BACKTESTING
+      - SRC-HOST
+    evidence:
+      - type: reference
+        path: docs/integrations/external-engine-interop.md
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs
+    last_reviewed: 2026-12-11

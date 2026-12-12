@@ -42,6 +42,16 @@ This index's review covers navigation and document scope. Dated reviews retain t
 
 ---
 
+## Follow the runtime boundaries
+
+| Boundary | Where to look |
+| --- | --- |
+| Browser and WPF composition | The browser calls the local host. WPF composes shared services and also uses host-backed operations. Read [Layer Boundary Rules](layer-boundaries.md#dependency-graph) for the compile-time relationships and [Workstation Architecture Rules](../engineering/README.md#workstation-architecture-rules) for ownership. |
+| Provider and evidence admission | Adapters normalize vendor data through the Provider SDK. [Provider Backfill Operations](../operators/provider-backfill-operations.md) covers operator choices and [Declarative Connectors](../development/declarative-connectors.md) covers definition revisions and acquisition receipts. |
+| Market-data durability | Queue admission precedes WAL flush, and the primary sink has its own durability boundary. [Ingest WAL replay semantics](../operators/failover-and-recovery.md#ingest-wal-replay-semantics) covers crash loss before WAL flush and duplicate replay. |
+| Financial authority | [Ledger Architecture](ledger-architecture.md) and the [Ledger Journal Store](../reference/ledger-journal-store.md) describe posted accounting truth and database enforcement. [Posted Balance Explanation](../domain/posted-balance-explanation.md) describes the scoped read model over retained journals. |
+| Installation and recovery | [ADR-019](../adr/019-production-support-matrix-and-deployment-posture.md) defines the deployment envelope. [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) covers the supervisor, host and database responsibilities. |
+
 ## Contents
 
 | Document | Description |

@@ -2883,3 +2883,5 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
   `SupersededByStreamVersion` (omitted when null).
 - `EntityMaster`: `IssuerConcentrationDto` and `IssuerConcentrationReport`.
 - `EdgarIngestResult.IssuersLinked`.
+
+`AssetPositionBondValuationDto` adds exact-string clean/accrued/dirty and posted carrying components to the existing position read, with completeness, calculation identity, quotation and raw input/accounting evidence. `IBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens an exact scoped prepared artifact without manufacturing posting authority. See [bond position valuation](../../docs/operators/bond-position-valuation.md).

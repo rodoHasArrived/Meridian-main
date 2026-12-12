@@ -2246,17 +2246,38 @@ describe("accounting-screen view model", () => {
     ]));
   });
 
+  it("keeps a repeated lot ID tied to the selected strategy run after rows reorder", () => {
+    const readModel = securityTrustSnapshot.openLotReadModel!;
+    const first = readModel.lots[0];
+    const second = { ...first, runId: "run-73", sourceRecordId: "run-73-lot-1" };
+    const initialRows = buildSecurityOpenLotRows({ ...readModel, lots: [first, second] });
+    expect(initialRows.map(row => row.isExpanded)).toEqual([true, false]);
+    expect(initialRows[0].rowId).not.toBe(initialRows[1].rowId);
+    expect(initialRows[0].selectAriaLabel).not.toBe(initialRows[1].selectAriaLabel);
+    for (const lots of [[first, second], [second, first]]) {
+      const selected = buildSecurityOpenLotReadModelViewState({
+        securityId: first.securityId,
+        readModel: { ...readModel, lots },
+        selectedRowId: initialRows[1].rowId
+      });
+      expect(selected.rows.filter(row => row.isExpanded).map(row => row.runId)).toEqual(["run-73"]);
+      expect(selected.selectedDetail?.fields).toContainEqual({ label: "Run", value: "run-73" });
+      expect(selected.selectedDetail?.fields).toContainEqual({ label: "Source", value: "ledger · run-73-lot-1" });
+    }
+  });
+
   it("derives open-lot read-model rows, detail, and empty/error states", () => {
     const readModel = securityTrustSnapshot.openLotReadModel ?? null;
-    const rows = buildSecurityOpenLotRows(readModel, "lot-1");
+    const selection = JSON.stringify(["run-42", "portfolio-alpha", "lot-1"]);
+    const rows = buildSecurityOpenLotRows(readModel, selection);
     const state = buildSecurityOpenLotReadModelViewState({
       securityId: "sec-1",
       readModel,
-      selectedRowId: "lot-1"
+      selectedRowId: selection
     });
 
     expect(rows[0]).toMatchObject({
-      rowId: "lot-1",
+      rowId: selection,
       tradeDateLabel: "Apr 20, 2026",
       settleDateLabel: "Apr 22, 2026",
       directionLabel: "Long",
@@ -2272,7 +2293,7 @@ describe("accounting-screen view model", () => {
     expect(state).toMatchObject({
       title: "Open lot summary",
       tableLabel: "Open lot summary for sec-1",
-      selectedRowId: "lot-1",
+      selectedRowId: selection,
       hasRows: true,
       statusAnnouncement: "1 open lot loaded for sec-1."
     });
@@ -2293,13 +2314,20 @@ describe("accounting-screen view model", () => {
     const shortState = buildSecurityOpenLotReadModelViewState({
       securityId: "sec-1",
       readModel: shortReadModel,
-      selectedRowId: "lot-1"
+      selectedRowId: selection
     });
     expect(shortState.rows[0]).toMatchObject({
       directionLabel: "Short",
       ariaLabel: expect.stringContaining("Short open lot lot-1")
     });
     expect(shortState.selectedDetail?.fields).toContainEqual({ label: "Direction", value: "Short" });
+
+    const unknownState = buildSecurityOpenLotReadModelViewState({
+      securityId: "sec-1",
+      readModel: readModel && { ...readModel, lots: readModel.lots.map(lot => ({ ...lot, directionUnconfirmed: true })) },
+      selectedRowId: selection
+    });
+    expect(unknownState.selectedDetail?.fields).toContainEqual({ label: "Direction", value: "Unknown" });
 
     expect(buildSecurityOpenLotReadModelViewState({
       securityId: "sec-1",

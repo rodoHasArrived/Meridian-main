@@ -117,7 +117,7 @@ export interface BondIncomePreview {
   };
 }
 
-export interface BondComparisonRequest { runId: string; context: BondCalculationContext; bonds: BondWorkflowRequest[] }
+export interface BondComparisonRequest { runId: string; context: BondCalculationContext; bonds: BondWorkflowRequest[]; screeningCriteria?: BondScreeningQuery }
 export interface BondComparisonResult { runId: string; modelVersion: string; context: BondCalculationContext; bonds: BondWorkflowResult[]; issues: string[]; isComplete: boolean }
 export interface BondPortfolioRiskRequest {
   context: BondCalculationContext; parallelShiftBps: BondDecimal; spreadWideningBps: BondDecimal;
@@ -179,7 +179,7 @@ export interface BondScreeningQuery {
   ratingAgency?: string | null; acceptedRatings?: string[] | null; pageSize: number; cursor?: string | null;
 }
 export interface BondScreeningPage {
-  rows: Array<{ reference: { securityId: string; issuerName?: string | null; currency: string;
+  rows: Array<{ reference: { securityId: string; displayName?: string; primaryIdentifier?: string; issuerName?: string | null; currency: string;
     couponStructure?: { kind: string } | null; accrualConvention?: { couponKind: string } | null;
     lifecycle?: { maturityDate: string; isCallable: boolean; callDate?: string | null } | null };
     ratings: BondMarketObservation[]; gaps: string[] }>;

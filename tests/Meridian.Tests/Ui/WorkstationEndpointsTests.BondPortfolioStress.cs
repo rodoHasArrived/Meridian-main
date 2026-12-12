@@ -60,7 +60,8 @@ public sealed partial class WorkstationEndpointsTests
         JsonSerializer.Serialize(fixture.OriginalHoldings).Should().Be(originalHoldings,
             "hypothetical analysis must not change the accepted source population");
 
-        fixture.PublishSyntheticRevision();
+        var revisedBatchId = fixture.PublishSyntheticRevision();
+        revisedBatchId.Should().NotBe(fixture.OriginalHoldings.BatchId);
         var updatedRequest = request with
         {
             RunId = "synthetic-joint-revised",
@@ -71,7 +72,7 @@ public sealed partial class WorkstationEndpointsTests
         updated.StatusCode.Should().Be(HttpStatusCode.OK);
         var updatedResult = (await updated.Content.ReadFromJsonAsync<BondPortfolioRiskResult>(
             BondWorkflowEndpointsTests.Transport, timeout.Token))!;
-        updatedResult.HoldingsBatchId.Should().NotBe(result.HoldingsBatchId);
+        updatedResult.HoldingsBatchId.Should().Be(revisedBatchId);
         updatedResult.ScenarioAnalysis!.Summaries.Single(row => row.Scenario == "rates-and-spreads-up")
             .KnownPresentValue.Should().BeApproximately(197_022.3879206126m, 0.000002m);
 
@@ -231,7 +232,11 @@ public sealed partial class WorkstationEndpointsTests
         public BondPortfolioRiskRequest Request(string runId) => new(Context, 100m, 50m)
         { RunId = runId, IncludeCombinedRateSpread = true };
 
-        public void PublishSyntheticRevision() => _revision = Snapshot(200_000m);
+        public Guid PublishSyntheticRevision()
+        {
+            _revision = Snapshot(200_000m);
+            return _revision.BatchId;
+        }
 
         public void Configure(IServiceCollection services)
         {

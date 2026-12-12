@@ -19,6 +19,10 @@ previous request; the browser does not calculate monetary scenario results. See
 [bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
+In Data → Storage assurance, Quality Watch shows declarative connector health from retained
+acquisition receipts. Operators with provider configuration access can inspect the receipt and
+revision associated with a signal. These reads do not consume vendor quota.
+
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
 arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;
@@ -175,6 +179,29 @@ tax-cost, or total-return P/L. Unit/share positions without a multiplier can use
 prices; original-face DCF market values retain their dirty-value basis and withhold the comparison
 when carrying accrual basis is unknown. Unsupported or stale evidence does not supply amounts.
 
+For a supported positive same-currency fixed-rate bullet bond, the same panel now requires an
+explicit **Valuation settlement date** and displays the shared clean, accrued and dirty market
+values beside principal carrying, compatible accrued carrying, comparable carrying and the
+market-over-book difference. A dirty value is never compared with principal alone as comparable
+P/L. Missing measures remain unavailable; zero remains a measured value. Each position retains
+its native currency with no nominal combined total. Calculation evidence includes quotation and
+settlement basis, the selected receipt and observation revision, accrual dates/day count, declared
+rounding and actual accounting contributions. **Retain calculation** pins the preview's selection
+receipt and expected calculation identity. **Load retained valuations** and **Reopen** read the
+original retained result; later price corrections cannot replace its displayed inputs or amounts.
+Scope changes cancel reads, and historical reopening does not substitute the current economic state.
+Bond financial-account scope comes from one unambiguous retained Account owner node or account
+dimension. Missing, invalid or conflicting ownership withholds valuation. `PrimaryAccountId` is
+displayed separately as the carrying GL mapping and never supplies bond financial ownership.
+Focused coverage lives in `asset-market-valuation.test.tsx` and `asset-market-valuation.api.test.ts`.
+`node scripts/e2e-bond-position-valuation.mjs` drives the real security-detail screen and HTTP
+adapters in Chromium using a deterministic synthetic HTTP edge. It exercises the seven USD
+acceptance amounts, explicit settlement, receipt-pinned retention, corrected-current versus
+original-retained results, missing carrying evidence and responsive layout. Use
+`--screenshot-dir <directory>` to retain visual evidence, and `MERIDIAN_CHROMIUM_PATH` when
+supplying an installed Chromium executable. This browser check complements the server's
+arithmetic, PostgreSQL and restart tests; it does not replace them.
+
 Canonical instrument terms load from `/api/security-master/{securityId}/instrument-terms` in the
 overview and Reference data. Complete raw common/asset-specific JSON and schema-guided nested
 fields remain inspectable, including schedules and unknown retained fields. Numeric lexemes stay
@@ -252,7 +279,7 @@ comparison panels use distinct per-run keys so form updates retain stable review
 Data → Backfills previews the historical adapter's quota, observed budget, and expected cost.
 The same dialog queues, schedules, or previews a provider administrator-approved equivalent.
 Workstation backfill receipts show the submission estimate, waiting states, observed providers,
-and execution variance from the shared API. See [provider backfill operations](../../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts).
+and execution variance from the shared API. Inspect sessions shows the retained dates for the selected revision. Intraday receipts separately report whether every expected regular-session interval was observed. See [provider backfill operations](../../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts).
 Native intercompany agreement editors capture structured terms without calculating charges.
 Externally reviewed attestations retain the operator and external reviewer separately. The entity
 workspace presents advisory obligation monitoring and reviewed legacy coverage corrections or
@@ -480,7 +507,11 @@ calculations. Purchase/comparison economics use an explicit UTC date and time, c
 the input for repeatable retries; retained quote selection leaves economic and knowledge
 cutoffs unchanged. Settlement and reference screening retain their date-only meaning.
 Combined bond screening uses bounded server pages and agency-specific ratings;
-reference knowledge-time limitations remain visible. Retained market observations can be
+reference knowledge-time limitations remain visible. The Security Master overview opens the
+screen without a preselected bond, can restore browser-local filters and passes a fixed selection
+of canonical IDs and exact cutoffs into bond comparison. Account retention stores the selected
+request and researcher-supplied criteria. See [bond workflows](../../../docs/operators/bond-workflows.md).
+Retained market observations can be
 inspected or imported with source evidence, and capability checks separate configuration,
 entitlement and verification evidence.
 Portfolio Cash Ladder adds account/book/date income planning, separate native-currency ladders,

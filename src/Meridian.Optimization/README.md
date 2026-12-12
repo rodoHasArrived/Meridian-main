@@ -6,7 +6,7 @@ module_id: SRC-OPTIMIZATION
 path: src/Meridian.Optimization
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Optimization
@@ -32,10 +32,14 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
 - `OptimizationProblem` — solver-agnostic minimisation problem (`c·x + ½·xᵀQx`, bounds, linear
   rows, optional integer variables). Validation rejects non-finite data, inconsistent bounds,
   non-symmetric or indefinite Q, and mixed-integer QPs before any solver runs.
+- `QuadraticMatrixAnalyzer` — uses the pinned Math.NET Numerics 5.0.0 managed symmetric
+  eigensolver to admit covariance/Hessian inputs relative to their own scale. It checks
+  spectral residuals and eigenvector orthogonality and records the package/source/runtime version.
+  It never shifts a diagonal, clips an eigenvalue, or replaces the supplied financial matrix.
 - `OptimizationEngine` — the only entry point workflows use. It returns an `OptimizationResult`
   with an `OptimizationStatus` (`Optimal`, `Infeasible`, `Unbounded`, `InvalidProblem`,
   `SolverUnavailable`, `SolverFailed`, `VerificationFailed`, `Cancelled`) and never throws for
-  solver-side failures. A solution is exposed only when the solver proved optimality **and**
+  solver-side failures. A solution is exposed only when the solver reported optimality **and**
   `SolutionVerifier` re-checked every bound, integrality, constraint row, and the objective.
 - `Solvers/HighsOptimizationBackend` — thin translation to the official HiGHS .NET wrapper. It
   records the loaded native runtime version and git hash so results carry version evidence.
@@ -57,6 +61,35 @@ win-x86). When it cannot be loaded, `OptimizationEngine.Probe()` and every solve
 
 - QuantScript: `MinimumVariance(...)`, `MatchCashFlows(...)`, `OptimizerAvailability()` globals
   and `PortfolioBuilder.MinimumVariance(...)`.
+
+### Numerical admission and financial evidence
+
+`OptimizationResult.MatrixAnalysis` (also available through the existing QuantScript
+`report.Result.Optimization.MatrixAnalysis`) exposes
+matrix scale, normalized eigenvalue range, admission tolerance, residuals, orthogonality error,
+and numerical-engine provenance. `report.Result.Optimization.VerificationScope` distinguishes
+independent feasibility/objective checks from solver-reported optimality. Global dual/KKT/MIP
+optimality certification is not implemented. Existing report diagnostics explain rejected inputs.
+
+The analyzer divides the supplied matrix by its largest absolute coefficient before testing
+symmetry and positive semidefiniteness. Its binary64 eigenvalue allowance is
+`64 × machine epsilon × dimension × max(1, normalized spectral radius)`; the residual and
+orthogonality budgets are twice that value. This is approximate numerical admission, not exact
+arithmetic. Zero matrices use an explicit analytical shortcut. Representable finite rescalings
+preserve the decision; scaling that overflows or underflows before admission changes the input.
+
+Non-finite or missing objectives, non-finite constraint arithmetic, invalid tolerance settings,
+and impossible bounds cannot yield a usable result. Portfolio output separately rejects
+non-finite expected return or variance and any negative recomputed variance; it does not turn
+negative variance into a zero-risk claim. Existing decimal cash-flow matching checks remain.
+
+The Math.NET package adds no native provider and does not change process-global provider
+selection. Missing/incompatible Math.NET assemblies report an actionable unavailable outcome
+for quadratic work. HiGHS remains optional at runtime as described above. EVD and its residual
+checks use O(n³) time and O(n²) memory and are synchronous; cancellation is checked before and
+after admission, not within the decomposition. See the
+[acquisition assessment](../../docs/engineering/open-source-acquisition-2026-12-10/README.md)
+for measured resource evidence and remaining acceptance requirements.
 
 ## Diagrams
 
@@ -80,6 +113,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 
 ```bash
 dotnet test tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj --filter "FullyQualifiedName~Optimization"
+dotnet test tests/Meridian.Optimization.Tests/Meridian.Optimization.Tests.csproj
 ```
 
 ## Change rules
@@ -90,5 +124,6 @@ the review steps in `THIRD-PARTY-NOTICES.md` because it can change recommended w
 ## Related docs
 
 - Provenance and upgrade procedure: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
-- [Open-source financial technology acquisition assessment](../../docs/engineering/open-source-fintech-acquisition-assessment-2026-12-07.md)
+- [Current acquisition assessment and validation](../../docs/engineering/open-source-acquisition-2026-12-10/README.md)
+- [Earlier acquisition assessment](../../docs/engineering/open-source-fintech-acquisition-assessment-2026-12-07.md)
 - [QuantScript](../Meridian.QuantScript/README.md)

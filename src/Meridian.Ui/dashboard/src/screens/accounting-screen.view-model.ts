@@ -1421,6 +1421,16 @@ export interface CapitalAccountWorkbenchViewModel {
   workbenchRouteLabel: string;
   emptyText: string;
   summaryCards: CapitalAccountWorkbenchMetricViewModel[];
+  currencyRows: {
+    currency: string;
+    investorAccountCount: number;
+    opening: string;
+    activity: string;
+    ending: string;
+    difference: string;
+    unreconciledAccountCount: number;
+    workbenchRoute: string;
+  }[];
   investorAccounts: CapitalAccountWorkbenchInvestorAccountRowViewModel[];
   allocationRules: CapitalAccountWorkbenchAllocationRuleRowViewModel[];
   statementLineage: CapitalAccountWorkbenchStatementLineageRowViewModel[];

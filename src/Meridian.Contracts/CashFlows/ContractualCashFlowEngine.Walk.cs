@@ -4,13 +4,17 @@ using Meridian.Contracts.SecurityMaster.Schedules;
 
 namespace Meridian.Contracts.CashFlows;
 
+/// <summary>Contractual balances and accruals from the same walk that calculates the loan.</summary>
+internal sealed record ContractualAccrualPeriod(
+    string PeriodId, DateOnly Start, DateOnly End, DateOnly PaymentDate, decimal OpeningBalance, decimal YearFraction);
+
 public static partial class ContractualCashFlowEngine
 {
     private static void Walk(ContractualCashFlowContract contract, ContractualCashFlowStream stream,
         ContractualCashFlowRequest request, ScheduleGenerationResult schedule, IBusinessDayCalendar? calendar,
         IReadOnlyList<CashFlowCurveSnapshot> curves, IReadOnlyList<ResolvedExercise> exerciseEntries,
         List<ContractualCashFlowEvent> output, List<CashFlowExerciseCalculation> calculations, bool continuation = false,
-        string prepaymentVersion = ContractualCashFlowVersions.Prepayment)
+        string prepaymentVersion = ContractualCashFlowVersions.Prepayment, List<ContractualAccrualPeriod>? accrualPeriods = null)
     {
         var periods = schedule.Periods;
         var selected = (request.Exercises ?? []).Where(e => e.StreamId == stream.StreamId).OrderBy(e => e.ExerciseDate).ToArray();
@@ -53,6 +57,7 @@ public static partial class ContractualCashFlowEngine
         var ordered = IsAccrualOrdered(periods);
         var endingOn = periods.GroupBy(static p => p.AccrualEnd).ToDictionary(static g => g.Key, static g => g.ToArray());
         var payingOn = periods.GroupBy(static p => p.PaymentDate).ToDictionary(static g => g.Key, static g => g.ToArray());
+        var openingBalances = accrualPeriods is null ? null : new Dictionary<DateOnly, decimal>();
         var windowStart = 0;
         foreach (var date in timeline)
         {
@@ -201,7 +206,22 @@ public static partial class ContractualCashFlowEngine
                     period?.AccrualStart, period?.AccrualEnd, Cash(opening), Cash(cashInterest), Cash(capitalized),
                     Cash(scheduled), Cash(prepayment), Cash(redeemed), Cash(premium), Cash(penalty), balance, stream.Direction));
             }
+            // The next accrual starts after movements effective on this boundary. A later
+            // adjusted repayment cannot retroactively reduce its opening balance.
+            if (openingBalances is not null)
+                openingBalances[date] = balance;
             previous = date;
+        }
+        if (accrualPeriods is not null)
+        {
+            foreach (var period in periods)
+            {
+                if (!openingBalances!.TryGetValue(period.AccrualStart, out var periodOpening))
+                    throw Refuse("FeeOpeningBalanceUnavailable", "No contractual opening balance exists for the fee accrual start.");
+                var periodId = FormattableString.Invariant($"{stream.StreamId}:{period.UnadjustedStart:yyyy-MM-dd}/{period.UnadjustedEnd:yyyy-MM-dd}");
+                var fraction = Fraction(stream, period, schedule, period.AccrualStart, period.AccrualEnd);
+                accrualPeriods.Add(new(periodId, period.AccrualStart, period.AccrualEnd, period.PaymentDate, periodOpening, fraction));
+            }
         }
     }
 

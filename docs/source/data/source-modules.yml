@@ -646,7 +646,7 @@ modules:
     layer: Strategy Analytics
     status: active
     owner_lane: Strategy Analytics
-    purpose: Governed optimization seam over the HiGHS solver (LP, MIP, convex QP) with explicit outcomes, independent verification, minimum-variance portfolios and cash-flow matching.
+    purpose: Governed HiGHS optimization (LP, MIP, convex QP) with explicit outcomes, finite feasibility/objective verification, Math.NET covariance admission, minimum-variance portfolios and cash-flow matching.
     readme: src/Meridian.Optimization/README.md
     roadmap_items:
       - W6-BTSTUDIO-001
@@ -654,10 +654,11 @@ modules:
       - ResearchContinuity
     validation:
       - dotnet test tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj --filter "FullyQualifiedName~Optimization"
+      - dotnet test tests/Meridian.Optimization.Tests/Meridian.Optimization.Tests.csproj
     diagrams:
       - DIA-ASSURANCE-LOOP
     todos: []
-    last_reviewed: 2026-12-07
+    last_reviewed: 2026-12-10
 
   - id: SRC-MCP
     path: src/Meridian.Mcp

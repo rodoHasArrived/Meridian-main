@@ -26,7 +26,10 @@ Snapshot date: 2026-11-25
 | W1-DATA-001 | Provider trust gate and data confidence baseline | done | green | critical | Data Confidence and Validation |
 | W1-DATA-ALIGN-001 | Time-series alignment execution service | in_progress | on_track | low | Data Confidence and Validation |
 | W1-DATA-DEDUP-001 | Archive deduplication maintenance task | planned | yellow | low | Data Confidence and Validation |
+| W1-DATA-OBS-001 | Provider historical observation integrity and source agreement | in_progress | green | high | Data Confidence and Validation |
 | W1-DATA-PROVCFG-001 | Provider configuration, connection templates and quota-aware backfill | in_progress | green | medium | Data Confidence and Validation |
+| W1-DATA-RETAIN-001 | Dependency-aware market-data retention and sealed research working sets | in_progress | green | medium | Data Confidence and Validation |
+| W1-DATA-SYNTH-001 | Synthetic financial worlds with an independent oracle and fault-detection coverage | in_progress | green | low | Data Confidence and Validation |
 | W2-PROMO-001 | Paper promotion evidence and operator acceptance | done | green | high | Execution and Fund Accounts |
 | W2-TRD-001 | Paper trading cockpit reliability | done | green | critical | Execution and Fund Accounts |
 | W3-CONT-001 | Research to paper continuity | done | green | high | Strategy Analytics |
@@ -64,13 +67,14 @@ Snapshot date: 2026-11-25
 | W10-DEBT-001 | God-file burn-down against the file-size ratchet | planned | green | medium | Workstation Shell and UX |
 | W10-MARK-001 | Fail-closed stale-mark policy and mark-age surfacing | in_progress | green | high | Accounting and Ledger |
 | W10-STRESS-001 | Bounded portfolio rate and credit stress with comparable retained evidence | in_progress | yellow | high | Accounting and Ledger |
+| W10-VERIFY-001 | Independent numerical verification of analytics kernels (QLNet and HiGHS) | in_progress | green | medium | Accounting and Ledger |
 | W10-RECON-001 | Durable break lineage identity and run-over-run break diff | in_progress | yellow | high | Accounting and Ledger |
 | W10-PROV-001 | Ledger-amount evidence subject and shared proof drawer | in_progress | green | high | Workstation Shell and UX |
 | W10-RECON-002 | Break clustering and bulk-resolution activation | planned | green | high | Accounting and Ledger |
 | W10-JRNL-001 | Durable recurring journal schedules and draft runner | in_progress | green | high | Accounting and Ledger |
 | W10-TAX-001 | Tax character, wash-sale, and lot-relief operator surface | planned | green | high | Accounting and Ledger |
 | W10-SEAM-001 | Unified close-readiness projection behind one shared contract | in_progress | green | high | Workstation Shell and UX |
-| W10-RECON-003 | Unified tolerance model and what-if replay workbench | planned | green | medium | Accounting and Ledger |
+| W10-RECON-003 | Unified tolerance model and what-if replay workbench | in_progress | green | medium | Accounting and Ledger |
 | W10-RECON-004 | Operator-taught match rules with promotion gate | planned | green | medium | Accounting and Ledger |
 | W10-PERF-001 | Portfolio and investor return measurement | in_progress | green | high | Accounting and Ledger |
 | W10-CONSOL-001 | Intercompany elimination on consolidated ledger views | in_progress | green | medium | Accounting and Ledger |
@@ -82,9 +86,9 @@ Snapshot date: 2026-11-25
 | W11-PACK-001 | Runtime contract-pack governance for profile-backed Security Master classes | planned | green | medium | Accounting and Ledger |
 | W11-EXEC-001 | Trading and Execution bounded-context ownership | planned | green | low | Execution and Fund Accounts |
 | W11-PACK-002 | Generated Security Master class plumbing from one declaration | accepted | green | medium | Accounting and Ledger |
-| W12-BOOK-001 | Accounting book, basis, and FX control workbench | planned | green | medium | Accounting and Ledger |
+| W12-BOOK-001 | Accounting book, basis, and FX control workbench | in_progress | green | medium | Accounting and Ledger |
 | W12-CAPITAL-001 | Governed investor capital and allocation lifecycle | in_progress | green | medium | Accounting and Ledger |
-| W12-CREDIT-001 | DirectLoan operations and evidence reconciliation | planned | green | medium | Accounting and Ledger |
+| W12-CREDIT-001 | DirectLoan operations and evidence reconciliation | in_progress | green | medium | Accounting and Ledger |
 | W12-ENTITY-001 | Effective entity lifecycle and audited book-control migration | accepted | green | high | Accounting and Ledger |
 | W12-EXTGL-001 | Governed external GL posting (QuickBooks Online) | in_progress | yellow | medium | Accounting and Ledger |
 | W12-FINRPT-001 | Ledger-backed financial statement control pack | planned | green | medium | Accounting and Ledger |
@@ -98,7 +102,11 @@ Snapshot date: 2026-11-25
 | W12-ICINCOME-001 | Policy-governed intercompany revenue and expense elimination | accepted | green | medium | Accounting and Ledger |
 | W12-ICPAIR-001 | Durable reviewed counterpart proposals and aged intercompany breaks | accepted | green | high | Accounting and Ledger |
 | W12-ICSCHEDULE-001 | Opt-in, reviewed intercompany accrual schedules | ready_for_acceptance | green | medium | Accounting and Ledger |
+| W12-INTEROP-001 | File-based financial interoperability for ledgers, holdings, statements and reference data | in_progress | green | medium | Accounting and Ledger |
+| W12-RULES-001 | Governed accounting rules with retained revisions and explainable policy selection | in_progress | green | medium | Accounting and Ledger |
 | W12-YEND-001 | Fiscal year-end close and opening-balance roll-forward | in_progress | green | medium | Accounting and Ledger |
+| W13-CONNECT-001 | Truthful broker, bank and reference-rate connectivity | in_progress | green | medium | Execution and Fund Accounts |
+| W13-INTEROP-001 | External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader) | in_progress | green | medium | Strategy Analytics |
 | W13-OMS-001 | Governed order management and broker execution workbench | in_progress | green | medium | Execution and Fund Accounts |
 | W13-STRAT-001 | Governed strategy formulation and execution lifecycle | in_progress | green | medium | Strategy Analytics |
 | W14-ATTEST-001 | Single-principal attestation for governed approvals in the single-operator envelope | in_progress | yellow | medium | Platform Security and Governance |
