@@ -1,0 +1,202 @@
+{
+  "adopted_generator": {
+    "pr": 4153,
+    "head": "4ef77e7f987b9af40a36d2cc721a07b89bd9ba0e",
+    "sha256": "3d025b609372371e43252dd46c3648bf0d84c98e60f0538a8db4cb4b6535da28"
+  },
+  "final_focused_python_tests": [
+    {
+      "command": "/tmp/meridian-runtime-docs-venv/bin/python -m unittest discover -s tests/scripts -p test_run_maintained_generation.py -v",
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "/tmp/meridian-runtime-docs-venv/bin/python -m unittest discover -s tests/scripts -p test_buildctl_regen.py -v",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "documentation_lane_before_integration": {
+    "head": "36eb1f806df4ce58a82593551297c078851ae914",
+    "command": "bash scripts/ci.sh --lane verify-docs",
+    "exit_code": 0,
+    "pinned_pyyaml": "6.0.4 in isolated venv; shared runtime unchanged",
+    "provider_test_skips": 10,
+    "provider_skip_reason": "pwsh unavailable",
+    "optional_tools_unavailable": [
+      "promtool",
+      "Docker Compose",
+      "Docker/PlantUML"
+    ],
+    "steps": [
+      {
+        "name": "Check shared prerequisites",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Verify Python",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate dashboard type barrel",
+        "exit_code": 0,
+        "duration_seconds": 1
+      },
+      {
+        "name": "Validate C#/TypeScript contract parity",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate observability contract",
+        "exit_code": 0,
+        "duration_seconds": 6
+      },
+      {
+        "name": "Validate sample config data sources",
+        "exit_code": 0,
+        "duration_seconds": 1
+      },
+      {
+        "name": "Validate monitoring deployment",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate status docs delivery claims",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate status doc staleness",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Enforce no-new-raw-evidence ratchet",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Check docs automation dependencies",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Run docs rules engine",
+        "exit_code": 0,
+        "duration_seconds": 2
+      },
+      {
+        "name": "Check Codex memory",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate Codex task memory receipt",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate Codex goal memory receipt",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Run Codex memory regression tests",
+        "exit_code": 0,
+        "duration_seconds": 1
+      },
+      {
+        "name": "Validate portable skill packages",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate Claude agent definitions",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate provider-validation script tests",
+        "exit_code": 0,
+        "duration_seconds": 1
+      },
+      {
+        "name": "Validate TODO registry contract",
+        "exit_code": 0,
+        "duration_seconds": 22
+      },
+      {
+        "name": "Validate AI contract drift",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate AI navigation freshness",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate lane vocabulary",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate AI handoff checklist schema",
+        "exit_code": 0,
+        "duration_seconds": 1
+      },
+      {
+        "name": "Verify documentation Node.js",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Verify documentation npm",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Install documentation diagram dependencies from lockfile",
+        "exit_code": 0,
+        "duration_seconds": 5
+      },
+      {
+        "name": "Generate maintained documentation",
+        "exit_code": 0,
+        "duration_seconds": 358
+      },
+      {
+        "name": "Compare dashboard readiness deltas vs previous commit",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Check reviewed generated documentation freshness",
+        "exit_code": 0,
+        "duration_seconds": 7
+      },
+      {
+        "name": "Enforce mode escalation policy",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Enforce validation-floor guard for AI/docs changes",
+        "exit_code": 0,
+        "duration_seconds": 0
+      },
+      {
+        "name": "Validate adapter readiness automation tests",
+        "exit_code": 0,
+        "duration_seconds": 4
+      }
+    ],
+    "note": "Earlier complete lane at stated head. Final integrated publication status is recorded separately in the PR; never infer final-head full-project proof from this record."
+  }
+}

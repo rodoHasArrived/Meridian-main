@@ -1,0 +1,29 @@
+{
+  "assemblies": [
+    {
+      "assembly": "Meridian.Contracts",
+      "source_path": "/workspace/scratch/fc5e1775ebe3/Meridian-main/src/Meridian.Ledger/bin/Release/net10.0/Meridian.Contracts.dll",
+      "sha256": "9b1c49cb14632d83e17c3ea34d18c0690749927f7e437519c6bd71edb662e067",
+      "bytes": 23921664
+    },
+    {
+      "assembly": "Meridian.Core",
+      "source_path": "/workspace/scratch/83927a10422e/Meridian-main/src/Meridian.Core/obj/Release/net10.0/Meridian.Core.dll",
+      "sha256": "f1533dc0fab27096c0ad3b8c480e6aea6976437fd8ea5e978fa23943d4faf307",
+      "bytes": 3682304
+    },
+    {
+      "assembly": "Meridian.Domain",
+      "source_path": "/workspace/scratch/83927a10422e/Meridian-main/src/Meridian.Domain/obj/Release/net10.0/Meridian.Domain.dll",
+      "sha256": "72d86448327cf24c7d918c06b494f10058ad95e2b216342eb2ac054128ac7da3",
+      "bytes": 217088
+    },
+    {
+      "assembly": "Meridian.ProviderSdk",
+      "source_path": "/workspace/scratch/83927a10422e/Meridian-main/src/Meridian.ProviderSdk/obj/Release/net10.0/Meridian.ProviderSdk.dll",
+      "sha256": "d1b904e6a2bd32bb7cd121842049c6be4317b3ae87406910a6a00696e7bebb60",
+      "bytes": 662016
+    }
+  ],
+  "note": "Cached unchanged production dependencies. Contracts implementation from checkout235e3d8 has exact source parity with initial34300c3 baseline; currentc9cad46 has only unused additive DTO/API members. Ledger current source compiled independently with normal analyzers; identical dependency binaries retained for both measurements."
+}

@@ -6,6 +6,7 @@ using Meridian.Contracts.Banking;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
 using Meridian.Storage.Archival;
@@ -595,21 +596,22 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
                 ]);
         }
 
-        var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
+        var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         var lines = template.Lines
             .Select(line =>
             {
-                chartByPath.TryGetValue(line.AccountPath, out var node);
+                var path = line.AccountPath ?? string.Empty;
+                chartByPath.TryGetValue(path.Trim(), out var node);
                 return new AccountingJournalPreviewLineDto(
-                    line.AccountPath,
-                    node?.AccountName ?? line.AccountPath,
+                    path,
+                    node?.AccountName ?? path,
                     line.Side,
                     line.Amount,
                     line.Currency,
                     line.Description);
             })
             .ToArray();
-        var issues = ValidateTemplate(template, workspace.ChartOfAccounts).ToArray();
+        var issues = ValidateTemplate(template, chartByPath).ToArray();
         var totalDebits = template.Lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount);
         var totalCredits = template.Lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount);
 
@@ -641,7 +643,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         AccountingConfigurationWorkspaceDto workspace,
         RuleDryRunRequestDto request)
     {
-        var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
+        var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         var templateById = workspace.JournalTemplates
             .Where(static item => !item.IsArchived)
             .ToDictionary(static item => item.TemplateId, StringComparer.OrdinalIgnoreCase);
@@ -765,10 +767,11 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         var previewLines = generatedPostingLines
             .Select(line =>
             {
-                chartByPath.TryGetValue(line.AccountPath, out var account);
+                var path = line.AccountPath ?? string.Empty;
+                chartByPath.TryGetValue(path.Trim(), out var account);
                 return new AccountingJournalPreviewLineDto(
-                    line.AccountPath,
-                    account?.AccountName ?? line.AccountPath,
+                    path,
+                    account?.AccountName ?? path,
                     line.Side,
                     line.Amount,
                     line.Currency,
@@ -778,13 +781,21 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
 
         foreach (var line in generatedPostingLines)
         {
-            if (!chartByPath.TryGetValue(line.AccountPath, out var account))
+            if (!chartByPath.TryGetValue(line.AccountPath?.Trim() ?? string.Empty, out var account))
             {
                 issues.Add(Issue("rule.generated-account-missing", AccountingConfigurationValidationSeverityDto.Critical, $"Generated posting line '{line.LineId}' references missing account path '{line.AccountPath}'.", line.LineId, "Map generated postings to active chart accounts."));
+            }
+            else if (account is null)
+            {
+                issues.Add(AmbiguousPostingAccount(line.AccountPath, line.LineId));
             }
             else if (account.IsArchived)
             {
                 issues.Add(Issue("rule.generated-account-archived", AccountingConfigurationValidationSeverityDto.Critical, $"Generated posting line '{line.LineId}' references archived account path '{line.AccountPath}'.", line.LineId, "Map generated postings to active chart accounts."));
+            }
+            else if (ValidatePostingAccountType(account, line.LineId, templateLine: selectedRule?.GeneratedPostings.Count == 0) is { } typeIssue)
+            {
+                issues.Add(typeIssue);
             }
         }
 

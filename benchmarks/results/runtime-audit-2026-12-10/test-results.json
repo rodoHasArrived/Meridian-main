@@ -1,0 +1,661 @@
+{
+  "source": "Real source-linked build, 114 production/test sources; normal project graph not built",
+  "runtime": ".NET10.0.0 Linux x64",
+  "counts": {
+    "total": "159",
+    "executed": "159",
+    "passed": "159",
+    "failed": "0",
+    "error": "0",
+    "timeout": "0",
+    "aborted": "0",
+    "inconclusive": "0",
+    "passedButRunAborted": "0",
+    "notRunnable": "0",
+    "notExecuted": "0",
+    "disconnected": "0",
+    "warning": "0",
+    "completed": "0",
+    "inProgress": "0",
+    "pending": "0"
+  },
+  "qualification": "Windows-specific branches within existing AtomicFileWriter tests return early on Linux; zero framework-skipped tests is not Windows validation. No WPF test sources are included.",
+  "tests": [
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.AppendLinesAsync_ConcurrentAppendsToOneFile_KeepEveryLine",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.AppendLinesAsync_PreservesExistingContent_AndAddsNewLines",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(keepBackup: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(keepBackup: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_DeniedWindowsPublication_PreservesDestinationAndPriorBackup(blockBackup: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_DeniedWindowsPublication_PreservesDestinationAndPriorBackup(blockBackup: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_KeepsBackup_WhenRequested",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_PreCancelled_PreservesDestinationAndBackup",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_RemovesBackup_WhenNotRequested",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_ReplacesFileContent",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_WaitsForABrieflyHeldDestinationHandleOnWindows",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.ReplaceAsync_WorksForNewFile",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.VerifyChecksumAsync_ReturnsFalseForTamperedFile",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.VerifyChecksumAsync_ReturnsFalseWhenNoSidecarExists",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.VerifyChecksumAsync_ReturnsTrueForValidFile",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAndReplace_LongWindowsPaths_RetainOpenedGenerations(explicitExtendedPath: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAndReplace_LongWindowsPaths_RetainOpenedGenerations(explicitExtendedPath: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAndReplace_WithOpenWindowsSnapshot_PreservesProtectedAccessRules(replaceWithBackup: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAndReplace_WithOpenWindowsSnapshot_PreservesProtectedAccessRules(replaceWithBackup: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_Bytes_AppliesRequestedUnixCreateMode",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_Bytes_ExplicitModeOverridesAnExistingWiderMode",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_Bytes_HandlesEmptyContent",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_Bytes_WithoutModeStillPreservesExistingPermissions",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_Bytes_WritesCorrectContent",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_ConcurrentPublications_PreserveTheOpenedGeneration",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_ReadOnlyWindowsDestination_PreservesOriginal",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_ReaderRefusesReplacement_PreservesOriginalAndCleansTemporaryFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_ReplacesAHeldDestinationImmediatelyOffWindows",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_RetriesBriefBlockerWhileADeletionSharingSnapshotStaysOpenOnWindows",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_StillFailsWhenTheDestinationHandleIsNeverReleasedOnWindows",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_StreamWriter_ExecutesWriteAction",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_AppliesRequestedUnixCreateMode",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_CreatesDirectoryIfNeeded",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_CreatesFile",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_DoesNotLeaveTemporaryFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_ExplicitModeOverridesAnExistingWiderMode",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_OverwritesExistingFile",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_PreservesExistingUnixFileMode",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_UsesUTF8Encoding",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_String_WithModeStillWritesUtf8WithoutABom",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteAsync_WaitsForABrieflyHeldDestinationHandleOnWindows",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteStreamAsync_FailedWrite_PreservesOriginalAndCleansTemporaryFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteWithChecksumAsync_ChecksumMatchesSHA256",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.WriteWithChecksumAsync_CreatesChecksumSidecar",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentPublicationsAcrossPathAliases_PreserveEveryOpenedGeneration(usePathAliases: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentPublicationsAcrossPathAliases_PreserveEveryOpenedGeneration(usePathAliases: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(surface: \"append\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(surface: \"bytes\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(surface: \"checksum\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(surface: \"stream\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(surface: \"sync\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(surface: \"text\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_ConcurrentReaders_AlwaysSeeOneCompletePublishedGeneration(surface: \"writer\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_MixedSyncAndAsyncPublications_PreserveTheOpenedGeneration",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_WithOpenSnapshot_PublishesNewContentAndRetainsOldReader(surface: \"append\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_WithOpenSnapshot_PublishesNewContentAndRetainsOldReader(surface: \"bytes\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_WithOpenSnapshot_PublishesNewContentAndRetainsOldReader(surface: \"checksum\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_WithOpenSnapshot_PublishesNewContentAndRetainsOldReader(surface: \"stream\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_WithOpenSnapshot_PublishesNewContentAndRetainsOldReader(surface: \"sync\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_WithOpenSnapshot_PublishesNewContentAndRetainsOldReader(surface: \"text\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AtomicFileWriterTests.Write_WithOpenSnapshot_PublishesNewContentAndRetainsOldReader(surface: \"writer\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_ConcurrentServiceInstances_PreserveSingleChain",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_CorruptedEarlierLink_LeavesChainUnchanged",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"[]\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"\\n \\n\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"{\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"{\\\"hash\\\":42}\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"{\\\"hash\\\":\\\"\\\"}\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"{\\\"hash\\\":null}\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.AppendEntryAsync_InvalidRetainedChain_ThrowsWithoutReplacingHistory(retainedText: \"{}\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.VerifyChainAsync_CallerCancellation_ThrowsInsteadOfReportingAnInvalidChain",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.VerifyChainAsync_DetectsDataFileTampering",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.VerifyChainAsync_MissingChainLog_IsInvalid",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainServiceTests.VerifyChainAsync_ValidChain_IsValid",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.OpenChainSnapshot_AtomicSuccessorPublication_KeepsOpenedGeneration",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.OpenChainSnapshot_DisposedReader_ReleasesItsOwnedFileHandle",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyAuditChainAsync_IndependentMultiFileChain_PreservesVerdictAndRetainedBytes",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_BomBlankLinesAndMalformedTail_PreservesPhysicalLineNumbers",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_BrokenEntryHashOrPredecessor_ReportsSameFirstFailure(damagedIndex: 0, brokenPredecessor: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_BrokenEntryHashOrPredecessor_ReportsSameFirstFailure(damagedIndex: 0, brokenPredecessor: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_BrokenEntryHashOrPredecessor_ReportsSameFirstFailure(damagedIndex: 2, brokenPredecessor: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_BrokenEntryHashOrPredecessor_ReportsSameFirstFailure(damagedIndex: 2, brokenPredecessor: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_BrokenEntryHashOrPredecessor_ReportsSameFirstFailure(damagedIndex: 4, brokenPredecessor: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_BrokenEntryHashOrPredecessor_ReportsSameFirstFailure(damagedIndex: 4, brokenPredecessor: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_ChangedSourceAtFirstMiddleOrLastEntry_ReportsFirstFailure(damagedIndex: 0)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_ChangedSourceAtFirstMiddleOrLastEntry_ReportsFirstFailure(damagedIndex: 2)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_ChangedSourceAtFirstMiddleOrLastEntry_ReportsFirstFailure(damagedIndex: 4)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_MissingSecondSource_RetainsFailureTimestampAndCount",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_NoNonblankEntries_PreservesExistingEmptyVerificationBehavior(content: \" \\n\\t\\r\\n\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_NoNonblankEntries_PreservesExistingEmptyVerificationBehavior(content: \"\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_PreCancelledAndExclusivelyLocked_PropagatesCancellationBeforeOpening",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_UnterminatedLastLine_DistinguishesCompleteJsonFromPartialTail(partialTail: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.AuditChainStreamingTests.VerifyChainAsync_UnterminatedLastLine_DistinguishesCompleteJsonFromPartialTail(partialTail: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.Dispose_DefaultOwnership_LeavesSourceAvailableToCaller",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.Dispose_OwnedSource_ClosesSource(asynchronous: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.Dispose_OwnedSource_ClosesSource(asynchronous: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.ReadAsync_AppendedFileSuffix_StopsAtCapturedLength(useArrayOverload: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.ReadAsync_AppendedFileSuffix_StopsAtCapturedLength(useArrayOverload: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.ReadAsync_CancelledAtCapturedEnd_RemainsAnInterruption",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.ReadAsync_CancelledWhileInnerReadIsPending_PropagatesCancellation",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.Read_EmptyBuffers_DoNotConsumeOrReportTruncation",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.Read_TruncatedCapturedFile_ThrowsInsteadOfAcceptingPrefix(asynchronous: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.CapturedReadStreamTests.Read_TruncatedCapturedFile_ThrowsInsteadOfAcceptingPrefix(asynchronous: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.ConcurrentPublishers_ExactlyOneGenerationBecomesCurrent",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.CorruptCurrent_InitializationAndMutationFailWithoutReplacingRetainedHistory(json: \"null\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.CorruptCurrent_InitializationAndMutationFailWithoutReplacingRetainedHistory(json: \"{\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.CorruptCurrent_InitializationAndMutationFailWithoutReplacingRetainedHistory(json: \"{}\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.CorruptReferencedRevision_FailsClosedAndNeverReplacesIt(prefixBom: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.CorruptReferencedRevision_FailsClosedAndNeverReplacesIt(prefixBom: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.CurrentPublicationFails_RestartUsesCompleteLastGoodSnapshotAndPreservesCandidateHistory",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.GetFilesForDateRange_ReturnsCorrectFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.GetFilesForEventType_ReturnsCorrectFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.GetFilesForSymbol_ReturnsCorrectFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.GetStatistics_ReturnsCorrectStatistics",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.InitializeAsync_CreatesNewCatalog_WhenNoExistingCatalog",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.InitializeAsync_LoadsExistingCatalog_WhenCatalogExists",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.IntegrityVerification_ConcurrentGenerationChange_RefusesToCertifyUnverifiedNewFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.LegacyMigration_RetainsOnlySurvivingCompleteDirectorySnapshot",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.MissingCurrentWithRetainedHistory_RestartRefusesToInventAnEmptyCatalog",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RebuildCatalogAsync_AppendHandleRemainsOpen_IndexesFlushedBytesAndChecksum",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RebuildCatalogAsync_FileChangesAfterScan_PreservesPreviousManifest",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RebuildCatalogAsync_MetadataReadFails_RejectsCandidateInsteadOfPublishingZeroEvents",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RebuildCatalogAsync_WhenCandidateScanFails_PreservesLastKnownGoodCatalogAndManifest",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RemoveFileEntryAsync_RemovesFileFromIndex",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RemoveLastSymbolFile_ClearsDerivedScopeAndVerificationAcrossRestart",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RootDirectoryScan_ReplacesExistingRootIndexWithoutDuplicatingFileIdentity(indexedByRebuild: False)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.RootDirectoryScan_ReplacesExistingRootIndexWithoutDuplicatingFileIdentity(indexedByRebuild: True)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.SaveCatalogAsync_PersistsCatalogToDisk",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.SavedRevision_HasExactDigestAndStableContentOnRetry_GettersCannotMutateAuthority",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.ScanDirectoryAsync_CreatesDirectoryIndex",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.SearchFiles_WithMultipleCriteria_ReturnsFilteredResults",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.SingleDirectoryMutation_DoesNotRewriteUnrelatedCompatibilityIndexes(mutation: \"directory\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.SingleDirectoryMutation_DoesNotRewriteUnrelatedCompatibilityIndexes(mutation: \"remove\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.SingleDirectoryMutation_DoesNotRewriteUnrelatedCompatibilityIndexes(mutation: \"update\")",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.SlowCurrentPublication_ReadersAndRestartRetainPreviousGenerationUntilCommit",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.StaleCatalogVersion_CannotOverwriteCurrentOrItsDirectorySnapshot",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.TrailingRootSeparators_SupportUpdateRebuildAndRestartWhileRefusingTraversal(separatorCount: 1)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.TrailingRootSeparators_SupportUpdateRebuildAndRestartWhileRefusingTraversal(separatorCount: 2)",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageCatalogServiceTests.UpdateFileEntryAsync_AddsFileToIndex",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksumAsync_NullStream_ThrowsArgumentNullException",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksumAsync_Stream_ReturnsCorrectHash",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_Bytes_DifferentDataProducesDifferentHash",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_Bytes_IsDeterministic",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_Bytes_MatchesSHA256",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_Bytes_ReturnsLowercaseHexString",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_EmptyBytes_ReturnsHashOfEmpty",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_NullBytes_ThrowsArgumentNullException",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_NullString_ThrowsArgumentNullException",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_String_MatchesBytesVersion",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeChecksum_String_ReturnsValidHash",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeFileChecksumAsync_EmptyPath_ThrowsArgumentException",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeFileChecksumAsync_MissingFile_ThrowsFileNotFoundException",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeFileChecksumAsync_ReturnsCorrectHash",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeFileChecksumsAsync_EmptyList_ReturnsEmptyDictionary",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.ComputeFileChecksumsAsync_ProcessesMultipleFiles",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.VerifyFileChecksumAsync_CorrectChecksum_ReturnsTrue",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.VerifyFileChecksumAsync_IsCaseInsensitive",
+      "outcome": "Passed"
+    },
+    {
+      "name": "Meridian.Tests.Storage.StorageChecksumServiceTests.VerifyFileChecksumAsync_WrongChecksum_ReturnsFalse",
+      "outcome": "Passed"
+    }
+  ]
+}

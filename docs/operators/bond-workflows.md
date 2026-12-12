@@ -15,8 +15,8 @@ account activation remain separate. Analysis does not establish execution or pos
 
 ## Scope and entry points
 
-In **Accounting → Security Master**, select a bond and open its evidence/details for retained bond
-calculations, screening/comparison and accounting-income panels. The **Portfolio cash ladder**
+Open **Accounting → Security Master → Screen bond opportunities** to start a screen before selecting a bond.
+A selected bond's evidence/details also provides retained calculations, screening, comparison and accounting income. The **Portfolio cash ladder**
 contains **Account bond income planning**, reviewed holding imports, risk and performance tools.
 Legacy analytics panels keep their explicit calculation versions.
 
@@ -94,8 +94,27 @@ readiness.
 
 Screen retained bonds by issuer substring, maturity range, currency, coupon kind, call protection and
 agency-specific rating labels. Reference knowledge-time limitations and missing evidence remain
-visible; an absent rating is not an assumed grade. Compare each bond's own quote at the same original
-face and settlement, keeping incompatible currencies separate.
+visible. An absent rating remains unavailable, and a screen that requires an exact rating shows
+missing and conflicting evidence in its coverage gaps.
+
+- **Save filters in this browser** stores one filter configuration for the signed-in operator's
+  workstation session profile. **Restore saved filters** restores the configuration without making
+  a request. A blank knowledge cutoff resolves to the time of each run.
+- Select two to ten bonds and open the comparison. The first selected bond is the primary. The
+  selection and effective criteria stay fixed when the screen is rerun. The date-only screen feeds
+  an economic instant at 23:59:59 UTC for prior dates and the current UTC instant for today.
+  The screen's knowledge cutoff is preserved exactly.
+- Enter each peer's clean quote per 100 of current face, quote basis, and fees in its transaction
+  currency. Peer quotes use comparison settlement. The primary can use a manual assumption or an
+  eligible retained quote with its own original settlement.
+  Values use the same original face and comparison settlement, and remain in each bond's currency.
+- **Retain calculated comparison** uses the authorized account and book to calculate and save the
+  inputs, result and researcher-supplied screening criteria. The account result can differ from an
+  unscoped preview. An account-scoped preview must be saved to that same account and book. Reopen
+  the comparison with the retained ID to inspect the original members and criteria.
+  The stored request preserves the selected membership even if an individual calculation becomes
+  unavailable. The criteria describe the researcher's selection and the reference screen cannot
+  verify when its terms were recorded.
 
 Call protection considers future European and Bermudan exercise dates relative to the screening
 date. An expired discrete exercise does not remain an eligible call. Continuous rights, unmatched
@@ -260,6 +279,74 @@ automatically resolve, sign off or reopen a governed case; use the existing case
 Risk uses actual face/factors with security, issuer, currency and maturity coverage. Parallel rates,
 dated curve pillars and spread widening are analytical scenarios. Rate DV01 reprojects future
 floating income; CS01 changes discount spread. Retain run IDs for risk/comparison retrieval.
+
+### Compare simultaneous rate and spread stress
+
+In **Portfolio cash ladder → Account bond income planning → Portfolio rate and credit risk**,
+enter the account, book and economic date, then enter the parallel rate rise and spread widening
+in **basis points**. One hundred basis points is a rate change of 0.01. Select **Include combined
+rate and spread shock** and calculate. New browser runs select this option initially; old retained
+runs keep their original choice. The existing four scenarios remain available, and the option
+adds `rates-and-spreads-up` using both entered shocks together.
+
+This is hypothetical instantaneous full revaluation through `BondWorkflowService`, not a
+duration-only adjustment, an investment forecast or an accounting remeasurement. The service
+reuses the baseline-selected model, Security Master terms version, curve versions, settlement
+date and accepted holding quotation. A nonzero credit-spread shock needs an admissible,
+uniquely calibrated quote spread. Missing or changed inputs make the affected comparison
+unavailable. Future floating coupons follow the existing model's reset and cap/floor rules;
+already-observed resets stay fixed.
+
+Scenario values reprice **scheduled cash flows**. They do not model changes in call, put or
+prepayment behavior under stress and are not option-adjusted. Separate exercise-yield diagnostics
+do not adjust scenario present value. The result inspector retains and displays this limitation;
+complete calculation coverage describes the declared model, not comprehensive instrument risk.
+
+The comparison table shows each currency separately. Known baseline value, scenario value and
+change use **the same covered positions within each row**. Different scenario rows can cover
+different subsets, so their totals are not automatically comparable. When no position can be
+compared, amounts are unavailable. Excluded source holdings remain listed, including their
+identifiers, currency and reason. An incomplete source population prevents a complete coverage
+claim even when every displayed security row has a price. Zero known value remains zero.
+
+The combined result explains three monetary effects, all in the position's native currency:
+
+- Rate effect = value with the rate shock alone − baseline value.
+- Spread effect = value with the spread shock alone − baseline value.
+- Interaction = combined change − rate effect − spread effect.
+
+Interaction preserves nonlinear repricing effects. This decomposition is an explicitly defined
+comparison, not a unique causal allocation. It is unavailable unless the baseline and all three
+shock values are comparable. Aggregate attribution uses the combined row's covered population;
+do not add standalone portfolio totals with different coverage. The browser displays server
+amounts and performs no pricing or aggregation.
+
+For an independently calculable example, consider a synthetic one-year zero-coupon holding
+with USD 100,000 face and baseline value, an exact 365-day ACT/365 horizon and a flat discount
+curve of 1. A +100 bp continuous rate shock values it at USD 99,004.9833749168. A +50 bp spread
+shock values it at USD 99,501.2479192682. Both together value it at USD 98,511.1939603063:
+`100000 × exp(-(0.01 + 0.005) × 1)`. The combined change is USD −1,488.8060396937, and
+interaction is USD +4.9626661213. The engine's actual precision and underlying instrument
+conventions apply; these assumptions do not describe every bond.
+
+### Inspect retained scenario evidence
+
+Keep the returned scenario ID and use **Reopen retained risk scenario**. The executed-assumptions
+inspector shows the stored shocks and dates; position evidence includes model, terms, curve and
+accepted quotation references. The existing account/book/tenant authorization still applies.
+The write-once snapshot store returns the saved result after source information changes and
+refuses different content under the same run ID. Reopening is inspection of retained evidence;
+it does not certify self-contained offline replay or independently validate market data.
+
+`includeCombinedRateSpread` is an additive request field. Missing/false preserves the original
+four-scenario result. `scenarioAnalysis` and `rateSpreadAttribution` are optional result metadata;
+legacy snapshots are not rewritten and do not acquire invented totals. New combined analyses
+identify this composition methodology as `bond-portfolio-stress-v1`, independently of the
+underlying bond calculation version. No database migration or automatic financial action is
+introduced. WPF authoring and retained-run browsing remain follow-up under `W8-WPF-PARITY-001`.
+
+The [scenario assessment and delivery contract](../engineering/plans/financial-scenario-resilience.md)
+records the reviewed baseline, validation and remaining opportunities.
 
 Performance starts from accepted closing marks and signed actual cash over `(periodStart, periodEnd]`.
 Buy/sell settlement cash is distinct from coupon/principal collections. Sequential effects are
@@ -506,3 +593,7 @@ evidence is not production certification.
 Legacy floating-v3 observed-fixing receipt pins remain replayable through floating-v3 analytics.
 The new workflow explicitly refuses those receipt pins and uses retained typed bond-market inputs;
 no selected receipt silently becomes a latest observation.
+
+## Position valuation and accounting explanation
+
+For a retained positive fixed-rate bullet position, use the asset financial summary or WPF Security Passport to calculate, save and reopen clean/accrued/dirty market values and a compatible posted carrying comparison. Read [the supported scope, independent fixture and recovery procedure](bond-position-valuation.md).

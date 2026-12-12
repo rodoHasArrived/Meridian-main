@@ -71,6 +71,10 @@ public sealed class HistoricalSessionScheduleResolver(
                 sessions.Add(date);
         }
 
-        return new HistoricalSessionSchedule(HistoricalSessionEvidence.UsEquities, sessions);
+        return new HistoricalSessionSchedule(HistoricalSessionEvidence.UsEquities, sessions)
+        {
+            ResolveRegularSession = date => _calendar.GetTradingSessions(date)
+                .SingleOrDefault(session => session.SessionType == "regular")
+        };
     }
 }

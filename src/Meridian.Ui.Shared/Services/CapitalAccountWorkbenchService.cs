@@ -43,7 +43,9 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
         string? capitalAccountId = null,
         string? investorId = null,
         string? currency = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? tenantId = null,
+        string? companyId = null)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -52,23 +54,40 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
         var normalizedInvestorId = NormalizeOptional(investorId);
         var normalizedCurrency = NormalizeOptional(currency)?.ToUpperInvariant();
         var activity = await _manualJournalEntryWorkbenchService
-            .GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct)
+            .GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId)
             .ConfigureAwait(false);
         var subledgers = FilterSubledgers(activity, normalizedFundEventId, normalizedCapitalAccountId, normalizedInvestorId, normalizedCurrency);
         var validationIssues = BuildValidationIssues(activity, subledgers);
         var investorAccounts = subledgers.Select(BuildInvestorAccount).ToArray();
         var allocationRules = subledgers.SelectMany(BuildAllocationRules).ToArray();
         var statementLineage = subledgers.SelectMany(BuildStatementLineage).ToArray();
-        var auditDrillThroughs = BuildAuditDrillThroughs(activity, subledgers, statementLineage);
         var status = BuildStatus(investorAccounts, allocationRules, statementLineage, validationIssues);
-        var selectedCurrency = normalizedCurrency ?? subledgers.FirstOrDefault()?.Currency ?? activity.Currency;
-        var workbenchRoute = PrivateCapitalActivityRoutes.BuildCapitalAccountWorkbenchRoute(
+        string RouteForCurrency(string? scopeCurrency) => PrivateCapitalActivityRoutes.BuildCapitalAccountWorkbenchRoute(
             activity.FundProfileId,
             activity.LedgerBookId,
             normalizedFundEventId,
             normalizedCapitalAccountId,
             normalizedInvestorId,
-            selectedCurrency);
+            scopeCurrency);
+
+        var workbenchRoute = RouteForCurrency(normalizedCurrency);
+        var auditDrillThroughs = BuildAuditDrillThroughs(workbenchRoute, subledgers, statementLineage);
+        var currencySummaries = subledgers
+            .Where(static account => !string.IsNullOrWhiteSpace(account.Currency))
+            .GroupBy(static account => account.Currency.Trim().ToUpperInvariant(), StringComparer.Ordinal)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(group => new CapitalAccountWorkbenchCurrencySummaryDto(
+                group.Key,
+                group.Count(),
+                group.Sum(static account => account.OpeningNetActivity),
+                group.Sum(static account => account.NetCapitalActivity),
+                group.Sum(static account => account.EndingNetActivity),
+                group.Count(HasRollForwardDifference),
+                RouteForCurrency(group.Key)))
+            .ToArray();
+        var singleCurrency = currencySummaries.Length == 1 && currencySummaries[0].InvestorAccountCount == investorAccounts.Length
+            ? currencySummaries[0]
+            : null;
 
         return new CapitalAccountWorkbenchDto(
             activity.FundProfileId,
@@ -76,7 +95,7 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
             activity.ProjectedAtUtc,
             normalizedCapitalAccountId,
             normalizedInvestorId,
-            selectedCurrency,
+            singleCurrency?.Currency ?? normalizedCurrency,
             workbenchRoute,
             status.Label,
             status.Reason,
@@ -85,14 +104,17 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
             statementLineage.Length,
             statementLineage.Count(static item => item.HasRestatementLineage),
             auditDrillThroughs.Count,
-            investorAccounts.Sum(static item => item.NetCapitalActivity),
+            singleCurrency?.NetCapitalActivity,
             investorAccounts,
             allocationRules,
             statementLineage,
             auditDrillThroughs,
             validationIssues,
             LiveCapabilities,
-            PlannedCapabilities);
+            PlannedCapabilities)
+        {
+            CurrencySummaries = currencySummaries
+        };
     }
 
     private static IReadOnlyList<PrivateCapitalCapitalAccountSubledgerDto> FilterSubledgers(
@@ -256,11 +278,15 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
                 };
             });
 
-    private IReadOnlyList<CapitalAccountWorkbenchAuditDrillThroughDto> BuildAuditDrillThroughs(
-        PrivateCapitalActivityProjectionDto activity,
+    private static IReadOnlyList<CapitalAccountWorkbenchAuditDrillThroughDto> BuildAuditDrillThroughs(
+        string workbenchRoute,
         IReadOnlyList<PrivateCapitalCapitalAccountSubledgerDto> subledgers,
         IReadOnlyList<CapitalAccountWorkbenchStatementLineageDto> statementLineage)
     {
+        var records = subledgers.SelectMany(static item => item.FundEventRecords)
+            .DistinctBy(static record => record.FundEventId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var evidenceLinks = Normalize(records.SelectMany(static item => item.EvidenceLinks));
         var rows = new List<CapitalAccountWorkbenchAuditDrillThroughDto>
         {
             new(
@@ -268,11 +294,11 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
                 "activity",
                 "Private-capital activity projection",
                 "Shared projection backing fund events, capital-account subledger entries, ledger impact, evidence, and report output.",
-                PrivateCapitalActivityRoutes.BuildCapitalAccountWorkbenchRoute(activity.FundProfileId, activity.LedgerBookId),
+                workbenchRoute,
                 true,
-                activity.FundEvents.SelectMany(static item => item.EvidenceLinks).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-                Normalize(activity.FundEvents.SelectMany(static item => item.EvidenceLinks)),
-                activity.FundEvents.Select(static item => item.FundEventId).ToArray())
+                evidenceLinks.Count,
+                evidenceLinks,
+                records.Select(static item => item.FundEventId).ToArray())
         };
 
         foreach (var subledger in subledgers)
@@ -372,6 +398,9 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
             ? _reportPackWorkflowService?.GetRecord(parsed)
             : null;
 
+    private static bool HasRollForwardDifference(PrivateCapitalCapitalAccountSubledgerDto account)
+        => Math.Abs(account.EndingNetActivity - account.OpeningNetActivity - account.NetCapitalActivity) > LedgerToleranceConstants.Balance;
+
     private static IReadOnlyList<AccountingConfigurationValidationIssueDto> BuildValidationIssues(
         PrivateCapitalActivityProjectionDto activity,
         IReadOnlyList<PrivateCapitalCapitalAccountSubledgerDto> subledgers)
@@ -385,6 +414,18 @@ public sealed class CapitalAccountWorkbenchService : ICapitalAccountWorkbenchSer
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return subledgers
             .SelectMany(static item => item.ValidationIssues)
+            .Concat(subledgers.Where(HasRollForwardDifference).Select(account => new AccountingConfigurationValidationIssueDto(
+                "capital-account-roll-forward-difference",
+                AccountingConfigurationValidationSeverityDto.Critical,
+                "Ending activity differs from opening activity plus net activity.",
+                BuildAccountKey(account),
+                "Inspect the account movements and reconcile the difference.")))
+            .Concat(subledgers.Where(static account => string.IsNullOrWhiteSpace(account.Currency)).Select(account => new AccountingConfigurationValidationIssueDto(
+                "capital-account-missing-currency",
+                AccountingConfigurationValidationSeverityDto.Critical,
+                "The account cannot be included in native-currency totals.",
+                BuildAccountKey(account),
+                "Inspect the currency on the source account activity.")))
             .Concat(activity.ValidationIssues.Where(issue =>
                 issue.TargetId is not null &&
                 (fundEventIds.Contains(issue.TargetId) || capitalAccountIds.Contains(issue.TargetId))))

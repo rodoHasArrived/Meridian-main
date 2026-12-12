@@ -98,6 +98,34 @@ export function CapitalAccountWorkbenchPanel({ view }: { view: CapitalAccountWor
           ))}
         </div>
 
+        {view.currencyRows.length > 0 && (
+          <section aria-labelledby="capital-currency-heading" className="space-y-2">
+            <h4 id="capital-currency-heading" className="text-sm font-semibold">Capital activity by subledger currency</h4>
+            <TableWorkbench<(typeof view.currencyRows)[number]>
+              workbenchId="capital-account-currency-roll-forward"
+              sourceKey={view.workbenchRouteLabel}
+              exportContext={{ "Projected at": view.projectedAtLabel, "Workbench": view.workbenchRouteLabel }}
+              rows={view.currencyRows}
+              getRowId={row => row.currency}
+              getSearchText={row => row.currency}
+              ariaLabel="Capital activity by subledger currency"
+              emptyText="No currencies match these controls."
+              completePopulation={!view.loading && !view.errorText}
+              sourceDescription="Opening, net and ending activity for matching subledgers, including draft activity."
+              columns={[
+                { id: "currency", label: "Currency", rowHeader: true, exportValue: row => row.currency,
+                  render: row => <Link className="text-primary underline" to={{ pathname: WORKSTATION_ROUTE_CATALOG.accountingCapitalAccounts, search: row.workbenchRoute.split("?")[1] }}>{row.currency}</Link> },
+                { id: "accounts", label: "Accounts", render: row => row.investorAccountCount, exportValue: row => row.investorAccountCount },
+                { id: "opening", label: "Opening", render: row => row.opening, exportValue: row => row.opening },
+                { id: "activity", label: "Net activity", render: row => row.activity, exportValue: row => row.activity },
+                { id: "ending", label: "Ending", render: row => row.ending, exportValue: row => row.ending },
+                { id: "difference", label: "Difference", render: row => row.difference, exportValue: row => row.difference },
+                { id: "exceptions", label: "Accounts with differences", render: row => row.unreconciledAccountCount, exportValue: row => row.unreconciledAccountCount }
+              ]}
+            />
+          </section>
+        )}
+
         {view.investorAccounts.length === 0 && !view.loading ? (
           <div role="status" className="rounded-md border border-warning/30 bg-warning/10 px-3 py-3 text-sm text-foreground">
             <p>{view.emptyText}</p>
