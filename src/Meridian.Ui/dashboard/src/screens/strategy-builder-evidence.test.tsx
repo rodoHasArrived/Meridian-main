@@ -258,6 +258,13 @@ describe("Strategy Builder retained research", () => {
     expect(await panel().findByText("Source comparison recorded for the saved revision.")).toBeInTheDocument();
     const table = within(panel().getByRole("table", { name: "Retained evidence" }));
     expect(await table.findByText("2 sources · same trades · 1 of 30 days disputed")).toBeInTheDocument();
+    const inspect = table.getByRole("button", { name: /Inspect paths recorded/ });
+    await user.click(inspect);
+    expect(panel().getByRole("region", { name: "Recorded source paths" })).toHaveTextContent("no recorded equity path or fill comparison");
+    expect(inspect).toHaveAttribute("aria-expanded", "true");
+    await user.click(inspect);
+    expect(panel().queryByRole("region", { name: "Recorded source paths" })).not.toBeInTheDocument();
+    expect(recordStrategyBuilderEvidence).toHaveBeenCalledTimes(1);
     expect(table.getByText("Source comparison")).toBeInTheDocument();
     expect(table.queryByRole("button", { name: /Run again/ })).not.toBeInTheDocument();
   });

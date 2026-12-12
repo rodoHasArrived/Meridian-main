@@ -99,7 +99,7 @@ public sealed record StrategyBuilderProviderEntryDifference(
     StrategyBuilderProviderDifferenceCause Cause,
     decimal? RelativePnl);
 
-/// <summary>How far two sources' runs agree.</summary>
+/// <summary>Entry and exit decisions and terminal P&amp;L only. Inspect Impact for path and fill differences.</summary>
 public enum StrategyBuilderProviderAgreement
 {
     /// <summary>The same trades, entered and exited on the same days for the same reasons, and net P&amp;L equal to the cent.</summary>
@@ -139,7 +139,11 @@ public sealed record StrategyBuilderProviderComparison(
     bool NetPnlSignDiffers,
     bool? RuleContributionSignDiffers,
     IReadOnlyList<StrategyBuilderProviderPriceDifference> Prices,
-    IReadOnlyList<StrategyBuilderProviderEntryDifference> EntryDifferences);
+    IReadOnlyList<StrategyBuilderProviderEntryDifference> EntryDifferences)
+{
+    /// <summary>Equity and simulated fill evidence. Absent on older comparisons.</summary>
+    public StrategyBuilderProviderImpact? Impact { get; init; }
+}
 
 /// <summary>Result of a source comparison.</summary>
 /// <param name="Validation">Findings about the definition.</param>
@@ -158,4 +162,8 @@ public sealed record StrategyBuilderProviderSensitivityResponse(
     IReadOnlyList<StrategyBuilderProviderComparison>? Comparisons = null,
     IReadOnlyList<string>? Warnings = null,
     string? Error = null,
-    IReadOnlyList<string>? StoredSources = null);
+    IReadOnlyList<string>? StoredSources = null)
+{
+    /// <summary>Verified sealed dataset shared by the runs. Null for mutable storage.</summary>
+    public string? DatasetIdentity { get; init; }
+}

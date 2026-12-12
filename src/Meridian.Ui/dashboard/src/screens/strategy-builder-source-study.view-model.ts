@@ -54,6 +54,13 @@ export function agreementSummary(comparison: StrategyBuilderProviderComparison):
   const { first, second } = comparison;
   const difference = `${second}'s net P&L is ${signedAmount(comparison.netPnlDifference)} against ${first}'s.`;
   if (comparison.agreement === "Identical") {
+    if (!comparison.impact || comparison.impact.needsReview || !comparison.sharedEntries) {
+      return {
+        label: "Similar ending P&L",
+        tone: comparison.netPnlSignDiffers || comparison.ruleContributionSignDiffers ? "danger" : "warning",
+        detail: `Entry and exit decisions match. The net results differ by less than 0.01. Check the equity and fill evidence below.`
+      };
+    }
     return {
       label: "Same trades, same result",
       tone: "success",
@@ -64,7 +71,7 @@ export function agreementSummary(comparison: StrategyBuilderProviderComparison):
     return {
       label: "Same trades, different result",
       tone: "warning",
-      detail: `Both runs entered the same ${pluralizeCount(comparison.sharedEntries, "trade")} on the same days, at different prices. ${difference}`
+      detail: `Both runs entered the same ${pluralizeCount(comparison.sharedEntries, "trade")} on the same days. ${difference}`
     };
   }
   const parts = [
@@ -113,10 +120,16 @@ export function sourceStudyHeadline(result: StrategyBuilderProviderSensitivityRe
     return { tone: "danger", title: "Whether the rules add value depends on the source", detail: `Across ${pairs} of sources, the rules' contribution over the baseline is positive on one and negative on another.` };
   }
   if (comparisons.some((comparison) => comparison.agreement === "DifferentTrades")) {
-    return { tone: "warning", title: "The sources trade differently", detail: `Across ${pairs} of sources, at least one trade was made on one source and not on another. The result keeps its sign.` };
+    return { tone: "warning", title: "The sources trade differently", detail: `Across ${pairs} of sources, at least one entry or exit differed.` };
   }
   if (comparisons.some((comparison) => comparison.agreement === "SameTradesDifferentResult")) {
-    return { tone: "warning", title: "Same trades, different prices", detail: `Across ${pairs} of sources the trades are the same and the results differ only through the prices filled and marked at.` };
+    return { tone: "warning", title: "Same decisions, different P&L", detail: `Across ${pairs} of sources entry and exit decisions match but net results differ. Check marks, fills and commissions.` };
   }
-  return { tone: "success", title: "The sources agree", detail: `Across ${pairs} of sources the trades and the net P&L are the same. Agreement does not make either source right.` };
+  if (comparisons.some((pair) => pair.impact?.needsReview)) {
+    return { tone: "warning", title: "Similar ending P&L needs a closer look", detail: "Check the equity path, drawdown, fill differences and missing observations for each pair." };
+  }
+  if (ran < runs.length || comparisons.some((pair) => !pair.impact || !pair.sharedEntries)) {
+    return { tone: "info", title: "Limited comparison", detail: "Check for missing runs, absent path evidence or a strategy that never traded." };
+  }
+  return { tone: "success", title: "The measured outcomes agree", detail: `Across ${pairs} of sources the decisions, observed equity and listed fills match. Agreement does not make either source right.` };
 }

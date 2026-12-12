@@ -13,7 +13,13 @@ function comparison(patch: Partial<StrategyBuilderProviderComparison> = {}): Str
   return {
     first: "ALPHA", second: "BETA", agreement: "Identical", sharedEntries: 3, onlyInFirst: 0, onlyInSecond: 0, exitDifferences: 0,
     netPnlDifference: 0, totalReturnDifference: 0, netPnlSignDiffers: false, ruleContributionSignDiffers: false,
-    prices: [], entryDifferences: [], ...patch
+    prices: [], entryDifferences: [],
+    impact: {
+      firstRepeatedSessions: false, secondRepeatedSessions: false, sharedDates: 30, firstOnlyDates: 0, secondOnlyDates: 0, ambiguousDates: 0, differentDates: 0,
+      firstDifference: null, widestDifference: null, lastShared: { date: "2025-01-03", firstEquity: 100, secondEquity: 100, difference: 0 },
+      firstMaxDrawdown: 0, secondMaxDrawdown: 0, firstFillCount: 6, secondFillCount: 6, differentFillDates: 0,
+      firstFillDifference: null, commissionDifference: 0, beforeCommissionDifference: 0, incomplete: false, needsReview: false
+    }, ...patch
   };
 }
 
@@ -90,8 +96,11 @@ describe("sourceStudyHeadline", () => {
     const sign = comparison({ agreement: "DifferentTrades", netPnlSignDiffers: true });
     const title = (comparisons: StrategyBuilderProviderComparison[]) => sourceStudyHeadline(response({ runs: [run("ALPHA"), run("BETA")], comparisons })).title;
 
-    expect(title([identical])).toBe("The sources agree");
-    expect(title([identical, prices])).toBe("Same trades, different prices");
+    expect(title([identical])).toBe("The measured outcomes agree");
+    expect(title([comparison({ impact: null })])).toBe("Limited comparison");
+    expect(title([comparison({ sharedEntries: 0 })])).toBe("Limited comparison");
+    expect(title([comparison({ impact: { ...identical.impact!, needsReview: true, differentFillDates: 2 } })])).toBe("Similar ending P&L needs a closer look");
+    expect(title([identical, prices])).toBe("Same decisions, different P&L");
     expect(title([prices, trades])).toBe("The sources trade differently");
     expect(title([trades, contribution])).toBe("Whether the rules add value depends on the source");
     expect(title([contribution, sign, identical])).toBe("The result changes sign with the source");

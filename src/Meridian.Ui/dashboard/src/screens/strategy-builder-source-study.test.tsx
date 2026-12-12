@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { StrategyBuilderBacktestSummary, StrategyBuilderProviderSensitivityResponse } from "@/types";
 import { SourceComparisonResults } from "@/screens/strategy-builder-source-study";
@@ -56,6 +56,56 @@ describe("SourceComparisonResults", () => {
     expect(within(trades).getByRole("row", { name: /dip BETA Their closes agree; the difference is from an earlier day or that day's other prices \+2,080\.00/ })).toBeVisible();
     expect(pair).toHaveTextContent("It does not prove why the rule fired on one and not the other.");
     expect(screen.getByText("Only daily closes are compared between sources.")).toBeVisible();
+  });
+
+  it("shows a recovered loss despite identical decisions and final P&L", () => {
+    const gap = { date: "2021-03-17", firstEquity: 99375, secondEquity: 87500, difference: -11875 };
+    render(<SourceComparisonResults stale={false} result={{
+      ...disputed, asStored: null, datasetIdentity: "sealed-synthetic-1", warnings: [],
+      runs: ["ALPHA", "BETA"].map((source) => ({
+        source, status: "Ran", coverage: [{ symbol: "DIP", source, bars: 30 }], missingSymbols: [],
+        summary: { ...summary(-625), maxDrawdownPercent: source === "ALPHA" ? 0.00625 : 0.125 },
+        ruleContribution: -625, entries: 1, closedTrades: 1
+      })),
+      comparisons: [{
+        first: "ALPHA", second: "BETA", agreement: "Identical", sharedEntries: 1, onlyInFirst: 0, onlyInSecond: 0,
+        exitDifferences: 0, netPnlDifference: 0, totalReturnDifference: 0, netPnlSignDiffers: false,
+        prices: [{ alias: "X", symbol: "DIP", sharedDays: 30, disputedDays: 1, onlyInFirst: 0, onlyInSecond: 0,
+          largestDifferenceBasisPoints: 2122.91, largestDifferenceDate: "2021-03-17", firstClose: 99, secondClose: 80 }],
+        entryDifferences: [], impact: {
+          firstRepeatedSessions: false, secondRepeatedSessions: false, sharedDates: 30, firstOnlyDates: 0, secondOnlyDates: 0, ambiguousDates: 0, differentDates: 1,
+          firstDifference: gap, widestDifference: gap, lastShared: { date: "2021-04-09", firstEquity: 99375, secondEquity: 99375, difference: 0 },
+          firstMaxDrawdown: 0.00625, secondMaxDrawdown: 0.125, firstFillCount: 2, secondFillCount: 2, differentFillDates: 0,
+          firstFillDifference: null, commissionDifference: 0, beforeCommissionDifference: 0, incomplete: false, needsReview: true
+        }
+      }]
+    }} />);
+
+    expect(screen.getByTestId("strategy-builder-source-headline")).toHaveTextContent("Similar ending P&L needs a closer look");
+    expect(screen.getByText("Sealed dataset sealed-synthetic-1")).toBeVisible();
+    fireEvent.click(screen.getByText(/Review equity and fills/));
+    const table = screen.getByRole("table", { name: "Equity observations for ALPHA and BETA" });
+    expect(within(table).getByRole("row", { name: /Widest gap.*99,375.00.*87,500.00.*-11,875.00/ })).toBeVisible();
+    expect(within(table).getByRole("row", { name: /Last shared close.*99,375.00.*99,375.00.*0.00/ })).toBeVisible();
+    expect(screen.getByText(/0.625% for ALPHA and 12.5% for BETA/)).toBeVisible();
+    expect(screen.getByText(/Dates with different fills 0/)).toBeVisible();
+  });
+
+  it("shows repeated sessions, truncated fill coverage and tiny nonzero differences without suggesting a match", () => {
+    render(<SourceComparisonResults stale={false} result={{
+      ...disputed, comparisons: [{ ...disputed.comparisons![0]!, impact: {
+        firstRepeatedSessions: false, secondRepeatedSessions: true, sharedDates: 0, firstOnlyDates: 1, secondOnlyDates: 1,
+        ambiguousDates: 1, differentDates: 0, firstDifference: null, widestDifference: null, lastShared: null,
+        firstMaxDrawdown: null, secondMaxDrawdown: 0, firstFillCount: 5001, secondFillCount: 2,
+        differentFillDates: null, firstFillDifference: null, commissionDifference: -0.00000001,
+        beforeCommissionDifference: 2339.99999999, incomplete: true, needsReview: true
+      } }]
+    }} />);
+    fireEvent.click(screen.getByText(/Incomplete comparison/));
+    expect(screen.getByText(/Repeated sessions in BETA/)).toBeVisible();
+    expect(screen.getByText(/Fill comparison unavailable/)).toBeVisible();
+    expect(screen.getByText(/No shared session with complete observations/)).toBeVisible();
+    expect(screen.getByText(/change in commissions/)).toHaveTextContent("-1.00E-8");
   });
 
   it("says there is nothing to compare when one source holds the bars, without calling that agreement", () => {

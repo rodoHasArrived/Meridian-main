@@ -2,7 +2,8 @@
 // kept for the saved revision, later re-runs, and a review of whether that revision has the
 // evidence expected before deployment is prepared. The review approves nothing and grants no
 // authority to trade.
-import { useId, useMemo } from "react";
+import { LocalDateText } from "@/components/ui/local-date-text";
+import { useId, useMemo, useState } from "react";
 import { RotateCcw, Save } from "lucide-react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ import {
   shortRevision,
   type ThesisForm
 } from "@/screens/strategy-builder-evidence.view-model";
+import { DatasetScope, SourceImpact } from "@/screens/strategy-builder-source-impact";
 import { NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
 
 const THESIS_FIELDS: Array<{ key: keyof ThesisForm; label: string; hint?: string; multiline: boolean }> = [
@@ -209,6 +211,10 @@ function RecordSection({ evidence }: { evidence: StrategyBuilderEvidenceState })
 
 function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenceState; entries: StrategyBuilderEvidenceEntry[] }) {
   const { reproduce, waitingReason, active } = evidence;
+  const [selected, setSelected] = useState<string | null>(null);
+  const entry = entries.find((row) => row.record.evidenceId === selected);
+  const study = entry?.record.sourceAgreement;
+  const detailId = useId();
   const columns = useMemo<DenseDataTableColumn<StrategyBuilderEvidenceEntry>[]>(() => [
     { id: "kind", label: "Kind", rowHeader: true, render: (row) => evidenceKindLabel(row.record.kind) },
     { id: "recorded", label: "Recorded", sortValue: (row) => row.record.recordedAt, render: (row) => formatTimestamp(row.record.recordedAt) },
@@ -243,15 +249,31 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="ml-1.5">Run again</span>
         </Button>
+      ) : row.record.sourceAgreement?.comparisons.length ? (
+        <Button type="button" size="sm" variant="outline" aria-expanded={selected === row.record.evidenceId}
+          aria-controls={detailId} aria-label={`Inspect paths recorded ${formatTimestamp(row.record.recordedAt)}`}
+          onClick={() => setSelected(selected === row.record.evidenceId ? null : row.record.evidenceId)}>
+          {selected === row.record.evidenceId ? "Hide paths" : "Inspect paths"}
+        </Button>
       ) : null
     }
-  ], [active, reproduce, waitingReason]);
+  ], [active, detailId, reproduce, selected, waitingReason]);
 
   return (
     <section aria-label="Retained evidence" className="min-w-0 space-y-2">
       <h4 className="text-sm font-semibold text-foreground">Retained evidence</h4>
       <DenseDataTable ariaLabel="Retained evidence" columns={columns} rows={entries} getRowId={(row) => row.record.evidenceId}
         emptyText="No research is retained for this definition yet." />
+      <div id={detailId}>
+        {entry && study ? (
+          <section aria-label="Recorded source paths" className="min-w-0 space-y-3">
+            <h5 className="text-sm font-semibold">Recorded {formatTimestamp(entry.record.recordedAt)} · Revision {shortRevision(entry.record.definitionRevision)} · {describeApplicability(entry.applicability).label}</h5>
+            <p className="text-sm"><LocalDateText value={entry.record.assumptions.from} /> to <LocalDateText value={entry.record.assumptions.to} /> · Historical simulation</p>
+            <DatasetScope identity={study.datasetIdentity} />
+            {study.comparisons.map((pair) => <SourceImpact key={JSON.stringify([pair.first, pair.second])} pair={pair} />)}
+          </section>
+        ) : null}
+      </div>
     </section>
   );
 }

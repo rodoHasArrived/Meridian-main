@@ -3850,8 +3850,10 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Data sources study.** `strategy-builder-source-study.tsx` adds a "Data sources" tab to the
   studies (`/provider-sensitivity`): the backtest rerun on each stored source's bars alone, a row
   per source, and for each pair of sources the disputed closes and the trades only one run made.
-  The headline states the worst disagreement found; one stored source reads "Nothing to compare",
-  never as agreement.
+  The headline states the worst disagreement found. One source reads "Nothing to compare".
+  Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
+  the effect of commissions. **Inspect paths** in retained research reopens these findings on
+  the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are

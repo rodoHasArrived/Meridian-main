@@ -180,7 +180,11 @@ public sealed record StrategyBuilderSourcePairEvidence(
     int DisputedDays,
     int DaysOnlyInFirst,
     int DaysOnlyInSecond,
-    decimal? LargestDifferenceBasisPoints);
+    decimal? LargestDifferenceBasisPoints)
+{
+    /// <summary>Equity and simulated fill evidence. Absent on older comparisons.</summary>
+    public StrategyBuilderProviderImpact? Impact { get; init; }
+}
 
 /// <summary>
 /// What a retained source comparison found: the counts and signs of the study, without its
@@ -195,6 +199,9 @@ public sealed record StrategyBuilderSourceEvidence(
     IReadOnlyList<StrategyBuilderSourcePairEvidence> Comparisons,
     IReadOnlyList<string>? StoredSources = null)
 {
+    /// <summary>Verified sealed dataset if captured. Absent on older or unsealed studies.</summary>
+    public string? DatasetIdentity { get; init; }
+
     /// <summary>Stored sources the comparison did not include, for example because the request named a subset.</summary>
     public IReadOnlyList<string> UncomparedSources() =>
         [.. (StoredSources ?? []).Where(stored => !Sources.Any(source => string.Equals(source.Source, stored, StringComparison.Ordinal)))];
