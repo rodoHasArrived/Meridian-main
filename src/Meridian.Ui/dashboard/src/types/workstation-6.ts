@@ -1,4 +1,3 @@
-import type { CapitalAccountWorkbenchCurrencyFields } from "./private-capital";
 import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
@@ -836,12 +835,13 @@ export interface CapitalAccountWorkbenchAuditDrillThrough {
   relatedIds: string[];
 }
 
-export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerformanceFields, CapitalAccountWorkbenchCurrencyFields {
+export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerformanceFields {
   fundProfileId: string;
   ledgerBookId?: string | null;
   projectedAtUtc: string;
   capitalAccountId?: string | null;
   investorId?: string | null;
+  currency?: string | null;
   workbenchRoute: string;
   statusLabel: string;
   statusReason: string;
@@ -850,6 +850,17 @@ export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerforma
   statementCount: number;
   restatementLineageCount: number;
   auditDrillThroughCount: number;
+  netCapitalActivity?: number | null;
+  currencySummaries?: {
+    currency: string;
+    investorAccountCount: number;
+    openingNetActivity: number;
+    netCapitalActivity: number;
+    endingNetActivity: number;
+    rollForwardDifference: number;
+    unreconciledAccountCount: number;
+    workbenchRoute: string;
+  }[];
   investorAccounts: CapitalAccountWorkbenchInvestorAccount[];
   allocationRules: CapitalAccountWorkbenchAllocationRule[];
   statementLineage: CapitalAccountWorkbenchStatementLineage[];
@@ -1948,52 +1959,4 @@ export interface SecurityMasterScheduleSummary {
   declaredExercise?: SecurityMasterDeclaredExerciseOutcome | null;
 }
 
-export interface SecurityMasterScheduleEvent {
-  eventId: string;
-  eventType: string;
-  effectiveDate: string;
-  payDate: string | null;
-  accrualStartDate: string | null;
-  accrualEndDate: string | null;
-  expectedAmount: number | null;
-  actualAmount: number | null;
-  varianceAmount: number | null;
-  factorStart: number | null;
-  factorEnd: number | null;
-  currency: string;
-  postingStatus: string;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  isDerivedFromEconomicTerms: boolean;
-  isCurrentProjection: boolean;
-}
-
-export interface SecurityMasterFactorPoint {
-  pointId: string;
-  effectiveDate: string;
-  factor: number;
-  previousFactor: number | null;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  isCurrentFactor: boolean;
-}
-
-export interface SecurityMasterScheduleProvenance {
-  provenanceId: string;
-  category: string;
-  summary: string;
-  effectiveDate: string | null;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  streamVersion: number | null;
-  eventType: string | null;
-}
+export type { SecurityMasterScheduleEvent, SecurityMasterFactorPoint, SecurityMasterScheduleProvenance } from "./security-master-schedule";

@@ -1,0 +1,221 @@
+{
+  "baseline": "c9cad46c210f6d324387c26e2ce2b04bb81ffbb9",
+  "findings": [
+    {
+      "path": "src/Meridian.Application",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-APP",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Application/README.md",
+      "finding": "README hash drift; rerun source docs and refresh hash manifest after review",
+      "module": "SRC-APP",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Backtesting",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-BACKTESTING",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-BACKTESTING-SDK",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Backtesting.Sdk/README.md",
+      "finding": "README hash drift; rerun source docs and refresh hash manifest after review",
+      "module": "SRC-BACKTESTING-SDK",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "docs/source/generated/source-hashes/SRC-CONNECTIVITY-FIX.json",
+      "finding": "missing module hash entry SRC-CONNECTIVITY-FIX",
+      "module": "SRC-CONNECTIVITY-FIX",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": false
+    },
+    {
+      "path": "src/Meridian.Contracts",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-CONTRACTS",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Core",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-CORE",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Core/README.md",
+      "finding": "README hash drift; rerun source docs and refresh hash manifest after review",
+      "module": "SRC-CORE",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.DataIntegration",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-DESIGN-DATA-INTEGRATION",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.FinancialOperations",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-DESIGN-FINANCIAL-OPERATIONS",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Identity/README.md",
+      "finding": "README hash drift; rerun source docs and refresh hash manifest after review",
+      "module": "SRC-DESIGN-IDENTITY",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Instruments",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-DESIGN-INSTRUMENTS",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Platform",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-DESIGN-PLATFORM",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.PortfolioRecords",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-DESIGN-PORTFOLIO-RECORDS",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.FSharp",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-FSHARP",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-HOST",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Ledger",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-LEDGER",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Ledger/README.md",
+      "finding": "README hash drift; rerun source docs and refresh hash manifest after review",
+      "module": "SRC-LEDGER",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "docs/source/generated/source-hashes/SRC-OPTIMIZATION.json",
+      "finding": "missing module hash entry SRC-OPTIMIZATION",
+      "module": "SRC-OPTIMIZATION",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": false
+    },
+    {
+      "path": "src/Meridian.QuantScript",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-QUANTSCRIPT",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.QuantScript/README.md",
+      "finding": "README hash drift; rerun source docs and refresh hash manifest after review",
+      "module": "SRC-QUANTSCRIPT",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Reporting.ReadModels",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-REPORTING-READMODELS",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Ui",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-UI",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-UI-DASHBOARD",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Ui.Services",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-UI-SERVICES",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    },
+    {
+      "path": "src/Meridian.Ui.Shared",
+      "finding": "source hash drift; update docs or rerun hash manifest after review",
+      "module": "SRC-UI-SHARED",
+      "sourceAndReviewedFilesUnchangedFromBaseline": true,
+      "additionalHashInputs": [],
+      "reviewedEntryPresentAtBaseline": true
+    }
+  ]
+}

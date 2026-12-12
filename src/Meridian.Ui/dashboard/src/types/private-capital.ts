@@ -74,19 +74,3 @@ export interface PrivateCapitalBankObservationImport {
   };
   evidenceLink: string; documentId: string; sourceHashSha256: string; isReplay: boolean;
 }
-
-/** Currency and rollforward values for the capital-account workbench. */
-export interface CapitalAccountWorkbenchCurrencyFields {
-  currency?: string | null;
-  netCapitalActivity?: number | null;
-  currencySummaries?: {
-    currency: string;
-    investorAccountCount: number;
-    openingNetActivity: number;
-    netCapitalActivity: number;
-    endingNetActivity: number;
-    rollForwardDifference: number;
-    unreconciledAccountCount: number;
-    workbenchRoute: string;
-  }[];
-}

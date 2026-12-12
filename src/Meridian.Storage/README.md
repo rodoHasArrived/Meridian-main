@@ -11,6 +11,15 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Storage
 
+Archive audit verification streams one captured chain-log generation instead of materializing
+the entire log before checking its first entry. It retains every source-file, entry-hash and
+predecessor check, preserves first-failure evidence, and treats requested cancellation as an
+interruption. The internal `CapturedReadStream` also supplies the catalog's existing finite-read
+boundary: growth cannot extend the captured input, and premature EOF fails. Audit readers own
+their handle and allow atomic replacement; catalog callers retain their existing ownership.
+See the [measured runtime review](../../docs/engineering/runtime-audit-performance-review-2026-12-10.md)
+for the synthetic workload, results and platform limits.
+
 Backfill batch receipts optionally retain market-data input evidence. The existing content address
 binds repair purpose, repair operation identity and quality snapshot before rows receive that
 revision ID. Tampering with those facts invalidates the receipt. Older receipts omit the optional
