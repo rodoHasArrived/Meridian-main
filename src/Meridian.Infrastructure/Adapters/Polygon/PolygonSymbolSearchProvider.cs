@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Core.Subscriptions.Models;
 using Meridian.Contracts.Domain;
@@ -83,6 +84,11 @@ public sealed class PolygonSymbolSearchProvider : BaseSymbolSearchProvider
 
     protected override string BuildDetailsUrl(string symbol)
         => $"{BaseUrl}/v3/reference/tickers/{symbol}?apiKey={ApiKey}";
+
+    /// <inheritdoc />
+    protected override bool IsConfirmedEmptyAutocomplete(JsonElement response)
+        => HasEmptyResultArray(response, "results") && response.TryGetProperty("status", out var status)
+            && status.ValueKind == JsonValueKind.String && status.GetString() == "OK";
 
     protected override IEnumerable<SymbolSearchResult> DeserializeSearchResults(string json, string query)
     {

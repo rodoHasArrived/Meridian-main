@@ -12,8 +12,8 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("./asset-market-valuation", () => ({
-  AssetMarketValuation: ({ query }: { query: { economicStateId: string } }) => (
-    <section aria-label="Market valuation">Retained state: {query.economicStateId}</section>
+  AssetMarketValuation: ({ query }: { query: { economicStateId: string; accountId: string } }) => (
+    <section aria-label="Market valuation">Retained state: {query.economicStateId} · Financial account: {query.accountId}</section>
   )
 }));
 
@@ -118,6 +118,36 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getAssetOperations).mockResolvedValue(operations);
   vi.mocked(getLiveQuotesSnapshot).mockResolvedValue(quotes);
+});
+
+it.each(["owner-node", "account-dimension"])("resolves a bond's financial account from %s while retaining its carrying GL mapping", async source => {
+  const owner = "60000000-0000-0000-0000-000000000007";
+  const bondPosition: BookPosition = { ...position, primaryAccountId: "Assets:Bonds", status: "Active",
+    bookContext: { ...position.bookContext,
+      fundStructureNodeKind: source === "owner-node" ? "Account" : "Fund",
+      fundStructureNodeId: source === "owner-node" ? owner : position.bookContext.fundStructureNodeId,
+      dimensions: source === "account-dimension" ? { accountId: owner } : null } };
+  vi.mocked(getAssetOperations).mockResolvedValue({ ...operations, subject: { ...operations.subject, assetClass: "Bond" }, bookPositions: [bondPosition] });
+  renderSummary({ accountId: owner });
+  expect(await screen.findByRole("region", { name: "Market valuation" })).toHaveTextContent(`Financial account: ${owner}`);
+  expect(screen.getByRole("region", { name: "Market valuation" })).not.toHaveTextContent("Assets:Bonds");
+  await userEvent.click(screen.getByText("Position and valuation identifiers"));
+  expect(screen.getByText("Financial account ID")).toBeVisible();
+  expect(screen.getByText("Carrying GL mapping")).toBeVisible();
+  expect(screen.getByText("Assets:Bonds")).toBeVisible();
+});
+
+it.each(["missing", "conflicting", "invalid-dimension", "empty-owner"])("withholds bond valuation for %s financial ownership instead of using PrimaryAccountId", async defect => {
+  const owner = "60000000-0000-0000-0000-000000000007";
+  const bookContext = { ...position.bookContext, fundStructureNodeKind: defect === "missing" ? "Fund" : "Account",
+    fundStructureNodeId: defect === "empty-owner" ? "00000000-0000-0000-0000-000000000000" : owner,
+    dimensions: defect === "conflicting" ? { accountId: "60000000-0000-0000-0000-000000000008" }
+      : defect === "invalid-dimension" ? { accountId: "Assets:Bonds" } : null };
+  vi.mocked(getAssetOperations).mockResolvedValue({ ...operations, subject: { ...operations.subject, assetClass: "Bond" },
+    bookPositions: [{ ...position, primaryAccountId: owner, status: "Active", bookContext }] });
+  renderSummary();
+  expect(await screen.findByText(/Resolve one financial account from the book’s Account owner/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Market valuation" })).not.toBeInTheDocument();
 });
 
 it("shows retained book amounts and distinguishes symbol quotes from valuations", async () => {

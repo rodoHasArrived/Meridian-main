@@ -58,6 +58,7 @@ public sealed record DeclarativeBarAcquisition(
 {
     /// <summary>
     /// <c>complete</c>: every in-range row admitted; <c>partial</c>: some rows rejected;
+    /// <c>rejected</c>: admission refused the response and yielded no bars;
     /// <c>empty</c>: the provider returned no rows; <c>unresolved</c>: the instance has no provider
     /// identifier for any requested session, so nothing was requested; <c>failed</c>: the request
     /// failed (credential refused, throttled, timed out or HTTP error) before anything was admitted.
@@ -65,6 +66,7 @@ public sealed record DeclarativeBarAcquisition(
     public string Outcome
         => Rejections.Any(static r => DeclarativeAcquisitionFailureCodes.All.Contains(r.Code)) ? "failed"
             : PagesRequested == 0 && Rejections.Count > 0 && Rejections.All(static r => r.Code == UnresolvedInstrumentCode) ? "unresolved"
+            : Bars.Count == 0 && HasRefusedRows ? "rejected"
             : RowsReceived == 0 && !Rejections.Any(static r => r.Code == UnresolvedInstrumentCode) ? "empty"
             : Rejections.Count == 0 ? "complete"
             : "partial";
@@ -107,6 +109,10 @@ public sealed class DeclarativeInstrumentUnresolvedException(string message, Dec
 /// </remarks>
 public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvider
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private const int MaxAcquisitionPages = 1000;
+    private const int MaxAcquisitionBytes = 64 * 1024 * 1024;
+    private const int MaxAcquisitionRows = 250_000;
     private readonly DeclarativeConnectorSpec _spec;
     private readonly DeclarativeConnectorProvenance _provenance;
     private readonly RateLimiter? _sharedLimiter;
@@ -254,6 +260,8 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         var rows = new List<(int Index, JsonElement Row, PresentedSegment Segment)>();
         var documents = new List<JsonDocument>();
         var pageDigests = new List<string>();
+        var pageLimit = _spec.CursorPath is null ? MaxAcquisitionPages : _spec.MaxPages;
+        var bytesReceived = 0L;
         var pages = 0;
         try
         {
@@ -262,19 +270,33 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
 
             foreach (var segment in segments)
             {
+                var seenCursors = new HashSet<string>(StringComparer.Ordinal);
                 string? cursor = null;
                 do
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (pages >= pageLimit)
+                        throw Reject("The acquisition reached its total page limit before all requested sessions were acquired.", symbol, providerSymbol,
+                            from, to, pages, rows.Count, "page-limit");
                     var url = BuildUrl(segment.ProviderSymbol, segment.From, segment.To, cursor);
-                    var body = await FetchPageAsync(url, symbol, ct).ConfigureAwait(false);
+                    var bodyBytes = await FetchPageAsync(url, symbol, ct).ConfigureAwait(false);
                     pages++;
-                    pageDigests.Add(Sha256Digest.ComputeUtf8(body));
+                    bytesReceived += bodyBytes.Length;
+                    pageDigests.Add(Sha256Digest.Compute(bodyBytes));
+                    if (bytesReceived > MaxAcquisitionBytes)
+                        throw Reject("The acquisition exceeded its aggregate response size limit.", symbol, providerSymbol,
+                            from, to, pages, rows.Count, "acquisition-byte-limit");
 
                     JsonDocument document;
                     try
                     {
-                        document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 64 });
+                        // JsonDocument can defer UTF-8 validation until a mapped field is read.
+                        StrictUtf8.GetCharCount(bodyBytes);
+                        document = JsonDocument.Parse(bodyBytes, new JsonDocumentOptions { MaxDepth = 64 });
+                    }
+                    catch (DecoderFallbackException)
+                    {
+                        throw Reject("The provider response is not valid UTF-8.", symbol, providerSymbol, from, to, pages, rows.Count);
                     }
                     catch (JsonException ex)
                     {
@@ -286,24 +308,31 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
                         throw Reject($"Response page {pages} from {Name} has no array at '{_spec.RowsPath}'. The provider's response shape no longer matches the definition.",
                             symbol, providerSymbol, from, to, pages, rows.Count);
 
+                    if (rowArray.GetArrayLength() > MaxAcquisitionRows - rows.Count)
+                        throw Reject("The acquisition exceeded its aggregate row limit.", symbol, providerSymbol,
+                            from, to, pages, rows.Count + rowArray.GetArrayLength(), "acquisition-row-limit");
+
                     foreach (var row in rowArray.EnumerateArray())
                         rows.Add((rows.Count, row, segment));
 
                     cursor = null;
-                    if (_spec.CursorPath is not null && _spec.CursorPath.TryRead(document.RootElement, out var next) &&
-                        next.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                    if (_spec.CursorPath is not null && _spec.CursorPath.TryRead(document.RootElement, out var next))
                     {
-                        cursor = next.ValueKind == JsonValueKind.String ? next.GetString() : next.GetRawText();
+                        cursor = next.ValueKind switch
+                        {
+                            JsonValueKind.Null => null,
+                            JsonValueKind.String => next.GetString(),
+                            JsonValueKind.Number => next.GetRawText(),
+                            _ => throw Reject("The continuation cursor must be a string, number or null.",
+                                symbol, providerSymbol, from, to, pages, rows.Count, "invalid-cursor")
+                        };
                         if (string.IsNullOrEmpty(cursor))
                             cursor = null;
                     }
 
-                    if (cursor is not null && pages >= _spec.MaxPages)
-                    {
-                        Log.Warning("Declarative provider {Provider} stopped after {MaxPages} pages for {Symbol}; later rows were not requested",
-                            Name, _spec.MaxPages, LogSanitizer.Sanitize(symbol));
-                        cursor = null;
-                    }
+                    if (cursor is not null && !seenCursors.Add(cursor))
+                        throw Reject("The provider repeated a continuation cursor.", symbol, providerSymbol,
+                            from, to, pages, rows.Count, "repeated-cursor");
                 } while (cursor is not null);
             }
 
@@ -365,7 +394,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             _ => null
         };
 
-    private async Task<string> FetchPageAsync(string url, string symbol, CancellationToken ct)
+    private async Task<byte[]> FetchPageAsync(string url, string symbol, CancellationToken ct)
     {
         await _concurrencyGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -392,7 +421,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             if (bytes.Length > _spec.MaxResponseBytes)
                 throw new DeclarativeResponseRejectedException($"{Name} response exceeded {_spec.MaxResponseBytes} bytes.");
-            return Encoding.UTF8.GetString(bytes);
+            return bytes;
         }
         finally
         {
@@ -673,10 +702,10 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     }
 
     private DeclarativeResponseRejectedException Reject(
-        string message, string symbol, string providerSymbol, DateOnly? from, DateOnly? to, int pages, int rows)
+        string message, string symbol, string providerSymbol, DateOnly? from, DateOnly? to, int pages, int rows, string code = "malformed-response")
     {
         var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, pages, rows, 0,
-            _clock.GetUtcNow(), Array.Empty<HistoricalBar>(), [new DeclarativeRowRejection(-1, null, "malformed-response", message)]);
+            _clock.GetUtcNow(), Array.Empty<HistoricalBar>(), [new DeclarativeRowRejection(-1, null, code, message)]);
         Publish(acquisition);
         return new DeclarativeResponseRejectedException(message, acquisition);
     }

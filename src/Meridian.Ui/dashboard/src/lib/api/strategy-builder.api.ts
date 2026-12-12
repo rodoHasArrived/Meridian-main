@@ -11,6 +11,10 @@ import type {
   StrategyBuilderDefinitionSummary,
   StrategyBuilderDiscoveryCompareRequest,
   StrategyBuilderDiscoveryCompareResponse,
+  StrategyBuilderDiscoveryPortfolioRequest,
+  StrategyBuilderDiscoveryPortfolioResponse,
+  StrategyBuilderDiscoveryStabilityRequest,
+  StrategyBuilderDiscoveryStabilityResponse,
   StrategyBuilderDiscoveryRequest,
   StrategyBuilderDiscoveryResponse,
   StrategyBuilderDiscoverySavedRun,
@@ -336,6 +340,16 @@ export function runStrategyBuilderDiscoveryScreen(request: StrategyBuilderDiscov
 
 export function compareStrategyBuilderDiscoveryCandidates(request: StrategyBuilderDiscoveryCompareRequest, options: ApiRequestOptions = {}) {
   return postDiscovery<StrategyBuilderDiscoveryCompareResponse>(STRATEGY_BUILDER_API_ENDPOINTS.discoveryCompare, request, options);
+}
+
+/** Screens once per stored source. A refused check (400) answers in its ordinary shape, with `error` set. */
+export function checkStrategyBuilderDiscoverySourceStability(request: StrategyBuilderDiscoveryStabilityRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderDiscoveryStabilityResponse>(STRATEGY_BUILDER_API_ENDPOINTS.discoverySourceStability, request, options);
+}
+
+/** Relates candidates to the caller's current holdings; needs trade-read permission (403 otherwise). */
+export function getStrategyBuilderDiscoveryPortfolioContext(request: StrategyBuilderDiscoveryPortfolioRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderDiscoveryPortfolioResponse>(STRATEGY_BUILDER_API_ENDPOINTS.discoveryPortfolioContext, request, options);
 }
 
 export function getStrategyBuilderDiscoverySavedScreens(options: ApiRequestOptions = {}) {

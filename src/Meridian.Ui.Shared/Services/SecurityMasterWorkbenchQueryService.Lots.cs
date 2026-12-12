@@ -138,7 +138,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
 
             var snapshotLots = ExtractSnapshotOpenLots(latestSnapshot);
             var matchingLots = snapshotLots
-                .Where(item => MatchesSecurity(item.Lot.Symbol, securityId: null, detail, normalizedIdentifiers))
+                .Where(item => MatchesSecurity(item.Lot.Symbol, item.Lot.SecurityId, detail, normalizedIdentifiers))
                 .ToArray();
 
             if (matchingLots.Length == 0)
@@ -158,11 +158,18 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                 AsOfUtc: latestSnapshot.Timestamp,
                 Summary: $"{matchingLots.Length} open lot(s) matched from run {run.RunId} portfolio snapshot."));
 
+            var positionsByScope = new Dictionary<(string? AccountId, string Symbol), Position?>();
             foreach (var snapshotLot in matchingLots)
             {
                 var quantity = snapshotLot.Lot.Quantity;
                 var price = snapshotLot.Lot.EntryPrice;
-                var position = ResolveSnapshotPosition(latestSnapshot, snapshotLot);
+                var scope = (AccountId: snapshotLot.AccountId ?? snapshotLot.Lot.AccountId, snapshotLot.Lot.Symbol);
+                if (!positionsByScope.TryGetValue(scope, out var position))
+                {
+                    position = SecurityMasterSnapshotLotEconomics.ResolvePosition(
+                        latestSnapshot, scope.AccountId, scope.Symbol, detail.SecurityId);
+                    positionsByScope.Add(scope, position);
+                }
                 // IsShort is additive and therefore false when an older persisted snapshot did
                 // not contain the field. Recover direction from the account-scoped signed
                 // position so legacy short lots cannot be presented with inverted economics.
@@ -204,11 +211,14 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                     SourceRecordId: $"{run.RunId}:{portfolioId}:{snapshotLot.Lot.LotId:N}",
                     AsOfUtc: latestSnapshot.Timestamp,
                     SourceUpdatedBy: null,
-                    SourceReason: "Latest scoped run snapshot",
+                    SourceReason: snapshotLot.Lot.SecurityId.HasValue
+                        ? "Matched by the security ID retained on the lot."
+                        : "Matched by symbol because the lot has no retained security ID.",
                     IsLongTerm: snapshotLot.Lot.IsLongTerm(latestSnapshot.Timestamp),
                     Notes: snapshotLot.Lot.Notes)
                 {
-                    IsShort = isShort
+                    IsShort = isShort,
+                    DirectionUnconfirmed = !isShort && (position is null || position.ExactQuantity == 0m)
                 });
             }
         }
@@ -267,23 +277,6 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         }
 
         return lots;
-    }
-
-    private static Position? ResolveSnapshotPosition(
-        PortfolioSnapshot snapshot,
-        SnapshotOpenLotEnvelope snapshotLot)
-    {
-        var accountId = snapshotLot.AccountId ?? snapshotLot.Lot.AccountId;
-        if (!string.IsNullOrWhiteSpace(accountId) &&
-            snapshot.Accounts.TryGetValue(accountId, out var account) &&
-            account.Positions.TryGetValue(snapshotLot.Lot.Symbol, out var accountPosition))
-        {
-            return accountPosition;
-        }
-
-        return snapshot.Positions.TryGetValue(snapshotLot.Lot.Symbol, out var aggregatePosition)
-            ? aggregatePosition
-            : null;
     }
 
     private static (decimal? OriginalFace, decimal? CurrentFace, decimal? FactorAdjustedQuantity, decimal? FactorAdjustedFace) ProjectLotFaces(

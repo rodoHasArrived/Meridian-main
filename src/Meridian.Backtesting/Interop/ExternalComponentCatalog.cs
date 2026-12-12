@@ -123,5 +123,20 @@ public static class ExternalComponentCatalog
         ModifiedByMeridian: false,
         RequiresOperatorInstall: false);
 
-    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanEquityLimitFill, LeanEquityStopFill, NautilusTrader];
+    public static ExternalComponentDescriptor PublicCryptoFees { get; } = LeanFeeModels with
+    {
+        Id = "quantconnect.lean.public-crypto-fees",
+        DisplayName = "LEAN Public.com regular-member crypto fee tiers",
+        UpstreamCommit = "58c3d0e53eae4e39b51afab36c58bba6a5fdd680",
+        UpstreamPath = "Common/Orders/Fees/PublicFeeModel.cs"
+    };
+
+    public static ExternalComponentDescriptor BinanceSpotFees { get; } = PublicCryptoFees with
+    {
+        Id = "quantconnect.lean.binance-spot-fees",
+        DisplayName = "LEAN Binance tier-one spot fees",
+        UpstreamPath = "Common/Orders/Fees/BinanceFeeModel.cs"
+    };
+
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, NautilusTrader];
 }

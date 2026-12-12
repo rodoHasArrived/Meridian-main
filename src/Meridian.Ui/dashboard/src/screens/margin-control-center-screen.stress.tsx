@@ -23,6 +23,7 @@ export interface ScenarioDraft {
   priceChange: string;
   symbolShocks: string;
   longMaintenance: string;
+  shortMaintenance: string;
   baseRate: string;
   stressedRate: string;
   horizonDays: string;
@@ -38,7 +39,7 @@ const MAX_SCENARIOS = 8;
 
 let nextKey = 1;
 function draft(partial: Partial<ScenarioDraft>): ScenarioDraft {
-  return { key: nextKey++, name: "", priceChange: "", symbolShocks: "", longMaintenance: "", baseRate: "", stressedRate: "", horizonDays: "30", basis: "360", ...partial };
+  return { key: nextKey++, name: "", priceChange: "", symbolShocks: "", longMaintenance: "", shortMaintenance: "", baseRate: "", stressedRate: "", horizonDays: "30", basis: "360", ...partial };
 }
 
 const DEFAULT_DRAFTS = (): ScenarioDraft[] => [
@@ -163,6 +164,7 @@ export function MarginStressPanel() {
               <Field label="Price change %" value={item.priceChange} onChange={(priceChange) => update(item.key, { priceChange })} placeholder="-20" />
               <Field label="Symbol overrides" value={item.symbolShocks} onChange={(symbolShocks) => update(item.key, { symbolShocks })} placeholder="XYZ=-35, ABC=-10" />
               <Field label="Long maintenance %" value={item.longMaintenance} onChange={(longMaintenance) => update(item.key, { longMaintenance })} placeholder="Regime default" />
+              <Field label="Short maintenance %" value={item.shortMaintenance} onChange={(shortMaintenance) => update(item.key, { shortMaintenance })} placeholder="Regime default" />
               <Field label="Base financing rate %" value={item.baseRate} onChange={(baseRate) => update(item.key, { baseRate })} placeholder="Not modeled" />
               <Field label="Stressed financing rate %" value={item.stressedRate} onChange={(stressedRate) => update(item.key, { stressedRate })} placeholder="Not modeled" />
               <Field label="Horizon days" value={item.horizonDays} onChange={(horizonDays) => update(item.key, { horizonDays })} />
@@ -227,6 +229,27 @@ function StressResults({ run, selected, onSelect }: { run: MarginStressRun; sele
         {run.retained ? " · retained" : " · not retained"}
       </div>
 
+      <details className="text-xs">
+        <summary className="cursor-pointer font-medium">Scenario assumptions used in this run</summary>
+        {run.scenarios.map(({ scenario }, index) => (
+          <section key={index} className="mt-2" aria-label={`Assumptions for ${scenario.name}`}>
+            <h4 className="font-medium">{scenario.name}</h4>
+            <p>Uniform price change {scenario.equityPriceChangePercent}%</p>
+            {scenario.symbolShocks?.map((shock) => <p key={shock.symbol}>{shock.symbol} price override {shock.priceChangePercent}%</p>)}
+            <p>Long maintenance {scenario.longMaintenanceRatePercent == null ? "uses account regime default, if available" : `${scenario.longMaintenanceRatePercent}%`}</p>
+            <p>Short maintenance {scenario.shortMaintenanceRatePercent == null ? "uses account regime default, if available" : `${scenario.shortMaintenanceRatePercent}%`}</p>
+            <p>Base annual financing {scenario.baseFinancingRatePercent == null ? "unspecified" : `${scenario.baseFinancingRatePercent}%`}</p>
+            <p>Stressed annual financing {scenario.stressedFinancingRatePercent == null ? "unspecified" : `${scenario.stressedFinancingRatePercent}%`}</p>
+            <p>Horizon {scenario.horizonDays} days on a {scenario.dayCountBasis}-day basis</p>
+          </section>
+        ))}
+      </details>
+
+      {run.modelVersion === "1" && run.baselines.some((baseline) => baseline.positions.some((position) =>
+        position.treatment === "OptionNotModeled" && position.currency?.trim() &&
+        position.currency.trim().toUpperCase() !== baseline.currency.trim().toUpperCase())) ? (
+        <p role="alert">This retained model v1 result includes a foreign-currency option. Its maintenance, leverage, headroom and thresholds may combine currencies. Run the assumptions again with the current model.</p>
+      ) : null}
       <HeadroomChart rows={rows} />
 
       <div className="overflow-x-auto">
@@ -268,7 +291,7 @@ function StressResults({ run, selected, onSelect }: { run: MarginStressRun; sele
         </div>
       ))}
 
-      {selected ? <PositionDrillDown row={selected} /> : <p className="text-xs text-muted-foreground">Select an account to see position-level effects and warnings.</p>}
+      {selected ? <PositionDrillDown row={selected} baselines={run.baselines} /> : <p className="text-xs text-muted-foreground">Select an account to see position-level effects and warnings.</p>}
 
       <details className="text-xs">
         <summary className="cursor-pointer font-medium">Methodology and limitations</summary>
@@ -304,8 +327,12 @@ function HeadroomChart({ rows }: { rows: ResultRow[] }) {
   );
 }
 
-function PositionDrillDown({ row }: { row: ResultRow }) {
+function PositionDrillDown({ row, baselines }: { row: ResultRow; baselines: MarginStressRun["baselines"] }) {
   const { account } = row;
+  const baseline = baselines.find((item) => item.providerId === account.providerId && item.accountId === account.accountId);
+  const currencies = new Map(baseline?.positions.map((position) => [position.symbol, position.currency?.trim().toUpperCase()]));
+  const reportedCurrency = (position: MarginStressAccountResult["positions"][number]) =>
+    currencies.get(position.symbol) || (position.treatment === "ForeignCurrencyNotModeled" ? null : account.currency);
   return (
     <div className="flex flex-col gap-2" data-position-source="retained-statement">
       <p className="text-xs font-medium">{row.scenario} · {account.providerId} · {account.accountId}</p>
@@ -321,7 +348,8 @@ function PositionDrillDown({ row }: { row: ResultRow }) {
           columns={[
             { id: "symbol", label: "Symbol", exportValue: (p) => p.symbol, render: (p) => <>{p.symbol}</> },
             { id: "treatment", label: "Treatment", exportValue: (p) => p.treatment, render: (p) => <>{treatmentLabel(p.treatment)}</> },
-            { id: "baseline", label: "Reported value", exportValue: (p) => p.baselineMarketValue, render: (p) => <>{money(p.baselineMarketValue, account.currency)}</> },
+            { id: "currency", label: "Reported value currency", exportValue: reportedCurrency, render: (p) => <>{reportedCurrency(p) || VALUE_STATE_LABELS.unavailable}</> },
+            { id: "baseline", label: "Reported value", exportValue: (p) => reportedCurrency(p) === "MIXED" ? null : p.baselineMarketValue, render: (p) => <>{reportedCurrency(p) === "MIXED" ? VALUE_STATE_LABELS.unavailable : money(p.baselineMarketValue, reportedCurrency(p))}</> },
             { id: "shock", label: "Price change", exportValue: (p) => p.priceChangePercent, render: (p) => <>{formatPercent(p.priceChangePercent, { maximumFractionDigits: 2, fallback: "Not revalued" })}</> },
             { id: "stressed", label: "Modeled value", exportValue: (p) => p.stressedMarketValue, render: (p) => <>{money(p.stressedMarketValue, account.currency)}</> },
             { id: "change", label: "Change", exportValue: (p) => p.valueChange, render: (p) => <>{money(p.valueChange, account.currency)}</> },
@@ -414,6 +442,13 @@ export function parseDrafts(drafts: ScenarioDraft[]): { scenarios: MarginStressS
       }
       return value;
     };
+    const maintenance = (text: string, side: string): number | null => {
+      const rate = number(text, side + " maintenance", false);
+      if (rate != null && (rate < 0 || rate > 500)) {
+        errors.push(label + ": " + side + " maintenance must be between 0% and 500%.");
+      }
+      return rate;
+    };
     const priceChange = number(item.priceChange, "price change", true);
     if (priceChange != null && priceChange <= -100) errors.push(`${label}: a price cannot fall 100% or more.`);
     const horizon = number(item.horizonDays, "horizon days", true);
@@ -431,7 +466,8 @@ export function parseDrafts(drafts: ScenarioDraft[]): { scenarios: MarginStressS
       name: item.name.trim(),
       equityPriceChangePercent: priceChange ?? 0,
       symbolShocks,
-      longMaintenanceRatePercent: number(item.longMaintenance, "long maintenance", false),
+      longMaintenanceRatePercent: maintenance(item.longMaintenance, "long"),
+      shortMaintenanceRatePercent: maintenance(item.shortMaintenance, "short"),
       baseFinancingRatePercent: number(item.baseRate, "base financing rate", false),
       stressedFinancingRatePercent: number(item.stressedRate, "stressed financing rate", false),
       horizonDays: horizon ?? 30,

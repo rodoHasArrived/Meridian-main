@@ -46,6 +46,35 @@ public sealed class SecurityMasterImportPlannerPostgresTests : IClassFixture<Sec
         plan.Rows.Single(row => row.PrimaryIdentifier == newTicker).Disposition.Should().Be(SecurityMasterImportRowDisposition.Create);
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task ConflictingStableIdAndTicker_PreserveBothMasteredRecords()
+    {
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options, NullLogger<PostgresSecurityMasterEventStore>.Instance);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(_fixture.Options);
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var service = new SecurityMasterService(events, snapshots, store,
+            new SecurityMasterAggregateRebuilder(events, snapshots), _fixture.Options, NullLogger<SecurityMasterService>.Instance);
+        var original = Row(Ticker("OR"), "GB");
+        var other = Row(Ticker("OT"), "US");
+        await service.CreateAsync(original);
+        await service.CreateAsync(other);
+        var conflict = original with { Identifiers = other.Identifiers };
+
+        var plan = await new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), store)
+            .PlanAsync(JsonSerializer.Serialize(new[] { conflict }), "json", "ops.reviewer",
+                stageDraft: (_, _) => throw new InvalidOperationException("An ambiguous row must never stage."));
+
+        var row = plan.Rows.Single();
+        row.Disposition.Should().Be(SecurityMasterImportRowDisposition.Ambiguous);
+        row.CandidateSecurityIds.Should().BeEquivalentTo([original.SecurityId, other.SecurityId]);
+        foreach (var input in new[] { original, other })
+        {
+            var retained = await store.GetProjectionAsync(input.SecurityId);
+            retained!.PrimaryIdentifierValue.Should().Be(input.Identifiers.Single().Value);
+            retained.Version.Should().Be(1);
+        }
+    }
+
     [Fact]
     public void Diff_IgnoresOmittedFieldsAndNumericScale()
     {

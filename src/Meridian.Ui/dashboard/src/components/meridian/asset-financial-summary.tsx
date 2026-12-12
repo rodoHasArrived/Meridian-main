@@ -6,6 +6,8 @@ import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { getAssetOperations, getLiveQuotesSnapshot } from "@/lib/api";
 import { workstationRouteWithQuery } from "@/lib/workspace";
+import { isBondAssetClass } from "@/lib/fixed-income-navigation";
+import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import type { AssetOperationsDetail, BookPosition, QuotesSnapshotItem } from "@/types";
 
 interface AssetFinancialSummaryProps {
@@ -116,12 +118,14 @@ export function AssetFinancialSummary({
 
   const currentHoldings = holdings.key === securityId ? holdings : null;
   const currentQuote = quote.key === quoteKey && quote.status === "ready" ? quote.data : null;
+  const isBond = currentHoldings?.status === "ready" && isBondAssetClass(currentHoldings.data.subject.assetClass);
+  const scopedAccountId = isBond ? normalizeFundAccountGuid(accountId)?.toLowerCase() : accountId;
   const positions =
     !scopeUnavailableReason && currentHoldings?.status === "ready"
       ? (currentHoldings.data.bookPositions ?? []).filter(
           (position) =>
             (!ledgerBookId || position.bookContext.ledgerBookId === ledgerBookId) &&
-            (!accountId || position.primaryAccountId === accountId) &&
+            (!accountId || (!!scopedAccountId && positionFinancialAccount(position, isBond) === scopedAccountId)) &&
             (!asOf || position.currentEconomicState?.asOfDate === asOf)
         )
       : [];
@@ -129,6 +133,7 @@ export function AssetFinancialSummary({
     positions.find((position) => selection?.scope === scopeKey && position.positionId === selection.positionId) ??
     (positions.length === 1 ? positions[0] : undefined);
   const state = selected?.currentEconomicState;
+  const selectedAccountId = selected ? positionFinancialAccount(selected, isBond) : undefined;
   const validState =
     state?.currency === currency &&
     (!state.sourceEvent?.securityId || state.sourceEvent.securityId === securityId) &&
@@ -184,7 +189,7 @@ export function AssetFinancialSummary({
                 <option value="">Select a book position</option>
                 {positions.map((position, index) => (
                   <option key={position.positionId} value={position.positionId}>
-                    Position {index + 1} · {positionLabel(position)}
+                    Position {index + 1} · {positionLabel(position, isBond)}
                   </option>
                 ))}
               </Select>
@@ -193,7 +198,7 @@ export function AssetFinancialSummary({
           {selected ? (
             <div className="space-y-2">
               <p className="break-words text-xs text-muted-foreground">
-                {positionLabel(selected)} · {selected.positionSide} · {selected.status}
+                {positionLabel(selected, isBond)} · {selected.positionSide} · {selected.status}
               </p>
               {validState ? (
                 <>
@@ -222,9 +227,10 @@ export function AssetFinancialSummary({
                     <dd className="break-all font-mono">{selected.bookContext.ledgerBookId}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Account ID</dt>
-                    <dd className="break-all font-mono">{selected.primaryAccountId ?? "Not supplied"}</dd>
+                    <dt className="text-muted-foreground">{isBond ? "Financial account ID" : "Account ID"}</dt>
+                    <dd className="break-all font-mono">{selectedAccountId ?? "Unavailable"}</dd>
                   </div>
+                  {isBond ? <div><dt className="text-muted-foreground">Carrying GL mapping</dt><dd className="break-all font-mono">{selected.primaryAccountId ?? "Not supplied"}</dd></div> : null}
                   <div>
                     <dt className="text-muted-foreground">Position ID</dt>
                     <dd className="break-all font-mono">{selected.positionId}</dd>
@@ -236,14 +242,15 @@ export function AssetFinancialSummary({
                 </dl>
               </TechnicalDetails>
               {validState ? (
-                selected.primaryAccountId ? (
+                selectedAccountId ? (
                   <AssetMarketValuation
                     securityId={securityId}
                     currency={validState.currency}
+                    supportsBondExplanation={isBond}
                     query={{
                       positionId: selected.positionId,
                       ledgerBookId: selected.bookContext.ledgerBookId,
-                      accountId: selected.primaryAccountId,
+                      accountId: selectedAccountId,
                       valuationDate: validState.asOfDate,
                       economicStateId: validState.economicStateId,
                       economicStateVersion: validState.version
@@ -251,7 +258,7 @@ export function AssetFinancialSummary({
                   />
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    A retained financial-account identity is required for market valuation.
+                    {isBond ? "Resolve one financial account from the book’s Account owner or account dimension before valuing this bond. Missing or conflicting ownership is unavailable." : "A retained financial-account identity is required for market valuation."}
                   </p>
                 )
               ) : null}
@@ -310,8 +317,20 @@ export function AssetFinancialSummary({
   );
 }
 
-function positionLabel(position: BookPosition) {
-  return `${position.bookContext.displayName} · ${position.bookContext.accountingBasis} · ${position.primaryAccountId ? "Account-scoped holding" : "Account unavailable"}`;
+/** Mirrors BondIncomeAcquisitionOwnership: a carrying GL mapping never establishes bond ownership. */
+function positionFinancialAccount(position: BookPosition, bond: boolean): string | undefined {
+  if (!bond) return position.primaryAccountId ?? undefined;
+  const book = position.bookContext;
+  const candidates: string[] = [];
+  if (book.fundStructureNodeKind === "Account") candidates.push(book.fundStructureNodeId);
+  if (book.dimensions?.accountId?.trim()) candidates.push(book.dimensions.accountId);
+  const owners = candidates.map(value => normalizeFundAccountGuid(value)?.toLowerCase());
+  if (!owners.length || owners.some(value => !value || value === "00000000-0000-0000-0000-000000000000")) return undefined;
+  return new Set(owners).size === 1 ? owners[0] : undefined;
+}
+
+function positionLabel(position: BookPosition, bond = false) {
+  return `${position.bookContext.displayName} · ${position.bookContext.accountingBasis} · ${positionFinancialAccount(position, bond) ? "Account-scoped holding" : "Financial account unavailable"}`;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

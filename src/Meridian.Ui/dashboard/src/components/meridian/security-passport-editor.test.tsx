@@ -150,7 +150,7 @@ describe("SecurityPassportEditor", () => {
 
   it("keeps publish disabled until the revision is approved", () => {
     renderEditor({});
-    expect(screen.getByRole("button", { name: /publish/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^publish/i })).toBeDisabled();
   });
 
   it("accepts a source conflict with the policy winner and no deviation acknowledgement", async () => {

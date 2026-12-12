@@ -1,0 +1,82 @@
+{
+  "left": "meridian.native-backtest@1.0.0.0 (adapter 1.2.0)",
+  "right": "nautechsystems.nautilus-trader@1.231.0 (adapter 1.2.0)",
+  "bothCompleted": true,
+  "assumptionsComparable": false,
+  "agrees": false,
+  "unexplainedCount": 0,
+  "discrepancies": [
+    {
+      "category": "AssumptionMismatch",
+      "subject": "fillConvention",
+      "left": "next-bar-open-close-midpoint",
+      "right": "submission-bar-close",
+      "difference": null,
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "AssumptionMismatch",
+      "subject": "feePerUnit",
+      "left": "0.005",
+      "right": "0.01",
+      "difference": null,
+      "attributedTo": "feePerUnit"
+    },
+    {
+      "category": "FillPrice",
+      "subject": "order at bar 0 (buy)",
+      "left": "101.175",
+      "right": "100.5",
+      "difference": "-0.675",
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "FillTime",
+      "subject": "order at bar 0 (buy)",
+      "left": "2026-01-06T21:00:00.0000000\u002B00:00",
+      "right": "2026-01-05T21:00:00.0000000\u002B00:00",
+      "difference": null,
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "Fee",
+      "subject": "order at bar 0 (buy)",
+      "left": "0.5",
+      "right": "1",
+      "difference": "0.5",
+      "attributedTo": "feePerUnit"
+    },
+    {
+      "category": "FillPrice",
+      "subject": "order at bar 2 (sell)",
+      "left": "101.7",
+      "right": "102.4",
+      "difference": "0.7",
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "FillTime",
+      "subject": "order at bar 2 (sell)",
+      "left": "2026-01-08T21:00:00.0000000\u002B00:00",
+      "right": "2026-01-07T21:00:00.0000000\u002B00:00",
+      "difference": null,
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "Fee",
+      "subject": "order at bar 2 (sell)",
+      "left": "0.5",
+      "right": "1",
+      "difference": "0.5",
+      "attributedTo": "feePerUnit"
+    },
+    {
+      "category": "EndingCash",
+      "subject": "cash USD",
+      "left": "100051.5",
+      "right": "100188",
+      "difference": "136.5",
+      "attributedTo": "fillConvention"
+    }
+  ]
+}
