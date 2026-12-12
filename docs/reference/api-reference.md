@@ -1941,9 +1941,9 @@ Source: [src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs](../..
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/portfolio/cash-ladder` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PortfolioCashLadderDto>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPortfolioCashLadder")` | [L34](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L34) |
-| `/api/portfolio/cash-ladder/comparison` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PeriodComparisonDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Problem`; `Results.Json` | `WithName("GetPortfolioCashLadderComparison")` | [L57](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L57) |
-| `/api/portfolio/cash-ladder/scenarios` | GET | `(HttpContext _) => …` | `Produces<IReadOnlyList<PortfolioCashScenarioDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPortfolioCashLadderScenarios")` | [L98](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L98) |
+| `/api/portfolio/cash-ladder` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PortfolioCashLadderDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("GetPortfolioCashLadder")` | [L34](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L34) |
+| `/api/portfolio/cash-ladder/comparison` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PeriodComparisonDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Problem`; `Results.Json` | `WithName("GetPortfolioCashLadderComparison")` | [L61](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L61) |
+| `/api/portfolio/cash-ladder/scenarios` | GET | `(HttpContext _) => …` | `Produces<IReadOnlyList<PortfolioCashScenarioDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPortfolioCashLadderScenarios")` | [L105](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L105) |
 
 ### PortfolioImportEndpoints
 

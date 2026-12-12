@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.AssetOperations;
 
 /// <summary>
@@ -91,6 +93,20 @@ public sealed record PortfolioCashScenarioDto(
     IReadOnlyList<string> Assumptions);
 
 /// <summary>
+/// Single-currency portfolio liquidity at opening and after each day's net settlements.
+/// The earliest minimum wins ties. Recovery is the first return to the threshold or above
+/// after the first breach. It does not preclude a later breach.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
+public sealed record PortfolioCashLiquidityDto(
+    decimal MinimumCash,
+    DateOnly MinimumCashDate,
+    bool MinimumAtOpening,
+    DateOnly? FirstBreachDate,
+    DateOnly? FirstRecoveryDate,
+    decimal AdditionalFundingRequired);
+
+/// <summary>
 /// Portfolio-wide dated cash ladder: instrument obligations aggregated across
 /// held positions, joined with opening cash and capital activity, bucketed over
 /// the horizon with a cumulative balance line and minimum-balance breaches.
@@ -114,8 +130,12 @@ public sealed record PortfolioCashLadderDto(
     bool IsDecisionReady,
     IReadOnlyList<string> BlockingReasons)
 {
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.SecurityMaster.SecurityCashFlowBlockerDto? Blocker { get; init; }
+
+    /// <summary>Absent on blocked, mixed-currency, legacy and retained account ladders.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PortfolioCashLiquidityDto? Liquidity { get; init; }
 }
 
 /// <summary>Query parameters for the portfolio cash ladder read model.</summary>
