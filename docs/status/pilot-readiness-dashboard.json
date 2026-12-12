@@ -211,16 +211,14 @@
         "Resolve<Dk1TrustGateReadinessService>",
         "IsOperatorSignoffComplete",
         "OperatorWorkItemKindDto.ProviderTrustGate",
-        "operator sign-off",
-        "-PacketPath"
+        "operator sign-off"
       ],
       "found_terms": [
         "UiApiRoutes.WorkstationTradingReadiness",
         "Resolve<Dk1TrustGateReadinessService>",
         "IsOperatorSignoffComplete",
         "OperatorWorkItemKindDto.ProviderTrustGate",
-        "operator sign-off",
-        "-PacketPath"
+        "operator sign-off"
       ],
       "missing_terms": [],
       "detail": "",
@@ -244,11 +242,13 @@
       "missing_patterns": [],
       "terms": [
         "/api/workstation/trading/readiness",
-        "operator sign-off"
+        "operator sign-off",
+        "-PacketPath"
       ],
       "found_terms": [
         "/api/workstation/trading/readiness",
-        "operator sign-off"
+        "operator sign-off",
+        "-PacketPath"
       ],
       "missing_terms": [],
       "detail": "",
