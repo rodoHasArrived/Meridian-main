@@ -79,8 +79,9 @@ public sealed class PostedBalanceExplanationServiceTests
         Assert.Equal(100m, explanation.ClassifiedChange);
         Assert.Equal(20m, explanation.UnclassifiedChange);
         Assert.Equal(comparison.PopulationHash, explanation.PopulationHash);
-        // Two bracketed reads of each side. The explanation does not query a second source cut.
-        _ = fixture.Journals.Received(4).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+        // Each observation supplies both windows. The explanation uses the verified pair.
+        _ = fixture.Journals.Received(2).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+        _ = fixture.Journals.Received(2).QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: BookId), Arg.Any<CancellationToken>());
         Assert.All(fixture.Journals.ReceivedCalls(), call => Assert.Contains(call.GetMethodInfo().Name,
             new[] { nameof(ILedgerJournalStore.GetPeriodAsync), nameof(ILedgerJournalStore.ListPeriodsAsync), nameof(ILedgerJournalStore.QueryAsync) }));
     }

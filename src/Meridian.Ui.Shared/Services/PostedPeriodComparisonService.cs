@@ -74,17 +74,20 @@ public sealed class PostedPeriodComparisonService(
             return Result("Unavailable", windows.Reason, windows.Baseline);
         var currentWindow = windows.Current;
         var baselineWindow = windows.Baseline!;
+        var periodEnds = closingBalances
+            ? periods.Where(period => period.LedgerBookId == bookId).ToDictionary(period => period.PeriodId, period => period.EndDate)
+            : null;
         // Bracket both populations. A concurrent append cannot yield a silently mixed comparison.
-        (IReadOnlyList<LedgerJournalEntryRecord> Current, IReadOnlyList<LedgerJournalEntryRecord> Baseline) first, second;
+        Observation observed;
         try
         {
-            first = await ReadPairAsync().ConfigureAwait(false);
-            second = await ReadPairAsync().ConfigureAwait(false);
-            if (Fingerprint(first.Current, first.Baseline) != Fingerprint(second.Current, second.Baseline))
+            var previousFingerprint = (await ReadObservationAsync().ConfigureAwait(false)).Fingerprint;
+            observed = await ReadObservationAsync().ConfigureAwait(false);
+            if (previousFingerprint != observed.Fingerprint)
             {
-                first = second;
-                second = await ReadPairAsync().ConfigureAwait(false);
-                if (Fingerprint(first.Current, first.Baseline) != Fingerprint(second.Current, second.Baseline))
+                previousFingerprint = observed.Fingerprint;
+                observed = await ReadObservationAsync().ConfigureAwait(false);
+                if (previousFingerprint != observed.Fingerprint)
                     return Result("Unavailable", "The posted journal population is changing. Refresh to compare one stable source population.", baselineWindow);
             }
         }
@@ -99,8 +102,8 @@ public sealed class PostedPeriodComparisonService(
             return Result("Unavailable", "The ledger book or period changed during comparison. Refresh before relying on the result.", baselineWindow);
         // Legacy periods may retain multiple independent accounting bases. Filter source records,
         // before dimensions or aggregation, so one basis can never borrow another's postings.
-        var currentBasisRecords = second.Current.Where(record => record.AccountingBasis == selectedBasis).ToArray();
-        var baselineBasisRecords = second.Baseline.Where(record => record.AccountingBasis == selectedBasis).ToArray();
+        var currentBasisRecords = observed.Current.Where(record => record.AccountingBasis == selectedBasis).ToArray();
+        var baselineBasisRecords = observed.Baseline.Where(record => record.AccountingBasis == selectedBasis).ToArray();
         if (selectedBasis != book.AccountingBasis && (currentBasisRecords.Length == 0 || baselineBasisRecords.Length == 0))
             return Result("Unavailable", "Retained postings do not establish this non-book accounting basis in both comparison intervals.", baselineWindow);
         var currentProjected = project(currentBasisRecords);
@@ -109,7 +112,7 @@ public sealed class PostedPeriodComparisonService(
             throw new InvalidDataException("The projected comparison does not preserve its selected accounting basis.");
         var selectedJournalIds = currentProjected.Concat(baselineProjected).Select(entry => entry.JournalEntryId).ToHashSet();
         var selectedLineIds = currentProjected.Concat(baselineProjected).SelectMany(entry => entry.Lines).Select(line => line.EntryId).ToHashSet();
-        var selectedRecords = second.Current.Concat(second.Baseline).Where(record => selectedJournalIds.Contains(record.Entry.JournalEntryId)).ToArray();
+        var selectedRecords = observed.Current.Concat(observed.Baseline).Where(record => selectedJournalIds.Contains(record.Entry.JournalEntryId)).ToArray();
         if (selectedRecords.Any(record => record.AccountingBasis != selectedBasis
             || record.AccountingPolicyId != book.AccountingPolicyId || record.AccountingPolicyVersion != book.AccountingPolicyVersion))
             return Result("Incompatible", "The retained postings use different accounting bases or policy versions. Their balances are not combined.", baselineWindow);
@@ -119,7 +122,7 @@ public sealed class PostedPeriodComparisonService(
         var lines = CompareLines(currentProjected, baselineProjected);
         var currentIds = currentProjected.Select(entry => entry.JournalEntryId).Order().ToArray();
         var priorIds = baselineProjected.Select(entry => entry.JournalEntryId).Order().ToArray();
-        var hash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        var hash = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
         {
             Version = closingBalances ? "posted-period-closing-balance-comparison-v2" : "posted-period-comparison-v2",
             Book = book,
@@ -133,7 +136,9 @@ public sealed class PostedPeriodComparisonService(
             BaselineJournalIds = priorIds,
             // Labels, evidence and source operands can change without changing totals or journal
             // IDs. Pin the retained content too, before admitting any explanation of a viewed row.
-            SourceFingerprint = Fingerprint(currentBasisRecords, baselineBasisRecords)
+            SourceFingerprint = currentBasisRecords.Length == observed.Current.Count && baselineBasisRecords.Length == observed.Baseline.Count
+                ? observed.Fingerprint
+                : Fingerprint(currentBasisRecords, baselineBasisRecords)
         }));
         var result = new PostedPeriodComparisonDto("Ready", null, DateTimeOffset.UtcNow, asOf, bookId, book.FundProfileId, book.DisplayName,
             selectedBasis, book.BaseCurrency, book.AccountingPolicyId, book.AccountingPolicyVersion,
@@ -167,13 +172,46 @@ public sealed class PostedPeriodComparisonService(
             };
         }
 
-        async Task<(IReadOnlyList<LedgerJournalEntryRecord> Current, IReadOnlyList<LedgerJournalEntryRecord> Baseline)> ReadPairAsync()
-            => (await ReadWindowAsync(currentWindow).ConfigureAwait(false), await ReadWindowAsync(baselineWindow).ConfigureAwait(false));
-
-        async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadWindowAsync(PostedPeriodComparisonRangeDto range)
+        async Task<Observation> ReadObservationAsync()
         {
-            if (closingBalances)
-                return await ReadCumulativeAsync(range).ConfigureAwait(false);
+            if (periodEnds is null)
+                return new(await ReadMovementAsync(currentWindow).ConfigureAwait(false),
+                    await ReadMovementAsync(baselineWindow).ConfigureAwait(false));
+
+            // Validate the entire book, including postings beyond the knowledge cutoff. Each
+            // observation gets a fresh population, shared only by its two closing windows.
+            var population = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId), ct).ConfigureAwait(false);
+            var journalIds = new HashSet<Guid>(population.Count);
+            var contributions = new List<(LedgerJournalEntryRecord Record, bool Current, bool Baseline)>();
+            foreach (var record in population)
+            {
+                if (!periodEnds.TryGetValue(record.PeriodId, out var periodEnd))
+                    throw new ClosingBalanceUnavailableException("Some postings are not assigned to an accounting period of this ledger book, so closing balances cannot be established.");
+                journalIds.Add(record.Entry.JournalEntryId);
+                if (record.CreatedAt > asOf)
+                    continue;
+                var inCurrent = ContributesToClose(record, periodEnd, currentWindow);
+                var inBaseline = ContributesToClose(record, periodEnd, baselineWindow);
+                if (inCurrent || inBaseline)
+                    contributions.Add((record, inCurrent, inBaseline));
+            }
+            if (journalIds.Count != population.Count)
+                throw new InvalidDataException("The retained journal population contains duplicate source identities.");
+
+            var currentClose = new List<LedgerJournalEntryRecord>();
+            var baselineClose = new List<LedgerJournalEntryRecord>();
+            foreach (var (record, inCurrent, inBaseline) in contributions.OrderBy(item => item.Record.GlobalSequence))
+            {
+                if (inCurrent)
+                    currentClose.Add(record);
+                if (inBaseline)
+                    baselineClose.Add(record);
+            }
+            return new(currentClose, baselineClose);
+        }
+
+        async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadMovementAsync(PostedPeriodComparisonRangeDto range)
+        {
             var population = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId,
                 PeriodId: range.PeriodId, EffectiveFrom: range.RangeStart, EffectiveTo: range.RangeEnd), ct).ConfigureAwait(false);
             if (population.Any(record => record.PeriodId != range.PeriodId)
@@ -186,20 +224,10 @@ public sealed class PostedPeriodComparisonService(
 
         // A closing balance is every posting in the book's earlier periods plus this period's postings
         // to the range end. Membership is by posting period, the unit that close locks, not by date.
-        async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadCumulativeAsync(PostedPeriodComparisonRangeDto range)
-        {
-            var population = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId), ct).ConfigureAwait(false);
-            var bookPeriods = periods.Where(period => period.LedgerBookId == bookId).ToDictionary(period => period.PeriodId);
-            if (population.Any(record => !bookPeriods.ContainsKey(record.PeriodId)))
-                throw new ClosingBalanceUnavailableException("Some postings are not assigned to an accounting period of this ledger book, so closing balances cannot be established.");
-            if (population.Select(record => record.Entry.JournalEntryId).Distinct().Count() != population.Count)
-                throw new InvalidDataException("The retained journal population contains duplicate source identities.");
-            return population.Where(record => record.CreatedAt <= asOf)
-                .Where(record => record.PeriodId == range.PeriodId
-                    ? EffectiveDate(record) <= range.RangeEnd
-                    : bookPeriods[record.PeriodId].EndDate < range.PeriodStart)
-                .OrderBy(record => record.GlobalSequence).ToArray();
-        }
+        static bool ContributesToClose(LedgerJournalEntryRecord record, DateOnly periodEnd, PostedPeriodComparisonRangeDto range)
+            => record.PeriodId == range.PeriodId
+                ? EffectiveDate(record) <= range.RangeEnd
+                : periodEnd < range.PeriodStart;
 
         static DateOnly EffectiveDate(LedgerJournalEntryRecord record)
             => record.Entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime);
@@ -246,8 +274,14 @@ public sealed class PostedPeriodComparisonService(
 
     private static bool IsCompleted(LedgerAccountingPeriod period)
         => period.Status is "SoftClosed" or "HardClosed";
+
+    private sealed record Observation(IReadOnlyList<LedgerJournalEntryRecord> Current, IReadOnlyList<LedgerJournalEntryRecord> Baseline)
+    {
+        public string Fingerprint { get; } = PostedPeriodComparisonService.Fingerprint(Current, Baseline);
+    }
+
     private static string Fingerprint(IReadOnlyList<LedgerJournalEntryRecord> current, IReadOnlyList<LedgerJournalEntryRecord> baseline)
-        => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { current, baseline }));
+        => Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new { current, baseline }));
 
     // Reuse the exact line / legacy line-tag / journal-tag precedence that journal proof and
     // posted comparisons use. Financial Operations must not invent a second dimension mapping.
