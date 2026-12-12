@@ -6,7 +6,7 @@ import {
 } from "react";
 import type React from "react";
 import { Loader2 } from "lucide-react";
-import { buildButtonCommandViewModel } from "@/components/ui/button.view-model";
+import { buildButtonCommandViewModel } from "./button.view-model";
 import { cn } from "@/lib/utils";
 
 /**

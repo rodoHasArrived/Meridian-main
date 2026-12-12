@@ -3,6 +3,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { presentationFiles } from "./workstation-source-files.mjs";
+import { checkDependencies } from "./workstation-dependencies.mjs";
 
 const dashboard = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const baselinePath = path.join(dashboard, "scripts/workstation-governance-baseline.json");
@@ -85,17 +87,9 @@ export function scanSource(filename, text) {
   return violations;
 }
 
-function walk(directory) {
-  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
-    const candidate = path.join(directory, entry.name);
-    if (entry.isDirectory()) return walk(candidate);
-    return entry.name.endsWith(".tsx") && !/\.test\./.test(entry.name) ? [candidate] : [];
-  });
-}
-
-export function currentViolations() {
-  return walk(path.join(dashboard, "src/screens")).flatMap(file =>
-    scanSource(path.relative(dashboard, file).split(path.sep).join("/"), fs.readFileSync(file, "utf8")));
+export function currentViolations(dashboardRoot = dashboard) {
+  return presentationFiles(dashboardRoot).filter(file => /\.[jt]sx$/.test(file)).flatMap(file =>
+    scanSource(path.relative(dashboardRoot, file).split(path.sep).join("/"), fs.readFileSync(file, "utf8")));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -108,8 +102,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const allowed = new Set(baseline.legacyViolationIds);
     const introduced = current.filter(item => !allowed.has(item.id));
     for (const item of introduced) process.stderr.write(`${item.file}:${item.line} ${item.rule}: use shared workstation primitives.\n`);
+    const dependencyIssues = checkDependencies(dashboard);
+    for (const issue of dependencyIssues) process.stderr.write(issue + "\n");
     const counts = Object.fromEntries(["rawBrowseTable", "adHocStatusBadge", "localDisplayFormatter"].map(rule => [rule, current.filter(item => item.rule === rule).length]));
-    process.stdout.write(JSON.stringify({ status: introduced.length ? "failed" : "passed", remaining: counts, newViolations: introduced.length }) + "\n");
-    process.exitCode = introduced.length ? 1 : 0;
+    process.stdout.write(JSON.stringify({ status: introduced.length || dependencyIssues.length ? "failed" : "passed", remaining: counts, newViolations: introduced.length, dependencyIssues: dependencyIssues.length }) + "\n");
+    process.exitCode = introduced.length || dependencyIssues.length ? 1 : 0;
   }
 }

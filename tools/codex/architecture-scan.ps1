@@ -10,8 +10,8 @@ Set-Location $root
 $findings = New-Object System.Collections.Generic.List[object]
 
 $wpfFiles = @(Get-CodexFiles -Root $root -Directories @('src/Meridian.Wpf') -Extensions @('.cs', '.xaml'))
-$viewFiles = @($wpfFiles | Where-Object { $_.FullName -match '\\Views\\' -and $_.Extension -eq '.xaml' })
-$viewModelFiles = @($wpfFiles | Where-Object { $_.FullName -match '\\ViewModels\\' -and $_.Name -like '*ViewModel.cs' })
+$viewFiles = @($wpfFiles | Where-Object { $_.FullName -match '[\\/]Views[\\/]' -and $_.Extension -eq '.xaml' })
+$viewModelFiles = @($wpfFiles | Where-Object { $_.FullName -match '[\\/]ViewModels[\\/]' -and $_.Name -like '*ViewModel.cs' })
 $codeBehindFiles = @($wpfFiles | Where-Object { $_.Name -like '*.xaml.cs' })
 $wpfTestFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'tests/Meridian.Wpf.Tests') -Recurse -File -Filter '*Tests.cs' -ErrorAction SilentlyContinue)
 $wpfTestText = ($wpfTestFiles | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
@@ -46,6 +46,12 @@ Add-CodexPatternFindings $findings $root $codeBehindFiles 'GetRequiredService|ne
 Add-CodexPatternFindings $findings $root $wpfFiles 'File\.(ReadAll|WriteAll|AppendAll|Open|Create)|Directory\.(GetFiles|EnumerateFiles)' 'sync-io-ui-project' 'Synchronous file or directory I/O in WPF project; verify it is off the UI path or convert to async/bounded workflow.' Warning
 Add-CodexPatternFindings $findings $root $wpfFiles 'Thread\.Sleep|\.Wait\(\)|\.Result\b|GetAwaiter\(\)\.GetResult\(' 'blocking-wait' 'Blocking wait found; avoid UI-thread stalls and sync-over-async.' Warning
 Add-CodexPatternFindings $findings $root $wpfFiles 'new\s+(ObservableCollection|List|Dictionary)<[^>]+>\s*\(\s*\)' 'possibly-unbounded-collection' 'Collection allocation may be unbounded; verify paging, virtualization, or bounded lifecycle for large data.' Info
+
+# General workstation controls and table infrastructure must not depend on
+# feature composition or view implementations. Platform services with existing
+# native control responsibilities (for example preferences) remain in scope.
+$workstationControls = @($wpfFiles | Where-Object { $_.FullName -match '[\\/]Workstation[\\/](Controls|Tables)[\\/]' })
+Add-CodexPatternFindings $findings $root $workstationControls '\bMeridian\.Wpf\.(Features|Views|Shell)\b' 'workstation-ui-upward-dependency' 'Reusable workstation control or table points to application composition. Pass presentation data and commands through the control API.' Error
 
 $projectFiles = @(Get-CodexFiles -Root $root -Directories @('src') -Extensions @('.csproj'))
 $projectNames = @{}
