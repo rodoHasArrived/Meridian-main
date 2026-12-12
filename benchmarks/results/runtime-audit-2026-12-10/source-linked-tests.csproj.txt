@@ -1,0 +1,151 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Optimize>true</Optimize>
+    <NuGetAudit>false</NuGetAudit>
+    <IsTestProject>true</IsTestProject>
+    <AssemblyName>Meridian.Tests</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Serilog" Version="4.4.2" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.15" />
+    <PackageReference Include="prometheus-net" Version="8.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="FluentAssertions" Version="8.11.0" />
+    <Using Include="Xunit" />
+    <None Include="$(MeridianRepoRoot)/benchmarks/results/runtime-audit-2026-12-10/xunit.runner.json" CopyToOutputDirectory="PreserveNewest" Link="xunit.runner.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Api/ApiEndpointDefaults.cs" Link="src/Meridian.Contracts/Api/ApiEndpointDefaults.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Api/ProviderConnectionTemplateDtos.cs" Link="src/Meridian.Contracts/Api/ProviderConnectionTemplateDtos.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Catalog/DirectoryIndex.cs" Link="src/Meridian.Contracts/Catalog/DirectoryIndex.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Catalog/ICanonicalSymbolRegistry.cs" Link="src/Meridian.Contracts/Catalog/ICanonicalSymbolRegistry.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Catalog/StorageCatalog.cs" Link="src/Meridian.Contracts/Catalog/StorageCatalog.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Catalog/SymbolRegistry.cs" Link="src/Meridian.Contracts/Catalog/SymbolRegistry.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Configuration/AppConfigDto.cs" Link="src/Meridian.Contracts/Configuration/AppConfigDto.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Configuration/DerivativesConfigDto.cs" Link="src/Meridian.Contracts/Configuration/DerivativesConfigDto.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Configuration/ProviderConnectionDtos.cs" Link="src/Meridian.Contracts/Configuration/ProviderConnectionDtos.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Configuration/SymbolConfig.cs" Link="src/Meridian.Contracts/Configuration/SymbolConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/CanonicalSymbol.cs" Link="src/Meridian.Contracts/Domain/CanonicalSymbol.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/AggressorSide.cs" Link="src/Meridian.Contracts/Domain/Enums/AggressorSide.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/CanonicalTradeCondition.cs" Link="src/Meridian.Contracts/Domain/Enums/CanonicalTradeCondition.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/ConnectionStatus.cs" Link="src/Meridian.Contracts/Domain/Enums/ConnectionStatus.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/DepthIntegrityKind.cs" Link="src/Meridian.Contracts/Domain/Enums/DepthIntegrityKind.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/DepthOperation.cs" Link="src/Meridian.Contracts/Domain/Enums/DepthOperation.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/InstrumentType.cs" Link="src/Meridian.Contracts/Domain/Enums/InstrumentType.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/IntegritySeverity.cs" Link="src/Meridian.Contracts/Domain/Enums/IntegritySeverity.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/LiquidityProfile.cs" Link="src/Meridian.Contracts/Domain/Enums/LiquidityProfile.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/MarketEventTier.cs" Link="src/Meridian.Contracts/Domain/Enums/MarketEventTier.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/MarketEventType.cs" Link="src/Meridian.Contracts/Domain/Enums/MarketEventType.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/MarketState.cs" Link="src/Meridian.Contracts/Domain/Enums/MarketState.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/OptionRight.cs" Link="src/Meridian.Contracts/Domain/Enums/OptionRight.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/OptionStyle.cs" Link="src/Meridian.Contracts/Domain/Enums/OptionStyle.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/OrderBookSide.cs" Link="src/Meridian.Contracts/Domain/Enums/OrderBookSide.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Enums/OrderSide.cs" Link="src/Meridian.Contracts/Domain/Enums/OrderSide.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Events/IMarketEventPayload.cs" Link="src/Meridian.Contracts/Domain/Events/IMarketEventPayload.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Events/MarketEventPayload.cs" Link="src/Meridian.Contracts/Domain/Events/MarketEventPayload.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/MarketDataSources.cs" Link="src/Meridian.Contracts/Domain/MarketDataSources.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/AggregateBarPayload.cs" Link="src/Meridian.Contracts/Domain/Models/AggregateBarPayload.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/BboQuotePayload.cs" Link="src/Meridian.Contracts/Domain/Models/BboQuotePayload.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/DepthIntegrityEvent.cs" Link="src/Meridian.Contracts/Domain/Models/DepthIntegrityEvent.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/GreeksSnapshot.cs" Link="src/Meridian.Contracts/Domain/Models/GreeksSnapshot.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/HistoricalAuction.cs" Link="src/Meridian.Contracts/Domain/Models/HistoricalAuction.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/HistoricalBar.cs" Link="src/Meridian.Contracts/Domain/Models/HistoricalBar.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/HistoricalPriceBasis.cs" Link="src/Meridian.Contracts/Domain/Models/HistoricalPriceBasis.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/HistoricalQuote.cs" Link="src/Meridian.Contracts/Domain/Models/HistoricalQuote.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/HistoricalTrade.cs" Link="src/Meridian.Contracts/Domain/Models/HistoricalTrade.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/IntegrityEvent.cs" Link="src/Meridian.Contracts/Domain/Models/IntegrityEvent.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/L2SnapshotPayload.cs" Link="src/Meridian.Contracts/Domain/Models/L2SnapshotPayload.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/LOBSnapshot.cs" Link="src/Meridian.Contracts/Domain/Models/LOBSnapshot.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/MarketQuoteUpdate.cs" Link="src/Meridian.Contracts/Domain/Models/MarketQuoteUpdate.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OpenInterestUpdate.cs" Link="src/Meridian.Contracts/Domain/Models/OpenInterestUpdate.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OptionChainSnapshot.cs" Link="src/Meridian.Contracts/Domain/Models/OptionChainSnapshot.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OptionContractSpec.cs" Link="src/Meridian.Contracts/Domain/Models/OptionContractSpec.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OptionObservationMetadata.cs" Link="src/Meridian.Contracts/Domain/Models/OptionObservationMetadata.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OptionQuote.cs" Link="src/Meridian.Contracts/Domain/Models/OptionQuote.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OptionTrade.cs" Link="src/Meridian.Contracts/Domain/Models/OptionTrade.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OrderAdd.cs" Link="src/Meridian.Contracts/Domain/Models/OrderAdd.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OrderBookLevel.cs" Link="src/Meridian.Contracts/Domain/Models/OrderBookLevel.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OrderCancel.cs" Link="src/Meridian.Contracts/Domain/Models/OrderCancel.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OrderExecute.cs" Link="src/Meridian.Contracts/Domain/Models/OrderExecute.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OrderFlowStatistics.cs" Link="src/Meridian.Contracts/Domain/Models/OrderFlowStatistics.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OrderModify.cs" Link="src/Meridian.Contracts/Domain/Models/OrderModify.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/OrderReplace.cs" Link="src/Meridian.Contracts/Domain/Models/OrderReplace.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/Models/Trade.cs" Link="src/Meridian.Contracts/Domain/Models/Trade.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/ProviderId.cs" Link="src/Meridian.Contracts/Domain/ProviderId.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/ProviderSymbol.cs" Link="src/Meridian.Contracts/Domain/ProviderSymbol.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/StreamId.cs" Link="src/Meridian.Contracts/Domain/StreamId.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Domain/SymbolId.cs" Link="src/Meridian.Contracts/Domain/SymbolId.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Integrity/Sha256Digest.cs" Link="src/Meridian.Contracts/Integrity/Sha256Digest.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Contracts/Operations/ProviderProvenanceReceipt.cs" Link="src/Meridian.Contracts/Operations/ProviderProvenanceReceipt.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/AlpacaOptions.cs" Link="src/Meridian.Core/Config/AlpacaOptions.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/AppConfig.cs" Link="src/Meridian.Core/Config/AppConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/BackfillConfig.cs" Link="src/Meridian.Core/Config/BackfillConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/BackfillProviderCatalog.cs" Link="src/Meridian.Core/Config/BackfillProviderCatalog.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/CanonicalizationConfig.cs" Link="src/Meridian.Core/Config/CanonicalizationConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/CoordinationConfig.cs" Link="src/Meridian.Core/Config/CoordinationConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/CrossProviderTolerancePolicy.cs" Link="src/Meridian.Core/Config/CrossProviderTolerancePolicy.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/DataSourceConfig.cs" Link="src/Meridian.Core/Config/DataSourceConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/DataSourceKind.cs" Link="src/Meridian.Core/Config/DataSourceKind.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/DataSourceKindConverter.cs" Link="src/Meridian.Core/Config/DataSourceKindConverter.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/DeclarativeConnectorInstanceConfig.cs" Link="src/Meridian.Core/Config/DeclarativeConnectorInstanceConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/DerivativesConfig.cs" Link="src/Meridian.Core/Config/DerivativesConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/FeatureCapabilityOptions.cs" Link="src/Meridian.Core/Config/FeatureCapabilityOptions.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/ProviderConnectionsConfig.cs" Link="src/Meridian.Core/Config/ProviderConnectionsConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/ProviderModulesConfig.cs" Link="src/Meridian.Core/Config/ProviderModulesConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/ProviderQuotasConfig.cs" Link="src/Meridian.Core/Config/ProviderQuotasConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/ProviderValidationProfile.cs" Link="src/Meridian.Core/Config/ProviderValidationProfile.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/SyntheticMarketDataConfig.cs" Link="src/Meridian.Core/Config/SyntheticMarketDataConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Config/TracingConfig.cs" Link="src/Meridian.Core/Config/TracingConfig.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Logging/ErrorLogTap.cs" Link="src/Meridian.Core/Logging/ErrorLogTap.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Logging/LoggingOptions.cs" Link="src/Meridian.Core/Logging/LoggingOptions.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Logging/LoggingSetup.cs" Link="src/Meridian.Core/Logging/LoggingSetup.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Logging/ThreadIdEnricher.cs" Link="src/Meridian.Core/Logging/ThreadIdEnricher.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Core/Serialization/MarketDataJsonContext.cs" Link="src/Meridian.Core/Serialization/MarketDataJsonContext.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Domain/Events/MarketEvent.cs" Link="src/Meridian.Domain/Events/MarketEvent.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Domain/Models/AggregateBar.cs" Link="src/Meridian.Domain/Models/AggregateBar.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Domain/Models/MarketDepthUpdate.cs" Link="src/Meridian.Domain/Models/MarketDepthUpdate.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Domain/Models/MarketTradeUpdate.cs" Link="src/Meridian.Domain/Models/MarketTradeUpdate.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.ProviderSdk/ProviderIdentity.cs" Link="src/Meridian.ProviderSdk/ProviderIdentity.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.ProviderSdk/ProviderRoutingModels.cs" Link="src/Meridian.ProviderSdk/ProviderRoutingModels.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Archival/ArchiveAppendLock.cs" Link="src/Meridian.Storage/Archival/ArchiveAppendLock.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Archival/AtomicFileWriter.Windows.cs" Link="src/Meridian.Storage/Archival/AtomicFileWriter.Windows.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Archival/AtomicFileWriter.cs" Link="src/Meridian.Storage/Archival/AtomicFileWriter.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Archival/CapturedReadStream.cs" Link="src/Meridian.Storage/Archival/CapturedReadStream.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Interfaces/IStorageCatalogService.cs" Link="src/Meridian.Storage/Interfaces/IStorageCatalogService.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Policies/StoragePathSegmentCodec.cs" Link="src/Meridian.Storage/Policies/StoragePathSegmentCodec.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Services/AuditChainService.cs" Link="src/Meridian.Storage/Services/AuditChainService.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Services/StorageCatalogService.Persistence.cs" Link="src/Meridian.Storage/Services/StorageCatalogService.Persistence.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Services/StorageCatalogService.ReadSnapshot.cs" Link="src/Meridian.Storage/Services/StorageCatalogService.ReadSnapshot.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Services/StorageCatalogService.cs" Link="src/Meridian.Storage/Services/StorageCatalogService.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/Services/StorageChecksumService.cs" Link="src/Meridian.Storage/Services/StorageChecksumService.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Storage/StorageOptions.cs" Link="src/Meridian.Storage/StorageOptions.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Infrastructure/Shared/TempDirectoryFixture.cs" Link="tests/Meridian.Tests/Infrastructure/Shared/TempDirectoryFixture.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/AtomicFileWriterTests.cs" Link="tests/Meridian.Tests/Storage/AtomicFileWriterTests.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/AuditChainServiceTests.cs" Link="tests/Meridian.Tests/Storage/AuditChainServiceTests.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/AuditChainStreamingTests.cs" Link="tests/Meridian.Tests/Storage/AuditChainStreamingTests.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/CapturedReadStreamTests.cs" Link="tests/Meridian.Tests/Storage/CapturedReadStreamTests.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/StorageCatalogServiceTests.Snapshots.cs" Link="tests/Meridian.Tests/Storage/StorageCatalogServiceTests.Snapshots.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/StorageCatalogServiceTests.cs" Link="tests/Meridian.Tests/Storage/StorageCatalogServiceTests.cs" />
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/StorageChecksumServiceTests.cs" Link="tests/Meridian.Tests/Storage/StorageChecksumServiceTests.cs" />
+    <Compile Include="$(MeridianRepoRoot)/src/Meridian.Domain/Events/MarketEventPayload.cs" Link="src/Meridian.Domain/Events/MarketEventPayload.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Meridian.Contracts.Configuration" />
+    <Using Include="Meridian.Contracts.Domain.Enums" />
+    <Using Include="Meridian.Contracts.Domain.Models" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(MeridianRepoRoot)/tests/Meridian.Tests/Storage/AtomicSnapshotTestWriter.cs" Link="tests/Meridian.Tests/Storage/AtomicSnapshotTestWriter.cs" />
+  </ItemGroup>
+</Project>

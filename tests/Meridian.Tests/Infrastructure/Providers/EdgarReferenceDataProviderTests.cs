@@ -791,6 +791,19 @@ public sealed class EdgarReferenceDataProviderTests
             after.Observation.Fact!.NumericValue.Should().Be(70m);
             after.Observation.Filing!.IsAmendment.Should().BeTrue();
 
+            var amendment = after.Observation.Fact!;
+            var asAmended = request with { AsOf = new DateOnly(2025, 5, 13) };
+            var sameAmount = latest with
+            {
+                Facts = [amendment with { RawValue = "70" }, amendment with { RawValue = "70.0" }]
+            };
+            EdgarFundamentalSelection.Select(sameAmount, asAmended).Status.Should().Be(EdgarFundamentalStatus.Available);
+            var differentAmounts = latest with
+            {
+                Facts = [amendment, amendment with { NumericValue = 71m, RawValue = "71" }]
+            };
+            EdgarFundamentalSelection.Select(differentAmounts, asAmended).Status.Should().Be(EdgarFundamentalStatus.ConflictingEvidence);
+
             // Units, reporting durations and numeric absence are not interchangeable.
             EdgarFundamentalSelection.Select(latest, request with { Unit = "EUR" }).Fact!.NumericValue.Should().Be(999m);
             var quarter = request with { Concept = "Revenues", StartDate = new DateOnly(2025, 1, 1) };

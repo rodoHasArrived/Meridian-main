@@ -105,7 +105,9 @@ public static class EdgarFundamentalSelection
         // Date-only evidence cannot safely order conflicting versions on the same filing date.
         var latestDate = candidates.Max(c => c.Fact.FiledDate);
         var latest = candidates.Where(c => c.Fact.FiledDate == latestDate).ToArray();
-        var distinct = latest.Select(c => (c.Fact.NumericValue, c.Fact.RawValue)).Distinct().ToArray();
+        // JSON spellings such as 70 and 70.0 represent the same numeric observation.
+        var distinct = latest.Select(c => (c.Fact.NumericValue, Raw: c.Fact.NumericValue.HasValue ? null : c.Fact.RawValue))
+            .Distinct().ToArray();
         if (distinct.Length != 1)
             return Result(EdgarFundamentalStatus.ConflictingEvidence, "The latest admissible filing date has conflicting observations.");
 

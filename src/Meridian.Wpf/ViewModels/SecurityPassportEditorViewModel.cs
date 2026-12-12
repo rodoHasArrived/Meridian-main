@@ -83,6 +83,8 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
             && SecurityAssetClassCatalog.GetOrDefault(AssetClass).CarriesBondCouponStructure;
         BondAnalytics = carriesBondCoupon ? new BondAnalyticsViewModel(_client, SecurityId, Version) : null;
         BondMigration = carriesBondCoupon ? new BondMigrationPreviewViewModel(_client, SecurityId, Version) : null;
+        BondPositionValuation?.Dispose();
+        BondPositionValuation = carriesBondCoupon ? new BondPositionValuationViewModel(_client, SecurityId) : null;
         // Every security may be projected; the server resolves the contract or returns blockers.
         CashFlowScenarios = _cashFlowClient is not null && SecurityId != Guid.Empty
             ? new CashFlows.ContractualCashFlowScenarioViewModel(_cashFlowClient, ContractualCashFlowSubjectKinds.Security, SecurityId,
@@ -95,6 +97,14 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
 
     private BondAnalyticsViewModel? _bondAnalytics;
     private BondMigrationPreviewViewModel? _bondMigration;
+    private BondPositionValuationViewModel? _bondPositionValuation;
+
+    /// <summary>Shared retained-position valuation and accounting explanation, without local financial calculation.</summary>
+    public BondPositionValuationViewModel? BondPositionValuation
+    {
+        get => _bondPositionValuation;
+        private set => SetProperty(ref _bondPositionValuation, value);
+    }
 
     /// <summary>Calculated bond analytics for Bond/CD passports; null for every other asset class.</summary>
     public BondAnalyticsViewModel? BondAnalytics

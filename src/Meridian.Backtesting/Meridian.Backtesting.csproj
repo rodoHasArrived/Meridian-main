@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="THIRD-PARTY-NOTICES.LEAN.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 

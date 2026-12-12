@@ -236,3 +236,14 @@ this reference for contract or interpretation changes. Retain implementation rea
 validation, and operator acceptance as separate claims. Provider quotas, licensing, and commercial
 entitlements must be checked against current provider terms and the configured account before use;
 repository pacing defaults do not establish those allowances.
+
+### Inspect a fixed-income input from the CLI
+
+Run `Meridian --provider-capabilities --fixed-income-task Terms` to compare each
+provider's adapter declaration and its supporting explanation. Use `--json` for
+automation. Passing the option without a value lists the task names. This query
+uses the same declarations as the Data workspace and includes unsupported rows,
+including financial inputs for which every provider reports unsupported.
+Account configuration, entitlement, connectivity and observation freshness are
+unchecked by this offline command. The tenant-scoped matrix supplies connection
+evidence when available.

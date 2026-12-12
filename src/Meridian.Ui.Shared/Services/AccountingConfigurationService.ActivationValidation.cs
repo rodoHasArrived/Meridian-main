@@ -8,6 +8,7 @@ using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
 using Meridian.Storage.Archival;
@@ -143,20 +144,12 @@ public sealed partial class AccountingConfigurationService
     private static string NormalizeCurrency(string? currency)
         => string.IsNullOrWhiteSpace(currency) ? "USD" : currency.Trim().ToUpperInvariant();
 
-    private static IReadOnlyDictionary<string, ChartOfAccountsNodeDto> BuildChartByPath(IReadOnlyList<ChartOfAccountsNodeDto> chart)
-        => chart
-            .GroupBy(static item => item.Path, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(
-                static group => group.Key,
-                static group => group.OrderBy(static item => item.IsArchived).First(),
-                StringComparer.OrdinalIgnoreCase);
-
     private static IReadOnlyList<AccountingConfigurationValidationIssueDto> Validate(
         AccountingConfigurationWorkspaceDto workspace,
         bool requireLedgerBookSetup = false)
     {
         var issues = new List<AccountingConfigurationValidationIssueDto>();
-        var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
+        var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         issues.AddRange(ValidateIntercompanyAccountRoles(workspace.ChartOfAccounts));
         if (requireLedgerBookSetup && workspace.LedgerBookId is { } ledgerBookId &&
             !workspace.LedgerBooks.Any(book => book.LedgerBookId == ledgerBookId))
@@ -176,7 +169,7 @@ public sealed partial class AccountingConfigurationService
 
         foreach (var duplicatePath in workspace.ChartOfAccounts
                      .Where(static node => !node.IsArchived)
-                     .GroupBy(static node => node.Path, StringComparer.OrdinalIgnoreCase)
+                     .GroupBy(static node => node.Path?.Trim(), StringComparer.OrdinalIgnoreCase)
                      .Where(static group => group.Count() > 1)
                      .Select(static group => group.Key))
         {
@@ -188,7 +181,7 @@ public sealed partial class AccountingConfigurationService
                 "Keep one active chart node per account path before posting, previewing, or exporting ledger activity."));
         }
 
-        var nodesBySelectorPath = workspace.ChartOfAccounts.ToLookup(node => node.Path.Trim(), StringComparer.OrdinalIgnoreCase);
+        var nodesBySelectorPath = workspace.ChartOfAccounts.ToLookup(node => node.Path?.Trim(), StringComparer.OrdinalIgnoreCase);
         foreach (var code in workspace.ChartOfAccounts
                      .Where(static node => !string.IsNullOrWhiteSpace(node.AccountCode))
                      .GroupBy(static node => node.AccountCode!.Trim(), StringComparer.OrdinalIgnoreCase))
@@ -216,7 +209,7 @@ public sealed partial class AccountingConfigurationService
 
         foreach (var template in workspace.JournalTemplates.Where(template => !template.IsArchived))
         {
-            issues.AddRange(ValidateTemplate(template, workspace.ChartOfAccounts));
+            issues.AddRange(ValidateTemplate(template, chartByPath));
         }
 
         var templateIds = workspace.JournalTemplates
@@ -249,7 +242,8 @@ public sealed partial class AccountingConfigurationService
                     rule,
                     chartByPath,
                     "posting-rule.generated-account-missing",
-                    "posting-rule.generated-account-archived"));
+                    "posting-rule.generated-account-archived",
+                    validateClassification: true));
                 issues.AddRange(ValidatePostingRuleFormulaReferences(rule));
 
                 var generatedDebits = rule.GeneratedPostings.Where(static line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(static line => line.Amount);
@@ -671,9 +665,10 @@ public sealed partial class AccountingConfigurationService
 
     private static IEnumerable<AccountingConfigurationValidationIssueDto> ValidateGeneratedPostingAccountReferences(
         PostingRuleDto rule,
-        IReadOnlyDictionary<string, ChartOfAccountsNodeDto> chartByPath,
+        IReadOnlyDictionary<string, ChartOfAccountsNodeDto?> chartByPath,
         string missingIssueCode,
-        string archivedIssueCode)
+        string archivedIssueCode,
+        bool validateClassification = false)
     {
         foreach (var line in rule.GeneratedPostings)
         {
@@ -686,7 +681,7 @@ public sealed partial class AccountingConfigurationService
                     string.IsNullOrWhiteSpace(line.LineId) ? rule.RuleId : line.LineId,
                     "Choose a chart account for every generated posting line.");
             }
-            else if (!chartByPath.TryGetValue(line.AccountPath, out var account))
+            else if (!chartByPath.TryGetValue(line.AccountPath.Trim(), out var account))
             {
                 yield return Issue(
                     missingIssueCode,
@@ -694,6 +689,10 @@ public sealed partial class AccountingConfigurationService
                     $"Generated posting line '{line.LineId}' on rule '{rule.RuleId}' references missing account path '{line.AccountPath}'.",
                     line.LineId,
                     "Create the chart account or map the generated posting line to an active account.");
+            }
+            else if (account is null)
+            {
+                yield return AmbiguousPostingAccount(line.AccountPath, line.LineId);
             }
             else if (account.IsArchived)
             {
@@ -704,8 +703,35 @@ public sealed partial class AccountingConfigurationService
                     line.LineId,
                     "Map generated postings to active chart accounts.");
             }
+            else if (validateClassification && ValidatePostingAccountType(account, line.LineId) is { } typeIssue)
+            {
+                yield return typeIssue;
+            }
         }
     }
+
+    private static AccountingConfigurationValidationIssueDto AmbiguousPostingAccount(string? path, string lineId)
+        => Issue(
+            "posting-candidate.account-ambiguous",
+            AccountingConfigurationValidationSeverityDto.Critical,
+            $"Posting line '{lineId}' references ambiguous chart path '{path}'.",
+            lineId,
+            "Keep chart account paths unique before building a posting candidate.");
+
+    private static AccountingConfigurationValidationIssueDto? ValidatePostingAccountType(
+        ChartOfAccountsNodeDto account, string lineId, bool templateLine = false)
+        => (templateLine
+            ? ManualJournalEntryWorkbenchService.TryMapLedgerAccountType(account.AccountType, out _)
+            : PostingChartAccounts.TryResolveType(account.AccountType, out _))
+            ? null
+            : Issue(
+                "posting-candidate.account-type-unsupported",
+                AccountingConfigurationValidationSeverityDto.Critical,
+                $"Posting line '{lineId}' maps to '{account.Path}' with unsupported account type '{account.AccountType}'.",
+                lineId,
+                templateLine
+                    ? "Use a supported manual journal chart classification for template lines."
+                    : "Map generated postings to an Asset, Liability, Equity, Revenue, or Expense account.");
 
     private static IEnumerable<AccountingConfigurationValidationIssueDto> ValidateAllocationRuleIdentity(PostingRuleDto rule)
     {
@@ -934,7 +960,7 @@ public sealed partial class AccountingConfigurationService
 
     private static IEnumerable<AccountingConfigurationValidationIssueDto> ValidateTemplate(
         JournalEntryTemplateDto template,
-        IReadOnlyList<ChartOfAccountsNodeDto> chart)
+        IReadOnlyDictionary<string, ChartOfAccountsNodeDto?> chartByPath)
     {
         var issues = new List<AccountingConfigurationValidationIssueDto>();
         if (template.Lines.Count == 0)
@@ -950,7 +976,6 @@ public sealed partial class AccountingConfigurationService
             issues.Add(Issue("template.unbalanced", AccountingConfigurationValidationSeverityDto.Critical, $"Template '{template.TemplateId}' is unbalanced: debits={totalDebits}, credits={totalCredits}.", template.TemplateId, "Adjust line amounts so debits equal credits."));
         }
 
-        var chartPaths = chart.Where(node => !node.IsArchived).Select(node => node.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var line in template.Lines)
         {
             if (line.Amount <= 0m)
@@ -958,9 +983,17 @@ public sealed partial class AccountingConfigurationService
                 issues.Add(Issue("template.line-amount", AccountingConfigurationValidationSeverityDto.Critical, $"Template '{template.TemplateId}' has a non-positive line amount.", line.LineId, "Use positive line amounts."));
             }
 
-            if (!chartPaths.Contains(line.AccountPath))
+            if (!chartByPath.TryGetValue(line.AccountPath?.Trim() ?? string.Empty, out var account) || account is { IsArchived: true })
             {
                 issues.Add(Issue("template.account-missing", AccountingConfigurationValidationSeverityDto.Critical, $"Template '{template.TemplateId}' references missing account path '{line.AccountPath}'.", line.LineId, "Create the account node or update the template line."));
+            }
+            else if (account is null)
+            {
+                issues.Add(AmbiguousPostingAccount(line.AccountPath, line.LineId));
+            }
+            else if (ValidatePostingAccountType(account, line.LineId, templateLine: true) is { } typeIssue)
+            {
+                issues.Add(typeIssue);
             }
         }
 

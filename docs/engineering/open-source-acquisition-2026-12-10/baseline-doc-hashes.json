@@ -1,0 +1,274 @@
+{
+  "base": "56225036574dff2cc9522ec7ccd7361342f56f70",
+  "method": "Read-only exact HEAD git archive of src, source registry and reviewed fingerprints; same validator function against baseline and working tree. No fingerprint refresh for unrelated modules.",
+  "baseline_findings": [
+    {
+      "severity": "error",
+      "path": "src/Meridian.Application",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Application/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Backtesting.Sdk",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Backtesting.Sdk/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "docs/source/generated/source-hashes/SRC-CONNECTIVITY-FIX.json",
+      "message": "missing module hash entry SRC-CONNECTIVITY-FIX"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Contracts",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Core",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Core/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.DataIntegration",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.FinancialOperations",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Identity/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Instruments",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Platform",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.PortfolioRecords",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.FSharp",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ledger",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ledger/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "docs/source/generated/source-hashes/SRC-OPTIMIZATION.json",
+      "message": "missing module hash entry SRC-OPTIMIZATION"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.QuantScript",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.QuantScript/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Reporting.ReadModels",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Storage",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Storage/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui/dashboard",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui.Services",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui.Shared",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    }
+  ],
+  "working_findings": [
+    {
+      "severity": "error",
+      "path": "src/Meridian.Application",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Application/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Backtesting.Sdk",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Backtesting.Sdk/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "docs/source/generated/source-hashes/SRC-CONNECTIVITY-FIX.json",
+      "message": "missing module hash entry SRC-CONNECTIVITY-FIX"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Contracts",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Core",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Core/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.DataIntegration",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.FinancialOperations",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Identity/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Instruments",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Platform",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.PortfolioRecords",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.FSharp",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ledger",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ledger/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Reporting.ReadModels",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Storage",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Storage/README.md",
+      "message": "README hash drift; rerun source docs and refresh hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui/dashboard",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui.Services",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    },
+    {
+      "severity": "error",
+      "path": "src/Meridian.Ui.Shared",
+      "message": "source hash drift; update docs or rerun hash manifest after review"
+    }
+  ],
+  "new_working_findings": []
+}
