@@ -156,7 +156,8 @@ internal static class BackfillQuotaPlanner
         var from = request.From!.Value;
         var to = request.To!.Value;
         var coverage = request.ResumeFromCheckpoint
-            ? statusStore.TryReadSymbolCoverage(request.Granularity, provider.Name, provider.CoverageFeed)
+            ? statusStore.TryReadSymbolCoverage(request.Granularity, provider.Name,
+                IntradayBackfillCoverage.CheckpointFeed(request.Granularity, provider.CoverageFeed))
             : null;
         if (coverage is not { Count: > 0 })
         {

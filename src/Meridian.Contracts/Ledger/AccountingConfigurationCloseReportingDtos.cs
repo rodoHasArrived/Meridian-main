@@ -1131,7 +1131,9 @@ public interface ICapitalAccountWorkbenchService
         string? capitalAccountId = null,
         string? investorId = null,
         string? currency = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        string? tenantId = null,
+        string? companyId = null);
 }
 
 /// <summary>

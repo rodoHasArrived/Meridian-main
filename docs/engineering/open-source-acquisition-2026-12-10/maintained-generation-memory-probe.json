@@ -1,0 +1,51 @@
+{
+  "scope": "Read-only four retained repository snapshots; immutable-byte reuse after complete fresh reads and equality checks; no generators executed",
+  "head": "64896a6baeb43703394cfab61ba13e23850e05f2",
+  "reviewed_at_utc": "2026-12-11T05:44:25.841291+00:00",
+  "script_sha256": "1fd432c48a222cb094bd29f474390e57bd3e7fb0b40995261b231a9f2bc26dcd",
+  "measurements": [
+    {
+      "snapshot": 1,
+      "max_rss_kib": 309348,
+      "elapsed_seconds": 4.8979747090015735,
+      "file_count": 16797,
+      "logical_bytes": 298603807,
+      "entries_sharing_baseline_bytes": 16797,
+      "equals_baseline": true
+    },
+    {
+      "snapshot": 2,
+      "max_rss_kib": 342844,
+      "elapsed_seconds": 7.631275946001551,
+      "file_count": 16797,
+      "logical_bytes": 298603807,
+      "entries_sharing_baseline_bytes": 16797,
+      "equals_baseline": true
+    },
+    {
+      "snapshot": 3,
+      "max_rss_kib": 345256,
+      "elapsed_seconds": 4.706569242000114,
+      "file_count": 16797,
+      "logical_bytes": 298603807,
+      "entries_sharing_baseline_bytes": 16797,
+      "equals_baseline": true
+    },
+    {
+      "snapshot": 4,
+      "max_rss_kib": 347432,
+      "elapsed_seconds": 0.7305767709985957,
+      "file_count": 16797,
+      "logical_bytes": 298603807,
+      "entries_sharing_baseline_bytes": 16797,
+      "equals_baseline": true
+    }
+  ],
+  "old_probe_reported_by_owner_peak_rss_kib": [
+    309088,
+    603892,
+    898424,
+    1193052
+  ],
+  "comparison_caveat": "Owner-reported prior process, not a controlled simultaneous comparison; no operating-system kill cause is proven by this probe."
+}

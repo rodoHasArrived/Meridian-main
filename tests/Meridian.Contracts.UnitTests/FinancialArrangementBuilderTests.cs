@@ -160,6 +160,255 @@ public sealed class FinancialArrangementBuilderTests
         tooLong.Diagnostics.Should().Contain(d => d.Code == "InterestOnlyPeriodsExceedTerm");
     }
 
+    private static readonly ArrangementFee ServicingFee = new("servicing", ArrangementFeeKind.AnnualOpeningBalance,
+        ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods, 1m);
+
+    private static FinancialArrangementDefinition ServicedLoan() => Bullet() with
+    {
+        TemplateId = FinancialArrangementTemplates.FixedRateAmortizingLoan,
+        MaturityDate = new DateOnly(2031, 1, 1),
+        Repayment = new(ArrangementRepaymentKind.EqualPrincipal),
+        Fees = [ServicingFee]
+    };
+
+    [Fact]
+    public void Annual_servicing_fee_replays_on_declining_principal_with_period_evidence()
+    {
+        var loan = ServicedLoan();
+        var restored = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(loan, FinancialArrangementJsonContext.Default.FinancialArrangementDefinition),
+            FinancialArrangementJsonContext.Default.FinancialArrangementDefinition)!;
+        var preview = FinancialArrangementBuilder.Preview(new(restored));
+        var fees = preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Fee).ToArray();
+
+        preview.IsCalculated.Should().BeTrue();
+        fees.Select(l => l.Amount).Should().Equal(1_000m, 800m, 600m, 400m, 200m);
+        fees.Select(l => l.OpeningBalance).Should().Equal(100_000m, 80_000m, 60_000m, 40_000m, 20_000m);
+        fees.Select(l => l.FeeAccrual!.PeriodId).Should().OnlyHaveUniqueItems();
+        fees.Should().OnlyContain(l => l.ComponentId == "servicing" && l.FeeAccrual!.YearFraction == 1m
+            && l.FeeAccrual.AnnualRate == 1m && l.FeeAccrual.RateUnit == ArrangementRateUnit.Percent
+            && l.FeeAccrual.DayCount == DayCountConvention.Thirty360);
+        preview.Totals.Should().BeEquivalentTo(new
+        {
+            Interest = 18_000m,
+            Fees = 3_000m,
+            Principal = 100_000m,
+            TotalPayments = 121_000m,
+            FinalBalance = 0m
+        });
+        preview.Contract.Should().BeNull("the engine contract cannot represent servicing fees");
+        preview.EngineResult!.ResolvedContract.Should().BeNull();
+        preview.EngineResult.Evidence.SourceVersion.Should().Be("financial-arrangement-opening-balance-fee-v1");
+        preview.CashFlows.Should().Equal(FinancialArrangementBuilder.Preview(new(loan)).CashFlows);
+
+        var borrower = FinancialArrangementBuilder.Preview(new(loan with { Perspective = ArrangementPerspective.Borrower }));
+        borrower.CashFlows.Select(l => l.Amount).Should().Equal(preview.CashFlows.Select(l => -l.Amount));
+        borrower.IsPostable.Should().BeFalse();
+        borrower.GrantsTransactionAuthority.Should().BeFalse();
+        var remaining = FinancialArrangementBuilder.Preview(new(loan, AsOfDate: Y2.AddDays(1)));
+        remaining.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Fee)
+            .Select(l => l.Amount).Should().Equal(600m, 400m, 200m);
+    }
+
+    [Fact]
+    public void A_level_payment_loan_keeps_its_installments_separate_from_the_fee()
+    {
+        // Two annual installments of 12,100 repay 21,000 at 10%: 2,100 then 1,100 interest,
+        // and 10,000 then 11,000 principal. The 1% fee is additional to each installment.
+        var loan = ServicedLoan() with
+        {
+            MaturityDate = Y2,
+            Principal = 21_000m,
+            FixedRate = 10m,
+            Repayment = new(ArrangementRepaymentKind.LevelPayment)
+        };
+        var preview = FinancialArrangementBuilder.Preview(new(loan));
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Principal)
+            .Select(l => l.Amount).Should().Equal(10_000m, 11_000m);
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Fee)
+            .Select(l => l.Amount).Should().Equal(210m, 110m);
+        preview.Totals!.TotalPayments.Should().Be(24_520m);
+    }
+
+    [Fact]
+    public void Zero_coupon_interest_only_periods_still_owe_their_own_servicing_fees()
+    {
+        var loan = ServicedLoan() with
+        {
+            TemplateId = FinancialArrangementTemplates.InterestOnlyThenAmortizingLoan,
+            Repayment = new(ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal, InterestOnlyPeriods: 2),
+            MaturityDate = new DateOnly(2030, 1, 1),
+            FixedRate = 0m
+        };
+        var preview = FinancialArrangementBuilder.Preview(new(loan));
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Fee)
+            .Select(l => l.Amount).Should().Equal(1_000m, 1_000m, 1_000m, 500m);
+        preview.Totals!.Interest.Should().Be(0m);
+        preview.Totals.Principal.Should().Be(100_000m);
+    }
+
+    [Fact]
+    public void Payment_adjustment_preserves_fee_accrual_and_uses_balance_at_next_period_start()
+    {
+        // Jan 1 2026 to Apr 1 is 90 actual days; Apr 1 to Jul 1 is 91. Apr 1 is a synthetic
+        // holiday, so the first 50,000 repayment is still outstanding when period two opens.
+        var loan = ServicedLoan() with
+        {
+            MaturityDate = new DateOnly(2026, 7, 1),
+            PaymentMonths = 3,
+            DayCount = DayCountConvention.Actual360,
+            Conventions = ScheduleConventionTerms.Empty with
+            {
+                BusinessDayConvention = "Following",
+                AccrualAdjusted = false,
+                PaymentCalendars = ["SYN"]
+            },
+            RateUnit = ArrangementRateUnit.BasisPoints,
+            FixedRate = 0m,
+            Fees = [ServicingFee with { Amount = 100m }]
+        };
+        var april = new DateOnly(2026, 4, 1);
+        var calendars = new StaticBusinessDayCalendarSource([new HolidayBusinessDayCalendar("SYN", 1, [april])]);
+        var preview = FinancialArrangementBuilder.Preview(new(loan), calendars);
+        var fees = preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Fee).ToArray();
+        fees.Select(l => (l.Date, l.Amount)).Should().Equal((april.AddDays(1), 250m), (loan.MaturityDate, 252.77777778m));
+        fees[0].AccrualEnd.Should().Be(april);
+        fees[1].AccrualStart.Should().Be(april);
+        fees[0].FeeAccrual!.YearFraction.Should().Be(0.25m);
+        fees[1].OpeningBalance.Should().Be(100_000m);
+        FinancialArrangementBuilder.Preview(new(loan)).IsCalculated.Should().BeFalse("the required calendar is missing");
+    }
+
+    [Fact]
+    public void A_stub_fee_remains_due_after_maturity_until_its_adjusted_payment_date()
+    {
+        // Three-month final stub on annual cadence. A synthetic holiday defers the entire
+        // maturity payment one day; on that day all 90 actual days of the fee remain due.
+        var maturity = new DateOnly(2026, 4, 1);
+        var paid = maturity.AddDays(1);
+        var loan = ServicedLoan() with
+        {
+            MaturityDate = maturity,
+            DayCount = DayCountConvention.Actual360,
+            Conventions = ScheduleConventionTerms.Empty with
+            {
+                BusinessDayConvention = "Following",
+                AccrualAdjusted = false,
+                PaymentCalendars = ["SYN"],
+                Direction = "Forward",
+                StubPolicy = "Short"
+            }
+        };
+        var calendars = new StaticBusinessDayCalendarSource([new HolidayBusinessDayCalendar("SYN", 1, [maturity])]);
+        var onPayment = FinancialArrangementBuilder.Preview(new(loan, AsOfDate: paid), calendars);
+        onPayment.IsCalculated.Should().BeTrue();
+        onPayment.Totals!.Fees.Should().Be(250m);
+        onPayment.Totals.Principal.Should().Be(100_000m);
+        FinancialArrangementBuilder.Preview(new(loan, AsOfDate: paid.AddDays(1)), calendars).IsCalculated.Should().BeFalse();
+
+        var incomplete = new StaticBusinessDayCalendarSource([new HolidayBusinessDayCalendar("SYN", 1,
+            [maturity], coverage: new CalendarCoverage(Start, maturity))]);
+        var unavailable = FinancialArrangementBuilder.Preview(new(loan), incomplete);
+        unavailable.Diagnostics.Should().Contain(d => d.Code == "FeeCalendarCoverageMissing" && d.Field == "fees");
+        unavailable.Totals.Should().BeNull();
+    }
+
+    [Fact]
+    public void Distinct_fee_periods_survive_a_shared_adjusted_payment_date()
+    {
+        // A synthetic April closure moves both monthly payments to May 1. The full principal
+        // is contractually due on May 1; the two 30/360 accrual periods each earn 1,000 / 12.
+        var first = new DateOnly(2026, 4, 1);
+        var maturity = new DateOnly(2026, 5, 1);
+        var holidays = Enumerable.Range(0, 30).Select(first.AddDays);
+        var calendars = new StaticBusinessDayCalendarSource([new HolidayBusinessDayCalendar("SYN", 1, holidays)]);
+        var loan = ServicedLoan() with
+        {
+            StartDate = new DateOnly(2026, 3, 1),
+            MaturityDate = maturity,
+            PaymentMonths = 1,
+            Repayment = new(ArrangementRepaymentKind.ExplicitSchedule, Schedule: [new(maturity, 100_000m)]),
+            Conventions = ScheduleConventionTerms.Empty with
+            {
+                BusinessDayConvention = "Following",
+                AccrualAdjusted = false,
+                PaymentCalendars = ["SYN"]
+            }
+        };
+        var preview = FinancialArrangementBuilder.Preview(new(loan), calendars);
+        var fees = preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Fee).ToArray();
+        fees.Select(l => (l.Date, l.Amount)).Should().Equal((maturity, 83.33333333m), (maturity, 83.33333333m));
+        fees.Select(l => l.FeeAccrual!.PeriodId).Should().OnlyHaveUniqueItems();
+        var ambiguous = loan with { Repayment = new(ArrangementRepaymentKind.EqualPrincipal) };
+        FinancialArrangementBuilder.Preview(new(ambiguous), calendars).IsCalculated.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Imported_servicing_fee_requires_an_explicit_amount_even_for_a_zero_fee()
+    {
+        var context = FinancialArrangementJsonContext.Default.FinancialArrangementDefinition;
+        var definition = JsonSerializer.SerializeToNode(ServicedLoan(), context)!;
+        var fee = definition["fees"]![0]!.AsObject();
+        fee.Remove("amount").Should().BeTrue();
+        var read = () => definition.Deserialize(context);
+        read.Should().Throw<JsonException>().WithMessage("*amount*");
+
+        fee["amount"] = 0;
+        var preview = FinancialArrangementBuilder.Preview(new(definition.Deserialize(context)!));
+        preview.IsCalculated.Should().BeTrue();
+        preview.Totals!.Fees.Should().Be(0m);
+    }
+
+    [Fact]
+    public void Servicing_fee_requires_compatible_terms_and_explicit_rate_unit()
+    {
+        var loan = ServicedLoan();
+        FinancialArrangementDefinition[] invalid =
+        [
+            Bullet() with { Fees = [ServicingFee] },
+            loan with { Fees = [ServicingFee with { Amount = -0.5m }] },
+            loan with { Fees = [ServicingFee with { Basis = ArrangementFeeBasis.FixedAmount }] },
+            loan with { Fees = [ServicingFee with { Kind = ArrangementFeeKind.PeriodicFixed }] },
+            loan with { Fees = [ServicingFee, ServicingFee] },
+            loan with { FixedRate = -1m },
+            loan with { RateRevisions = [new(Y1, -1m, "Synthetic repricing")] },
+            loan with { RateUnit = null }
+        ];
+        foreach (var definition in invalid)
+        {
+            var preview = FinancialArrangementBuilder.Preview(new(definition));
+            preview.IsCalculated.Should().BeFalse();
+            preview.Diagnostics.Should().Contain(d => d.Severity == ArrangementDiagnosticSeverity.Error
+                || d.Severity == ArrangementDiagnosticSeverity.Unsupported);
+            preview.Totals.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public void Fees_that_would_overflow_the_contract_total_block_the_entire_projection()
+    {
+        var loan = ServicedLoan() with
+        {
+            MaturityDate = Y1,
+            Principal = decimal.MaxValue,
+            FixedRate = 0m,
+            Fees = [ServicingFee with { Amount = 100m }]
+        };
+        var preview = FinancialArrangementBuilder.Preview(new(loan));
+        preview.IsCalculated.Should().BeFalse();
+        preview.Diagnostics.Should().Contain(d => d.Code == "FeeNumericRangeExceeded");
+        preview.CashFlows.Should().BeEmpty();
+        preview.Totals.Should().BeNull();
+    }
+
+    [Fact]
+    public void Comparison_refuses_opposing_interest_direction_in_a_legacy_alternative()
+    {
+        var comparison = FinancialArrangementAnalysis.Compare(new([ServicedLoan(), Bullet(ratePercent: -1m)]));
+        comparison.Diagnostics.Should().Contain(d => d.Code == "NegativeCouponComparisonUnsupported");
+        comparison.Rows.Should().BeEmpty();
+    }
+
     [Fact]
     public void G_upfront_fee_is_its_own_component_and_never_changes_principal()
     {

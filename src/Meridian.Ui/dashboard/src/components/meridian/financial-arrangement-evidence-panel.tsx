@@ -217,7 +217,7 @@ export function FinancialArrangementEvidencePanel({ request }: { request: Financ
             <summary>Complete saved terms and calculation evidence</summary>
             <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all p-2" aria-label="Complete arrangement evidence JSON">{opened.raw}</pre>
           </details>
-          <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => downloadEvidence(opened.file)}>Download original evidence file</Button>
+          <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => downloadEvidence(new Blob([opened.raw], { type: "application/json" }))}>Download original evidence file</Button>
         </div>
       ) : null}
     </section>

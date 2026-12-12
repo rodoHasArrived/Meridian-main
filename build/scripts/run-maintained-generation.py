@@ -113,7 +113,7 @@ def visible_paths(root: Path, policy: dict | None = None, *, reject_symlinks: bo
 
 
 def snapshot(root: Path, policy: dict | None = None, *,
-             prior: dict[str, bytes] | None = None) -> dict[str, bytes]:
+             reuse: dict[str, bytes] | None = None) -> dict[str, bytes]:
     """Capture content, including nonignored new files and materialized deletions.
 
     Git status alone is insufficient: already-dirty files can change again.
@@ -130,7 +130,7 @@ def snapshot(root: Path, policy: dict | None = None, *,
         path = root / name
         if path.is_file():
             content = path.read_bytes()
-            previous = prior.get(name) if prior is not None else None
+            previous = reuse.get(name) if reuse is not None else None
             result[name] = previous if previous is not None and previous == content else content
     return result
 
@@ -265,7 +265,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
             links = [path for path in visible_paths(root, policy, reject_symlinks=False) if (root / path).is_symlink()]
             if links:
                 restore_paths(root, before, links)
-            after = snapshot(root, policy, prior=latest)
+            after = snapshot(root, policy, reuse=latest)
             latest = after
             violations = validate_changes(before, after, policy)
             mode_changes = [
@@ -282,7 +282,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
                     (root / path).chmod(before_modes[path])
                 report["protection_violations"] = sorted(set(violations + links))
                 break
-        current = snapshot(root, policy, prior=latest)
+        current = snapshot(root, policy, reuse=latest)
         latest = current
         iteration["changed_outputs"] = changes(previous, current)
         report["changed_outputs"] = changes(before, current)

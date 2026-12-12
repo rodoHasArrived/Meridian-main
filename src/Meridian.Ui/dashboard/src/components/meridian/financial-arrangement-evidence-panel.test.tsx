@@ -10,7 +10,7 @@ vi.mock("@/lib/api/financial-arrangement-evidence.api", () => ({
   exportFinancialArrangementEvidence: vi.fn(), replayFinancialArrangementEvidence: vi.fn()
 }));
 const api = vi.mocked(evidenceApi);
-const createObjectURL = vi.fn(() => "blob:arrangement-evidence");
+const createObjectURL = vi.fn((_blob: Blob) => "blob:arrangement-evidence");
 const request: FinancialArrangementPreviewRequest = {
   definition: {
     templateId: "fixed-rate-bullet", name: "Synthetic bullet", currency: "USD", startDate: "2026-01-01", maturityDate: "2028-01-01",
@@ -80,7 +80,12 @@ describe("portable arrangement evidence", () => {
     expect(screen.getByLabelText("Reproduced capability assessment")).toHaveTextContent("Unsupported Accounting");
     expect(screen.getByLabelText("Source calculation culture")).toHaveTextContent("Source calculation culture: Invariant");
     fireEvent.click(screen.getByRole("button", { name: "Download original evidence file" }));
-    expect(createObjectURL).toHaveBeenCalledWith(file);
+    const saved = createObjectURL.mock.calls.at(-1)![0];
+    expect(saved.type).toBe("application/json");
+    const reader = new FileReader();
+    const downloaded = new Promise(resolve => { reader.onload = () => resolve(reader.result); });
+    reader.readAsText(saved);
+    expect(await downloaded).toBe(raw);
     expect((await axe(document.body)).violations).toEqual([]);
   });
 
