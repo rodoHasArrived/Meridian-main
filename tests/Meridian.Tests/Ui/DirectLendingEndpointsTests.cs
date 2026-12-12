@@ -774,8 +774,10 @@ public sealed class DirectLendingEndpointsTests
         (await client.GetFromJsonAsync<ServicerRemittanceReviewDto[]>(queue)).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task ServicerReview_ApprovedFacilityCorrectionRetainsOriginalAndReleasesCloseHold()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ServicerReview_ApprovedFacilityCorrectionRetainsOriginalAndReleasesCloseHold(bool revokeNumber)
     {
         var first = BuildCreateRequest();
         var second = BuildCreateRequest();
@@ -785,9 +787,25 @@ public sealed class DirectLendingEndpointsTests
         (await client.PostAsJsonAsync("/api/loans", second)).StatusCode.Should().Be(HttpStatusCode.Created);
 
         const string endpoint = "/api/loans/servicer-statements";
-        using var accepted = await client.PostAsJsonAsync(endpoint + "/import", CreateRemittance(first.LoanId.Value));
+        var request = CreateRemittance(first.LoanId.Value);
+        if (revokeNumber)
+        {
+            request = request with
+            {
+                RawPayload = request.RawPayload!.Replace("rowId,loanId", "rowId,servicerLoanNumber,loanId", StringComparison.Ordinal)
+                    .Replace("R1,", "R1,SVC-01,", StringComparison.Ordinal)
+            };
+        }
+        using var accepted = await client.PostAsJsonAsync(endpoint + "/import", request);
         accepted.StatusCode.Should().Be(HttpStatusCode.Created);
         var original = await accepted.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();
+        if (revokeNumber)
+        {
+            using var removed = await client.DeleteAsync(endpoint + "/loan-numbers?servicer=Northwind&number=SVC-01");
+            removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var revoked = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
+            revoked!.CloseBlockers.Should().ContainSingle(row => row.Route == original!.EvidenceRoute);
+        }
         using var conflict = await client.PostAsJsonAsync(endpoint + "/import", CreateRemittance(second.LoanId.Value));
         conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var held = await conflict.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();

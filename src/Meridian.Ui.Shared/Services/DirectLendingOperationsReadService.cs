@@ -212,7 +212,11 @@ public sealed class DirectLendingOperationsReadService
 
             // A superseded row remains rejected in the historical batch, but its approved
             // replacement resolved that issue. Other errors in the same batch still block.
-            var unresolved = hardIssues.Any(issue => issue.IssueCode != "servicer-statement.superseded");
+            var superseded = batch.Rows.Where(candidate => candidate.Identity?.Disposition == "Superseded")
+                .Select(candidate => candidate.RowId).ToHashSet(StringComparer.Ordinal);
+            var unresolved = hardIssues.Any(issue => issue.IssueCode != "servicer-statement.superseded" &&
+                !(issue.IssueCode == "servicer-statement.loan-number-removed" &&
+                  issue.RowId is string rowId && superseded.Contains(rowId)));
             if (unresolved || row.UnmappedRowCount > 0)
                 closeBlockers.Add(new DirectLendingOperationsCloseBlockerDto(
                     Guid.Empty, "Servicer statements", "ServicerStatement", unresolved ? "Critical" : "Warning",
