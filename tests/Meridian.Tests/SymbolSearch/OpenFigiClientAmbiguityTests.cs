@@ -130,6 +130,30 @@ public sealed class OpenFigiClientAmbiguityTests
         handler.CallCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveUniqueListingAsync_LeavesAmbiguousTickerUnmappedRegardlessOfOrder(bool reverse)
+    {
+        var mapping = System.Text.Json.Nodes.JsonNode.Parse(AmbiguousAaplMappingResponse)!;
+        var candidates = mapping[0]!["data"]!.AsArray();
+        if (reverse)
+        {
+            var first = candidates[0];
+            candidates.RemoveAt(0);
+            candidates.Add(first);
+        }
+
+        using var client = new OpenFigiClient(ApiKey,
+            new HttpClient(new StubHttpMessageHandler(_ => JsonResponse(mapping.ToJsonString()))));
+
+        var ambiguous = await client.ResolveUniqueListingAsync("AAPL", null, "Stock");
+        var exact = await client.ResolveUniqueListingAsync("AAPL", "XNAS", "Stock");
+
+        ambiguous.Should().BeNull();
+        exact!.Figi.Should().Be("BBG000B9XRY4");
+    }
+
     [Fact]
     public async Task SearchAsync_FilterRequest_SendsAmbiguityNarrowingFieldsAndHonorsLimit()
     {

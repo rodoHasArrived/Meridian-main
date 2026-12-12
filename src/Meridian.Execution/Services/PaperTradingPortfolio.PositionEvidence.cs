@@ -11,6 +11,13 @@ public sealed partial class PaperTradingPortfolio
     private string? _positionEvidenceCurrency;
     private DateTimeOffset _positionEvidenceCutoff;
 
+    private string? DeclaredBasisCurrency => _ledger?.Policy?.FunctionalCurrency ?? _positionEvidenceCurrency;
+
+    string? Meridian.Execution.Models.IMultiAccountPortfolioState.CostBasisCurrency
+    {
+        get { lock (_lock) return DeclaredBasisCurrency; }
+    }
+
     /// <summary>Binds read-side evidence to an already authorized book; grants no execution or posting authority.</summary>
     internal void BindPositionAccountingEvidenceScope(string financialAccountId, string functionalCurrency,
         DateTimeOffset? capturedAsOf = null)
@@ -42,7 +49,7 @@ public sealed partial class PaperTradingPortfolio
     {
         lock (_lock)
         {
-            var currency = _ledger?.Policy?.FunctionalCurrency ?? _positionEvidenceCurrency;
+            var currency = DeclaredBasisCurrency;
             var rows = new List<StrategyPositionAccountingEvidence>();
             var covered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (_scopeLedgerAccounts)

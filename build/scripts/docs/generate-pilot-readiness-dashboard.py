@@ -38,6 +38,7 @@ DATA_SOURCES = [
     "artifacts/pilot-acceptance/latest/pilot-readiness.json",
     "scripts/dev/*dk1*",
     "tests/scripts/test_*dk1*",
+    "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
 ]
 
 PILOT_ACCEPTANCE_ARTIFACT = "artifacts/pilot-acceptance/latest/pilot-readiness.json"
@@ -91,7 +92,7 @@ CHECKS = [
     {
         "id": "provider-matrix",
         "category": "Provider Evidence",
-        "label": "Wave 1 matrix documents Alpaca, Robinhood, and Yahoo evidence requirements",
+        "label": "Pilot provider matrix covers Alpaca, Robinhood, Yahoo, and Wave 1 status",
         "paths": ["docs/reference/provider-validation-matrix.md"],
         "terms": ["Alpaca", "Robinhood", "Yahoo", "Wave 1"],
         "weight": 2,
@@ -154,11 +155,21 @@ CHECKS = [
             "UiApiRoutes.WorkstationTradingReadiness",
             "Resolve<Dk1TrustGateReadinessService>",
             "IsOperatorSignoffComplete",
+            "OperatorWorkItemKindDto.ProviderTrustGate",
             "operator sign-off",
             "-PacketPath",
         ],
         "weight": 2,
         "remediation": "Keep the DK1 trust-gate handoff wired into the shared trading readiness contract.",
+    },
+    {
+        "id": "readiness-handoff-procedure",
+        "category": "Trading Readiness",
+        "label": "DK1 runbook documents where operators inspect the trust gate",
+        "paths": ["docs/status/evidence/dk1-pilot-parity-runbook.md"],
+        "terms": ["/api/workstation/trading/readiness", "operator sign-off"],
+        "weight": 1,
+        "remediation": "Document the trading readiness endpoint and the packet-bound operator sign-off in the DK1 runbook.",
     },
 ]
 

@@ -80,7 +80,7 @@ same release commit.
 
 1. Retire `docs/operations/` only after monitoring registries, route-consistency tests, and active
    links no longer require its compatibility paths.
-2. Add lifecycle metadata when maintaining hand-authored documents.
+2. Add lifecycle metadata as hand-authored documents are updated.
 3. Run the structure validator and link checker after every folder move.
 
 ## Historical Rebuild Evidence

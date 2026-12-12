@@ -226,8 +226,8 @@ def check_top_level_model(docs_dir: Path, github_actions: bool) -> tuple[list[st
         if subdir.name not in allowed:
             msg = (
                 f"Unexpected top-level docs folder docs/{subdir.name}/. "
-                "Choose a documented canonical or supporting lane from docs/documentation-inventory.md, "
-                "and see docs/documentation-ownership.md for historical material."
+                "Choose a documented lane from docs/documentation-inventory.md and follow "
+                "docs/documentation-ownership.md for historical material."
             )
             emit("error", str(rel), msg, github_actions)
             errors.append(msg)

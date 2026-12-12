@@ -60,11 +60,12 @@ CONTRACT_MATRIX = "docs/reference/contract-compatibility-matrix.md"
 
 class ReadinessDashboardEvidenceTests(unittest.TestCase):
     def test_paper_replay_sources(self) -> None:
-        self.assert_evidence_required(paper_replay_dashboard, "replay-plan", [WAVE2_RUNBOOK])
+        self.assert_evidence_required(paper_replay_dashboard, "replay-runbook", [WAVE2_RUNBOOK])
+        self.assert_evidence_required(paper_replay_dashboard, "readiness-procedure", [WAVE2_RUNBOOK])
         self.assert_evidence_required(
             paper_replay_dashboard,
             "readiness-contract",
-            [WAVE2_RUNBOOK, TRADING_READINESS_SERVICE, WORKSTATION_ENDPOINTS],
+            [TRADING_READINESS_SERVICE],
         )
 
     def test_pilot_handoff_sources(self) -> None:

@@ -7,6 +7,10 @@
 **Scope:** Paper-trading cockpit reliability sprint execution evidence for replay, session continuity,
 risk/control explainability, and promotion traceability.
 
+Use the [Wave 2 acceptance tests](WAVE2_ACCEPTANCE_TESTS.md) for gate criteria and the
+[original reliability sprint plan](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/paper-trading-cockpit-reliability-sprint.md)
+for historical context.
+
 ## Purpose
 
 This runbook provides a repeatable operator/developer sequence to collect one date-stamped Wave 2
@@ -45,7 +49,8 @@ This command covers:
 
 1. Start local host and create a paper session from a reviewed backtest.
 2. Verify replay once (`GET /api/execution/sessions/{sessionId}/replay`) and capture the audit ID.
-3. Add one new order/fill event without re-verifying replay.
+3. Add one new order/fill event without re-verifying replay. A change in
+   fill, order, or ledger-entry counts since verification makes the retained replay evidence stale.
 4. Check readiness (`GET /api/workstation/trading/readiness`) and confirm:
    - replay gate falls to `ReviewRequired`,
    - stale replay work item `paper-replay-stale-{normalizedSessionId}` exists (`normalizedSessionId`

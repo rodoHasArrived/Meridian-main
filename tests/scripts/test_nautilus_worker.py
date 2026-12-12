@@ -86,6 +86,27 @@ class ValidateTests(unittest.TestCase):
             self.assertIn(fragment, joined)
         self.assertNotIn("a market order cannot carry a limit price", joined)
 
+    def test_quarter_print_size_matches_nautilus_bar_decomposition(self):
+        for volume, quarter in (("1000", "250"), ("1003", "250"), ("7", "1"), ("3", "1"), ("0", "1")):
+            self.assertEqual(worker._quarter_print_size(worker.Decimal(volume)), worker.Decimal(quarter))
+
+    def test_oversized_market_orders_are_supported_but_oversized_limit_and_stop_orders_are_refused(self):
+        bars = [{"closeTimeUtc": "2026-03-02T21:00:00Z", "open": "100", "high": "101", "low": "99", "close": "100",
+                 "volume": "2003"},
+                {"closeTimeUtc": "2026-03-03T21:00:00Z", "open": "100", "high": "101", "low": "99", "close": "100",
+                 "volume": "900"}]
+        market = [{"barIndex": 0, "side": "buy", "quantity": "800", "type": "market"}]
+        self.assertEqual(worker._validate(request(bars=bars, orders=market)), [])
+
+        oversized = [
+            {"barIndex": 0, "side": "buy", "quantity": "300", "type": "limit", "limitPrice": "99.50", "timeInForce": "gtc"},
+            {"barIndex": 0, "side": "buy", "quantity": "300", "type": "stop_market", "stopPrice": "101.50",
+             "timeInForce": "gtc"},
+        ]
+        unsupported = worker._validate(request(bars=bars, orders=oversized))
+        # 300 is below a quarter of bar 0 (500) but above a quarter of bar 1 (225), where either could fill.
+        self.assertEqual(len([u for u in unsupported if "larger than a quarter" in u]), 2)
+
     def test_non_decimal_values_raise(self):
         with self.assertRaises(ValueError):
             worker._validate(request(orders=[{"barIndex": 0, "side": "buy", "quantity": "lots"}]))

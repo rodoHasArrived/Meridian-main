@@ -11,6 +11,15 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Storage
 
+Archive audit verification streams one captured chain-log generation instead of materializing
+the entire log before checking its first entry. It retains every source-file, entry-hash and
+predecessor check, preserves first-failure evidence, and treats requested cancellation as an
+interruption. The internal `CapturedReadStream` also supplies the catalog's existing finite-read
+boundary: growth cannot extend the captured input, and premature EOF fails. Audit readers own
+their handle and allow atomic replacement; catalog callers retain their existing ownership.
+See the [measured runtime review](../../docs/engineering/runtime-audit-performance-review-2026-12-10.md)
+for the synthetic workload, results and platform limits.
+
 Backfill batch receipts optionally retain market-data input evidence. The existing content address
 binds repair purpose, repair operation identity and quality snapshot before rows receive that
 revision ID. Tampering with those facts invalidates the receipt. Older receipts omit the optional
@@ -2268,3 +2277,5 @@ its retained before/after event snapshots commit in one transaction with expecte
 idempotent event identity and authoritative instrument-target validation. Generic snapshot edits
 cannot bypass an existing lifecycle history. The scoped migration-truncate waiver covers only a
 BEFORE TRUNCATE rejection trigger; no data is removed. See [OTC lifecycle](../../docs/domain/otc-contract-lifecycle.md).
+
+`FileBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens original prepared coupon/income inputs only after exact tenant/company/account/book/event/period and retained intake/hash verification. The read adds no accounting policy or posting authority; the position explanation separately binds the actual posted coupon and acquisition receipts. See [bond position valuation](../../docs/operators/bond-position-valuation.md).

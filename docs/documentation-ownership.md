@@ -77,8 +77,8 @@ Before adding or moving docs:
   `operators`, `product`, `reference`, `roadmap`, `source`, and `start`.
 - Supporting folders are allowed without migration warnings when their README routes readers to the
   canonical owner and explains any automation contract.
-- `operations` is transitional and continues to warn until its active references and
-  tooling contracts are migrated.
+- `operations` is transitional and continues to warn until its strong references and tooling
+  contracts are retired or moved.
 - Removed or unexpected top-level folders are errors. Add active documentation to a canonical or
   supporting lane.
 - The validator still warns on missing lifecycle fields so legacy files can be cleaned up in batches instead of blocking unrelated slices.

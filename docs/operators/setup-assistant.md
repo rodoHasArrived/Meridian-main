@@ -140,3 +140,9 @@ application back does not roll a database back.
 | POST | `/api/workstation/setup-assistant/recheck` | Evaluate and record verified capabilities for drift detection. |
 | PUT | `/api/workstation/setup-assistant/progress` | Update goal, added capabilities, or deferrals. Unknown ids are rejected with 400. |
 | GET | `/api/workstation/setup-assistant/upgrade-readiness` | Read-only upgrade and recovery assessment. Opens read-only database connections; never migrates. |
+
+In **Add a capability later**, expand **Inspect prerequisites** to review the host’s
+required and optional checks before adding anything to your personal plan. Follow the
+configuration link when the host supplies one. If a recheck fails, the panel withdraws
+the previous readiness results. **Retry readiness** reads the plan from the host again
+without resubmitting a progress change.

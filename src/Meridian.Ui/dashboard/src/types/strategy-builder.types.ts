@@ -807,10 +807,42 @@ export interface StrategyBuilderProviderEntryDifference {
   relativePnl?: number | null;
 }
 
+export interface StrategyBuilderEquityGap {
+  date: string;
+  firstEquity: number;
+  secondEquity: number;
+  difference: number;
+}
+
+/** Server comparison. Monetary gaps are second minus first. Drawdowns are fractions. */
+export interface StrategyBuilderProviderImpact {
+  sharedDates: number;
+  firstOnlyDates: number;
+  secondOnlyDates: number;
+  ambiguousDates: number;
+  firstRepeatedSessions: boolean;
+  secondRepeatedSessions: boolean;
+  differentDates: number;
+  firstDifference: StrategyBuilderEquityGap | null;
+  widestDifference: StrategyBuilderEquityGap | null;
+  lastShared: StrategyBuilderEquityGap | null;
+  firstMaxDrawdown: number | null;
+  secondMaxDrawdown: number | null;
+  firstFillCount: number;
+  secondFillCount: number;
+  differentFillDates: number | null;
+  firstFillDifference: string | null;
+  commissionDifference: number;
+  beforeCommissionDifference: number;
+  incomplete: boolean;
+  needsReview: boolean;
+}
+
 export type StrategyBuilderProviderAgreement = "Identical" | "SameTradesDifferentResult" | "DifferentTrades";
 
 /** Two sources' runs set against each other. Differences are the second less the first. */
 export interface StrategyBuilderProviderComparison {
+  impact?: StrategyBuilderProviderImpact | null;
   first: string;
   second: string;
   agreement: StrategyBuilderProviderAgreement;
@@ -829,6 +861,7 @@ export interface StrategyBuilderProviderComparison {
 }
 
 export interface StrategyBuilderProviderSensitivityResponse {
+  datasetIdentity?: string | null;
   validation: StrategyBuilderValidation;
   priceToleranceBasisPoints: number;
   /** The run on every stored bar, whatever its source. */
@@ -1288,6 +1321,7 @@ export interface StrategyBuilderSourceRunEvidence {
 
 /** Two sources' runs set against each other. Differences are the second less the first; day counts are summed over the instruments. */
 export interface StrategyBuilderSourcePairEvidence {
+  impact?: StrategyBuilderProviderImpact | null;
   first: string;
   second: string;
   agreement: StrategyBuilderProviderAgreement;
@@ -1310,6 +1344,7 @@ export interface StrategyBuilderSourcePairEvidence {
 
 /** What a retained source comparison found: counts and signs, without the per-trade and per-instrument lists. */
 export interface StrategyBuilderSourceEvidence {
+  datasetIdentity?: string | null;
   priceToleranceBasisPoints: number;
   /** One row per source. Fewer than two that ran means there was nothing to compare. */
   sources: StrategyBuilderSourceRunEvidence[];
@@ -1443,4 +1478,300 @@ export interface StrategyBuilderEvidenceResult {
   evidence?: StrategyBuilderEvidenceRecord | null;
   thesis?: StrategyBuilderThesisRevision | null;
   check?: StrategyBuilderReproductionCheck | null;
+}
+
+// --- Discovery: screens, comparisons and research populations ---
+
+export type StrategyBuilderDiscoveryMetric =
+  | "TotalReturn"
+  | "AnnualizedVolatility"
+  | "MaxDrawdown"
+  | "DistanceFromHigh"
+  | "MedianDollarVolume"
+  | "TradedDayShare"
+  | "LastClose"
+  | "TrailingDividendYield";
+export type StrategyBuilderDiscoveryPriceBasis = "AsTraded" | "Adjusted";
+export type StrategyBuilderDiscoveryComparison = "AtLeast" | "AtMost" | "Between";
+export type StrategyBuilderDiscoveryMissingPolicy = "Exclude" | "KeepAsUnverified";
+export type StrategyBuilderDiscoveryDirection = "HigherIsBetter" | "LowerIsBetter";
+export type StrategyBuilderDiscoveryStatus = "Qualifies" | "Incomplete" | "Fails" | "NoData";
+export type StrategyBuilderDiscoveryOutcome = "Met" | "NotMet" | "Unknown";
+export type StrategyBuilderDiscoveryIdentity = "Resolved" | "NotFound" | "Unavailable";
+export type StrategyBuilderHistoricalPriceBasis = "Unknown" | "Raw" | "SplitAdjusted" | "DividendAdjusted" | "FullyAdjusted";
+
+export interface StrategyBuilderDiscoveryCriterion {
+  metric: StrategyBuilderDiscoveryMetric;
+  comparison: StrategyBuilderDiscoveryComparison;
+  value: number;
+  upperValue?: number | null;
+  /** Stored bars the metric looks back over; ignored by single-day metrics. */
+  window?: number;
+  /** Required for currency-denominated metrics; other currencies are not converted. */
+  currency?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryRankTerm {
+  metric: StrategyBuilderDiscoveryMetric;
+  direction?: StrategyBuilderDiscoveryDirection;
+  weight?: number;
+  window?: number;
+  currency?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryRestrictions {
+  permittedCurrencies?: string[] | null;
+  permittedAssetClasses?: string[] | null;
+  excludedIssuers?: string[] | null;
+  excludedSymbols?: string[] | null;
+}
+
+export interface StrategyBuilderDiscoveryRequest {
+  symbols?: string[] | null;
+  allStoredSymbols?: boolean;
+  /** yyyy-MM-dd; no bar after it is read. Today on the server when omitted. */
+  asOf?: string | null;
+  priceBasis?: StrategyBuilderDiscoveryPriceBasis;
+  barSource?: string | null;
+  criteria?: StrategyBuilderDiscoveryCriterion[] | null;
+  ranking?: StrategyBuilderDiscoveryRankTerm[] | null;
+  missingData?: StrategyBuilderDiscoveryMissingPolicy;
+  restrictions?: StrategyBuilderDiscoveryRestrictions | null;
+  staleAfterDays?: number;
+}
+
+export interface StrategyBuilderDiscoveryMetricValue {
+  metric: StrategyBuilderDiscoveryMetric;
+  window?: number | null;
+  value?: number | null;
+  /** "fraction" or a currency code. */
+  unit: string;
+  basis?: string | null;
+  unavailable?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryCriterionResult {
+  criterion: number;
+  description: string;
+  outcome: StrategyBuilderDiscoveryOutcome;
+  value?: number | null;
+  reason?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryContribution {
+  description: string;
+  value: number;
+  percentile: number;
+  weight: number;
+  points: number;
+}
+
+export interface StrategyBuilderDiscoveryRank {
+  position?: number | null;
+  score?: number | null;
+  contributions: StrategyBuilderDiscoveryContribution[];
+  unranked?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryDataQuality {
+  firstBar?: string | null;
+  lastBar?: string | null;
+  bars: number;
+  daysStale?: number | null;
+  sources: string[];
+  priceBases: StrategyBuilderHistoricalPriceBasis[];
+  revisedSessions: number;
+  findings: string[];
+}
+
+export interface StrategyBuilderDiscoveryRow {
+  symbol: string;
+  identityKey: string;
+  identity: StrategyBuilderDiscoveryIdentity;
+  status: StrategyBuilderDiscoveryStatus;
+  shortlisted: boolean;
+  metrics: StrategyBuilderDiscoveryMetricValue[];
+  criteria: StrategyBuilderDiscoveryCriterionResult[];
+  restrictions: string[];
+  rank: StrategyBuilderDiscoveryRank;
+  quality: StrategyBuilderDiscoveryDataQuality;
+  securityId?: string | null;
+  name?: string | null;
+  assetClass?: string | null;
+  currency?: string | null;
+  issuer?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryResponse {
+  asOf: string;
+  priceBasis: StrategyBuilderDiscoveryPriceBasis;
+  barSource?: string | null;
+  missingData: StrategyBuilderDiscoveryMissingPolicy;
+  criteriaHash: string;
+  rows?: StrategyBuilderDiscoveryRow[] | null;
+  shortlist?: string[] | null;
+  complete: boolean;
+  warnings?: string[] | null;
+  limitations?: string[] | null;
+  error?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryMembershipChange {
+  identityKey: string;
+  symbol: string;
+  explanation: string[];
+}
+
+export interface StrategyBuilderDiscoverySavedScreen {
+  screenId: string;
+  name: string;
+  savedAt: string;
+  savedBy: string;
+  screen: StrategyBuilderDiscoveryRequest;
+  lastRun?: { ranAt: string; asOf: string; criteriaHash: string } | null;
+}
+
+export interface StrategyBuilderDiscoverySavedRun {
+  saved: StrategyBuilderDiscoverySavedScreen;
+  result: StrategyBuilderDiscoveryResponse;
+  entered: StrategyBuilderDiscoveryMembershipChange[];
+  left: StrategyBuilderDiscoveryMembershipChange[];
+  unresolved: StrategyBuilderDiscoveryMembershipChange[];
+  hadPreviousRun: boolean;
+  previousAsOf?: string | null;
+}
+
+export interface StrategyBuilderPopulationMember {
+  identityKey: string;
+  symbol: string;
+  securityId?: string | null;
+  status: StrategyBuilderDiscoveryStatus;
+  rankPosition?: number | null;
+  metrics: StrategyBuilderDiscoveryMetricValue[];
+}
+
+export interface StrategyBuilderResearchPopulation {
+  populationId: string;
+  name: string;
+  createdAt: string;
+  createdBy: string;
+  screen: StrategyBuilderDiscoveryRequest;
+  criteriaHash: string;
+  members: StrategyBuilderPopulationMember[];
+  contentHash: string;
+  limitations: string[];
+}
+
+export interface StrategyBuilderPopulationScanRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  objective?: StrategyBuilderObjective;
+}
+
+export interface StrategyBuilderPopulationScanResponse {
+  populationId: string;
+  contentHash: string;
+  scan: StrategyBuilderUniverseScanResponse;
+  excluded: { identityKey: string; symbol: string; reason: string }[];
+}
+
+export interface StrategyBuilderDiscoveryCompareRequest {
+  symbols: string[];
+  asOf?: string | null;
+  window?: number;
+  priceBasis?: StrategyBuilderDiscoveryPriceBasis;
+  barSource?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryCompareSeries {
+  symbol: string;
+  identityKey: string;
+  currency?: string | null;
+  growth?: number[] | null;
+  metrics: StrategyBuilderDiscoveryMetricValue[];
+  quality: StrategyBuilderDiscoveryDataQuality;
+  error?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryCompareResponse {
+  dates?: string[] | null;
+  series?: StrategyBuilderDiscoveryCompareSeries[] | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+export type StrategyBuilderDiscoveryStability =
+  | "ShortlistedUnderEverySource"
+  | "ShortlistedUnderNoSource"
+  | "DependsOnSource"
+  | "OneSourceOnly"
+  | "NotCovered";
+
+/** Screens once per stored source to see whether the shortlist depends on the provider read. */
+export interface StrategyBuilderDiscoveryStabilityRequest {
+  screen: StrategyBuilderDiscoveryRequest;
+  /** Two to four sources; every source storing the candidates' bars when omitted. */
+  sources?: string[] | null;
+}
+
+export interface StrategyBuilderDiscoverySourceStanding {
+  source: string;
+  covered: boolean;
+  status: StrategyBuilderDiscoveryRow["status"];
+  shortlisted: boolean;
+  rankPosition?: number | null;
+}
+
+export interface StrategyBuilderDiscoveryStabilityRow {
+  symbol: string;
+  identityKey: string;
+  stability: StrategyBuilderDiscoveryStability;
+  standings: StrategyBuilderDiscoverySourceStanding[];
+  differences: string[];
+}
+
+export interface StrategyBuilderDiscoveryStabilityResponse {
+  asOf: string;
+  criteriaHash: string;
+  sources: string[];
+  rows?: StrategyBuilderDiscoveryStabilityRow[] | null;
+  stableShortlist?: string[] | null;
+  complete: boolean;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+export type StrategyBuilderDiscoveryHoldingMatch = "NotHeld" | "SameSecurity" | "TickerOnly";
+
+/** Relates screened candidates to current holdings; informational only. */
+export interface StrategyBuilderDiscoveryPortfolioRequest {
+  symbols: string[];
+  asOf?: string | null;
+  /** Share of gross exposure (0 to 1) at or above which a candidate's issuer is flagged. */
+  maxIssuerShare?: number | null;
+  flagHeldPositions?: boolean;
+}
+
+export interface StrategyBuilderDiscoveryPortfolioRow {
+  symbol: string;
+  identityKey: string;
+  issuer?: string | null;
+  match: StrategyBuilderDiscoveryHoldingMatch;
+  heldNetQuantity: number;
+  heldGrossExposure?: number | null;
+  heldShareOfGross?: number | null;
+  issuerGrossExposure?: number | null;
+  issuerShareOfGross?: number | null;
+  issuerHoldings: string[];
+  flags: string[];
+  notes: string[];
+}
+
+export interface StrategyBuilderDiscoveryPortfolioResponse {
+  holdingsReadAt: string;
+  grossExposure?: number | null;
+  exposureCurrency?: string | null;
+  holdingsRead: number;
+  rows?: StrategyBuilderDiscoveryPortfolioRow[] | null;
+  limitations?: string[] | null;
+  error?: string | null;
 }

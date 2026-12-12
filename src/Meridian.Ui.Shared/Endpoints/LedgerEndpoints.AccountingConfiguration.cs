@@ -709,6 +709,7 @@ public static partial class LedgerEndpoints
         .Produces(StatusCodes.Status501NotImplemented);
 
         MapAccountingConfigurationRevisionEndpoints(app, jsonOptions);
+        MapAccountingPolicyResolutionEndpoints(app, jsonOptions);
         MapFactorPaydownEndpoints(app, jsonOptions);
         MapCanonicalAmortizationEndpoints(app, jsonOptions);
         MapAuditIntegrityEndpoint(app, jsonOptions);

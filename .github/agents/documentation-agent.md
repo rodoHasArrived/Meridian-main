@@ -194,9 +194,8 @@ Project status, roadmap, and planning.
 
 ### 5. Plans and blueprints
 
-Use the `docs/engineering/blueprints/README.md` register to route code-ready designs,
-engineering working plans, product delivery plans, and historical records. Update the registry
-in `docs/roadmap/data/` when an authorized roadmap status changes.
+Use the [Plans and Blueprints Register](../../docs/engineering/blueprints/README.md) to find
+engineering working plans, product delivery plans, and code-ready blueprints.
 
 **When to Update:**
 

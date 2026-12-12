@@ -106,6 +106,29 @@ public sealed class LedgerApiClient
         return SendReadAsync(path, ct);
     }
 
+    /// <summary>
+    /// Reads the read-only accounting-policy selection explanation for a fund. The route is fixed and
+    /// only known query keys are forwarded; it cannot create, activate or post anything.
+    /// </summary>
+    public Task<string> ReadAccountingPolicyResolutionAsync(IReadOnlyDictionary<string, string?> query, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!query.TryGetValue("fundProfileId", out var fund) || string.IsNullOrWhiteSpace(fund))
+            throw new ArgumentException("A fund profile is required.", nameof(query));
+        var unknown = query.Keys.Where(key => !AccountingPolicyResolutionQueryKeys.Contains(key)).ToArray();
+        if (unknown.Length > 0)
+            throw new ArgumentException($"Unsupported accounting-policy query key '{unknown[0]}'.", nameof(query));
+        var pairs = query.Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+            .Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value!.Trim())}");
+        return SendReadAsync("api/ledger/accounting-policies/resolution?" + string.Join('&', pairs), ct, MaximumResponseCharacters);
+    }
+
+    internal static readonly IReadOnlySet<string> AccountingPolicyResolutionQueryKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "fundProfileId", "accountingBasis", "effectiveDate", "policyId", "policyVersion", "fundStructureNodeId",
+        "instrumentId", "sourceEventId", "ruleId", "treatmentKind", "sourceEventType"
+    };
+
     public Task<string> ReadCompletenessAsync(Guid ledgerBookId, Guid periodId, Guid aggregateId,
         string financialAccountId, string sourceKinds, string? sessionId, CancellationToken ct)
     {

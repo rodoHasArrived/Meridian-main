@@ -9,7 +9,8 @@
 **Depth mode:** full.
 **Registered in:** [`docs/engineering/blueprints/README.md`](README.md).
 
-> The 2026-07-13 brainstorm ledger records the blueprint’s original path.
+> The 2026-07-13 brainstorm ledger records the original path. The
+> [Plans and Blueprints Register](README.md) links to this design at its current home.
 
 ## Implementation notes (2026-11)
 

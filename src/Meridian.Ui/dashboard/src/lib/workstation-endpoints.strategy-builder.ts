@@ -28,7 +28,17 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   thesis: UI_API_ROUTES.WorkstationStrategyBuilderThesis,
   evidence: UI_API_ROUTES.WorkstationStrategyBuilderEvidence,
   evidenceById: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceById,
-  evidenceReproduce: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceReproduce
+  evidenceReproduce: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceReproduce,
+  discoveryScreen: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryScreen,
+  discoveryCompare: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryCompare,
+  discoverySourceStability: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySourceStability,
+  discoveryPortfolioContext: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryPortfolioContext,
+  discoverySavedScreens: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreens,
+  discoverySavedScreenById: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenById,
+  discoverySavedScreenRun: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenRun,
+  populations: UI_API_ROUTES.WorkstationStrategyBuilderPopulations,
+  populationById: UI_API_ROUTES.WorkstationStrategyBuilderPopulationById,
+  populationScan: UI_API_ROUTES.WorkstationStrategyBuilderPopulationScan
 } as const;
 
 /** One saved strategy definition; `revision` names the revision a delete applies to. */
@@ -75,6 +85,23 @@ export function strategyBuilderSavedScanEndpoint(scanId: string): string {
 export function strategyBuilderSavedScanRunEndpoint(scanId: string, asOf?: string): string {
   const path = STRATEGY_BUILDER_API_ENDPOINTS.savedScanRun.replace("{scanId}", pathSegment(scanId, "scanId"));
   return `${path}${queryString({ asOf })}`;
+}
+
+/** One saved discovery screen. */
+export function strategyBuilderDiscoverySavedScreenEndpoint(screenId: string): string {
+  return STRATEGY_BUILDER_API_ENDPOINTS.discoverySavedScreenById.replace("{screenId}", pathSegment(screenId, "screenId"));
+}
+
+/** Runs a saved discovery screen as of a day (yyyy-MM-dd); today on the server when omitted. */
+export function strategyBuilderDiscoverySavedScreenRunEndpoint(screenId: string, asOf?: string): string {
+  const path = STRATEGY_BUILDER_API_ENDPOINTS.discoverySavedScreenRun.replace("{screenId}", pathSegment(screenId, "screenId"));
+  return `${path}${queryString({ asOf })}`;
+}
+
+/** One research population, or its backtest action. */
+export function strategyBuilderPopulationEndpoint(populationId: string, action?: "scan"): string {
+  const template = action === "scan" ? STRATEGY_BUILDER_API_ENDPOINTS.populationScan : STRATEGY_BUILDER_API_ENDPOINTS.populationById;
+  return template.replace("{populationId}", pathSegment(populationId, "populationId"));
 }
 
 function pathSegment(value: string, name: string): string {

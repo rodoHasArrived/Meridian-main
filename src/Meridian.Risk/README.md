@@ -253,6 +253,7 @@ Risk changes must be deterministic, explainable, and covered by scenario tests b
 
 ## Related docs
 
+- [Wave 2 Cockpit Reliability Evidence Runbook](../../docs/testing/wave2-cockpit-reliability-evidence-runbook.md)
 - [Wave 2 cockpit reliability evidence runbook](../../docs/testing/wave2-cockpit-reliability-evidence-runbook.md)
 - `docs/source/generated/source-roadmap-traceability.md`
 
