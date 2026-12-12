@@ -1,11 +1,11 @@
 {
-  "total_files": 1141,
-  "orphaned_count": 347,
+  "total_files": 1142,
+  "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:a8d90f18a09e4ae879a4bf3d4426474a685a72d13a503bf5e5ab617fb38555f4",
+  "signal_digest": "sha256:6f2b289a375edcf9b24b49a657a4c234850483aa09c1615d5614745de94d6bde",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,6 +307,7 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
     "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
@@ -3140,6 +3141,13 @@
     },
     {
       "path": "docs/engineering/security-master-architecture-audit-2026-08-13.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/security-master-bulk-onboarding-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
