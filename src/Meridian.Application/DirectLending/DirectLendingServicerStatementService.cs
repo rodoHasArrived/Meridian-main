@@ -243,7 +243,7 @@ public sealed partial class DirectLendingServicerStatementService : IDirectLendi
 
         var valid = mappedRows.Count > 0 && !issues.Any(IsHardIssue);
         if (valid && request.Kind == ServicerStatementKind.Remittance)
-            Classify(state, source, mappedRows, issues);
+            Classify(state, source, mappedRows, issues, facilities);
 
         var preview = BuildPreview(null, request,
             ComputeHash(request.RawPayload ?? JsonSerializer.Serialize(request.Rows ?? [], JsonOptions)), mappedRows, issues)

@@ -154,7 +154,9 @@ public sealed partial class DirectLendingServicerStatementService
         var batchId = Guid.NewGuid();
         var observed = DateTimeOffset.UtcNow;
         var original = ToServicerReportBatchRequest(request, plan.Preview);
-        if (isPayment && (plan.Source?.StableEventIds != true || plan.Preview.Rows.Any(r => r.Identity?.EventKey == null)))
+        // A reviewer authorizes the retained submission and cannot confer or revoke its provider provenance.
+        if (isPayment && (approval == null ? plan.Source?.StableEventIds != true || plan.Preview.Rows.Any(r => r.Identity?.EventKey == null)
+            : approval.Case.Review.Proposed.Identity?.EventKey == null))
             original = original with { TransactionLines = original.TransactionLines!.Select(t => t with { ServicerTransactionId = null }).ToArray() };
         var facilities = plan.Facilities.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         RemittanceReport? report = null;

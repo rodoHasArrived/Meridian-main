@@ -88,6 +88,7 @@ public sealed partial class DirectLendingServicerStatementService
         private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
         private readonly HashSet<string> _manualClaims = new(StringComparer.Ordinal);
         private readonly HashSet<(DateOnly? Date, decimal? Gross)> _unidentifiedReceipts = [];
+        private readonly Dictionary<(Guid Owner, long Revision), RetainedFacilityEvidence> _facilities = [];
         private readonly HashSet<Guid> _open;
         private readonly HashSet<Guid> _committed;
         internal bool LegacyCoverage { get; }
@@ -102,6 +103,14 @@ public sealed partial class DirectLendingServicerStatementService
             _history = batches.SelectMany(b => b.Batch.Rows).Where(r => r.Identity?.OwnerId != null)
                 .GroupBy(r => r.Identity!.OwnerId!.Value)
                 .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.Identity!.Revision).ToArray());
+            foreach (var batch in batches)
+            {
+                foreach (var row in batch.Batch.Rows)
+                {
+                    if (row.Identity?.OwnerId is Guid owner && batch.Facilities.TryGetValue(row.RowId, out var evidence))
+                        _facilities[(owner, row.Identity.Revision)] = evidence;
+                }
+            }
             _open = batches.SelectMany(b => b.ApplyAttempts)
                 .Where(a => a.Applied == null && a.Claim != null).Select(a => a.Claim!.OwnerId).ToHashSet();
             _committed = state.Receipts.Select(r => r.OwnerId).ToHashSet();
@@ -160,7 +169,7 @@ public sealed partial class DirectLendingServicerStatementService
         private static (DateOnly? Date, decimal? Gross) ReceiptFacts(ServicerStatementRowDto row) =>
             (row.EffectiveDate ?? row.SettlementDate ?? row.StatementDate, row.GrossAmount);
 
-        internal ServicerRemittanceIdentityDto Observe(ServicerStatementRowDto row)
+        internal ServicerRemittanceIdentityDto Observe(ServicerStatementRowDto row, RetainedFacilityEvidence? current)
         {
             var target = RemittanceIdentity.AttributionHash(_binding?.TenantId ?? "", _binding?.EntityId ?? "",
                 row.LoanId!.Value, row.FundAccountId, row.CashAccountId);
@@ -211,7 +220,24 @@ public sealed partial class DirectLendingServicerStatementService
             else if (!acceptedAlias && row.CorrectsSourceEventId == null)
                 return invalid; // A disputed or reserved alias cannot silently become a new receipt.
             else if (acceptedAlias && Matches(prior))
+            {
+                // Reopen only an unapplied receipt for explicit replacement review. An amendment
+                // never creates a new owner or grants permission to post the earlier revision.
+                if (!_committed.Contains(owner) && current != null &&
+                    _facilities.TryGetValue((owner, prior.Identity!.Revision), out var retained) &&
+                    (current.TermsVersion != retained.TermsVersion || current.TermsHash != retained.TermsHash))
+                {
+                    return observation with
+                    {
+                        Disposition = "OperationConflict",
+                        OwnerId = owner,
+                        Revision = prior.Identity.Revision,
+                        PriorEvidenceRoute = prior.EvidenceRoute,
+                        Differences = ["termsVersion"]
+                    };
+                }
                 disposition = "Repeat";
+            }
             else if (acceptedAlias && known.Skip(1).Any(Matches))
                 disposition = "SupersededReplay";
             else if (_committed.Contains(owner))
@@ -235,11 +261,12 @@ public sealed partial class DirectLendingServicerStatementService
     }
 
     private static void Classify(ServicerStatementState state, ServicerSourceBinding? binding,
-        List<ServicerStatementRowDto> rows, List<ServicerStatementValidationIssueDto> issues)
+        List<ServicerStatementRowDto> rows, List<ServicerStatementValidationIssueDto> issues,
+        IReadOnlyDictionary<string, RetainedFacilityEvidence> facilities)
     {
         var history = new ReceiptHistory(state, binding);
         for (var i = 0; i < rows.Count; i++)
-            rows[i] = rows[i] with { Identity = history.Observe(rows[i]) };
+            rows[i] = rows[i] with { Identity = history.Observe(rows[i], facilities.GetValueOrDefault(rows[i].RowId)) };
 
         // Group before mutating dispositions. Same-event and same-owner groups may overlap.
         // A repeated correction must still hold the original even if both copies agree.
@@ -315,6 +342,8 @@ public sealed partial class DirectLendingServicerStatementService
                 "AppliedCorrection" => ("applied-correction", "Inspect the posted payment for separately governed reversal and rebook."),
                 "AttributionConflict" => ("attribution-change", "Review the proposed facility change."),
                 "EconomicConflict" => ("facts-change", "Review the revised financial facts."),
+                "OperationConflict" when identity.Differences?.Contains("termsVersion") == true =>
+                    ("operation-change", "Review the amended loan terms before accepting a replacement for this receipt."),
                 _ => ("operation-change", "Review the proposed servicing command.")
             };
             var issue = Issue($"servicer-statement.{code}", "Error", action, row.RowId, "sourceEventId");

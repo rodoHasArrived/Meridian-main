@@ -393,6 +393,15 @@ public sealed class DirectLendingServicerStatementRemittanceIdentityTests : IAsy
         (await service.ApplyAsync(original.BatchId, new(["1"]))).AppliedRowCount.Should().Be(0);
         (await _store.LoadAsync()).Batches.Single().ApplyAttempts.Should().BeEmpty();
         await AssertPaymentsAsync(100_000m, 40_000m, 0);
+
+        var held = await service.ImportAsync(Request(Payment(Term)));
+        held.Preview.Rows.Single().Identity!.Differences.Should().Contain("termsVersion");
+        var reviewed = (await service.ReviewAsync(held.ReviewId!.Value,
+            new("AcceptReplacement", held.ExpectedVersion!.Value, "Amendment 1", "Confirmed current loan terms."), "ops"))!;
+        reviewed.Preview.Rows.Single().Identity!.OwnerId.Should().Be(original.Preview.Rows.Single().Identity!.OwnerId);
+        (await service.ApplyAsync(original.BatchId, new(["1"]))).AppliedRowCount.Should().Be(0);
+        (await service.ApplyAsync(reviewed.BatchId, new(["1"]))).AppliedRowCount.Should().Be(1);
+        await AssertPaymentsAsync(99_100m, 40_000m, 1);
     }
 
     [Fact]
