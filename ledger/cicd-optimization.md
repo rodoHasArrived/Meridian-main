@@ -5,6 +5,33 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2026-12-12 · main 8bd80e521734f56b0c79232e10f1cebbbe7aae2b · week 2
+
+- UTC [Nov 28 07:42, Dec 12 07:42), Phoenix Dec 12. 14,884 distinct Actions runs,
+  17 retries (latest attempt counters >1). Split capped days into four-hour ranges.
+  Job details for 2,566 runs including all 1,319 Meridian CI and 506 PostgreSQL Schema Control.
+  Classic protection 403, rules endpoint shows no check list. Both gates below are observed,
+  not a claim about every required check. Raw durations exclude skipped and unassigned jobs.
+- Meridian CI PR 497 success / 206 failed / 296 cancelled, push 142 / 37 / 139, dispatch
+  2 success. First failed step median 19.8 min (198 PR failures with evidence). Attempt-one
+  cancellations cost 6,299 PR runner-min (295 runs, 265 started, 14.6% of corresponding total).
+  266 had another SHA on same branch by completion (5,578 min, proxy only). All 139 main
+  cancellations had zero measured execution. After #4051 push workflows per Meridian CI
+  push fell from 1,575/217 to 346/101. Final day 629 runs, 610 assigned jobs, 20 peak,
+  3,882 Ubuntu / 398 Windows / 33 Codespaces raw min (latest jobs only, one retry).
+- Attempt-one full successful PRs, five current job names and .NET lane executed. Window
+  n=455, median quality 29.35 min from creation, both gates 29.95. Since #4053 (Dec 7
+  21:11:56Z, n=119) first start 15s, first lane 778s, quality 1,144s, both 1,145s
+  (nearest-rank p90 9,973, max 13,973), runner 3,165s. Median .NET 942s, browser 693,
+  docs/workflows 630 (before #4053 774.5, n=336), integration 877, quality 3. Quality last
+  92/119. Main pushes post #4053 n=39 both gates median 1,063s. Timing cohorts use creation
+  cutoffs, not proof every PR used the change. Example 48942226624 quality 811s, both 856s,
+  .NET + integration NuGet exact hits ~1,362 MB. Other checks skipped/failed on that head.
+- PostgreSQL Schema Control: 401 successful first-attempt PRs, checkout median 73s, p90 96,
+  max 220, sum 30,700 of 56,939 job seconds. Median job 141s, first start delay 178s.
+  Separate PRs: 39 verification failures, 65 cancelled. Manual failure excluded.
+  Example 48942226632 checkout 52 of 110s. No billing or causal queue savings inferred.
+
 ### 2026-12-06 (run 2) · main e340704d (#3947 merged 05:37Z) · focus: nightly secret-scan integrity
 
 - Window: nightly `CI` (ci.yml, schedule) 2026-11-23..2026-12-06, 14 runs. Secret Scan red 14/14:
@@ -58,6 +85,35 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
 
 ## Recommendations
 
+#### 2026-12-12 status updates (take precedence over earlier entries)
+
+- **cicd-optimization-006** New. schema-control.yml PR depth 2, manual depth 0. Keep exact
+  base and merge candidate and fail closed. Comparable docs depth 2 checkout median 11s
+  (119 runs). Potential ~62s/PR, ~414 raw min at 401 runs if comparable, off gate path.
+  Human workflow review required. Draft only. Measure 30+ post-merge first-attempt successes
+  and all failed resolutions, revert if valid event bases unavailable.
+- **cicd-optimization-003** Changed. Last dependency to gate start median 3s, p90 4,134s,
+  max 6,313s (48721522805) since #4053. Preserve aggregator. Capacity needs owner decision.
+  **cicd-optimization-004** Changed. PR waste 14.6% vs prior 12.7%, batch pushes locally.
+  **ci-health-031** Changed. Pending main cancellations returned. Do not cancel active main.
+- **cicd-optimization-002** Verified improvement. Integration median 1,134s (206 PRs before
+  #3947) to 855s (249 after Dec 6 05:37:14Z). Nine post-cutoff integration failure logs
+  showed six compiler and three NU1109 errors, no observed isolation regression.
+- **cicd-optimization-005** / **ci-health-014** Verified timeout recovery. Eight nights
+  cancelled at 615–616s then six completed 1,103–1,476s with commit-secret-scan artifacts
+  (47734702596 through 48918444062). Only first green. Five scan failures need security
+  triage, last two verify-full also failed. **cicd-optimization-001** Superseded by #4051
+  no-build C# analysis, last day 23 PR successes median 1,493s.
+- **ci-health-016** Changed. Metrics failed 5/14 nights. Confirmed API limits 46578609736,
+  46812811600, 48932627275 (6,071 requests last). Preserve #3933 retry checks, replay-test
+  reducing latest-run metadata calls before changing completeness logic.
+- **cicd-optimization-007** New here. Public repo pull_request_target restriction in annotations
+  48942226649 and 48937302908. Generated Repair / Publisher 1,079 / 224 startup failures.
+  workflow_run paths each 183 successes. Owner decision on trusted default-branch dispatch
+  for label use cases. Do not relax policy. Readiness failed signing prerequisites twice
+  (47781074447 elapsed 92m03 for 67s execution), two certifications successful, two installer
+  rehearsals skipped. No delivery speed claim.
+
 - **ci-health-016** — Batch retry verification in the CI metrics collector. ci-metrics.yml. First
   raised by ci-health; implemented via PR #3933 (merged). Status: implemented on main, awaiting
   measurement (compare daily GET counts normalized for volume). Last reviewed 2026-12-06.
@@ -108,6 +164,25 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   key (exact hits), docs/workflows shared job.
 
 ## Run log
+
+### 2026-12-12 · week 2 · runner usage, triggers and queueing
+
+Compared Dec 5–6 notes and ci-health. dev-pace.md absent (404 confirmed by directory
+listing, no recorded run there). Reviewed 35 workflows + 4 composite actions. Deep passes
+on Meridian CI, legacy CI, CI metrics, CodeQL, schema, generated repair and readiness.
+#4051 removed six main push triggers and traced C# build, #4053 reduced docs generation and
+parallelized script tests. Checked active PRs, no file overlap. Selected -006 in draft
+https://github.com/rodoHasArrived/Meridian-main/pull/4167 (work 124fc893eb, Level 2,
+human CI governance review required). Schema finished before both-gates completion in 46/46
+matched successes (unique successful schema PR, same SHA within 5s, since #4053). Targets
+runner minutes. Local real merge 55047763f7 depth two vs full: 3 vs 15,959 reachable commits,
+same full-index diff, rename list and baseline database/contract archive. Synthetic final merge
+depth-two PostgreSQL 16.14 verify passed, cleanup recorded. Schema tests 138 OK. Mutation
+harness caught a KeyError, fixed and retested. Clean verify-workflows 2,936 tests, 18 skips,
+0 failures/errors. verify-docs passed on committed tree. actionlint, whitespace (load warnings),
+regen --fix and pre-push passed. No full local aggregate or release dispatch. Hosted results
+pending at submission. Rejected additional shards and cross-job binary reuse under contention.
+No trigger, authority, gate membership or security changes.
 
 ### 2026-12-06 run 2 · week 1 · focus: security/validation-integrity override (Passes K, L, M, R)
 
