@@ -36,6 +36,8 @@ internal sealed class CompiledStrategyDefinition
 
     public IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics => _diagnostics;
 
+    internal HashSet<string> EvaluatedReferenceConstants { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public bool HasErrors => _diagnostics.Any(diagnostic => diagnostic.Severity == StrategyDiagnosticSeverity.Error);
 
     public StrategyInstrumentSnapshot[] Instruments { get; private set; } = [];
@@ -374,6 +376,7 @@ internal sealed class CompiledStrategyDefinition
         Series = _seriesIndex,
         DeclaredLater = _undeclaredSeries,
         UsedParameters = _usedParameters,
+        EvaluatedReferenceConstants = EvaluatedReferenceConstants,
         AllowStateful = stateful,
         AllowTradeVariables = tradeVariables
     };

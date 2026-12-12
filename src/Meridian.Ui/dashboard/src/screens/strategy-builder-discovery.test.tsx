@@ -236,6 +236,28 @@ describe("StrategyBuilderDiscoveryPanel shortlist checks", () => {
     return { user, ...view };
   }
 
+  it("lets the operator choose two to four sources when the unsourced survey finds five", async () => {
+    const sources = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
+    vi.mocked(checkStrategyBuilderDiscoverySourceStability)
+      .mockResolvedValueOnce({ asOf: result.asOf, criteriaHash: "hash", sources, complete: false, error: "Choose between 2 and 4 sources." })
+      .mockResolvedValueOnce({ asOf: result.asOf, criteriaHash: "hash", sources: ["Bravo", "Delta"], complete: true, rows: [] });
+    const { user } = await screened();
+    await user.click(screen.getByRole("button", { name: "Screen again with each stored source" }));
+    const panel = await screen.findByRole("group", { name: "Select two to four sources" });
+    const compare = screen.getByRole("button", { name: "Compare selected sources" });
+    expect(compare).toBeDisabled();
+    for (const source of ["Alpha", "Bravo", "Charlie", "Delta"]) {
+      await user.click(within(panel).getByRole("checkbox", { name: source }));
+    }
+    expect(within(panel).getByRole("checkbox", { name: "Echo" })).toBeDisabled();
+    for (const source of ["Alpha", "Charlie"]) await user.click(within(panel).getByRole("checkbox", { name: source }));
+    await user.click(compare);
+    expect(checkStrategyBuilderDiscoverySourceStability).toHaveBeenLastCalledWith({
+      screen: expect.objectContaining({ symbols: ["RISE", "FLAT", "SHORT", "EURO"] }), sources: ["Bravo", "Delta"]
+    });
+    expect(await screen.findByText(/Compared Bravo, Delta/)).toBeInTheDocument();
+  });
+
   it("screens again with each source and shows which candidates depend on it, without choosing one", async () => {
     vi.mocked(checkStrategyBuilderDiscoverySourceStability).mockResolvedValue({
       asOf: "2016-04-08",
@@ -283,6 +305,7 @@ describe("StrategyBuilderDiscoveryPanel shortlist checks", () => {
     vi.mocked(getStrategyBuilderDiscoveryPortfolioContext).mockResolvedValue({
       holdingsReadAt: "2026-12-08T09:00:00Z",
       grossExposure: 6000,
+      exposureCurrency: "USD",
       holdingsRead: 3,
       limitations: ["Informational only: nothing is ordered, staged, reserved or changed in any portfolio."],
       rows: [
@@ -309,7 +332,7 @@ describe("StrategyBuilderDiscoveryPanel shortlist checks", () => {
     expect(getStrategyBuilderDiscoveryPortfolioContext).toHaveBeenCalledWith({
       symbols: ["RISE", "FLAT", "SHORT", "EURO"], asOf: "2016-04-08", maxIssuerShare: 0.5, flagHeldPositions: false
     });
-    expect(await within(panel).findByText(/3 holdings read, 6,000 \(currency unavailable\) gross at cost; 1 candidates already held, 1 flagged/)).toBeInTheDocument();
+    expect(await within(panel).findByText(/3 holdings read, 6,000\.00 USD gross at cost; 1 candidates already held, 1 flagged/)).toBeInTheDocument();
     const rise = within(panel).getByRole("row", { name: "RISE" });
     expect(within(rise).getByText("Held (same security)")).toBeInTheDocument();
     expect(within(rise).getByText(/83.3%/)).toBeInTheDocument();

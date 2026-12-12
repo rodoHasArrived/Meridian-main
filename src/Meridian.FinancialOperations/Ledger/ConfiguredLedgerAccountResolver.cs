@@ -50,11 +50,7 @@ public sealed class AccountingAutomaticPostingPolicyValidator(IAccountingPolicyS
             if (snapshot.EffectiveFrom > effectiveDate || snapshot.EffectiveTo is { } end && end < effectiveDate)
                 throw new InvalidOperationException("The retained automatic policy is not effective for this posting date.");
             foreach (var source in sourceEventTypes.Distinct(StringComparer.Ordinal))
-            {
-                var rules = snapshot.RulePack?.Rules.Where(rule => rule.SourceEventType == source).ToArray() ?? [];
-                if (rules.Length != 1 || rules[0].RequiresApproval || !rules[0].AllowsAutoPosting || !rules[0].RequiresEvidence)
-                    throw new InvalidOperationException($"Source '{source}' has no unique evidence-requiring rule authorizing automatic posting.");
-            }
+                AccountingPolicyRuleSelector.RequireAutomaticPostingRule(snapshot, source);
             return lease;
         }
         catch { await lease.DisposeAsync().ConfigureAwait(false); throw; }
@@ -86,9 +82,6 @@ public sealed class AccountingAutomaticPostingPolicyValidator(IAccountingPolicyS
             PolicyId: policyId, PolicyVersion: policyVersion), ct).ConfigureAwait(false);
         if (policy.PolicyId != policyId || policy.Version != policyVersion || policy.AccountingBasis != basis)
             throw new InvalidOperationException("The exact automatic accounting policy is unavailable.");
-        var rules = policy.RulePack?.Rules.Where(rule => rule.SourceEventType == sourceEventType).ToArray() ?? [];
-        if (rules.Length != 1 || rules[0].RequiresApproval || !rules[0].AllowsAutoPosting || !rules[0].RequiresEvidence)
-            throw new InvalidOperationException($"Source '{sourceEventType}' has no unique evidence-requiring rule authorizing automatic posting.");
-        return rules[0];
+        return AccountingPolicyRuleSelector.RequireAutomaticPostingRule(policy, sourceEventType);
     }
 }

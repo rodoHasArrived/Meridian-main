@@ -1,14 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
-using Meridian.Backtesting;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Services;
-using Meridian.Storage;
-using Meridian.Storage.Services;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Wpf.Services;
 
@@ -18,23 +11,8 @@ namespace Meridian.Wpf.Services;
 /// </summary>
 public sealed class BacktestService
 {
-    private static readonly Lazy<BacktestService> _instance = new(() => new BacktestService());
-    public static BacktestService Instance => _instance.Value;
-
+    private readonly Func<BacktestRequest, BacktestEngine> _engineFactory;
     private CancellationTokenSource? _cts;
-
-    /// <summary>
-    /// Optional Security Master query service injected by DI to enable corporate action price adjustments.
-    /// Set this before the first backtest run.
-    /// </summary>
-    public ISecurityMasterQueryService? SecurityMasterQueryService { get; set; }
-
-    /// <summary>
-    /// Optional corporate action adjustment service injected by DI to enable split/dividend adjustments.
-    /// Set this before the first backtest run.
-    /// </summary>
-    public ICorporateActionAdjustmentService? CorporateActionAdjustmentService { get; set; }
-    public IBacktestPreflightService? BacktestPreflightService { get; set; }
 
     public BacktestResult? LastResult { get; private set; }
     public bool IsRunning { get; private set; }
@@ -42,7 +20,10 @@ public sealed class BacktestService
     public event EventHandler<BacktestResult>? BacktestCompleted;
     public event EventHandler? BacktestCancelled;
 
-    private BacktestService() { }
+    public BacktestService(Func<BacktestRequest, BacktestEngine> engineFactory)
+    {
+        _engineFactory = engineFactory ?? throw new ArgumentNullException(nameof(engineFactory));
+    }
 
     /// <summary>Starts a backtest run asynchronously. Only one run may be active at a time.</summary>
     public async Task<BacktestResult?> RunAsync(
@@ -53,22 +34,14 @@ public sealed class BacktestService
         if (IsRunning)
             return null;
 
-        _cts = new CancellationTokenSource();
+        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _cts = runCancellation;
         IsRunning = true;
 
         try
         {
-            var storageOptions = new StorageOptions { RootPath = request.DataRoot };
-            var catalogService = new StorageCatalogService(request.DataRoot, storageOptions);
-            var engineLogger = NullLogger<BacktestEngine>.Instance;
-            var engine = new BacktestEngine(
-                engineLogger,
-                catalogService,
-                SecurityMasterQueryService,
-                CorporateActionAdjustmentService,
-                BacktestPreflightService);
-
-            var result = await engine.RunAsync(request, strategy, progress, _cts.Token);
+            runCancellation.Token.ThrowIfCancellationRequested();
+            var result = await _engineFactory(request).RunAsync(request, strategy, progress, runCancellation.Token);
             LastResult = result;
             BacktestCompleted?.Invoke(this, result);
             return result;
@@ -80,9 +53,8 @@ public sealed class BacktestService
         }
         finally
         {
-            IsRunning = false;
-            _cts?.Dispose();
             _cts = null;
+            IsRunning = false;
         }
     }
 

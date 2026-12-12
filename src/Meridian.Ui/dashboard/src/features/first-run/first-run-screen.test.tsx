@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiGetJson } from "@/lib/api";
+import { apiGetJson, apiPostJson } from "@/lib/api";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { renderWithRouter } from "@/test/render";
 import { FirstRunScreen } from "./first-run-screen";
@@ -87,5 +87,46 @@ describe("FirstRunScreen status loading", () => {
     expect(options?.signal?.aborted).toBe(false);
     unmount();
     expect(options?.signal?.aborted).toBe(true);
+  });
+});
+
+describe("saved workspace setup", () => {
+  const artifact = { name: "Sample", status: "Illustrative", detail: "", route: "/reporting/run" };
+  const saved: FirstRunStatus = {
+    ...status, isComplete: true, goal: "research-strategies", starterKitId: "strategy-research", dataChoice: "sample",
+    workspace: { ...status.workspace, isSample: true, badge: "SAMPLE · PAPER" },
+    starterKits: [{ id: "strategy-research", goal: "research-strategies", name: "Research desk", description: "Research", defaultRoute: "/strategy" }],
+    sampleWorkspace: {
+      headline: "Sample workspace", summary: "Illustrative portfolio", provenance: "Seeded",
+      portfolioName: "Demo", portfolioValue: 120, cash: 20, unrealizedPnl: 5,
+      holdings: [], watchlist: [], reconciliationBreaks: [], report: artifact, strategy: artifact,
+      marketHistory: { symbols: [], sessions: 0, route: "/data" }, highlights: []
+    }
+  };
+
+  it("reopens a saved setup read-only, explains missing evidence and retries with the saved choices", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiGetJson).mockResolvedValueOnce(saved);
+    vi.mocked(apiPostJson).mockResolvedValueOnce({
+      ...saved, sampleWorkspace: { ...saved.sampleWorkspace, highlights: [{ label: "Strategy", value: "1 paper run", detail: "Loaded", route: "/strategy" }] }
+    });
+    renderWithRouter(<FirstRunScreen />);
+    expect(await screen.findByRole("heading", { name: "Sample workspace" })).toBeVisible();
+    expect(screen.getByText(/no saved setup confirmation/)).toHaveTextContent("sample reconciliation cases or the paper strategy run");
+    expect(apiPostJson).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Review setup choices" }));
+    expect(screen.getByRole("button", { name: /Research and test strategies/ })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("button", { name: /Use sample data/ })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText(/stores shared by this host/)).toBeVisible();
+    expect(apiPostJson).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Apply setup choices" }));
+    expect(apiPostJson).toHaveBeenCalledWith(WORKSTATION_API_ENDPOINTS.firstRunComplete, {
+      goal: saved.goal, starterKitId: saved.starterKitId, dataChoice: "sample", useSampleData: true
+    });
+    expect(await screen.findByText("1 paper run")).toBeVisible();
+    expect(screen.getByText(/no saved setup confirmation/)).not.toHaveTextContent("paper strategy run");
   });
 });

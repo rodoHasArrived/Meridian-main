@@ -823,10 +823,42 @@ export interface StrategyBuilderProviderEntryDifference {
   relativePnl?: number | null;
 }
 
+export interface StrategyBuilderEquityGap {
+  date: string;
+  firstEquity: number;
+  secondEquity: number;
+  difference: number;
+}
+
+/** Server comparison. Monetary gaps are second minus first. Drawdowns are fractions. */
+export interface StrategyBuilderProviderImpact {
+  sharedDates: number;
+  firstOnlyDates: number;
+  secondOnlyDates: number;
+  ambiguousDates: number;
+  firstRepeatedSessions: boolean;
+  secondRepeatedSessions: boolean;
+  differentDates: number;
+  firstDifference: StrategyBuilderEquityGap | null;
+  widestDifference: StrategyBuilderEquityGap | null;
+  lastShared: StrategyBuilderEquityGap | null;
+  firstMaxDrawdown: number | null;
+  secondMaxDrawdown: number | null;
+  firstFillCount: number;
+  secondFillCount: number;
+  differentFillDates: number | null;
+  firstFillDifference: string | null;
+  commissionDifference: number;
+  beforeCommissionDifference: number;
+  incomplete: boolean;
+  needsReview: boolean;
+}
+
 export type StrategyBuilderProviderAgreement = "Identical" | "SameTradesDifferentResult" | "DifferentTrades";
 
 /** Two sources' runs set against each other. Differences are the second less the first. */
 export interface StrategyBuilderProviderComparison {
+  impact?: StrategyBuilderProviderImpact | null;
   first: string;
   second: string;
   agreement: StrategyBuilderProviderAgreement;
@@ -845,6 +877,7 @@ export interface StrategyBuilderProviderComparison {
 }
 
 export interface StrategyBuilderProviderSensitivityResponse {
+  datasetIdentity?: string | null;
   validation: StrategyBuilderValidation;
   priceToleranceBasisPoints: number;
   /** The run on every stored bar, whatever its source. */
@@ -1306,6 +1339,7 @@ export interface StrategyBuilderSourceRunEvidence {
 
 /** Two sources' runs set against each other. Differences are the second less the first; day counts are summed over the instruments. */
 export interface StrategyBuilderSourcePairEvidence {
+  impact?: StrategyBuilderProviderImpact | null;
   first: string;
   second: string;
   agreement: StrategyBuilderProviderAgreement;
@@ -1328,6 +1362,7 @@ export interface StrategyBuilderSourcePairEvidence {
 
 /** What a retained source comparison found: counts and signs, without the per-trade and per-instrument lists. */
 export interface StrategyBuilderSourceEvidence {
+  datasetIdentity?: string | null;
   priceToleranceBasisPoints: number;
   /** One row per source. Fewer than two that ran means there was nothing to compare. */
   sources: StrategyBuilderSourceRunEvidence[];
@@ -1740,9 +1775,9 @@ export interface StrategyBuilderDiscoveryPortfolioRow {
   issuer?: string | null;
   match: StrategyBuilderDiscoveryHoldingMatch;
   heldNetQuantity: number;
-  heldGrossExposure: number;
+  heldGrossExposure?: number | null;
   heldShareOfGross?: number | null;
-  issuerGrossExposure: number;
+  issuerGrossExposure?: number | null;
   issuerShareOfGross?: number | null;
   issuerHoldings: string[];
   flags: string[];
@@ -1751,7 +1786,8 @@ export interface StrategyBuilderDiscoveryPortfolioRow {
 
 export interface StrategyBuilderDiscoveryPortfolioResponse {
   holdingsReadAt: string;
-  grossExposure: number;
+  grossExposure?: number | null;
+  exposureCurrency?: string | null;
   holdingsRead: number;
   rows?: StrategyBuilderDiscoveryPortfolioRow[] | null;
   limitations?: string[] | null;

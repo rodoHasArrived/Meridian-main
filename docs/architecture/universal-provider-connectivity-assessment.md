@@ -46,6 +46,8 @@ historical provider.
 
 ## 2. Findings by investigative pass
 
+The table records the first investigation, before batches 1–4. See the December 11 baseline update below for the implemented historical lane.
+
 | Pass | Key finding | Evidence |
 | --- | --- | --- |
 | A Coupling | Construction is centralized in a static catalog + per-family factory methods and per-family config records. Domain services consume interfaces and are not coupled. | `ProviderCapabilityDescriptorCatalog.cs`, `ProviderFactory.cs`, `BackfillConfig.cs` (`BackfillProvidersConfig`) |
@@ -117,6 +119,50 @@ Challenge against simpler alternatives:
   breaks the review and security model. Rejected in favor of a constrained mapping language.
 - *Start with out-of-process plugins.* The right long-term isolation boundary for untrusted code,
   but premature until capability contracts beyond historical bars are stable.
+
+### Engineering implications of the opportunity portfolio
+
+The IDs and priorities below refer to section 3. Effort is a qualitative estimate of the
+original implementation or the remaining extension. Each test is an acceptance condition
+for the named opportunity. The evidence column names the implementation seam on this baseline.
+
+| ID | Evidence or dependency | Effort | Integrity, permissions and compatibility work | Acceptance test |
+| --- | --- | --- | --- | --- |
+| 1 | DeclarativeConnectorDocument, IHistoricalDataProvider | Medium | Compile only reviewed read capabilities. Keep compiled adapters available. | Discover an unknown connector from JSON and request bars through backfill. |
+| 2 | DeclarativeConnectorInstanceConfig | Medium | Scope identity and secrets per instance. Preserve native names. | Two instances of one definition return separately attributed bars. |
+| 3 | HistoricalBar.PriceBasis, definition semantics | Small | Require reviewed currency, time and basis. Preserve unknown basis on legacy evidence. | Reject unsupported declarations and mismatched row currency. |
+| 4 | DeclarativeHistoricalDataProvider.Admit | Medium | Preserve null, zero and conflicting observations as distinct cases. | Reject missing volume while accepting explicit zero volume. |
+| 5 | DeclarativeConnectorProvenance | Small | Include config identity in acquisition evidence while excluding secret values. | Changing mapping changes revision while previous evidence remains inspectable. |
+| 6 | DeclarativeConnectorRuntime | Medium | Restrict egress before credential presentation. Keep private-network access instance-scoped. | Reject unauthorized private endpoints without dispatch. |
+| 7 | DeclarativeConnectorDocument | Small | Export secret references only. Preserve canonical revision across import. | Export, reimport, compare digest and inspect for fixture secret. |
+| 8 | RateLimiterRegistry | Medium | Share vendor limits without exposing credential fingerprints to callers. | Concurrent instances with a shared quota cannot claim separate allowances. |
+| 9 | HistoricalDailyBarConformanceSuite | Medium | Exercise the public interface with malformed data and cancellation. | Run identical financial assertions against two different wire formats. |
+| 10 | FileDeclarativeConnectorEvidenceStore | Medium | Preserve append-only observations and applicable retention rules. | Reopen the store and detect altered receipt content. |
+| 11 | DeclarativeConnectorRevisionRecord | Small | Retain source configuration through upgrades without storing credentials. | Query both revisions after changing an instance. |
+| 12 | ProviderConnectionService, declarative instance config | Large | Explicitly migrate bindings and preserve retired identities. Avoid account credential reuse. | Retire a connection while replaying earlier receipts. |
+| 13 | DeclarativeConnectorEndpoints | Medium | Keep preview offline. Require separate approval for persistent activation. | Preview cannot register or activate the connector. |
+| 14 | DeclarativeConnectorCatalogService, WPF quota editor | Large | Distinguish health and entitlement. Apply existing connection access rules. | A user can distinguish disabled, throttled and unentitled states. |
+| 15 | DeclarativeConnectorDefinition | Medium | Render schema versions explicitly and redact secrets in both clients. | Round-trip optional fields without exposing a credential. |
+| 16 | Daily-bar semantics, capability contracts | Large | Introduce a distinct typed economic observation per capability. | A fixing cannot satisfy an executable-price request. |
+| 17 | Manifest staging, acquisition admission | Large | Validate file size, path and schema before admission. Preserve source digest. | Reject oversized input before staging and replay a valid fixture. |
+| 18 | Instance secret resolver | Large | Bind refreshed tokens to environment and account. Preserve existing bearer handling. | Two independent instances refresh without exchanging tokens. |
+| 19 | ContainedProcess, typed contracts | Large | Enforce OS isolation and authorization outside the guest. | A crashing worker releases resources without interrupting a second instance. |
+| 20 | ProviderModuleLoader | Large | Verify integrity before loading and negotiate SDK compatibility. Keep installed versions available for rollback. | Refuse incompatible or altered packages before assembly loading. |
+| 21 | DeclarativeInstrumentMap | Medium | Resolve effective-dated identities before dispatch. Refuse ambiguity. | A symbol rename splits the range and preserves canonical identity on both sides. |
+| 22 | SourceAgreementProjector | Medium | Record upstream source lineage without upgrading agreement to accounting authority. | Two redistributors count as one upstream confirmation. |
+| 23 | Modeled acquisition cost (#4047), quota registry | Medium | Distinguish estimates from invoices. Preserve unknown prices and scopes. | Compare a two-instance shared plan with separate plans before acquisition. |
+| 24 | HistoricalSourceResolution | Medium | Require approved use before ranking. Migrate existing policies explicitly. | A higher priority source lacking permission is excluded. |
+| 25 | Backfill coverage and retained receipts | Medium | Match dataset, basis, entitlement and revision before reusing observations. | A stale or incompatible retention hit cannot suppress an eligible acquisition. |
+| 26 | DeclarativeInstanceHealth, historical resolver | Large | Score only eligible providers and preserve pinned-source requests. | Changing latency cannot override basis or licensing rejection. |
+| 27 | DeclarativeConnectorEvidence.Verify | Medium | Pin receipt and revision rather than mutable preference order. | Reproduce an older research input after provider correction. |
+| 28 | HistoricalDailyBarConformanceSuite | Medium | Publish a versioned fixture contract independent of vendor credentials. | Run the kit against an independently compiled adapter. |
+| 29 | ScriptedProviderTransport | Small | Use explicit simulated provenance and loopback-only transport. | Demonstrate deterministic failure and recovery across two instances. |
+| 30 | ProviderIntegrationOpenApiImportService | Medium | Keep suggested mappings in draft; require human confirmation of economic meaning. | An ambiguous timestamp blocks activation. |
+| 31 | DeclarativeInstanceHealth.StructuralCodes | Small | Associate structural failure with the responsible revision. Avoid mutating observations. | Distinguish schema drift from a mapping change. |
+| 32 | DeclarativeInstanceHealth.Assess | Medium | Expose scoped advisory health without new vendor probes or leaked identifiers. | An operator can inspect a failed run without spending request quota. |
+| 33 | ProviderFactory, ProviderConnectionDto | Large | Preserve legacy aliases while binding native instances to explicit accounts. | Two native instances coexist and an old configuration still selects its original source. |
+| 34 | ProviderIntegrationManifest runtime, declarative catalog | Large | Share reviewed transport primitives while preserving staging and synchronous backfill semantics. | Equivalent definitions face equivalent egress checks in both paths. |
+| 35 | ResolvedHistoricalSourceReader | Medium | Record all hard exclusions before ranking. Retain auditable opt-in for legacy consumers. | Pinned unavailable sources yield explicit unavailability without substitution. |
 
 ## 4. Alternatives compared
 
@@ -350,6 +396,55 @@ Still open:
 - No browser or WPF screens for preview and health.
 - Health does not yet feed Quality Watch or routing.
 - The conformance kit does not cover OAuth, intraday or other capabilities.
+
+## Bounded historical acquisitions at December 11 baseline
+
+At `e6a5f794`, the configuration-only vertical slice in batches 1–4 already ran through
+`DeclarativeConnectorRuntime.Discover`, activation, `IHistoricalDataProvider.GetDailyBarsAsync`
+and retained receipt inspection. The construction limitation described in section 1 predates
+those batches. Compiled provider families and declarative historical instances still have
+different configuration paths. The broader operational-record manifest runtime stages
+evidence for review through a separate workflow.
+
+| Pass | December 11 evidence and design consequence |
+| --- | --- |
+| A | Native families still enter through `ProviderFactory`. Its declarative path constructs configured daily-bar instances while the composite consumes the existing typed interface. |
+| B | `DeclarativeConnectorInstanceConfig` separates instance ID, definition, environment and secret reference. Registration tests cover duplicate IDs and native-name impersonation. |
+| C | REST declarations express daily bars. Keep order submission, financing and account reads in their respective contracts and authorization flows. |
+| D | `DeclarativeConnectorDocument` validates constrained mappings and semantics. The operational manifest importer serves staged records through a separate approval workflow. |
+| E | Trusted modules and declarative documents have distinct trust models. Isolated external workers remain a proposal. |
+| F | `DeclarativeConnectorRegistrationTests` separates discovery, activation and first dispatch. Streaming supervision resides in `ProviderConnectionSupervisor`. |
+| G | Discovery tests register 100 instances with zero secret reads or network requests. The aggregate acquisition limits below complement shared transport and quota gates. |
+| H | `ResolvedHistoricalSourceReader` applies policy to daily-bar selection. Legacy composite requests can still lack a source policy. |
+| I | `DeclarativeInstrumentMap` splits a request at identifier changes. Cross-page duplicate and conflict checks must operate on canonical sessions across those segments. |
+| J | `CrossProviderValidator` and `SourceAgreementProjector` supply comparison and disagreement evidence. Numerical agreement alone cannot establish independent lineage. |
+| K | `DeclarativeEvidenceRecorder` records page and admitted-bar digests, configuration revision and outcomes. Refusing incomplete pagination must also produce evidence. |
+| L | Merged #4047 adds modeled backfill cost. Daily-bar source policies carry permitted uses. Cost estimation, permission and a shared vendor quota answer different questions. |
+| M | Browser `data-screen.declarative-resolution.tsx` exposes resolution; WPF `ProviderQuotaEditorControl` edits quotas. Neither screen grants connector approval. |
+| N | `ProviderIntegrationOpenApiImportService.ImportAsync` is a concrete authoring seam. AI-proposed financial mappings and independent approval remain future work. |
+| O | Daily-bar declarations are read-only. Definition validation and runtime egress checks are separate from use-based source selection. |
+| P | Declarative and native Stooq adapters share `HistoricalDailyBarConformanceSuite`. Instance-specific registration, receipts and failover have additional integration tests. |
+| Q | Extend the acquisition and evidence implementations in place. A second registry or generic transport interface would leave the incorrect completion decision in the same consumer path. |
+
+This batch advances resource governance, admission and reproducibility (passes G, I and K).
+In `DeclarativeHistoricalDataProvider.AcquireAsync`, exhausting a page budget previously
+cleared the cursor, allowing a truncated series to appear complete. Effective-dated identifier
+changes could also start extra requests after budget exhaustion. Per-page size limits did
+not bound the aggregate source rows held for cross-page conflict detection.
+
+The daily-bar consumer returns bars without a completeness flag. Returning a truncated
+prefix with only an advisory receipt could therefore feed incomplete data to an existing
+consumer. The connector now rejects the acquisition before returning bars, records the
+reason and retains existing routing behavior on provider failure. Whole-acquisition limits
+preserve cross-page duplicate and conflict checks. Streaming admission would reduce
+peak memory but requires a design for retracting a previously seen session when a later
+page conflicts. Independent review should assess the ceilings against licensed bulk datasets.
+
+Related work includes merged capability reporting (#4043), shared quota reservations
+(#3695), and source pricing (#4047). Drafts #4125 (provider reliability), #4108
+(simulation certification) and #4113 (retained session evidence) cover adjacent work.
+Open issues #2657 (ingress), #2649 (credentials) and #2729 (versioned lineage) remain
+relevant to the roadmap. This change adds no credential or network privileges.
 
 ## 7. Roadmap
 

@@ -214,7 +214,8 @@ public sealed class StrategyBuilderBacktestService(
         warnings.AddRange(dataQuality.Warnings);
         var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
         warnings.AddRange(MixedSourceWarnings(dataSources));
-        warnings.AddRange(RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)));
+        var repeated = RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)).ToArray();
+        warnings.AddRange(repeated);
         if (request.BarSources is not null)
             warnings.Add($"Only bars stored from {string.Join(", ", request.BarSources)} were read; bars from any other source were left out.");
         var significance = ComposedTradeSignificance.From(strategy.Trades);
@@ -275,7 +276,30 @@ public sealed class StrategyBuilderBacktestService(
             Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
             DataSources: dataSources,
             WorkingSet: result.ResearchWorkingSet,
-            EconomicInputs: economicEvidence.Count == 0 ? null : economicEvidence);
+            EconomicInputs: economicEvidence.Count == 0 ? null : economicEvidence)
+        {
+            RepeatedSessions = repeated.Length > 0,
+            SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy)
+        };
+    }
+
+    private static IReadOnlyList<StrategyBuilderSecurityTermInput>? EvaluatedTerms(
+        IReadOnlyList<StrategyBuilderInstrumentCard> instruments, ComposedStrategy strategy)
+    {
+        var inputs = new List<StrategyBuilderSecurityTermInput>();
+        foreach (var card in instruments)
+        {
+            foreach (var input in card.VersionedInputs)
+            {
+                if (!strategy.HasEvaluatedReferenceConstant(input.Alias, input.ReferenceField))
+                    continue;
+                // A legacy or inconsistent provider may supply the number without reliable identity.
+                if (input.StreamVersion <= 0 || input.SecurityId == Guid.Empty || input.SecurityId != card.SecurityId)
+                    return null;
+                inputs.Add(input);
+            }
+        }
+        return inputs;
     }
 
     /// <summary>

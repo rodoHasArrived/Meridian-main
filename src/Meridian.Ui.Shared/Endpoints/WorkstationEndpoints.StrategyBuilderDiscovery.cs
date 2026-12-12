@@ -95,10 +95,9 @@ public static partial class WorkstationEndpoints
 
             var scoped = await FilterToAuthorizedAccountsAsync(context, aggregator.GetAggregatedPositions()).ConfigureAwait(false);
             var holdings = scoped
-                .Select(position => new StrategyBuilderDiscoveryHolding(
-                    position.Symbol,
-                    position.Contributions.Sum(static c => c.Quantity),
-                    position.Contributions.Sum(ContributionGross)))
+                .SelectMany(position => position.Contributions.Select(contribution =>
+                    new StrategyBuilderDiscoveryHolding(position.Symbol, contribution.Quantity,
+                        ContributionGross(contribution), contribution.CostBasisCurrency)))
                 .ToArray();
             var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
             var result = await StrategyBuilderDiscoveryPortfolioContext.AssessAsync(service, request, holdings, clock.GetUtcNow(), ct).ConfigureAwait(false);

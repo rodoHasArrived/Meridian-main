@@ -27,7 +27,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertSpinOffRoundTripAsync(bool fractionalBasisAfterRelief)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SpinOffCommandAsync(fixture, fractionalBasisAfterRelief);
         var journalsBefore = (await fixture.Store.GetByPeriodAsync(fixture.Period.PeriodId)).Count;
 
@@ -92,7 +92,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertSpinOffRollbackAsync(bool fractionalBasisAfterRelief)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SpinOffCommandAsync(fixture, fractionalBasisAfterRelief);
         var before = await ReadSplitAncestryCountsAsync(fixture);
         var auditBefore = (await fixture.Store.VerifyLedgerEventAuditAsync()).ChainedEvents;
@@ -140,7 +140,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task SpinOff_ChangedChildReferenceRefusesTheWholeAllocation()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SpinOffCommandAsync(fixture);
         var target = command.CorporateAction!.Successors[1];
         var child = (await fixture.Securities.GetProjectionAsync(target.Lot.SecurityId))!;
@@ -154,10 +154,11 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         (await fixture.Store.GetAtomicTaxLotPostingAsync(command.MutationBatchId)).Should().BeNull();
     }
 
+    /// <summary>FIFO relief of <paramref name="retained"/>: the spin-off's partial relief by default, or the given quantity.</summary>
     private static async Task<LedgerTaxLotRecord> RelieveSpinOffPredecessorAsync(AmortFixture fixture,
-        LedgerTaxLotRecord retained)
+        LedgerTaxLotRecord retained, decimal? reliefQuantity = null)
     {
-        const decimal quantity = 0.1233m;
+        var quantity = reliefQuantity ?? 0.1233m;
         var source = retained.ToOpenLot();
         var relief = new OpenLotReliefService().Select([source], quantity, OpenLotReliefMethod.Fifo);
         var journalId = Guid.NewGuid();
@@ -182,7 +183,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             OperatorRationale: "Independent review of partial relief at exact canonical basis.", LedgerBookId: fixture.BookId)
         { Actor = "independent-controller" };
         var journal = new LedgerJournalEntryWrite(entry, fixture.BookId, fixture.Period.PeriodId,
-            AccountingPolicyId: "amort-policy", AccountingPolicyVersion: "1", SourceEventId: sourceEventId,
+            AccountingBasis: fixture.AccountingBasis, AccountingPolicyId: "amort-policy", AccountingPolicyVersion: "1", SourceEventId: sourceEventId,
             LedgerBookId: fixture.BookId, PostingCommand: posting);
         var evidence = source.Acquisition.Evidence.Single();
         var command = AtomicTaxLotJournalCommand.Create(Guid.NewGuid(), fixture.BookId, journal, sourceEventId, key,
@@ -197,10 +198,13 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var reloaded = (await fixture.Restart().GetTaxLotsByIdsAsync(fixture.BookId, [source.TaxLotRecordId])).Single();
         reloaded.Should().BeEquivalentTo(posted.MutatedLots.Single());
         var remaining = reloaded.ToOpenLot();
-        remaining.OpenQuantity.Should().Be(59.8767m);
-        remaining.OpenTransactionCostBasis.Should().Be(598.767m);
-        remaining.OpenFunctionalCostBasis.Should().Be(658.6437m);
-        remaining.OpenFunctionalCostBasis.Should().NotBe(decimal.Round(remaining.OpenFunctionalCostBasis, 2));
+        if (reliefQuantity is null)
+        {
+            remaining.OpenQuantity.Should().Be(59.8767m);
+            remaining.OpenTransactionCostBasis.Should().Be(598.767m);
+            remaining.OpenFunctionalCostBasis.Should().Be(658.6437m);
+            remaining.OpenFunctionalCostBasis.Should().NotBe(decimal.Round(remaining.OpenFunctionalCostBasis, 2));
+        }
         (remaining.OpenTransactionCostBasis + relief.TransactionCostBasis).Should().Be(source.OpenTransactionCostBasis);
         (remaining.OpenFunctionalCostBasis + relief.FunctionalCostBasis).Should().Be(source.OpenFunctionalCostBasis);
         return reloaded;
@@ -222,15 +226,10 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var predecessor = retained.ToOpenLot();
         var snapshot = await fixture.Positions.GetSecurityAsync(predecessor.SecurityId);
         var position = snapshot.BookPositions.Single(item => item.PositionId == predecessor.BookPositionId);
+        // A posted book's basis is frozen, so the fixture must be created as a GAAP book.
         var book = (await fixture.Store.GetLedgerBookAsync(fixture.BookId))!;
-        if (book.AccountingBasis != AccountingBasisKindDto.Gaap)
-        {
-            await fixture.Store.SaveLedgerBookAsync(book with { AccountingBasis = AccountingBasisKindDto.Gaap });
-            book = (await fixture.Store.GetLedgerBookAsync(fixture.BookId))!;
-            position = await fixture.Positions.UpsertAsync(snapshot.InstrumentRoles.Single(item => item.RoleId == position.RoleId),
-                position with { BookContext = position.BookContext with { AccountingBasis = AccountingBasisKindDto.Gaap }, Version = position.Version + 1 },
-                null, position.Version, new("independent-controller", "evidence://spin-off-basis", "Review spin-off basis", DateTimeOffset.UtcNow));
-        }
+        book.AccountingBasis.Should().Be(AccountingBasisKindDto.Gaap, "the fixture book is created on the corporate action's basis");
+        position.BookContext.AccountingBasis.Should().Be(AccountingBasisKindDto.Gaap);
         var sourceSecurity = (await fixture.Securities.GetProjectionAsync(predecessor.SecurityId))!;
         var targets = OpenLotSpinOffTestData.Targets(predecessor, children: 2).ToArray();
         targets[0] = targets[0] with

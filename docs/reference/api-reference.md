@@ -1152,7 +1152,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**514 declarations** from **68 source files**.
+**518 declarations** from **70 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1460,11 +1460,11 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs](../../src/Meridi
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/workstation/first-run` | GET | `async (HttpContext context, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok` | — | [L18](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L18) |
-| `/api/workstation/first-run/complete` | POST | `async (HttpContext context, CompleteFirstRunRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.BadRequest` | — | [L21](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L21) |
-| `/api/workstation/first-run/outcomes/complete` | POST | `async (HttpContext context, CompleteActivationOutcomeRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.BadRequest` | — | [L27](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L27) |
-| `/api/workstation/desktop/launch` | POST | `(HttpContext context, DesktopLaunchRequest request, [FromServices]DesktopWorkstationLaunchService service) => …` | `Results.NotFound`; `Results.Ok`; `Results.Json` | — | [L33](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L33) |
-| `/api/auth/desktop-launch/{ticket}` | GET | `(HttpContext context, string ticket, [FromServices]DesktopLaunchTicketService service) => …` | `Results.NotFound`; `Results.Ok` | — | [L56](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L56) |
+| `/api/workstation/first-run` | GET | `async (HttpContext context, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict` | — | [L18](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L18) |
+| `/api/workstation/first-run/complete` | POST | `async (HttpContext context, CompleteFirstRunRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L24](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L24) |
+| `/api/workstation/first-run/outcomes/complete` | POST | `async (HttpContext context, CompleteActivationOutcomeRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L31](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L31) |
+| `/api/workstation/desktop/launch` | POST | `(HttpContext context, DesktopLaunchRequest request, [FromServices]DesktopWorkstationLaunchService service) => …` | `Results.NotFound`; `Results.Ok`; `Results.Json` | — | [L38](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L38) |
+| `/api/auth/desktop-launch/{ticket}` | GET | `(HttpContext context, string ticket, [FromServices]DesktopLaunchTicketService service) => …` | `Results.NotFound`; `Results.Ok` | — | [L61](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L61) |
 
 ### FundAccountEndpoints
 
@@ -1792,6 +1792,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs
 | --- | --- | --- | --- | --- | --- |
 | `/api/ledger/books/{ledgerBookId}/basis-reconciliation` | GET | `async (Guid ledgerBookId, Guid? comparisonBookId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerBasisReconciliationDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json`; `Results.NotFound` | `WithName("GetLedgerBasisReconciliation")` | [L23](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs#L23) |
 
+### LedgerEndpoints.BookIdentity
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/identity-revisions` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerBookIdentityHistoryDto>(200)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerBookIdentityRevisions")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs#L19) |
+
 ### LedgerEndpoints.CloseSnapshots
 
 Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.CloseSnapshots.cs)
@@ -2112,15 +2120,24 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs
 | `/operator/triage/{workItemId}/actions` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/{workItemId}/actions` | POST | `async (string workItemId, OperatorTriageCommand request, HttpContext context) => …` | `Results.Json` | `WithName("ApplyOperatorInboxTriage")` | [L53](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs#L53) |
 | `/operator/triage/bulk` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/bulk` | POST | `async (OperatorTriageBulkCommand request, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | `WithName("BulkAssignOperatorInboxTriage")` | [L69](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs#L69) |
 
+### WorkstationEndpoints.PublishedSecurityImpacts
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/security-master/{securityId}/published-impacts` | GET | `async (Guid securityId, string? beforeReceiptId, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json` | `WithName("ListPublishedSecurityImpacts")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs#L19) |
+
 ### WorkstationEndpoints.SecurityMasterImpact
 
 Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — | [L16](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L16) |
-| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L25](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L25) |
-| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L41](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L41) |
+| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — | [L17](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L17) |
+| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L26](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L26) |
+| `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` | [L42](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L42) |
+| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L73](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L73) |
 
 ### WorkstationEndpoints.SecurityRateRepairs
 
@@ -2140,9 +2157,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L772](../../src/Meridian/UiServer.cs#L772) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L806](../../src/Meridian/UiServer.cs#L806) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L860](../../src/Meridian/UiServer.cs#L860) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L881](../../src/Meridian/UiServer.cs#L881) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L780](../../src/Meridian/UiServer.cs#L780) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L793](../../src/Meridian/UiServer.cs#L793) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L827](../../src/Meridian/UiServer.cs#L827) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L881](../../src/Meridian/UiServer.cs#L881) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L902](../../src/Meridian/UiServer.cs#L902) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

@@ -398,6 +398,9 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (response.Summary is not { } summary)
             return new StrategyBuilderResearchRun(parameters, Error: Failure(response));
 
+        if (StrategyBuilderEconomicEvidence.QualificationGap(definition, response.EconomicInputs) is { } gap)
+            return new StrategyBuilderResearchRun(parameters, Error: gap);
+
         return Score(parameters, response, summary, objective);
     }
 

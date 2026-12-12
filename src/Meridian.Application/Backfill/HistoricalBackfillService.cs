@@ -175,7 +175,9 @@ public sealed class HistoricalBackfillService : IDisposable
         // date-only checkpoint (symbol + granularity) cannot say which provider wrote it or where
         // its range started, so it is never used to skip or advance.
         var coverageFeed = provider.CoverageFeed;
-        var retainedCoverage = _checkpointStore?.TryReadSymbolCoverage(request.Granularity, provider.Name, coverageFeed);
+        var isIntraday = request.Granularity.IsIntraday();
+        var checkpointFeed = IntradayBackfillCoverage.CheckpointFeed(request.Granularity, coverageFeed);
+        var retainedCoverage = _checkpointStore?.TryReadSymbolCoverage(request.Granularity, provider.Name, checkpointFeed);
         if (request.ResumeFromCheckpoint && _checkpointStore is not null)
         {
             if (retainedCoverage is { Count: > 0 })
@@ -313,6 +315,7 @@ public sealed class HistoricalBackfillService : IDisposable
                 long symbolBars = 0;
                 // Per-range trackers: each fetched range records its own written session range.
                 var rangeSessions = new Dictionary<DateOnly, long>();
+                var unknownIntradayCoverage = false;
                 var writtenRanges = new List<BackfillCoverageRange>();
                 var servedBy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -394,8 +397,8 @@ public sealed class HistoricalBackfillService : IDisposable
                     staleDays > toleranceDays;
 
                 var coversRequestedRange = schedule is not null
-                    ? fetchRanges.All(range => ExpectedSessions(schedule, range.From, range.To)!.All(date => BackfillCoverageMath.Covers(writtenRanges, date)))
-                    : symbolBars > 0 && firstBarDate.HasValue &&
+                    ? (!isIntraday || !unknownIntradayCoverage) && fetchRanges.All(range => ExpectedSessions(schedule, range.From, range.To)!.All(date => BackfillCoverageMath.Covers(writtenRanges, date)))
+                    : !isIntraday && symbolBars > 0 && firstBarDate.HasValue &&
                       (effectiveFrom is null || firstBarDate.Value <= effectiveFrom.Value) &&
                       (!effectiveTo.HasValue || (lastBarDate.HasValue && lastBarDate.Value >= effectiveTo.Value));
 
@@ -412,6 +415,11 @@ public sealed class HistoricalBackfillService : IDisposable
                 }
                 else if (coversRequestedRange)
                     validationSignals.Add(SymbolValidationSignal.Pass(symbol, symbolBars, effectiveFrom, lastBarDate));
+                else if (isIntraday)
+                    validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo,
+                        unknownIntradayCoverage || schedule is null
+                            ? "Intraday interval coverage could not be verified."
+                            : "Provider bars did not cover every expected intraday interval."));
                 else if (symbolBars > 0)
                     validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo, "Provider returned partial bars that do not cover the requested date range"));
                 else
@@ -514,13 +522,30 @@ public sealed class HistoricalBackfillService : IDisposable
                             var expected = ExpectedSessions(schedule, from, to);
                             var observed = batchRows.GroupBy(static row => row.Date)
                                 .ToDictionary(static group => group.Key, static group => group.LongCount());
+                            var verified = observed;
+                            BackfillIntradayCoverage? intervalEvidence = null;
+                            if (isIntraday)
+                            {
+                                var servingAdapter = composite is null
+                                    ? provider
+                                    : composite.Providers.FirstOrDefault(candidate =>
+                                        string.Equals(candidate.Name, servingProvider, StringComparison.OrdinalIgnoreCase));
+                                intervalEvidence = IntradayBackfillCoverage.Assess(
+                                    request.Granularity,
+                                    servingAdapter as IHistoricalAggregateBarProvider,
+                                    schedule, expected, batchRows, started);
+                                unknownIntradayCoverage |= intervalEvidence.Status == "Unknown";
+                                verified = intervalEvidence.CompleteSessions.ToDictionary(date => date, date => observed[date]);
+                            }
+
                             BackfillBatchRevision? batch = null;
                             BackfillBatchReceipt? receipt = null;
                             if (_checkpointStore is not null)
                             {
                                 batch = BackfillBatchRevision.Create(provider.Name, servingProvider, coverageFeed, symbol,
                                     request.Granularity.ToUiValue(), from, to, schedule?.Calendar, expected,
-                                    observed.Keys, batchRows.Select(static row => BackfillBatchRevision.HashRow(row.Event)));
+                                    observed.Keys, batchRows.Select(static row => BackfillBatchRevision.HashRow(row.Event)),
+                                    intervalEvidence);
                                 var sourceEvidence = CaptureInputEvidence?.Invoke(symbol);
                                 if (!string.IsNullOrWhiteSpace(request.GapRepairReference))
                                     sourceEvidence = (sourceEvidence ?? new MarketDataInputEvidence()) with
@@ -560,6 +585,8 @@ public sealed class HistoricalBackfillService : IDisposable
 
                             foreach (var (item, date) in batchRows)
                                 TrackRetainedBar(date, item.Source);
+                            foreach (var (date, count) in verified)
+                                rangeSessions[date] = rangeSessions.GetValueOrDefault(date) + count;
 
                             if (receipt is not null)
                             {
@@ -567,10 +594,10 @@ public sealed class HistoricalBackfillService : IDisposable
                                 // An explicit refresh may replace prices for previously covered
                                 // dates. Retain its revision but count those dates only once.
                                 var coverage = BackfillCoverageMath.Missing(from, to, coveredRanges)
-                                    .SelectMany(range => BackfillCoverageMath.ObservedRanges(range.From, range.To, observed,
+                                    .SelectMany(range => BackfillCoverageMath.ObservedRanges(range.From, range.To, verified,
                                         ExpectedSessions(schedule, range.From, range.To)))
                                     .ToArray();
-                                await _checkpointStore!.WriteSymbolCoverageAsync(request.Granularity, provider.Name, coverageFeed,
+                                await _checkpointStore!.WriteSymbolCoverageAsync(request.Granularity, provider.Name, checkpointFeed,
                                     [new BackfillCoverageUpdate(symbol, coverage, servingProvider is null ? [] : [servingProvider])], ct)
                                     .ConfigureAwait(false);
                                 coveredRanges = BackfillCoverageMath.Merge(coveredRanges.Concat(coverage));
@@ -589,7 +616,6 @@ public sealed class HistoricalBackfillService : IDisposable
                 void TrackRetainedBar(DateOnly barDate, string eventSource)
                 {
                     symbolBars++;
-                    rangeSessions[barDate] = rangeSessions.GetValueOrDefault(barDate) + 1;
                     if (servedBy.Add(eventSource))
                         observation?.BarsPublished(eventSource);
                     if (firstBarDate is null || barDate < firstBarDate.Value)

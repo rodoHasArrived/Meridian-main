@@ -602,6 +602,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<IBondReferenceService, NullBondReferenceService>();
         // Opt-in per request (independentCheck=true); never changes or blocks the Meridian figures.
         services.TryAddSingleton<IBondPricingIndependentCheck, Meridian.Instruments.FixedIncome.Verification.QlNetBondPricingCheck>();
+        services.TryAddSingleton<IBondScheduleIndependentCheck, Meridian.Instruments.FixedIncome.Verification.QlNetBondScheduleCheck>();
         services.TryAddSingleton<IBondAnalyticsService, BondAnalyticsService>();
         services.TryAddSingleton<IBondObservedFixingStore, FileBondObservedFixingStore>();
         services.TryAddSingleton<IBondSettlementConsiderationService, BondSettlementConsiderationService>();

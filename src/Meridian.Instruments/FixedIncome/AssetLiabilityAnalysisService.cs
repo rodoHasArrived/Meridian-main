@@ -51,10 +51,13 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             ct.ThrowIfCancellationRequested();
             var local = new List<string>(position.Issues);
             var flows = new List<AlmAssetCashFlowDto>();
+            var cashFlowsUnavailable = true;
             var optional = false;
             var curveDiscounted = false;
             var sign = Math.Sign(position.SignedOriginalFace);
-            if (position.CalculationRequest is null)
+            if (position.HoldingTermsConflict)
+                local.Add("The accepted holding conflicts with the modeled terms; its scheduled receipts cannot be established.");
+            else if (position.CalculationRequest is null)
                 local.Add("No retained calculation request is available for scheduled receipts.");
             else
             {
@@ -63,6 +66,7 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
                     local.Add("Scheduled receipts are unavailable from the retained bond calculation.");
                 else
                 {
+                    cashFlowsUnavailable = false;
                     optional = model.ExerciseScenarios.Count > 0;
                     curveDiscounted = model.Inputs.Any(i => i.Kind == "Curve:Discount");
                     flows.AddRange(model.CashFlows.Where(f => f.PaymentDate > start)
@@ -74,16 +78,22 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
                         local.Add("Some receipts are projected from forward or index curves and are labelled forecast.");
                 }
             }
-            if (flows.Count == 0 && local.Count > position.Issues.Count)
-                issues.Add($"Security {position.SecurityId}: scheduled receipts are unavailable; its currency ladder omits them.");
+            if (cashFlowsUnavailable)
+                issues.Add($"Security {position.SecurityId}: scheduled receipts are unavailable; its currency ladder is incomplete.");
             assets.Add(new(position.SecurityId, position.Currency, position.SignedOriginalFace, position.PresentValue, position.Dv01,
-                position.Scenarios, flows, optional, curveDiscounted, local));
+                position.Scenarios, flows, optional, curveDiscounted, local)
+            { CashFlowsUnavailable = cashFlowsUnavailable });
         }
 
         var runId = string.IsNullOrWhiteSpace(request.RunId) ? Guid.NewGuid().ToString("D") : request.RunId.Trim();
         return AssetLiabilityEngine.Build(new(runId, scope, request.Context, start, request.HorizonEnd, portfolio.HoldingsBatchId,
             portfolio.HoldingsContentHash, request.Liabilities, discount, assets, request.OpeningLiquidity, request.Buckets,
-            request.ParallelShiftBps, pillars, request.Dv01MatchTolerancePercent, issues, now));
+            request.ParallelShiftBps, pillars, request.Dv01MatchTolerancePercent, issues, now)
+        {
+            // Portfolio-level issues identify excluded or unreconciled holdings; position-level
+            // pricing and scenario warnings alone do not invalidate an otherwise known schedule.
+            HoldingsPopulationIncomplete = portfolio.HoldingsBatchId is null || portfolio.Issues.Count > 0
+        });
     }
 
     private async Task<AlmResolvedDiscount?> ResolveDiscountAsync(AlmLiabilityDiscountDto? selection, DateOnly start,

@@ -92,6 +92,32 @@ public sealed class LedgerTools(LedgerApiClient api)
     public Task<string> GetPostedRunningBalanceAsync(Guid periodId, string account, CancellationToken ct = default) =>
         api.ReadPeriodAsync(periodId, "accounts/running-balance", account, ct);
 
+    [McpServerTool(Name = "explain_accounting_policy_resolution")]
+    [Description("Explain which accounting policy, and which rule of its rule pack, Meridian's posting services would select for a fund scope, basis and date. Returns every candidate policy with why it was selected, tied, out-ranked or excluded, and reports an ambiguous or missing policy or rule instead of guessing. Read-only: it never creates, activates or posts, and confers no posting authority.")]
+    public Task<string> ExplainAccountingPolicyResolutionAsync(
+        [Description("Fund profile identifier; only global policies and policies scoped to this fund are shown")] string fundProfileId,
+        [Description("Accounting basis: Primary, Gaap, Cash, Tax or Statutory")] string accountingBasis = "Primary",
+        [Description("Effective date (yyyy-MM-dd); omitted means the server's current date")] string? effectiveDate = null,
+        [Description("Optional policy id to pin")] string? policyId = null,
+        [Description("Optional policy version to pin")] string? policyVersion = null,
+        [Description("Optional instrument identifier scope")] string? instrumentId = null,
+        [Description("Optional rule id to select from the policy's rule pack")] string? ruleId = null,
+        [Description("Optional treatment kind, for example Accrual or ConsolidationElimination")] string? treatmentKind = null,
+        [Description("Optional source event type, for example execution.trade-fill")] string? sourceEventType = null,
+        CancellationToken ct = default) =>
+        api.ReadAccountingPolicyResolutionAsync(new Dictionary<string, string?>
+        {
+            ["fundProfileId"] = fundProfileId,
+            ["accountingBasis"] = accountingBasis,
+            ["effectiveDate"] = effectiveDate,
+            ["policyId"] = policyId,
+            ["policyVersion"] = policyVersion,
+            ["instrumentId"] = instrumentId,
+            ["ruleId"] = ruleId,
+            ["treatmentKind"] = treatmentKind,
+            ["sourceEventType"] = sourceEventType
+        }, ct);
+
     [McpServerTool(Name = "get_ledger_completeness")]
     [Description("Compare independent fill, asset and loan source populations against posted journals in an exact book/period/aggregate/account scope. Unavailable source populations remain incomplete.")]
     public Task<string> GetCompletenessAsync(Guid ledgerBookId, Guid periodId, Guid aggregateId, string financialAccountId,

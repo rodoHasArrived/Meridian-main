@@ -127,15 +127,20 @@ public sealed class WalkForwardServiceTests
     {
         // Training stub: objective (NetPnl) equals the parameter weight, so weight=3 must win
         // every window. OOS stub: each test run returns two +1% days.
+        var batch = new StubBatchService();
         var service = new WalkForwardService(
             NullLogger<WalkForwardService>.Instance,
-            new StubBatchService(),
+            batch,
             _ => null!,
             (_, runRequest, _, _) => Task.FromResult(CreateResult(runRequest, netPnl: 42m, dailyReturns: [0.01, 0.01])));
 
         var report = await service.RunAsync(new WalkForwardRequest
         {
-            BaseRequest = CreateBaseRequest(new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 20)),
+            BaseRequest = CreateBaseRequest(new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 20))
+            with
+            {
+                LedgerJournalScopeId = "sweep"
+            },
             ParameterGrid =
             [
                 new Dictionary<string, object> { ["Weight"] = 1m },
@@ -154,6 +159,10 @@ public sealed class WalkForwardServiceTests
         report.Windows.Should().OnlyContain(w => Convert.ToDecimal(w.SelectedParameters!["Weight"]) == 3m,
             "the parameter set with the highest training objective must be carried into every test window");
         report.Windows.Should().OnlyContain(w => w.TestResult != null);
+        batch.BaseJournalScopes.Should().Equal("sweep/walk-forward-training/0", "sweep/walk-forward-training/1",
+            "sweep/walk-forward-training/2");
+        report.Windows.Select(window => window.TestResult!.Request.LedgerJournalScopeId)
+            .Should().Equal("sweep/walk-forward-test/0", "sweep/walk-forward-test/1", "sweep/walk-forward-test/2");
         report.Windows.Should().OnlyContain(w => w.TrainObjective == 3.0);
 
         report.OosMetrics.Should().NotBeNull();
@@ -514,11 +523,14 @@ public sealed class WalkForwardServiceTests
     /// </summary>
     private sealed class StubBatchService : IBatchBacktestService
     {
+        public List<string?> BaseJournalScopes { get; } = [];
+
         public Task<BatchBacktestSummary> RunBatchAsync(
             BatchBacktestRequest request,
             IProgress<BatchBacktestProgress> progress,
             CancellationToken ct)
         {
+            BaseJournalScopes.Add(request.BaseRequest.LedgerJournalScopeId);
             return Task.FromResult(CreateTrainingSummary(request));
         }
     }

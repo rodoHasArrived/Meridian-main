@@ -185,6 +185,7 @@ public sealed class StrategyBuilderDiscoveryInsightEndpointsTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.OK, result?.Error);
         result!.GrossExposure.Should().Be(6_000m, "only the caller's fund is read: 3,000 + 2,000 + 1,000");
         result.HoldingsRead.Should().Be(3);
+        result.ExposureCurrency.Should().Be("USD");
         result.Limitations.Should().Contain(l => l.Contains("nothing is ordered, staged, reserved or changed"));
 
         var riseRow = result.Rows!.Single(row => row.Symbol == "RISE");
@@ -209,6 +210,32 @@ public sealed class StrategyBuilderDiscoveryInsightEndpointsTests : IDisposable
         twin.Match.Should().Be(StrategyBuilderDiscoveryHoldingMatch.NotHeld, "the TWIN held today is a different security from the TWIN screened");
         twin.HeldGrossExposure.Should().Be(0m);
         twin.Notes.Should().Contain(n => n.Contains("names a different security"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("JPY")]
+    public async Task PortfolioContext_LeavesIncomparableCostBasesUnassessed(string? otherCurrency)
+    {
+        var first = Position("USD1", (GrowthFund, 1m, 1000m));
+        var second = Position("USD2", (GrowthFund, 1m, 100000m));
+        second = second with { Contributions = [second.Contributions.Single() with { CostBasisCurrency = otherCurrency }] };
+        // Both instruments trade in USD; that cannot supply the currency of an account's cost basis.
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies | UserPermission.ViewTrades,
+            UsdMaster("USD1", "USD2"), [first, second]);
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/portfolio-context",
+            new StrategyBuilderDiscoveryPortfolioRequest(["USD2"], MaxIssuerShare: 0.5), Json);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<StrategyBuilderDiscoveryPortfolioResponse>(Json);
+        result!.GrossExposure.Should().BeNull();
+        result.ExposureCurrency.Should().BeNull();
+        var row = result.Rows!.Single();
+        row.Match.Should().Be(StrategyBuilderDiscoveryHoldingMatch.SameSecurity);
+        row.HeldNetQuantity.Should().Be(1m);
+        row.HeldShareOfGross.Should().BeNull();
+        row.IssuerGrossExposure.Should().BeNull();
+        row.IssuerShareOfGross.Should().BeNull();
+        row.Flags.Should().ContainSingle().Which.Should().Contain("issuer limit cannot be confirmed");
     }
 
     [Fact]
@@ -237,7 +264,7 @@ public sealed class StrategyBuilderDiscoveryInsightEndpointsTests : IDisposable
     private static AggregatedPosition Position(string symbol, params (Guid Account, decimal Quantity, decimal Cost)[] contributions)
     {
         var parts = contributions
-            .Select(c => new RunPositionContribution("run-1", c.Account.ToString(), c.Quantity, c.Cost, 0m))
+            .Select(c => new RunPositionContribution("run-1", c.Account.ToString(), c.Quantity, c.Cost, 0m) { CostBasisCurrency = "USD" })
             .ToArray();
         var net = parts.Sum(p => p.Quantity);
         return new AggregatedPosition(symbol, net, parts.Where(p => p.Quantity > 0).Sum(p => p.Quantity),

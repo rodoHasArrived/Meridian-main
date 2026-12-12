@@ -6,7 +6,7 @@ module_id: SRC-QUANTSCRIPT
 path: src/Meridian.QuantScript
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-05-20
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.QuantScript
@@ -30,6 +30,15 @@ Security Master reads use Contracts-owned query interfaces. QuantScript does not
 ## Important workflows
 
 Use this module for QuantScript execution, strategy scripting, and strategy analysis support.
+
+`PortfolioBuilder.MinimumVariance(...)` uses the shared Optimization owner. Its report exposes
+`Result.Optimization.MatrixAnalysis` with the covariance/Hessian admission outcome, relative
+numerical tolerance, spectral residuals and pinned Math.NET provenance. Inspect
+`Result.Optimization.VerificationScope` to distinguish finite arithmetic, feasibility and
+objective agreement from global optimality, which remains the HiGHS solver's report.
+Invalid numerical inputs or results return
+diagnostics and no portfolio. See the [optimization workflow](../Meridian.Optimization/README.md#numerical-admission-and-financial-evidence)
+for supported inputs and limits. This does not change Quant Lab activation or worker controls.
 
 `Backtest.WithCorporateActionMode("RawPricesWithCanonicalEvents")` opts into canonical dividend
 and split accounting on explicitly unadjusted USD equity bars; `Legacy` remains the default.

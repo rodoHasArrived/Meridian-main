@@ -238,7 +238,12 @@ public sealed record StrategyBuilderBacktestResponse(
     IReadOnlyList<StrategyBuilderRegimeResult>? Regimes = null,
     IReadOnlyList<StrategyBuilderDataSource>? DataSources = null,
     ResearchWorkingSetEvidence? WorkingSet = null,
-    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null);
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
+{
+    internal IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+    // The replay can see more bars than the journal has sessions. Never infer this from warning text.
+    internal bool RepeatedSessions { get; init; }
+}
 
 /// <summary>Closed trades entered under one condition.</summary>
 /// <param name="Label">The condition, in words.</param>

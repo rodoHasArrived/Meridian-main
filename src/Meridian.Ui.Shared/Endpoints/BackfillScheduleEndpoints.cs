@@ -3,9 +3,12 @@ using System.Text.Json.Serialization;
 using Meridian.Application.Backfill;
 using Meridian.Application.Scheduling;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Backfill;
+using Meridian.Contracts.Integrity;
 using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
+using Meridian.Storage.Backfill;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -227,6 +230,59 @@ public static class BackfillScheduleEndpoints
         .WithName("GetBackfillExecutions")
         .WithDescription("Returns typed recent execution history with remediation SLA and compatibility evidence.")
         .Produces<BackfillExecutionHistoryResponse>(200)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+        .RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.TriggerBackfill);
+
+        group.MapGet(UiApiRoutes.BackfillExecutionReceipt, async (
+            string executionId, string revisionId, HttpContext context, IServiceProvider services, CancellationToken ct) =>
+        {
+            var history = services.GetService<BackfillExecutionHistory>();
+            if (history is null)
+                return ApiProblemDetails.ServiceUnavailable(context, "backfill execution history");
+
+            var tenantId = HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId;
+            var execution = history.GetVisibleExecution(executionId, tenantId);
+            var summary = execution?.BatchReceipts?.FirstOrDefault(receipt => receipt.RevisionId == revisionId);
+            if (summary is null || !Sha256Digest.IsCanonical(revisionId))
+                return ApiProblemDetails.NotFound(context);
+
+            var coordinator = services.GetService<UiBackfillCoordinator>();
+            if (coordinator is null)
+                return ApiProblemDetails.ServiceUnavailable(context, "backfill receipt storage");
+
+            try
+            {
+                // The on-disk revision includes every row digest. Bound the verification work
+                // before deserializing it, and return only the receipt needed for investigation.
+                const int maximumBytes = 8 * 1024 * 1024;
+                var batch = await coordinator.GetReceiptStore().Batches.ReadAsync(revisionId, maximumBytes, ct);
+                if (batch is null)
+                    return ApiProblemDetails.NotFound(context);
+                if (batch.Receipt.ReceivedSessions is null || BackfillBatchReceiptSummary.FromReceipt(batch.Receipt) != summary)
+                    return ApiProblemDetails.Conflict(context, "The retained batch differs from the execution summary.");
+
+                return Results.Json(batch.Receipt, jsonOptions);
+            }
+            catch (BackfillBatchReadLimitException)
+            {
+                return Results.Problem(detail: "This batch exceeds the 8 MiB interactive verification limit.",
+                    type: ApiProblemTypes.UnprocessableEntity, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (InvalidDataException)
+            {
+                return ApiProblemDetails.Conflict(context, "The retained batch could not be verified.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return ApiProblemDetails.ServiceUnavailable(context, "backfill receipt storage");
+            }
+        })
+        .WithName("GetBackfillExecutionReceipt")
+        .WithDescription("Verifies and returns a retained batch receipt referenced by a visible backfill execution.")
+        .Produces<BackfillBatchReceipt>(200)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
         .RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.TriggerBackfill);
 

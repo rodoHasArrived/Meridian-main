@@ -51,7 +51,8 @@ public sealed record AccountingJournalDraftRequest(
     string? PostingRuleId = null,
     string? PostingRuleVersion = null,
     string? DryRunCorrelationId = null,
-    string? PolicyVersion = null);
+    string? PolicyVersion = null,
+    bool RuleIdFromValidatedRulePackReference = false);
 
 public sealed record AccountingJournalDraftResult(
     AccountingPolicyDto Policy,
@@ -66,7 +67,8 @@ public sealed record AccountingJournalDraftResult(
     bool CanSubmitForApproval,
     bool CanPostWithoutAdditionalApproval,
     IReadOnlyList<string> EvidenceLinks,
-    IReadOnlyList<AccountingConfigurationValidationIssueDto> ValidationIssues);
+    IReadOnlyList<AccountingConfigurationValidationIssueDto> ValidationIssues,
+    AccountingPolicyRuleSelectionDto? RuleSelection = null);
 
 /// <summary>
 /// Builds journal drafts using accounting policy and supplied line evidence.
@@ -107,19 +109,44 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
                 ct)
             .ConfigureAwait(false);
 
-        var rule = ResolveRule(policy, request);
+        var ruleSelection = AccountingPolicyRuleSelector.Select(
+            policy,
+            new AccountingPolicyRuleSelectionRequestDto(request.RuleId, request.TreatmentKind, request.SourceEventType,
+                request.RuleIdFromValidatedRulePackReference));
+        var rule = ruleSelection.IsSelected ? ruleSelection.Rule : null;
         if (rule is null)
         {
+            var (code, remediation) = ruleSelection.Outcome switch
+            {
+                AccountingPolicyRuleSelectionOutcomeDto.Ambiguous => ("ACCOUNTING_POLICY_RULE_AMBIGUOUS",
+                    "Request the intended rule id, or correct the rule pack so one rule applies; pack order is not precedence."),
+                AccountingPolicyRuleSelectionOutcomeDto.Conflicting => ("ACCOUNTING_POLICY_RULE_CONFLICT",
+                    "Request a rule whose treatment and source event type match the event being drafted."),
+                _ => ("ACCOUNTING_POLICY_RULE_NOT_FOUND",
+                    "Create or select a typed accounting policy rule before drafting the journal.")
+            };
             AddIssue(
                 issues,
-                "ACCOUNTING_POLICY_RULE_NOT_FOUND",
+                code,
                 AccountingConfigurationValidationSeverityDto.Critical,
-                "No typed accounting policy rule matched the requested treatment, source event type, or rule id.",
+                $"No typed accounting policy rule could be selected: {ruleSelection.Reason}",
                 request.RuleId,
-                "Create or select a typed accounting policy rule before drafting the journal.");
+                remediation);
         }
         else
         {
+            if (ruleSelection.Basis == AccountingPolicyRuleSelectionBasisDto.SinglePackDefault
+                && (request.TreatmentKind.HasValue || !string.IsNullOrWhiteSpace(request.SourceEventType)))
+            {
+                AddIssue(
+                    issues,
+                    "ACCOUNTING_POLICY_RULE_DEFAULTED",
+                    AccountingConfigurationValidationSeverityDto.Info,
+                    ruleSelection.Reason,
+                    rule.RuleId,
+                    "Add a rule for this treatment or source event type when it needs its own governed methodology.");
+            }
+
             if (rule.RequiresEvidence && evidenceLinks.Count == 0)
             {
                 AddIssue(
@@ -229,7 +256,8 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
             CanSubmitForApproval: write is not null,
             CanPostWithoutAdditionalApproval: write is not null && rule?.AllowsAutoPosting == true,
             evidenceLinks,
-            issues);
+            issues,
+            ruleSelection);
     }
 
     private static void ValidateHeader(
@@ -715,41 +743,6 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
             $"Treasury ledger context requires {label}.",
             targetId,
             $"Attach {label} before submitting or posting the draft.");
-    }
-
-    private static AccountingPolicyRuleDto? ResolveRule(
-        AccountingPolicyDto policy,
-        AccountingJournalDraftRequest request)
-    {
-        var rules = policy.RulePack?.Rules ?? [];
-        if (!string.IsNullOrWhiteSpace(request.RuleId))
-        {
-            var rule = rules.FirstOrDefault(rule => string.Equals(rule.RuleId, request.RuleId.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (rule is not null)
-            {
-                return rule;
-            }
-        }
-
-        if (request.TreatmentKind.HasValue)
-        {
-            var rule = rules.FirstOrDefault(rule => rule.TreatmentKind == request.TreatmentKind.Value);
-            if (rule is not null)
-            {
-                return rule;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(request.SourceEventType))
-        {
-            var rule = rules.FirstOrDefault(rule => string.Equals(rule.SourceEventType, request.SourceEventType.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (rule is not null)
-            {
-                return rule;
-            }
-        }
-
-        return rules.FirstOrDefault();
     }
 
     private static List<string> NormalizeEvidenceLinks(IReadOnlyList<string>? evidenceLinks)

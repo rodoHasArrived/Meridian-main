@@ -13,7 +13,11 @@ The worker is deliberately narrow. It supports:
 - daily or minute LAST bars that Meridian supplies (synthetic or reconciled),
 - market orders, and good-til-cancelled limit and stop-market orders, scheduled by bar index
   (submitted when that bar closes), with limit and stop prices on the instrument's price grid,
-- a per-unit commission or no commission, and zero-slippage fills.
+- a per-unit commission or no commission, and zero-slippage fills,
+- market orders of any size: a market order larger than the bar's last trade print fills that
+  print's size at the close and the remainder one price increment through it (NautilusTrader's L1
+  "exhausted book" behaviour, declared as ``barLiquidityModel``). Limit and stop orders larger than
+  a quarter of a bar's volume are refused, because their split fills are not characterised.
 
 Everything else is rejected with an explicit ``unsupported`` entry; nothing is substituted.
 Monetary amounts and prices cross the boundary as decimal strings.
@@ -29,13 +33,17 @@ from decimal import Decimal, InvalidOperation
 
 REQUEST_SCHEMA = "meridian.engine-run-request/v1"
 RESULT_SCHEMA = "meridian.engine-run-result/v1"
-ADAPTER_VERSION = "1.2.0"
+ADAPTER_VERSION = "1.3.0"
 SUPPORTED_BAR_SPECS = {"1-DAY": "1-DAY", "1-MINUTE": "1-MINUTE"}
 # The limit execution the adapter configures and reports. Meridian maps it to a named convention
 # only when every one of these settings is exactly as declared here.
 LIMIT_FILL_MODEL = "l1-bar-marketable-at-submission-close-else-touch-at-limit"
 PROB_FILL_ON_LIMIT = "1"
 STOP_MARKET_FILL_MODEL = "l1-bar-touch-at-stop-gap-at-open"
+# How much of a market order a bar absorbs: the last trade print's size at the close, the remainder
+# one increment through it. Meridian maps it to a named convention only together with L1_MBP,
+# liquidity_consumption=False and bar_adaptive_high_low_ordering=False.
+BAR_LIQUIDITY_MODEL = "l1-bar-last-print-size-then-one-tick-through"
 STOP_LIMIT_REFUSAL = (
     "NautilusTrader 1.231.0 bar fills for stop-limit orders were observed at prices outside the bar's traded range "
     "and are not characterised; stop-limit is not run by this adapter"
@@ -74,9 +82,17 @@ def _decimal(value, field: str) -> Decimal:
     return parsed
 
 
+def _quarter_print_size(volume: Decimal) -> Decimal:
+    """NautilusTrader's open/high/low print size for a bar: floor(volume / 4), at least one unit."""
+    return max(volume // 4, Decimal(1))
+
+
 def _validate(request: dict) -> list[str]:
     """Return the request features this worker cannot honor faithfully."""
     unsupported: list[str] = []
+    volumes = [
+        _decimal(bar.get("volume", "0"), f"bars[{index}].volume") for index, bar in enumerate(request.get("bars") or [])
+    ]
     instrument = request.get("instrument") or {}
     if instrument.get("kind", "equity") != "equity":
         unsupported.append(f"instrument kind '{instrument.get('kind')}' (only 'equity')")
@@ -121,6 +137,13 @@ def _validate(request: dict) -> list[str]:
         quantity = _decimal(order.get("quantity"), f"orders[{index}].quantity")
         if quantity <= 0 or quantity != quantity.to_integral_value():
             unsupported.append(f"order {index}: quantity {quantity} is not a positive whole number")
+        elif order_type in ("limit", "stop_market"):
+            bar_index = int(order.get("barIndex", 0))
+            if any(quantity > _quarter_print_size(volume) for volume in volumes[max(bar_index, 0):]):
+                unsupported.append(
+                    f"order {index}: a {order_type} order of {quantity} is larger than a quarter of a bar's volume; "
+                    "NautilusTrader's split fills for such orders are not characterised"
+                )
         if order.get("side") not in ("buy", "sell"):
             unsupported.append(f"order {index}: side '{order.get('side')}'")
     fees = request.get("fees") or {"kind": "none"}
@@ -139,7 +162,7 @@ def _run(request: dict, engine_version: str) -> dict:
     from nautilus_trader.config import LoggingConfig, StrategyConfig
     from nautilus_trader.model.currencies import Currency
     from nautilus_trader.model.data import Bar, BarType
-    from nautilus_trader.model.enums import AccountType, LiquiditySide, OmsType, OrderSide, TimeInForce, TriggerType
+    from nautilus_trader.model.enums import AccountType, BookType, LiquiditySide, OmsType, OrderSide, TimeInForce, TriggerType
     from nautilus_trader.model.identifiers import InstrumentId, Symbol, TraderId, Venue
     from nautilus_trader.model.instruments import Equity
     from nautilus_trader.model.objects import Money, Price, Quantity
@@ -267,6 +290,9 @@ def _run(request: dict, engine_version: str) -> dict:
             # Stops already through the market when submitted are refused (the default); Meridian's
             # scenario validation never sends one.
             reject_stop_orders=True,
+            # The bar liquidity rule (last print size, then one tick through) is characterised for
+            # the top-of-book-only book; state it so an upstream default cannot change it.
+            book_type=BookType.L1_MBP,
         )
         engine.add_instrument(instrument)
         engine.add_data(bars)
@@ -338,6 +364,8 @@ def _run(request: dict, engine_version: str) -> dict:
                 "stopMarketFillModel": STOP_MARKET_FILL_MODEL,
                 "stopTriggerType": "LAST_PRICE",
                 "rejectStopOrders": True,
+                "bookType": "L1_MBP",
+                "barLiquidityModel": BAR_LIQUIDITY_MODEL,
             },
         )
     finally:

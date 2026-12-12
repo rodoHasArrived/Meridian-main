@@ -316,9 +316,9 @@ sys.exit(1 if failed else 0)
                 (repo / ".githooks" / "pre-push").chmod(0o644)
                 (repo / ".githooks" / "post-merge").chmod(0o644)
                 if method == "make":
-                    self._run(["make", "install-hooks"], cwd=repo)
+                    self._run(["make", "install-hooks", "FORCE=1"], cwd=repo)
                 else:
-                    self._run(["bash", str(repo / method)], cwd=self.base)
+                    self._run(["bash", str(repo / method), "--force"], cwd=self.base)
                 self.assertEqual(self._git("config", "--local", "--get", "core.hooksPath", repo=repo), ".githooks")
                 self.assertEqual(self.global_config.read_bytes(), global_before)
                 self.assertTrue(os.access(repo / ".githooks" / "pre-commit", os.X_OK))

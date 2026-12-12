@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Meridian.Mcp.Services;
 
@@ -12,7 +13,7 @@ namespace Meridian.Mcp.Services;
 /// Scoring mirrors <c>build/scripts/ai/context_budget.py</c> (subsystem keyword hit x3,
 /// target-file path prefix +15; route keyword hit x4, +3 when the route belongs to the best
 /// subsystem) so the MCP tools and the Python task-context workflow agree on the same request.
-/// Matching is case-insensitive substring matching, not semantic search.
+/// Matching uses case-insensitive literal words and phrases with ASCII letter and digit boundaries.
 /// </remarks>
 public sealed class RepoNavigationCatalog(RepoPathService repo)
 {
@@ -30,8 +31,8 @@ public sealed class RepoNavigationCatalog(RepoPathService repo)
         var path = FullPath;
         if (!File.Exists(path))
         {
-            error = $"Navigation dataset `{RelativePath}` was not found. Regenerate it with " +
-                    "`python build/python/cli/buildctl.py regen --fix --docs-only`; no navigation answer was produced.";
+            error = $"Navigation dataset `{RelativePath}` was not found. Run the generator command in " +
+                    "`docs/ai/navigation/README.md#refreshing-the-repo-map`; no navigation answer was produced.";
             return false;
         }
 
@@ -87,14 +88,17 @@ public sealed class RepoNavigationCatalog(RepoPathService repo)
 
     public static int KeywordHits(string textLower, IEnumerable<string> keywords) =>
         keywords.Select(keyword => keyword.Trim().ToLowerInvariant())
-            .Count(token => token.Length > 0 && textLower.Contains(token, StringComparison.Ordinal));
+            .Distinct(StringComparer.Ordinal)
+            .Count(token => token.Length > 0 &&
+                Regex.IsMatch(textLower, $"(?<![a-z0-9]){Regex.Escape(token)}(?![a-z0-9])"));
 
     /// <summary>Subsystem scores for a request, highest first; only positive scores are returned.</summary>
     public static IReadOnlyList<(JsonElement Subsystem, int Score)> ScoreSubsystems(
         JsonElement root, string task, IReadOnlyList<string> targetFiles)
     {
         var taskLower = task.ToLowerInvariant();
-        var targets = targetFiles.Select(NormalizePath).Where(path => path.Length > 0).ToArray();
+        var targets = targetFiles.Select(NormalizePath).Where(path => path.Length > 0)
+            .Distinct(StringComparer.Ordinal).ToArray();
         var scored = new List<(JsonElement, int)>();
         foreach (var subsystem in Items(root, "subsystems"))
         {
@@ -106,6 +110,7 @@ public sealed class RepoNavigationCatalog(RepoPathService repo)
                 .Concat(Strings(subsystem, "keyContracts"))
                 .Concat(Strings(subsystem, "entrypoints"))
                 .Select(NormalizePath)
+                .Where(path => path.Length > 0)
                 .ToArray();
             foreach (var target in targets)
             {
@@ -145,12 +150,20 @@ public sealed class RepoNavigationCatalog(RepoPathService repo)
             .Select(pair => pair.entry).ToArray();
     }
 
-    /// <summary>Drops a leading <c>./</c> or <c>/</c> without touching dot-directories such as <c>.github</c>.</summary>
-    public static string NormalizePath(string path)
+    /// <summary>Normalizes repository-relative paths and returns an empty string for invalid paths.</summary>
+    public static string NormalizePath(string? path)
     {
-        var normalized = path.Trim().Replace('\\', '/');
-        while (normalized.StartsWith("./", StringComparison.Ordinal))
-            normalized = normalized[2..];
-        return normalized.TrimStart('/').TrimEnd('/');
+        var normalized = path?.Trim().Replace('\\', '/') ?? string.Empty;
+        if (normalized.StartsWith("//", StringComparison.Ordinal) || normalized.Contains('\0'))
+            return string.Empty;
+
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part => part != ".").ToArray();
+        if (parts.Length == 0 || parts.Contains("..", StringComparer.Ordinal))
+            return string.Empty;
+        if (parts[0].Length >= 2 && char.IsAsciiLetter(parts[0][0]) && parts[0][1] == ':')
+            return string.Empty;
+
+        return string.Join('/', parts);
     }
 }

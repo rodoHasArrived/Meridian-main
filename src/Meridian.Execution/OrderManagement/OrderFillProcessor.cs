@@ -54,7 +54,8 @@ internal sealed class OrderFillProcessor(
                 pending.Side,
                 pending.FilledQuantity,
                 pending.FillPrice,
-                pending.Timestamp));
+                pending.Timestamp,
+                _context.TryGetOrder(pending.ClientOrderId ?? pending.OrderId, out var tracked) ? tracked : null));
         }
 
         // During that window the exposure exists at the broker but sits in neither book,
@@ -78,7 +79,8 @@ internal sealed class OrderFillProcessor(
                 increment.Side,
                 increment.FilledQuantity,
                 increment.FillPrice,
-                increment.Timestamp));
+                increment.Timestamp,
+                progress.Order));
         }
 
         return reserving;
@@ -99,9 +101,9 @@ internal sealed class OrderFillProcessor(
         OrderSide side,
         decimal filledQuantity,
         decimal? fillPrice,
-        DateTimeOffset timestamp)
+        DateTimeOffset timestamp,
+        OrderState? tracked)
     {
-        _context.TryGetOrder(orderId, out var tracked);
         return new OrderState
         {
             OrderId = orderId,
@@ -125,7 +127,8 @@ internal sealed class OrderFillProcessor(
     internal async Task ProcessAsync(
         string? sessionId,
         ExecutionReport report,
-        decimal previousFilledQuantity)
+        decimal previousFilledQuantity,
+        OrderState? acceptedOrder)
     {
         var orderId = report.ClientOrderId ?? report.OrderId;
         if (!_fillProcessing.TryGetValue(report, out var progress))
@@ -134,12 +137,7 @@ internal sealed class OrderFillProcessor(
             // Alpaca filled_qty) while fill consumers treat each report as a discrete
             // trade. The locally accepted quantity is authoritative when an amended
             // order caps a broker report above the accepted order quantity.
-            var acceptedFilledQuantity = report.FilledQuantity;
-            if (!string.IsNullOrWhiteSpace(orderId)
-                && _context.TryGetOrder(orderId, out var currentOrder))
-            {
-                acceptedFilledQuantity = currentOrder.FilledQuantity;
-            }
+            var acceptedFilledQuantity = acceptedOrder?.FilledQuantity ?? report.FilledQuantity;
 
             var incrementQuantity = acceptedFilledQuantity - previousFilledQuantity;
             if (incrementQuantity <= 0m)
@@ -151,12 +149,9 @@ internal sealed class OrderFillProcessor(
             // This is the accepted order's retained admission identity, never an assertion
             // supplied by a gateway or a fresh ticker lookup after execution. Stamp before
             // both the durable session record and the portfolio mutation consume the fill.
-            OrderState? admittedOrder = null;
-            if (!string.IsNullOrWhiteSpace(orderId) && _context.TryGetOrder(orderId, out var retainedOrder))
-                admittedOrder = retainedOrder;
-            var admittedSecurityId = admittedOrder?.AccountingSecurityId is { } securityId && securityId != Guid.Empty
-                    ? securityId : (Guid?)null;
-            var admittedRunId = admittedOrder?.AccountingRunId;
+            var admittedSecurityId = acceptedOrder?.AccountingSecurityId is { } securityId && securityId != Guid.Empty
+                ? securityId : (Guid?)null;
+            var admittedRunId = acceptedOrder?.AccountingRunId;
             admittedRunId = string.IsNullOrWhiteSpace(admittedRunId) ? null : admittedRunId.Trim();
             if (fillIncrement.AccountingSecurityId != admittedSecurityId
                 || !string.Equals(fillIncrement.AccountingRunId, admittedRunId, StringComparison.Ordinal))
@@ -180,11 +175,10 @@ internal sealed class OrderFillProcessor(
 
             // Stamp the gateway-resolved sizing semantics onto the increment itself: the paper
             // book, the accounting event, and the durable session record all consume this one
-            // report, and the session record is replayed after a restart when the sidecar
-            // dictionary no longer exists. The flag is not part of the canonical fill identity,
+            // report, and the session record is replayed after a restart without access to
+            // the retained order. The flag is not part of the canonical fill identity,
             // so a replayed broker report still resolves to the same FillId.
-            if (!string.IsNullOrWhiteSpace(orderId)
-                && _context.UsesFaceValueSizing(orderId)
+            if (acceptedOrder is { IsUnadmittedOrder: false, UsesFaceValuePercentageOfPar: true }
                 && !fillIncrement.UsesFaceValuePercentageOfPar)
             {
                 fillIncrement = fillIncrement with { UsesFaceValuePercentageOfPar = true };
@@ -193,7 +187,8 @@ internal sealed class OrderFillProcessor(
             // Stamp the Security Master identity resolved at admission when the gateway's report
             // does not carry one, so the fill posts to SecurityId-keyed ledger accounts (Security
             // Master review F2). A report that names a different security is not overwritten.
-            if (fillIncrement.SecurityId is null && _context.GetSecurityId(orderId) is { } admissionSecurityId)
+            if (fillIncrement.SecurityId is null
+                && acceptedOrder is { IsUnadmittedOrder: false, SecurityId: { } admissionSecurityId })
             {
                 fillIncrement = fillIncrement with { SecurityId = admissionSecurityId };
             }
@@ -203,13 +198,12 @@ internal sealed class OrderFillProcessor(
             // and restart replay apply the persisted report without this context, so without the
             // stamp they would book one contract at 2.50 as $2.50 while the live book moved $250.
             // LotMultiplier is not part of the canonical fill identity either.
-            if (!string.IsNullOrWhiteSpace(orderId)
-                && !fillIncrement.UsesFaceValuePercentageOfPar
+            var contractMultiplier = ResolveFillContractMultiplier(acceptedOrder);
+            if (!fillIncrement.UsesFaceValuePercentageOfPar
                 && fillIncrement.LotMultiplier is null
-                && _context.GetContractMultiplier(orderId) is var resolvedMultiplier
-                && resolvedMultiplier != 1m)
+                && contractMultiplier != 1m)
             {
-                fillIncrement = fillIncrement with { LotMultiplier = resolvedMultiplier };
+                fillIncrement = fillIncrement with { LotMultiplier = contractMultiplier };
             }
 
             // Record the money scale the paper book books this fill at, so a replayed session
@@ -221,8 +215,7 @@ internal sealed class OrderFillProcessor(
             // to is stamped, so ordinary 1x reports stay identical to what arrived.
             if (_portfolioState is PaperTradingPortfolio paperBook
                 && fillIncrement.BookedMoneyMultiplier is null
-                && !string.IsNullOrWhiteSpace(orderId)
-                && _context.ContainsOrder(orderId))
+                && acceptedOrder is not null)
             {
                 // The booking model first, because it decides the money scale. A futures fill
                 // settles variation margin unless it continues a position restored from
@@ -239,7 +232,7 @@ internal sealed class OrderFillProcessor(
 
                 var resolvedMoneyMultiplier = PaperTradingPortfolio.ResolveMoneyMultiplier(
                     fillIncrement,
-                    _context.GetContractMultiplier(orderId),
+                    contractMultiplier,
                     fillIncrement.UsesFaceValuePercentageOfPar);
                 var bookedMultiplier = paperBook.GetOpenMoneyMultiplier(fillIncrement.Symbol) ?? resolvedMoneyMultiplier;
                 if (bookedMultiplier != 1m || bookedMultiplier != resolvedMoneyMultiplier)
@@ -251,7 +244,8 @@ internal sealed class OrderFillProcessor(
                 _ => new FillProcessingProgress(
                     fillIncrement,
                     acceptedFilledQuantity,
-                    !string.IsNullOrWhiteSpace(orderId) && _context.ContainsOrder(orderId)));
+                    acceptedOrder,
+                    sessionId));
         }
 
         // A broker-accepted fill may not be abandoned because the caller or report-pump token
@@ -264,6 +258,9 @@ internal sealed class OrderFillProcessor(
                 return;
 
             var fillIncrement = progress.FillIncrement;
+            var order = progress.Order;
+            sessionId = progress.SessionId;
+            var financialAccountId = ResolveFinancialAccountId(order);
 
             // Gateway-resolved sizing semantics for this order: quantity routed as face value,
             // price quoted as a percentage of par. Stamped onto the increment when its
@@ -277,10 +274,9 @@ internal sealed class OrderFillProcessor(
                 && _portfolioState is PaperTradingPortfolio { UsesCanonicalAccounting: false }
                 && _sessionPersistence is { } persistence && persistence.IsNativeDurableSession(sessionId))
             {
-                _context.TryGetOrder(orderId!, out var trackedOrder);
                 await persistence.RecordFillAsync(sessionId, PaperSessionFillRecord.ComputeCanonicalFillId(fillIncrement),
-                    fillIncrement, accountingEvidenceVersion: 0, ResolveFinancialAccountId(orderId), CancellationToken.None,
-                    trackedOrder?.StrategyId, trackedOrder?.RunId).ConfigureAwait(false);
+                    fillIncrement, accountingEvidenceVersion: 0, financialAccountId, CancellationToken.None,
+                    order?.StrategyId, order?.RunId).ConfigureAwait(false);
                 progress.SessionRecorded = true;
             }
 
@@ -295,11 +291,10 @@ internal sealed class OrderFillProcessor(
                     // contract is worth. Without both, the shared execution book reports a
                     // position no fund can be shown to own and an option position measured
                     // as if each contract were a single share.
-                    var fillOrderId = fillIncrement.ClientOrderId ?? fillIncrement.OrderId;
                     var result = paperPortfolio.ApplyFillWithAccountingEvidence(
                         fillIncrement,
-                        ownerAccountId: ResolveFinancialAccountId(fillOrderId),
-                        contractMultiplier: _context.GetContractMultiplier(fillOrderId),
+                        ownerAccountId: financialAccountId,
+                        contractMultiplier: ResolveFillContractMultiplier(order),
                         usesFaceValuePercentageOfPar: usesFaceValuePercentageOfPar);
                     progress.AccountingEvidence = result.Evidence;
                     progress.MarketDataEvidence = result.MarketDataEvidence;
@@ -317,7 +312,7 @@ internal sealed class OrderFillProcessor(
 
             if (!progress.TradeEventPublished)
             {
-                var isScopedPaper = _context.TryGetOrder(orderId, out var scopedOrder) && scopedOrder.IntentId.HasValue;
+                var isScopedPaper = order?.IntentId is not null;
                 // Materialise the deterministic identity even when no accounting publisher is
                 // configured. Paper-session durability uses the same FillId as the accounting
                 // handoff rather than inventing a second replay identity.
@@ -326,12 +321,12 @@ internal sealed class OrderFillProcessor(
                 {
                     // Created once and reused by every handoff retry. Strategy lineage lets the
                     // ledger attribute the fill's P&L to the strategy and run that placed the order.
-                    progress.TradeEvent ??= WithStrategyLineage(orderId, CreateTradeExecutedEvent(
+                    progress.TradeEvent ??= WithStrategyLineage(order, CreateTradeExecutedEvent(
                         fillIncrement,
                         progress.CumulativeFilledQuantity,
                         progress.RealizedPnl,
                         progress.NewCash,
-                        ResolveFinancialAccountId(orderId),
+                        financialAccountId,
                         usesFaceValuePercentageOfPar,
                         // The scale the realized P&L was booked at, so GrossValue and RealizedPnl
                         // describe the same money. A paper book records it as the booked stamp
@@ -343,7 +338,7 @@ internal sealed class OrderFillProcessor(
                               ?? (_portfolioState is PaperTradingPortfolio
                                   ? 1m
                                   : fillIncrement.LotMultiplier
-                                    ?? _context.GetContractMultiplier(fillIncrement.ClientOrderId ?? fillIncrement.OrderId)))) with
+                                    ?? ResolveFillContractMultiplier(order)))) with
                     {
                         AccountingEvidenceVersion = 1,
                         AccountingEvidence = progress.AccountingEvidence,
@@ -436,10 +431,9 @@ internal sealed class OrderFillProcessor(
         }
         catch (Exception ex)
         {
-            _context.TryGetOrder(orderId ?? string.Empty, out var state);
             var evidenceRetained = await _audit.RetainUnresolvedFillAsync(
                     orderId,
-                    state,
+                    progress.Order,
                     report,
                     ex)
                 .ConfigureAwait(false);
@@ -462,14 +456,10 @@ internal sealed class OrderFillProcessor(
         }
     }
 
-    private TradeExecutedEvent WithStrategyLineage(string? orderId, TradeExecutedEvent tradeEvent)
+    private static TradeExecutedEvent WithStrategyLineage(OrderState? order, TradeExecutedEvent tradeEvent)
     {
-        if (string.IsNullOrWhiteSpace(orderId)
-            || !_context.TryGetOrder(orderId, out var order)
-            || order is null)
-        {
+        if (order is null)
             return tradeEvent;
-        }
 
         return tradeEvent with
         {
@@ -479,8 +469,12 @@ internal sealed class OrderFillProcessor(
         };
     }
 
-    private string? ResolveFinancialAccountId(string? orderId)
-        => (!string.IsNullOrWhiteSpace(orderId) ? _context.GetFinancialAccountId(orderId) : null)
+    private static decimal ResolveFillContractMultiplier(OrderState? order)
+        => order is null or { IsUnadmittedOrder: true } or { UseLegacyNewOrderMultiplierFloor: true }
+            ? 1m : order.ContractMultiplier;
+
+    private string? ResolveFinancialAccountId(OrderState? order)
+        => (order is { IsUnadmittedOrder: false } ? order.FundAccountId?.ToString("D") : null)
             ?? (_context.CaptureAccountingSource && _portfolioState is PaperTradingPortfolio paper ? paper.PrimaryAccountId : null);
 
     private async Task RecordSessionFillAsync(
@@ -504,12 +498,15 @@ internal sealed class OrderFillProcessor(
     private sealed class FillProcessingProgress(
         ExecutionReport fillIncrement,
         decimal cumulativeFilledQuantity,
-        bool isTrackedOrder)
+        OrderState? order,
+        string? sessionId)
     {
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public ExecutionReport FillIncrement { get; } = fillIncrement;
         public decimal CumulativeFilledQuantity { get; } = cumulativeFilledQuantity;
-        public bool IsTrackedOrder { get; } = isTrackedOrder;
+        public OrderState? Order { get; } = order;
+        public string? SessionId { get; } = sessionId;
+        public bool IsTrackedOrder => Order is not null;
         public TradeExecutedEvent? TradeEvent { get; set; }
         public IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>? MarketDataEvidence { get; set; }
         public TradeFillAccountingEvidence? AccountingEvidence { get; set; }
