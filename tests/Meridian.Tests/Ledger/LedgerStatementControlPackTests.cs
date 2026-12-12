@@ -9,6 +9,45 @@ public sealed class LedgerStatementControlPackTests
     private static readonly DateTimeOffset Start = new(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset End = new(2026, 7, 31, 23, 59, 59, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PeriodStatementsAndDetailShareExactBoundariesWithBackdatedAndTiedPostings(bool controlled)
+    {
+        var ledger = new Meridian.Ledger.Ledger();
+        void Profit(DateTimeOffset at, string label, decimal amount) =>
+            ledger.PostLines(at, label, [(LedgerAccounts.Cash, amount, 0m), (LedgerAccounts.RealizedGain, 0m, amount)]);
+
+        Profit(End.AddTicks(1), "future", 1000m);
+        Profit(End, "last-a", 3m);
+        Profit(Start, "first-a", 5m);
+        Profit(Start.AddTicks(-1), "prior", 100m);
+        Profit(Start, "first-b", 7m);
+        Profit(End, "last-b", 11m);
+
+        var request = Request() with { StatementControl = controlled ? Definition() : null };
+        var report = LedgerReportPackBuilder.Build(ledger, request);
+
+        var activity = controlled ? 26m : 14m;
+        report.Statements.CashFlow!.PeriodStart.Should().Be(Start);
+        report.Statements.CashFlow.BeginningCash.Should().Be(126m - activity);
+        report.Statements.CashFlow.NetCashFlow.Should().Be(activity);
+        report.Statements.PartnersCapital!.EndingCapital.Should().Be(126m);
+        report.Statements.PartnersCapital.AllocatedResult.Should().Be(activity);
+        if (controlled)
+            report.Statements.PeriodIncome!.NetIncome.Should().Be(activity);
+        else
+            report.Statements.PeriodIncome.Should().BeNull();
+
+        var detail = report.Artifacts.Single(item => item.Name == "gl-detail.csv").Content;
+        var expected = ledger.Journal.Where(entry => entry.Timestamp <= End &&
+            (controlled ? entry.Timestamp >= Start : entry.Timestamp > Start))
+            .OrderBy(entry => entry.Timestamp).ThenBy(entry => entry.JournalEntryId)
+            .SelectMany(entry => entry.Lines.OrderBy(line => line.EntryId)).Select(line => line.EntryId);
+        detail.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Skip(1)
+            .Select(row => Guid.Parse(row.Split(',')[2])).Should().Equal(expected);
+    }
+
     [Fact]
     public void BuildsTiedPeriodControlsFromAllJournalLinesIncludingClosingAndExchangeEffects()
     {

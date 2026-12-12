@@ -25,7 +25,7 @@ public static class LedgerReportPackBuilder
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(request);
 
-        var statements = LedgerFinancialStatementBuilder.BuildForPeriod(
+        var (statements, periodEntries) = LedgerFinancialStatementBuilder.BuildPeriodStatements(
             ledger,
             request.PeriodStart,
             request.AsOf,
@@ -52,7 +52,7 @@ public static class LedgerReportPackBuilder
             CreateFinancialStatementsJsonArtifact(request, statements, preparerAttestations),
             CreateTaxLotRealizedGainsArtifact(taxLotReliefProjections ?? []),
         };
-        var generalLedgerLines = SelectGeneralLedgerLines(ledger, request, financialAccountId);
+        var generalLedgerLines = SelectGeneralLedgerLines(periodEntries, request, financialAccountId);
         var provenance = BuildLineProvenance(ledger, request, statements, financialAccountId, generalLedgerLines);
         artifacts.Add(CreateLineProvenanceArtifact(provenance));
         if (statementControl is not null)
@@ -480,13 +480,11 @@ public static class LedgerReportPackBuilder
     /// financial-account and dimension scope, in a deterministic order.
     /// </summary>
     private static IReadOnlyList<GeneralLedgerLine> SelectGeneralLedgerLines(
-        IReadOnlyLedger ledger,
+        JournalEntry[] periodEntries,
         LedgerReportPackRequest request,
         string? financialAccountId)
     {
-        var opening = LedgerFinancialStatementBuilder.OpeningCutoff(request.PeriodStart, request.StatementControl);
-        return ledger.GetJournalEntries(opening, request.AsOf)
-            .Where(entry => entry.Timestamp > opening)
+        return periodEntries
             .SelectMany(static entry => entry.Lines.Select(line => new GeneralLedgerLine(entry, line)))
             .Where(item => string.IsNullOrWhiteSpace(financialAccountId)
                 || string.Equals(item.Line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
