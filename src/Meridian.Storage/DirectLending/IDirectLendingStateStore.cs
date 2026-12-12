@@ -9,7 +9,10 @@ public sealed record DirectLendingEventWriteMetadata(
     Guid? CorrelationId,
     Guid? CommandId,
     string? SourceSystem,
-    bool ReplayFlag);
+    bool ReplayFlag)
+{
+    public RemittanceFence? Remittance { get; init; }
+}
 
 /// <summary>
 /// Loads direct lending projections and retains the event and state data used to rebuild them.

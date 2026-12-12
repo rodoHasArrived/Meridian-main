@@ -27,6 +27,15 @@ public sealed partial class PostgresDirectLendingCommandService
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Conflict,
                 $"Direct lending command id {commandId} was already used for a different mutation on loan {loanId}.");
 
+        // A retained fee command alone cannot prove that this remittance owns the event.
+        if (metadata.Remittance is { } claim &&
+            (_stateStore is not IServicerRemittanceStore database ||
+             !(await database.LoadRemittanceStateAsync(ct).ConfigureAwait(false)).Receipts.Any(receipt =>
+                receipt.Fence == claim && receipt.LoanId == loanId && receipt.CommandId == commandId
+                && retained.Any(entry => entry.EventId == receipt.EventId))))
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Conflict,
+                "The retained command does not match this remittance authorization.");
+
         var committed = await _queryService.LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
         return committed is not null
             ? DirectLendingCommandResult<LoanServicingStateDto>.Success(committed.Servicing)

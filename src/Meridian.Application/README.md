@@ -1289,6 +1289,14 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Servicer rows can resolve through the Security Master ID on current loan terms. Unknown IDs,
   conflicting matches, malformed or repeated CSV identifier columns, and repeated identifier
   properties in raw JSON statement rows block batch import.
+
+  `DirectLendingServicerStatementService` intersects loan, security and other facility
+  references before classifying remittances. A verified source event has one owner across
+  aliases and revisions. A correction suspends the previous ready row until an authorized
+  decision. Review never posts. Apply claims each event separately, charges contractual
+  penalties before principal changes, and blocks unresolved attempts across restarts.
+  PostgreSQL stores the report and identity together. The single-writer file store reserves
+  the report before dispatch. See the [operator procedure](../../docs/operators/reconciliation-operations.md).
 - Operations Continuity workflow DTO projection also derives the shared accounting-record summary
   from server-owned workflow state. The summary covers retained source records, normalized
   activity, reconciliation history, ledger evidence, approvals, report-pack lineage, export
