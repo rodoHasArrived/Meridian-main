@@ -165,6 +165,30 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
 
 ## Run log
 
+### 2026-12-12 · final hosted results for draft #4167
+
+- **cicd-optimization-006** remains draft only, pending independent human governance review.
+  Head 124fc893eb9056a08a8a732ba1dae7716ffaf0b1, base 8bd80e521734f56b0c79232e10f1cebbbe7aae2b.
+  Schema 48950091228 passed in 75s (10s checkout, 30s verification, n=1). Maintenance
+  48950091290 passed. CI 48950091220 and CodeQL 48950091273 skipped on draft, no assurance inferred.
+- Meridian CI 48950091212 attempt 1 ended **failure** at 08:19:03Z. Browser, .NET,
+  docs step and integration-gate passed. Workflow step failed in verify-docs-workflows
+  (job 150554949867, 2,936 tests, one failure, 17 skips). quality-gate 150558838462
+  correctly propagated it. All 12 schema workflow tests passed in that lane.
+- **cicd-optimization-008** New to this ledger, open, pre-existing test race.
+  tests/scripts/test_schema_control_disposable.py publishes its fake verifier event before
+  flushing "synthetic verification output". Cancellation can win (SIGTERM on #4167,
+  SIGINT on prior main run 48719498093 job 149762215178 on Dec 11). Same assertion at
+  line 388, only "synthetic verifier terminated" captured. The test, wrapper and Meridian
+  CI checkout are unchanged. On isolated baseline 8bd80e52 the ordinary test passed,
+  inserting 200ms after the event reproduced both failures, and flushing the diagnostic
+  before the event passed under the same delay. Recommend that ordering in separate test
+  maintenance, retaining all shutdown, evidence and cleanup assertions. No PR-side fix warranted.
+- **cicd-optimization-007** Still open. Generated Repair 48950091250 startup_failure with
+  zero jobs, GitHub public-repository pull_request_target policy confirmed in annotations.
+  Separate workflow_run 48951569354 and publisher 48951663775 succeeded as draft no-ops.
+  No reruns, readiness changes, policy changes or new branch commits.
+
 ### 2026-12-12 · week 2 · runner usage, triggers and queueing
 
 Compared Dec 5–6 notes and ci-health. dev-pace.md absent (404 confirmed by directory
@@ -181,7 +205,7 @@ depth-two PostgreSQL 16.14 verify passed, cleanup recorded. Schema tests 138 OK.
 harness caught a KeyError, fixed and retested. Clean verify-workflows 2,936 tests, 18 skips,
 0 failures/errors. verify-docs passed on committed tree. actionlint, whitespace (load warnings),
 regen --fix and pre-push passed. No full local aggregate or release dispatch. Draft run 48950091228 succeeded in 75s with 10s checkout and 30s verification
-(n=1, not a main rollout). Meridian CI 48950091212 pending. Generated Repair 48950091250
+(n=1, not a main rollout). Meridian CI 48950091212 failed (see final results). Generated Repair 48950091250
 reproduced -007 with zero jobs. CI and CodeQL skipped on draft. Rejected additional shards and cross-job binary reuse under contention.
 No trigger, authority, gate membership or security changes.
 
