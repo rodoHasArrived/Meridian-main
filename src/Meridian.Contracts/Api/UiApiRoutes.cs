@@ -1288,6 +1288,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderPopulations = "/api/workstation/strategy/builder/discovery/populations";
     public const string WorkstationStrategyBuilderPopulationById = "/api/workstation/strategy/builder/discovery/populations/{populationId}";
     public const string WorkstationStrategyBuilderPopulationScan = "/api/workstation/strategy/builder/discovery/populations/{populationId}/scan";
+    public const string WorkstationStrategyBuilderEconomicDatasets = "/api/workstation/strategy/builder/economic-datasets";
+    public const string WorkstationStrategyBuilderEconomicDatasetByReceipt = "/api/workstation/strategy/builder/economic-datasets/{receiptSha256}";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";
     public const string WorkstationStrategyBuilderDividendsBySymbol = "/api/workstation/strategy/builder/dividends/{symbol}";
     public const string WorkstationStrategyBuilderResearch = "/api/workstation/strategy/builder/definitions/{definitionId}/research";
