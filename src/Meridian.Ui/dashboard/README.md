@@ -19,6 +19,10 @@ previous request; the browser does not calculate monetary scenario results. See
 [bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
+The arrangement builder exports the previewed terms as portable JSON. Account asset-liability
+analysis accepts the source definition with decimal precision intact, displays projected borrower
+payments by component and reopens the retained analysis. See [the methodology](../../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 In Data → Storage assurance, Quality Watch shows declarative connector health from retained
 acquisition receipts. Operators with provider configuration access can inspect the receipt and
 revision associated with a signal. These reads do not consume vendor quota.

@@ -16,6 +16,11 @@ Security Master and Strategy access in the receipt's tenant and company. It retu
 backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
 eligible receipt against the caller's scope before returning a revision.
 
+Account asset-liability analysis accepts an authored arrangement or a manual liability profile.
+The existing tenant, company, book and account checks protect the retained request and complete
+derived scenario. Matching submissions reopen one retained result even when they overlap.
+See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 The strategy run diff compares retained position quantities, average cost bases and the
 realized and unrealized components of P&L. Ambiguous matches carry the original observations
 and a reason. The comparison uses the run-read scope for both inputs.

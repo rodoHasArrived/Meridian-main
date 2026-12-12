@@ -19,6 +19,11 @@ are identified separately. These are hypothetical analytical contracts with no t
 See [bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and `W10-STRESS-001` in the roadmap registry.
 
+Account asset-liability requests can carry a versioned hypothetical arrangement definition as an
+alternative to a manual profile. Derived evidence retains the definition hash, projection
+dependencies and full projected profile. Arrangement previews and comparisons account for signed
+interest, including coupon reversals. See [the methodology](../../docs/domain/financial-arrangement-builder.md).
+
 The strategy run diff carries retained observations for each side of a position change, the
 field names that changed and unresolved matches. A missing observation on an added or removed
 position indicates absence from that snapshot. Observation decimals are written to JSON as

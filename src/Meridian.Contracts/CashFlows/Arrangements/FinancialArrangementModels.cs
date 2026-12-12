@@ -162,7 +162,7 @@ public sealed record ArrangementFeeAccrual(
     [property: JsonConverter(typeof(JsonStringEnumConverter<DayCountConvention>))] DayCountConvention DayCount,
     decimal YearFraction);
 
-/// <summary>Unsigned totals for the perspective's contractual cash from the as-of date.</summary>
+/// <summary>Net payments by component from the as-of date. Reverse flows reduce the corresponding totals.</summary>
 public sealed record ArrangementCashFlowTotals(
     decimal Interest,
     decimal CapitalizedInterest,

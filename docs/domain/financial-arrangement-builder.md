@@ -1,6 +1,6 @@
 # Financial Arrangement Builder
 
-**Status:** calculation capability; hypothetical only, no persistence or posting
+**Status:** hypothetical calculation and account funding analysis
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
 **Reviewed:** 2026-12-11
 
@@ -10,7 +10,7 @@ small set of explicit economic components, and calculate it with the same
 [`ContractualCashFlowEngine`](contractual-cash-flow-projection.md) that projects Security Master and
 direct-lending terms. It adds templates, explicit rate units, component-combination rules, fee
 obligations, a capability statement, comparison and amendment previews. It does not add a second
-calculation engine, a contract language, or any store.
+calculation engine or contract language. The account funding workflow can retain the exact input and result as analytical evidence.
 
 A *financial arrangement* here is a structured economic description. It is not a legal agreement,
 not a Security Master record, not a loan, and never a source of trading, settlement, cash or posting
@@ -58,12 +58,15 @@ principal, and unknown templates.
   as-of date is flagged and not used.
 - **Fees** are computed outside the engine as separate lines: upfront on the start date, periodic on
   each engine payment date, exit on the final payment date; the existing percentage-of-original-principal basis uses the amount at origination. Fees never change the principal balance. No accounting recognition is implied.
-- **Totals** are unsigned for the perspective. Weighted-average life is principal-weighted
+- **Totals** use a payment convention for each perspective. Lender receipts and borrower outflows increase payments. A reverse interest payment reduces net interest, total payments and discounted cash. Weighted-average life is principal-weighted
   Act/365F years from the as-of date.
 - **Comparison** (same currency and perspective only; no FX conversion) reports component totals and
   deltas against the first alternative, an optional present value at one user-supplied
   annual-compounded rate (Act/365F), and an effective annual cost that equates start-date net
-  proceeds (principal less start-date fees) with later payments. This is analytical, not fair value.
+  proceeds (principal less start-date fees) with later net payments. The effective cost requires a
+  full schedule from origination, a positive advance after fees, at least one later positive net
+  payment, and no later net receipt. No result is returned outside the search range of −99% to
+  1000% annual effective. This is an analytical discounting measure.
 - **Amendments** are previews. A rate change becomes a dated rate revision; a maturity change is
   limited to bullet repayment. The original definition is returned unchanged; any change to cash
   dated before the effective date is refused as a history rewrite. `accountingImpact` is always
@@ -136,8 +139,8 @@ cover the relevant dates.
 Each preview carries the definition hash, the engine result with its input/output hashes,
 calendar snapshots and curve versions, with a builder methodology identifier and
 `hasContractOverride = true`. The definition round-trips through `FinancialArrangementJsonContext`
-and reproduces identical lines and output hash. Nothing is retained server-side; the caller keeps
-the definition.
+and reproduces identical lines and output hash. The builder preview itself is transient. Download a
+calculated browser definition to keep the entered terms, including decimal strings.
 
 A definition electing the opening-balance charge uses source version
 `financial-arrangement-opening-balance-fee-v1`. The engine output hash covers the underlying
@@ -159,6 +162,38 @@ The base engine contract carries principal and coupon economics. Arrangement-lev
 calculated in the workbench. For a fee-bearing definition, retain the complete arrangement
 definition and preview for replay. The Security Master and direct-lending override paths cannot
 reproduce those fee obligations from a base engine contract.
+
+## Account asset-liability analysis
+
+In the browser, preview a fixed-rate arrangement using the **Borrower** perspective, then select
+**Download arrangement definition**. Open **Asset-liability analysis** for the target account,
+select **Hypothetical borrower arrangement**, and paste the downloaded JSON. Enter a horizon, a
+sourced opening-liquidity amount, and the discount basis for any economic-value calculation.
+
+The existing account-analysis POST accepts an `arrangementDefinition` in place of `liabilities`.
+Exactly one is required. Undeclared JSON members in the arrangement definition are rejected. The
+service projects a single-currency, fixed-rate borrower definition through the
+shared engine. The supported dates are unadjusted, with zero payment lag and no payment calendar.
+The analysis date must fall on or after origination. Calls, floating interest, borrower receipts
+and unsupported builder combinations are refused. Earlier payments are assumed to have followed
+the hypothetical schedule. Outbound principal, interest and fees on or after the analysis date
+enter the native-currency liability profile as **Projected**.
+
+The funding ladder includes payments within its horizon. Economic liability value includes later
+payments when the explicit discount basis covers them. A day-one fee is due in the first bucket,
+at a discount factor of one. Loan proceeds are outside the analysis. Supply opening cash before
+any fee the scenario still deducts. Rate shocks change discount factors for this fixed-rate debt,
+with contractual payment amounts held constant.
+
+The account-scoped retention envelope binds the exact submitted definition, derived component
+profile, engine evidence, cutoffs and reported results. The complete snapshot remains available
+through the existing retained-run GET. Matching retries reopen the same analysis. Changed terms
+require a fresh run ID, so past results remain inspectable. This retention authorizes analytical
+reproduction only. It creates no loan servicing record or arrangement revision history.
+
+For a USD 100,000 two-year bullet at 6% with annual 30/360 accrual and a 1% upfront fee, the
+projected payments are USD 1,000 at inception, USD 6,000 in year one and USD 106,000 at maturity.
+An explicitly selected zero-rate discount yields a USD 113,000 economic liability value.
 
 ## Not supported
 
