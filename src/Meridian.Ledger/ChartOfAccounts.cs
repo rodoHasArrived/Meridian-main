@@ -117,22 +117,22 @@ public sealed class ChartOfAccounts
             .OrderBy(node => node.Path, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return nodes
-            .Select(node =>
+        // Preserve the original decimal addition order for each row. Start with its direct
+        // balance, then add descendant balances in trial-balance path order. Only accumulate
+        // selected rows, even when the trial balance contains paths outside the supplied chart.
+        var aggregates = nodes.ToDictionary(node => node.Path,
+            node => balancesByPath.GetValueOrDefault(node.Path), StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, balance) in balancesByPath)
+        {
+            foreach (var parent in RegisteredAncestors(path, _nodes))
             {
-                balancesByPath.TryGetValue(node.Path, out var directBalance);
-                var aggregateBalance = directBalance;
-                var prefix = node.Path + ":";
+                if (aggregates.TryGetValue(parent, out var total))
+                    aggregates[parent] = total + balance;
+            }
+        }
 
-                foreach (var (path, balance) in balancesByPath)
-                {
-                    if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                        aggregateBalance += balance;
-                }
-
-                return new LedgerChartBalance(node.Account, node.Path, node.ParentPath, directBalance, aggregateBalance);
-            })
-            .ToList();
+        return nodes.Select(node => new LedgerChartBalance(node.Account, node.Path, node.ParentPath,
+            balancesByPath.GetValueOrDefault(node.Path), aggregates[node.Path])).ToList();
     }
 
     private void EnsureParents(string path, LedgerAccountType accountType)
@@ -167,15 +167,27 @@ public sealed class ChartOfAccounts
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        var segments = path
-            .Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(segment => !string.IsNullOrWhiteSpace(segment))
-            .ToArray();
-
-        if (segments.Length == 0)
+        var normalized = NormalizePostingPath(path);
+        if (normalized.Length == 0)
             throw new ArgumentException("Chart account path must contain at least one segment.", nameof(path));
 
-        return string.Join(':', segments);
+        return normalized;
+    }
+
+    internal static string NormalizePostingPath(string path)
+        => string.Join(':', path.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    // Both the chart and the statement rows include all parents. Stop at the first missing
+    // segment and reuse registered keys, even for deep posting paths outside the report.
+    internal static IEnumerable<string> RegisteredAncestors<T>(string path, Dictionary<string, T> registered)
+    {
+        var paths = registered.GetAlternateLookup<ReadOnlySpan<char>>();
+        for (var end = path.IndexOf(':'); end >= 0; end = path.IndexOf(':', end + 1))
+        {
+            if (!paths.TryGetValue(path.AsSpan(0, end), out var parent, out _))
+                yield break;
+            yield return parent;
+        }
     }
 
     private static string? GetParentPath(string path)
