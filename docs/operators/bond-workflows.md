@@ -47,6 +47,34 @@ Reference routes under `/api/reference-data/bonds` include `POST /screen`,
 `GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
 tenant/company scope. Use account routes for account-specific pricing or retained results.
 
+## Check portfolio funding before settlement
+
+Open **Portfolio → Cash ladder**, select the scenario and apply a minimum cash balance.
+The default threshold is zero. Use the portfolio scope and a single currency. The ladder
+requires confirmed opening cash, holdings and projection inputs. Missing evidence, an
+unsupported account filter or a currency mismatch prevents a funding conclusion.
+
+The cash line shows bucket closes. **Lowest daily cash** includes the opening observation
+and the balance after netting all settlements on each date. The earliest tied minimum wins.
+**Additional funding required** is the amount needed at opening to keep every modeled
+balance at or above the threshold. It is the largest shortfall, never the sum of daily
+deficits. Equality is safe. First recovery is the first return to the threshold or higher
+after the first breach. A later breach is possible. A deficit at opening can recover on
+the as-of date. The model does not resolve intraday sequencing or initiate a transfer.
+
+For example, USD 100,000 at opening, a USD 150,000 payment on day 3 and an equal receipt
+on day 6 close the week at USD 100,000. The low is USD −50,000 on day 3. Maintaining a
+USD 10,000 reserve requires USD 60,000. Select **Inspect flows on the minimum date** to
+see the payments and receipts that settled that day. For a low at opening, review the
+opening cash source instead. Select the chart bar for the full bucket.
+
+**Vs end of last month** in the browser and **Run Cash Flow** on desktop show both
+periods' thresholds, daily minima, funding requirements and dates. Desktop uses the default
+portfolio query. Each period starts at its own as-of date. Read the comparison notes for
+historical terms coverage. A blocked period yields reasons for the affected side and no
+amounts or variances. Distinct valid currencies cannot be compared without conversion.
+Account forecasts retain their separate native-currency schedules and replay format.
+
 ## Import holdings and terms
 
 1. Use the versioned fixed-income workflow integration template. Retain original payloads, apply
