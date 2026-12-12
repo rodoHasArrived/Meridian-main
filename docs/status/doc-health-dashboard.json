@@ -1,11 +1,11 @@
 {
-  "total_files": 1143,
+  "total_files": 1144,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:ae342cb885f2a3f292882a5f74a4eb6da0096d761ec617bc07de9afe8f3da77c",
+  "signal_digest": "sha256:5cdd7fa38662a6fc7ecf440f1dd5621f3dfc411dd4e2dce507304e74074cf144",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -7523,6 +7523,13 @@
     },
     {
       "path": "Meridian Design System/docs/changelog/SYSTEM_STATE_2026-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "Meridian Design System/docs/COMPONENT_GOVERNANCE.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
