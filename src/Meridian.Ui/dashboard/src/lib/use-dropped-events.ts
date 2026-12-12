@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { getQualityDroppedEvents } from "@/lib/api/data-quality-watch.api";
-import type { QualityDroppedEvents } from "@/types/data-quality-watch.types";
+import { getQualityDroppedEvents, type QualityDroppedEvents } from "@/lib/api/quality-drops.api";
 
 /** What the status bar may say about dropped pipeline events. */
 export interface DroppedEventsFact {
