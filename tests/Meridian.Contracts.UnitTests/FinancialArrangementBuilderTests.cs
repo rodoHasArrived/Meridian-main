@@ -730,8 +730,12 @@ public sealed class FinancialArrangementBuilderTests
     [Fact]
     public void Scenario_PortableFundingTerms_ReadsExactPrincipal()
     {
-        const string json = """{"arrangementDefinition":{"principal":100000.0000000000123456789}}""";
-        var request = JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var json = JsonSerializer.Serialize(new
+        {
+            arrangementDefinition = Bullet() with { Principal = 100000.0000000000123456789m }
+        }, options);
+        var request = JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(json, options);
         request!.ArrangementDefinition!.Principal.Should().Be(100000.0000000000123456789m);
     }
 

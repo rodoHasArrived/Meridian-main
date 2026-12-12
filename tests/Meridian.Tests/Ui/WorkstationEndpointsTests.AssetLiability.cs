@@ -113,7 +113,7 @@ public sealed partial class WorkstationEndpointsTests
 
         var malformed = System.Text.Json.JsonSerializer.SerializeToNode(request, BondWorkflowEndpointsTests.Transport)!;
         malformed["arrangementDefinition"]!["rateRevisions"] = new System.Text.Json.Nodes.JsonArray(
-            new System.Text.Json.Nodes.JsonObject { ["effectiveDate"] = date.AddYears(1), ["reason"] = "missing rate" });
+            new System.Text.Json.Nodes.JsonObject { ["effectiveDate"] = date.AddYears(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), ["reason"] = "missing rate" });
         Action read = () => System.Text.Json.JsonSerializer.Deserialize<AssetLiabilityAnalysisRequest>(
             malformed.ToJsonString(), BondWorkflowEndpointsTests.Transport);
         read.Should().Throw<System.Text.Json.JsonException>();
