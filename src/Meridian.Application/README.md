@@ -1286,6 +1286,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   rows through existing loan and Security Master references, retains accepted imports through the
   existing servicer report batch command, and applies only operator-selected remittance rows through
   existing payment, fee, and penalty commands.
+  Servicer rows can resolve through the Security Master ID on current loan terms. Unknown IDs,
+  conflicting matches, malformed or repeated CSV identifier columns, and repeated identifier
+  properties in raw JSON statement rows block batch import.
 - Operations Continuity workflow DTO projection also derives the shared accounting-record summary
   from server-owned workflow state. The summary covers retained source records, normalized
   activity, reconciliation history, ledger evidence, approvals, report-pack lineage, export
@@ -1856,6 +1859,24 @@ bulk imports go through the authenticated workstation/API import instead. Provid
 ingests (`--provider polygon`, `--provider edgar`, `--provider corporate-actions`) dispatch before
 this guard and keep their existing provider attribution. Verify this lane with
 `SecurityMasterCommandsEdgarTests`.
+
+Identity-only CSV imports require `Ticker`, `Name`, `AssetClass`, and an explicit instrument
+`Currency` on every data row. Producers that omitted the currency must supply it before retrying.
+For example, a JPY-denominated equity needs `JPY` even when the reporting book uses USD. Existing
+security revisions retain their recorded currency. Use the normal correction workflow when
+source evidence establishes that a historical record needs review.
+
+Plan the file with `POST /api/security-master/import/plan`. Use `sourceRowKind` and each
+`sourceRowNumber` to locate the original physical CSV line or JSON array item, counting from one.
+The existing `rowIndex` numbers classified rows from zero. `parseRefusals` locates rejected rows,
+and `parseErrors` retains the text diagnostics. With `stageDrafts=true`, eligible create rows can
+become governed drafts. A row missing its currency cannot reach that stage.
+
+For a completed direct import, processed rows equal imported plus skipped plus failed. Blank CSV
+lines and the header contribute no rows. A file-level refusal, such as unreadable JSON, has
+`fileError` and zero counted rows. A valid empty JSON array completes with zero rows.
+A partially successful import may already have created securities. Review the failed source rows
+and available identity matches before resubmitting. Cancellation is not a completed batch receipt.
 
 Security Master canonical writes run under `ISecurityMasterCanonicalWriteScope`. With the
 PostgreSQL scope registered, create, amend and deactivate append the event, upsert the projection

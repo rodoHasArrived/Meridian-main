@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { ArchiveMaintenanceOperations } from "@/screens/data-operations-maintenance";
 import { MarketDataRetentionSafety } from "@/screens/data-operations-retention-safety";
-import { DataQualityWatch } from "@/screens/data-quality-watch";
+import { DataQualityWatch } from "@/features/data-quality-watch/data-quality-watch";
 import {
   applyIngestionOperationAction,
   executeStorageMaintenance,

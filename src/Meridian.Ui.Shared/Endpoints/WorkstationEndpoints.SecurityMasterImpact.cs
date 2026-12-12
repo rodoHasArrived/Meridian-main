@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Application.SecurityMaster;
+using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.Builder;
@@ -38,6 +39,37 @@ public static partial class WorkstationEndpoints
             catch (SecurityMasterImpactPreviewException ex)
             { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ex.Code, detail: ex.Message); }
         }).RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
+        group.MapGet("/impact-previews/{receiptId}/research-lineage", async (string receiptId, string? cursor, HttpContext context) =>
+        {
+            var previews = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
+            var scopeAccessor = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
+            var research = context.RequestServices.GetService<StrategyBuilderEvidenceStore>();
+            if (previews is null || scopeAccessor is null || research is null)
+                return WorkbenchServiceUnavailable();
+            if (!Meridian.Contracts.Integrity.Sha256Digest.IsCanonical(receiptId))
+                return WorkbenchUnprocessable("invalid-impact-receipt", "A canonical impact receipt digest is required.");
+            try
+            {
+                var scope = scopeAccessor.GetRequired();
+                var caller = ResolveDesignerScope(context);
+                if (string.IsNullOrWhiteSpace(scope.CompanyId) || scope.CompanyId != caller.CompanyId || scope.TenantId != caller.TenantId)
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                var receipt = await previews.GetAsync(scope, receiptId, context.RequestAborted).ConfigureAwait(false);
+                if (receipt is null || receipt.Scope != scope || receipt.ContentSha256 != receiptId)
+                    return Results.NotFound();
+                var result = await research.FindTermLineageAsync(receipt, cursor, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (SecurityMasterImpactPreviewException ex)
+            { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ex.Code, detail: ex.Message); }
+            catch (ArgumentException ex) when (ex.ParamName == "token")
+            { return Results.BadRequest(new { error = "Invalid research continuation for this receipt." }); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Retained research is unavailable."); }
+        }).WithName("GetSecurityMasterImpactResearchLineage")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+            .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+            .RequireWorkstationTenantCompanyScope();
         group.MapGet("/impact-previews/{receiptId}/cash-flow-diff", async (string receiptId, HttpContext context) =>
         {
             var service = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();

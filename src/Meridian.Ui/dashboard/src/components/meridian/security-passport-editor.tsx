@@ -48,6 +48,7 @@ import {
 } from "./security-passport-historical-window.view-model";
 
 import { createSecurityImpactPreview } from "@/lib/api/security-impact-preview.api";
+import { SecurityPublishedImpacts } from "./security-published-impacts";
 import { SecurityImpactPreview } from "./security-impact-preview";
 
 /** Injectable workbench client so the editor can be unit-tested without the network. */
@@ -428,6 +429,7 @@ export function SecurityPassportEditor({
       </CardHeader>
 
       <CardContent className="space-y-4">
+        <SecurityPublishedImpacts key={`${securityId}:${revision?.state === "Published" ? revision.revisionId : ""}`} securityId={securityId} />
         {banner ? (
           <div
             role={banner.tone === "info" ? "status" : "alert"}
@@ -590,7 +592,7 @@ export function SecurityPassportEditor({
             setRevision(null); setApproval({ workflowId: "", expectedWorkflowVersion: 0, reviewer: "", reportPackId: "" });
             onReloadRequested?.(null);
           }}>Start a fresh governed draft</Button> : null}
-          {impactReceiptId ? <SecurityImpactPreview receiptId={impactReceiptId} onInspected={(receipt) => {
+          {impactReceiptId ? <SecurityImpactPreview receiptId={impactReceiptId} expectedSecurityId={securityId} expectedRevisionId={revision.revisionId} onInspected={(receipt) => {
             if (receipt.contentSha256 === impactReceiptId && receipt.securityId.toLowerCase() === securityId.toLowerCase()
               && receipt.revisionId.toLowerCase() === revision.revisionId.toLowerCase() && receipt.fundProfileId === revision.fundProfileId)
               setInspectedReceiptId(receipt.contentSha256);
