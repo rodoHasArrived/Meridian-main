@@ -17,7 +17,7 @@
  * rather than guessed. `TimeSpan` values arrive as `"hh:mm:ss"` strings.
  */
 
-import type { ConfigurationChangeStatus } from "@/screens/settings-change-impact";
+import type { ConfigurationChangeStatus } from "@/types/configuration-change";
 
 /** `HealthState` ordinals. */
 export const QUALITY_HEALTH_STATE_LABELS: Readonly<Record<number, string>> = Object.freeze({
@@ -249,19 +249,6 @@ export interface CrossProviderTolerancePreviewResponse {
   missingSessions: number;
   providerErrors: string[];
   providerCallsUsed: number;
-}
-
-/** `GET /api/quality/drops`: pipeline events discarded under backpressure since the host started. */
-export interface QualityDroppedEvents {
-  /** False when the host keeps no drop audit trail; the zero total then means "not counted". */
-  configured?: boolean;
-  totalDropped: number;
-  dropsBySymbol: Record<string, number>;
-  /** Dropped events counted in the total that have no line in the audit file. */
-  auditRecordsNotWritten?: number;
-  auditFilePath?: string;
-  message?: string;
-  timestamp: string;
 }
 
 /** Read-only projection of GapAnalyzer.AnalyzeGaps, scoped by UTC gap-start date. */

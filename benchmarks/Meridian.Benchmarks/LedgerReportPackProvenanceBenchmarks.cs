@@ -31,6 +31,10 @@ public class LedgerReportPackProvenanceBenchmarks
     [Params(100, 2_000)]
     public int SymbolCount;
 
+    // Compare the original full book with one week of activity after several years of history.
+    [Params(false, true)]
+    public bool ShortPeriod;
+
     [GlobalSetup]
     public void Setup()
     {
@@ -49,13 +53,14 @@ public class LedgerReportPackProvenanceBenchmarks
                 (new LedgerAccount($"Equity:Capital:INV{investor:D2}", LedgerAccountType.Equity), 0m, 1_000_000m));
         }
 
+        var intervalMinutes = ShortPeriod ? 180 : 1;
         for (var index = 0; index < TradeCount; index++)
         {
             var symbol = random.Next(SymbolCount);
             var account = symbol % 2;
             var security = new LedgerAccount($"Assets:Securities:SYM{symbol:D4}", LedgerAccountType.Asset, $"SYM{symbol:D4}", $"FA{account + 1}");
             var notional = Math.Round((decimal)(random.NextDouble() * 9_000 + 1_000), 2);
-            var timestamp = Start.AddMinutes(index / 3);
+            var timestamp = Start.AddMinutes(index / 3 * intervalMinutes);
             if (index % 50 == 49)
                 timestamp = timestamp.AddDays(-1);
 
@@ -74,10 +79,11 @@ public class LedgerReportPackProvenanceBenchmarks
             Post(timestamp, "commission", (commission, fee, 0m), (cash[account], 0m, fee));
         }
 
-        var periodEnd = Start.AddMinutes(TradeCount / 3 + 2);
+        var periodEnd = Start.AddMinutes(TradeCount / 3 * intervalMinutes + 2);
+        var periodStart = ShortPeriod ? periodEnd.AddDays(-7) : Start.AddDays(-40);
         _request = new LedgerReportPackRequest(
-            "bench-pack", "fund-bench", "bench-period", Start.AddDays(-40), periodEnd, periodEnd,
-            "USD", "benchmark", new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            "bench-pack", "fund-bench", "bench-period", periodStart, periodEnd, periodEnd,
+            "USD", "benchmark", ShortPeriod ? periodEnd : new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
             reconciliationEvidenceLinks: ["recon:bench-run"],
             approvalEvidenceLinks: ["approval:bench-review"]);
 
@@ -96,6 +102,10 @@ public class LedgerReportPackProvenanceBenchmarks
             return new Guid(bytes);
         }
     }
+
+    [Benchmark]
+    public LedgerFinancialStatements BuildPeriodStatements()
+        => LedgerFinancialStatementBuilder.BuildForPeriod(_ledger, _request.PeriodStart, _request.AsOf);
 
     /// <summary>The full governed report pack, including per-row line provenance and its CSV.</summary>
     [Benchmark]

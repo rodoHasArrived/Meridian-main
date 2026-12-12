@@ -88,10 +88,24 @@ comparison cannot be made quiet by leaving out the source that disagrees.
 ### Investigating identical exits with different risk
 
 In **Strategy Builder → Studies → Data sources**, set the same cash, dates, costs, corporate
-action treatment and rules, then choose **Compare sources**. Open a pair to inspect equity and
+action treatment and rules. Leave **Choose a subset** unchecked to request every source. To
+restrict a study, enter two to six distinct source labels, one per line. **Compare sources**
+discovers names from the unrestricted replay. If more than six are found or a name is missing,
+select names from the returned list and try again. The list describes the last request and can
+change as stored history changes. UNKNOWN groups unrecorded provenance. It cannot establish
+an independent provider. A selected run never borrows missing bars from another source.
+
+**Show pairs** limits the visible evidence without changing the study. Compare days for each
+instrument and distinguish no overlap from zero disputed closes. The existing daily threshold
+uses the absolute difference divided by the absolute midpoint, times 10,000. Only values
+strictly over tolerance count. The engine reports zero when the midpoint is zero, so do not
+use that observation as proof of agreement for signed prices. Open a pair to inspect equity and
 simulated fills. To keep a finding, save the definition and choose **Record source comparison**
-in **Retained research**. Recording runs a fresh study on that revision. Choose **Inspect paths**
+in **Retained research**. Recording runs a fresh study on that revision. Choose **Inspect sources**
 on its evidence row to reopen the recorded values, dates, applicability and dataset scope.
+Review the tolerance, omitted sources and each run status. An older file without an inventory
+cannot establish which sources were omitted. Retained pair counts sum instrument-days across
+the instruments, so two instruments on the same date can contribute two observations.
 This last action reads the existing record without launching another run. The
 [decision review](../product/reviews/strategy-source-risk-2026-12-12.md) traces the study
 through portfolio planning, order controls and accounting boundaries.
@@ -135,7 +149,12 @@ differences in coverage, basis, event timing or volume before relying on either 
 share the bounded pair result. At most six sources produce fifteen pairs. Each pair keeps counts,
 up to three equity observations and summary measurements. No extra full series or fill store is
 created. A sealed working set supplies `datasetIdentity` from the verified manifest. Successful
-runs must agree on that identity. Unsealed data can change between reads. Identity alone cannot
+runs must agree on that identity. Within one sealed provider study, each source finishes
+before the next begins. This avoids checking a partition while another run in the same
+study holds its exclusive replay lease. Six sources may therefore take longer. Every run
+still verifies the full requested partition scope, including files for omitted providers.
+Concurrent independent requests can still encounter a busy partition. Inspect the run status
+and retry only after checking the dataset. Unsealed data can change between reads. Identity alone cannot
 guarantee identical providers, economically compatible inputs, or point-in-time availability of
 all external terms. Recording preserves the study assumptions and definition snapshot.
 

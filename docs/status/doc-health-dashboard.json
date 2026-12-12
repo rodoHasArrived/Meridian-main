@@ -1,11 +1,11 @@
 {
-  "total_files": 1142,
-  "orphaned_count": 348,
+  "total_files": 1144,
+  "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:6f2b289a375edcf9b24b49a657a4c234850483aa09c1615d5614745de94d6bde",
+  "signal_digest": "sha256:9b94ec2196c0760ac0c9c37b5a1fbffb62011ac650f5e167ac852fd6da0b803c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -309,7 +309,6 @@
     "docs/engineering/accounting-opportunity-review.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
-    "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -4365,6 +4364,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/provider-investigation-2026-12-12.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/recurring-opportunity-review-2026-12-03.md",
       "has_heading": true,
       "todo_count": 0,
@@ -7516,6 +7522,13 @@
     },
     {
       "path": "Meridian Design System/docs/changelog/SYSTEM_STATE_2026-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "Meridian Design System/docs/COMPONENT_GOVERNANCE.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

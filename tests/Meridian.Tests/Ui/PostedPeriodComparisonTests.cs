@@ -245,8 +245,10 @@ public sealed class PostedPeriodComparisonTests
         Assert.True(balances.Current.IsPartial);
         Assert.Equal(3, balances.CurrentJournalIds.Count);
         Assert.Equal(2, balances.BaselineJournalIds.Count);
+        _ = fixture.Journals.Received(2).QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: BookId), Arg.Any<CancellationToken>());
 
         // The same population as movements is each period's activity, not its balance.
+        fixture.Journals.ClearReceivedCalls();
         var movements = await fixture.Service.GetAsync("tenant", "company", BookId, fixture.Current.PeriodId, null,
             Cutoff, null, Project);
         Assert.Equal(PostedComparisonMeasureDto.Movements, movements.Measure);
@@ -254,6 +256,146 @@ public sealed class PostedPeriodComparisonTests
         Assert.Equal(25m, cashMovement.CurrentBalance);
         Assert.Equal(40m, cashMovement.PriorBalance);
         Assert.NotEqual(balances.PopulationHash, movements.PopulationHash);
+        _ = fixture.Journals.Received(4).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+        foreach (var window in new[] { movements.Current, movements.Baseline! })
+        {
+            _ = fixture.Journals.Received(2).QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: BookId,
+                PeriodId: window.PeriodId, EffectiveFrom: window.RangeStart, EffectiveTo: window.RangeEnd), Arg.Any<CancellationToken>());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosingBalancesRequireTwoConsecutiveMatchingBookReadsWithinThreeObservations(bool settles)
+    {
+        var fixture = new Fixture();
+        var prior = Period(2, 28, "HardClosed");
+        BookWith(fixture, prior);
+        var current = RecordOn(fixture.Current, 5, 25m);
+        var opening = RecordOn(prior, 10, 40m);
+        IReadOnlyList<LedgerJournalEntryRecord> first = [current];
+        IReadOnlyList<LedgerJournalEntryRecord> second = [current, opening];
+        fixture.Journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: BookId), Arg.Any<CancellationToken>())
+            .Returns(first, second, settles ? second : first);
+
+        var result = await fixture.Service.GetAsync("tenant", "company", BookId, fixture.Current.PeriodId, null,
+            Cutoff, null, Project, measure: PostedComparisonMeasureDto.ClosingBalances);
+
+        _ = fixture.Journals.Received(3).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+        if (settles)
+        {
+            Assert.Equal("Ready", result.Status);
+            var cash = Assert.Single(result.Lines, line => line.AccountName == "Cash");
+            Assert.Equal(65m, cash.CurrentBalance);
+            Assert.Equal(40m, cash.PriorBalance);
+            Assert.Equal(opening.Entry.JournalEntryId, Assert.Single(result.BaselineJournalIds));
+        }
+        else
+        {
+            Assert.Equal("Unavailable", result.Status);
+            Assert.Contains("changing", result.Reason);
+            Assert.Empty(result.Lines);
+            Assert.Null(result.PopulationHash);
+        }
+    }
+
+    [Fact]
+    public async Task ClosingBalancesCheckAllBasesForStabilityButFingerprintOnlyTheSelectedBasisForTheViewer()
+    {
+        var fixture = new Fixture();
+        var prior = Period(2, 28, "HardClosed");
+        var records = BookWith(fixture, prior);
+        records.Add(RecordOn(prior, 1, 40m));
+        records.Add(RecordOn(fixture.Current, 2, 25m));
+        var primary = await fixture.Service.GetAsync("tenant", "company", BookId, fixture.Current.PeriodId, null,
+            Cutoff, null, Project, measure: PostedComparisonMeasureDto.ClosingBalances);
+        Assert.NotNull(primary.PopulationHash);
+
+        fixture.Journals.ClearReceivedCalls();
+        var other = Record(prior, 30m, AccountingBasisKindDto.Gaap);
+        IReadOnlyList<LedgerJournalEntryRecord> first = [.. records, other];
+        IReadOnlyList<LedgerJournalEntryRecord> updated = [.. records, other with { RuleVersion = "revised" }];
+        fixture.Journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: BookId), Arg.Any<CancellationToken>())
+            .Returns(first, updated, updated);
+
+        var result = await fixture.Service.GetAsync("tenant", "company", BookId, fixture.Current.PeriodId, null,
+            Cutoff, null, Project, measure: PostedComparisonMeasureDto.ClosingBalances);
+
+        _ = fixture.Journals.Received(3).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+        Assert.Equal(primary.PopulationHash, result.PopulationHash);
+    }
+
+    [Fact]
+    public async Task ClosingWindowsPreserveSequenceTiesAndApplyEffectiveDatesOnlyWithinTheirOwnPeriod()
+    {
+        var fixture = new Fixture();
+        var prior = Period(2, 28, "HardClosed");
+        var records = BookWith(fixture, prior);
+        var first = RecordOn(prior, 1, 40m) with { GlobalSequence = 2 };
+        var tied = RecordOn(prior, 2, 10m) with { GlobalSequence = 2 };
+        // Posted to February, effective in March. Inherited by March, outside February's own cutoff.
+        var carried = RecordOn(prior, 29, 5m) with { GlobalSequence = 1 };
+        var unknown = RecordOn(prior, 3, 900m) with { CreatedAt = Cutoff.AddTicks(1) };
+        records.AddRange([first, tied, carried, unknown]);
+        var projections = new List<LedgerJournalEntryRecord[]>();
+
+        var result = await fixture.Service.GetAsync("tenant", "company", BookId, fixture.Current.PeriodId, null,
+            Cutoff, null, rows =>
+            {
+                projections.Add(rows.ToArray());
+                return Project(rows);
+            }, measure: PostedComparisonMeasureDto.ClosingBalances);
+
+        Assert.Equal("Ready", result.Status);
+        Assert.Collection(projections,
+            rows => Assert.Equal(new[] { carried, first, tied }, rows),
+            rows => Assert.Equal(new[] { first, tied }, rows));
+    }
+
+    [Fact]
+    public async Task ClosingBalancesRejectDuplicateSourcesEvenBeyondTheKnowledgeCutoff()
+    {
+        var fixture = new Fixture();
+        var prior = Period(2, 28, "HardClosed");
+        var records = BookWith(fixture, prior);
+        var original = RecordOn(prior, 1, 40m);
+        records.Add(original);
+        records.Add(original with { PeriodId = fixture.Current.PeriodId, CreatedAt = Cutoff.AddTicks(1) });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.GetAsync("tenant", "company", BookId,
+            fixture.Current.PeriodId, null, Cutoff, null, Project, measure: PostedComparisonMeasureDto.ClosingBalances));
+    }
+
+    [Theory]
+    [InlineData("book")]
+    [InlineData("current")]
+    [InlineData("baseline")]
+    public async Task StableClosingJournalsCannotOverrideChangedBookOrPeriodMetadata(string changed)
+    {
+        var fixture = new Fixture();
+        var prior = Period(2, 28, "HardClosed");
+        BookWith(fixture, prior).Add(RecordOn(prior, 1, 40m));
+        if (changed == "book")
+        {
+            var book = new LedgerBookDto(BookId, "fund", Guid.NewGuid(), FundStructureNodeKindDto.Account,
+                "Posted book", "USD", Cutoff, Cutoff);
+            fixture.Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(book, book with { BaseCurrency = "EUR" });
+        }
+        else
+        {
+            var period = changed == "current" ? fixture.Current : prior;
+            fixture.Journals.GetPeriodAsync(period.PeriodId, Arg.Any<CancellationToken>())
+                .Returns(period, period with { Version = period.Version + 1 });
+        }
+
+        var result = await fixture.Service.GetAsync("tenant", "company", BookId, fixture.Current.PeriodId, prior.PeriodId,
+            Cutoff, null, Project, measure: PostedComparisonMeasureDto.ClosingBalances);
+
+        Assert.Equal("Unavailable", result.Status);
+        Assert.Contains("changed during comparison", result.Reason);
+        Assert.Empty(result.Lines);
+        Assert.Null(result.PopulationHash);
     }
 
     [Fact]

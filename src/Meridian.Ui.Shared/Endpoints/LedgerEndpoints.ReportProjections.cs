@@ -317,10 +317,18 @@ public static partial class LedgerEndpoints
         LedgerDimensionReportFilter filter,
         LedgerAmountScopeDto? passportScope = null,
         string? baseCurrency = null)
+        => ProjectOrderedJournalEntries(entries.OrderBy(static entry => entry.GlobalSequence),
+            resolveLedgerBookId, filter, passportScope, baseCurrency);
+
+    private static IReadOnlyList<LedgerJournalEntryDto> ProjectOrderedJournalEntries(
+        IEnumerable<LedgerJournalEntryRecord> entries,
+        Func<LedgerJournalEntryRecord, Guid?> resolveLedgerBookId,
+        LedgerDimensionReportFilter filter,
+        LedgerAmountScopeDto? passportScope = null,
+        string? baseCurrency = null)
     {
         filter = CanonicalizeFilter(filter);
         return entries
-            .OrderBy(static entry => entry.GlobalSequence)
             .Select(entry => BuildJournalEntryDto(entry, resolveLedgerBookId(entry), filter, passportScope, baseCurrency))
             .Where(static entry => entry is not null)
             .Select(static entry => entry!)
