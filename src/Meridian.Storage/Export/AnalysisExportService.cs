@@ -108,7 +108,7 @@ public sealed partial class AnalysisExportService
                 var fileInfo = new FileInfo(file.Path);
                 totalSourceBytes += fileInfo.Length;
 
-                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct))
+                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct, preserveExactNumbers: profile.Format == ExportFormat.Arrow))
                 {
                     totalRecords++;
                     if (sampleRecords.Count < sampleSize)

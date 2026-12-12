@@ -11,6 +11,10 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui
 
+The dashboard's public type barrel directly exports the shared Security Master schedule detail
+module, preserving the earlier `workstation-6.ts` type re-export for compatibility. The
+[dashboard README](dashboard/README.md) records that source-only integration boundary.
+
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,
 arithmetic reconciliation and independent evidence verification remain separate claims; journal

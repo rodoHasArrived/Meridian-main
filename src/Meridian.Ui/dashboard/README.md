@@ -11,6 +11,10 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui/dashboard
 
+Shared Security Master schedule detail interfaces live in `src/types/security-master-schedule.ts`.
+The root type barrel exports that leaf module directly; `workstation-6.ts` retains its named
+compatibility re-export. Each interface still has one declaration and no runtime behavior changes.
+
 In Data → Storage assurance, Quality Watch shows declarative connector health from retained
 acquisition receipts. Operators with provider configuration access can inspect the receipt and
 revision associated with a signal. These reads do not consume vendor quota.
