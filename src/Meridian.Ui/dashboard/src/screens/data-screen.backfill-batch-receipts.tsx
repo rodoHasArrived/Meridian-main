@@ -27,9 +27,14 @@ const receiptColumns: DenseDataTableColumn<Receipt>[] = [
       const [received, expected] = "receivedSessionCount" in receipt
         ? [receipt.receivedSessionCount, receipt.expectedSessionCount]
         : [receipt.receivedSessions.length, receipt.expectedSessions?.length];
+      const intervalStatus = "receivedSessionCount" in receipt
+        ? receipt.intradayCoverageStatus
+        : receipt.intradayCoverage?.status;
+      const showIntervalStatus = intervalStatus || /^(minute|hour|[0-9]+(?:min|hour|m|h)$)/i.test(receipt.granularity);
       return <>{receipt.status}<div className="text-xs">
         {received} observed sessions · {expected == null ? "Expected count unknown" : `${expected} expected`}
-      </div></>;
+      </div>
+      {showIntervalStatus && <div className="text-xs">Intraday intervals: {intervalStatus?.toLowerCase() ?? "unknown"}</div>}</>;
     }
   }
 ];

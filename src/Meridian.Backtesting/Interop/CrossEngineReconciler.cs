@@ -59,27 +59,36 @@ public sealed record CrossEngineReconciliation(
 /// </summary>
 public static class CrossEngineReconciler
 {
+    /// <summary>
+    /// A bar's liquidity decides how much of a market order fills, where its remainder fills, and so
+    /// the order's fee total and average price. Listed after the timing and price keys, so a
+    /// difference both explain is attributed to timing first.
+    /// </summary>
+    private static readonly string[] Liquidity = [EngineAssumptionKeys.BarLiquidityConvention, EngineAssumptionKeys.ParticipationRate];
+
     private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> ExplainedBy =
         new Dictionary<EngineDiscrepancyCategory, string[]>
         {
-            [EngineDiscrepancyCategory.FillPrice] = [EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.SlippageBps],
+            [EngineDiscrepancyCategory.FillPrice] = [EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.SlippageBps, .. Liquidity],
             [EngineDiscrepancyCategory.FillTime] = [EngineAssumptionKeys.FillConvention],
-            [EngineDiscrepancyCategory.MissingFill] = [EngineAssumptionKeys.FillConvention],
-            [EngineDiscrepancyCategory.ExtraFill] = [EngineAssumptionKeys.FillConvention],
-            [EngineDiscrepancyCategory.Fee] = [EngineAssumptionKeys.FeePerUnit],
+            [EngineDiscrepancyCategory.MissingFill] = [EngineAssumptionKeys.FillConvention, .. Liquidity],
+            [EngineDiscrepancyCategory.ExtraFill] = [EngineAssumptionKeys.FillConvention, .. Liquidity],
+            [EngineDiscrepancyCategory.Fee] = [EngineAssumptionKeys.FeePerUnit, .. Liquidity],
             [EngineDiscrepancyCategory.FeeCurrency] = [EngineAssumptionKeys.Currency],
             [EngineDiscrepancyCategory.Position] =
             [
                 EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention,
-                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention
+                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention, .. Liquidity
             ],
             [EngineDiscrepancyCategory.EndingCash] =
             [
                 EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention,
                 EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention,
-                EngineAssumptionKeys.FeePerUnit, EngineAssumptionKeys.SlippageBps, EngineAssumptionKeys.Currency
+                EngineAssumptionKeys.FeePerUnit, EngineAssumptionKeys.SlippageBps, EngineAssumptionKeys.Currency, .. Liquidity
             ],
-            [EngineDiscrepancyCategory.FillQuantity] = []
+            // Only a participation cap changes how much of a market order fills; the last-print rule
+            // moves the remainder's price, never the quantity, so it explains no shortfall.
+            [EngineDiscrepancyCategory.FillQuantity] = [EngineAssumptionKeys.ParticipationRate]
         };
 
     /// <summary>
@@ -151,7 +160,12 @@ public static class CrossEngineReconciler
                 ScenarioOrderType.StopLimit => StopLimitOrderExplainedBy,
                 _ => null
             };
-            return (specific is not null && specific.TryGetValue(category, out var keys) ? keys : ExplainedBy[category])
+            if (specific is not null && specific.TryGetValue(category, out var keys))
+                return keys.FirstOrDefault(differingAssumptions.Contains);
+            // Liquidity conventions are characterised for market orders only; they never explain a
+            // limit or stop order's difference.
+            return ExplainedBy[category]
+                .Where(key => orderType == ScenarioOrderType.Market || !Liquidity.Contains(key))
                 .FirstOrDefault(differingAssumptions.Contains);
         }
 

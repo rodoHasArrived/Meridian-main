@@ -46,7 +46,8 @@ public static partial class ContractualCashFlowEngine
         ContractualCashFlowContract contract, ContractualCashFlowRequest request,
         IBusinessDayCalendarSource? calendars,
         IReadOnlyList<CashFlowCurveSnapshot>? curves,
-        string sourceVersion, string? sourceTermsHash, string prepaymentVersion)
+        string sourceVersion, string? sourceTermsHash, string prepaymentVersion,
+        List<ContractualAccrualPeriod>? accrualPeriods = null)
     {
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(request);
@@ -73,7 +74,7 @@ public static partial class ContractualCashFlowEngine
                 var schedule = BuildSchedule(contract, stream, tracked);
                 var entries = ResolveExercises(contract, stream, schedule, tracked);
                 eligibility.AddRange(entries.Select(e => e.Eligibility));
-                Walk(contract, stream, request, schedule, tracked, market, entries, events, calculations, prepaymentVersion: prepaymentVersion);
+                Walk(contract, stream, request, schedule, tracked, market, entries, events, calculations, prepaymentVersion: prepaymentVersion, accrualPeriods: accrualPeriods);
                 if (tracked is not null && tracked.Dates.Count > 0)
                 {
                     var first = tracked.Dates.Min();

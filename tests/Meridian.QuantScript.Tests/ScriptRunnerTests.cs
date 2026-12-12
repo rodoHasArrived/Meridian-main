@@ -764,9 +764,10 @@ public sealed class ScriptRunnerTests
         var runner = BuildRunner();
 
         var first = await runner.RunAsync("var x = 41;", NoParams);
+        first.Success.Should().BeTrue("{0}", Describe(first));
+        first.Checkpoint.Should().NotBeNull("{0}", Describe(first));
         var second = await runner.ContinueWithAsync("x += 1; var y = x + 1; Print(y);", first.Checkpoint!, NoParams);
 
-        first.Checkpoint.Should().NotBeNull();
         second.Success.Should().BeTrue("{0}", Describe(second));
         second.CompilationErrors.Should().BeEmpty();
         second.CompileTime.Should().BeGreaterThanOrEqualTo(TimeSpan.Zero);

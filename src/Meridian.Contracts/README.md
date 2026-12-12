@@ -6,10 +6,18 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Contracts
+
+`FixedIncome/BondPortfolioWorkflowDtos.cs` adds opt-in combined rate/spread stress and optional
+native-currency comparison/attribution evidence. `IncludeCombinedRateSpread=false` is omitted
+from JSON, and absent `ScenarioAnalysis`/`RateSpreadAttribution` remain absent for old snapshots.
+Known baseline and shocked totals share the same covered population; unsupported source holdings
+are identified separately. These are hypothetical analytical contracts with no transaction authority.
+See [bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and `W10-STRESS-001` in the roadmap registry.
 
 `Ledger/PostedBalanceExplanationDtos.cs` adds a selected-account explanation to the existing
 posted-period comparison. Exact decimal operands, recorded driver labels, journal/line identity,
@@ -2501,6 +2509,7 @@ optionality and undated index rates remain refused. See
 <!-- source-roadmap-traceability:begin module=SRC-CONTRACTS -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `W1-DATA-001` | Provider trust gate and data confidence baseline |
@@ -2889,3 +2898,5 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
   `SupersededByStreamVersion` (omitted when null).
 - `EntityMaster`: `IssuerConcentrationDto` and `IssuerConcentrationReport`.
 - `EdgarIngestResult.IssuersLinked`.
+
+`AssetPositionBondValuationDto` adds exact-string clean/accrued/dirty and posted carrying components to the existing position read, with completeness, calculation identity, quotation and raw input/accounting evidence. `IBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens an exact scoped prepared artifact without manufacturing posting authority. See [bond position valuation](../../docs/operators/bond-position-valuation.md).
