@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Application.DirectLending;
 
@@ -14,6 +15,7 @@ public sealed partial class InMemoryDirectLendingService
     private readonly Dictionary<Guid, List<ReconciliationRunDto>> _reconciliationRuns = new();
     private readonly Dictionary<Guid, List<ReconciliationResultDto>> _reconciliationResults = new();
     private readonly List<ReconciliationExceptionDto> _reconciliationExceptions = new();
+    private readonly Dictionary<Guid, string> _reservedReports = new();
     private readonly Dictionary<Guid, ServicerReportBatchDto> _servicerBatches = new();
     private readonly Dictionary<Guid, List<ServicerPositionReportLineDto>> _servicerPositionLines = new();
     private readonly Dictionary<Guid, List<ServicerTransactionReportLineDto>> _servicerTransactionLines = new();
@@ -34,6 +36,7 @@ public sealed partial class InMemoryDirectLendingService
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            ValidateRemittance(stored, metadata, "loan.mixed-payment-applied", request);
             var terms = stored.TermsVersions[^1].Terms;
             var resolution = DirectLendingServiceSupport.ResolveMixedPayment(ToServicingState(stored), terms, request.Amount, request.Breakdown, request.EffectiveDate);
             var breakdown = resolution.Breakdown;
@@ -98,6 +101,7 @@ public sealed partial class InMemoryDirectLendingService
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            ValidateRemittance(stored, metadata, "loan.fee-assessed", request);
             stored.Servicing = stored.Servicing with
             {
                 Balances = stored.Servicing.Balances with
@@ -278,6 +282,7 @@ public sealed partial class InMemoryDirectLendingService
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            ValidateRemittance(stored, metadata, "loan.prepayment-penalty-charged", request);
             if (!stored.TermsVersions[^1].Terms.PrepaymentAllowed)
             {
                 throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Prepayment is not permitted under the current loan terms."));
@@ -439,18 +444,48 @@ public sealed partial class InMemoryDirectLendingService
     {
         lock (_gate)
         {
-            var batchId = Guid.NewGuid();
+            var batchId = request.ReservedBatchId ?? Guid.NewGuid();
+            if (batchId == Guid.Empty)
+                throw new DirectLendingCommandException(new(DirectLendingErrorCode.Validation, "Invalid report identity."));
+
+            if (request.ReservedBatchId.HasValue)
+            {
+                var digest = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(request));
+                if (_servicerBatches.TryGetValue(batchId, out var existing))
+                {
+                    if (!_reservedReports.TryGetValue(batchId, out var previous) || digest != previous)
+                        throw new DirectLendingCommandException(new(DirectLendingErrorCode.Conflict, "The reserved report identity already has different evidence."));
+                    return Task.FromResult(existing);
+                }
+                _reservedReports[batchId] = digest;
+            }
+
             var batch = new ServicerReportBatchDto(batchId, request.ServicerName, request.ReportType, request.SourceFormat, request.ReportAsOfDate, DateTimeOffset.UtcNow, request.FileName, request.FileHash, (request.PositionLines?.Count ?? 0) + (request.TransactionLines?.Count ?? 0), "Loaded", metadata?.SourceSystem, request.Notes);
             _servicerBatches[batchId] = batch;
             _servicerPositionLines[batchId] = (request.PositionLines ?? []).Select(line => new ServicerPositionReportLineDto(Guid.NewGuid(), batchId, line.LoanId, request.ReportAsOfDate, line.PrincipalOutstanding, line.InterestAccruedUnpaid, line.FeesAccruedUnpaid, line.PenaltyAccruedUnpaid, line.CommitmentAvailable, line.NextDueDate, line.NextDueAmount, line.DelinquencyStatus, line.RawPayloadJson)).ToList();
-            _servicerTransactionLines[batchId] = (request.TransactionLines ?? []).Select(line => new ServicerTransactionReportLineDto(Guid.NewGuid(), batchId, line.LoanId, null, line.TransactionType, line.EffectiveDate, line.TransactionDate, line.SettlementDate, line.GrossAmount, line.PrincipalAmount, line.InterestAmount, line.FeeAmount, line.PenaltyAmount, line.Currency, line.ExternalRef, line.RawPayloadJson)).ToList();
+            _servicerTransactionLines[batchId] = (request.TransactionLines ?? []).Select(line => new ServicerTransactionReportLineDto(Guid.NewGuid(), batchId, line.LoanId, line.ServicerTransactionId, line.TransactionType, line.EffectiveDate, line.TransactionDate, line.SettlementDate, line.GrossAmount, line.PrincipalAmount, line.InterestAmount, line.FeeAmount, line.PenaltyAmount, line.Currency, line.ExternalRef, line.RawPayloadJson)).ToList();
             return Task.FromResult(batch);
         }
     }
 
-    public Task<ServicerReportBatchDto?> GetServicerReportBatchAsync(Guid batchId, CancellationToken ct = default) => Task.FromResult(_servicerBatches.TryGetValue(batchId, out var batch) ? batch : null);
-    public Task<IReadOnlyList<ServicerPositionReportLineDto>> GetServicerPositionLinesAsync(Guid batchId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ServicerPositionReportLineDto>>((_servicerPositionLines.TryGetValue(batchId, out var lines) ? lines : []).ToArray());
-    public Task<IReadOnlyList<ServicerTransactionReportLineDto>> GetServicerTransactionLinesAsync(Guid batchId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ServicerTransactionReportLineDto>>((_servicerTransactionLines.TryGetValue(batchId, out var lines) ? lines : []).ToArray());
+    public Task<ServicerReportBatchDto?> GetServicerReportBatchAsync(Guid batchId, CancellationToken ct = default)
+    {
+        lock (_gate)
+            return Task.FromResult(_servicerBatches.GetValueOrDefault(batchId));
+    }
+
+    public Task<IReadOnlyList<ServicerPositionReportLineDto>> GetServicerPositionLinesAsync(Guid batchId, CancellationToken ct = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<ServicerPositionReportLineDto>>(_servicerPositionLines.GetValueOrDefault(batchId)?.ToArray() ?? []);
+    }
+
+    public Task<IReadOnlyList<ServicerTransactionReportLineDto>> GetServicerTransactionLinesAsync(Guid batchId, CancellationToken ct = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<ServicerTransactionReportLineDto>>(_servicerTransactionLines.GetValueOrDefault(batchId)?.ToArray() ?? []);
+    }
+
     public Task<IReadOnlyList<RebuildCheckpointDto>> GetRebuildCheckpointsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<RebuildCheckpointDto>>(_checkpoints.ToArray());
 
     public Task<IReadOnlyList<LoanAggregateSnapshotDto>> RebuildAllAsync(CancellationToken ct = default)

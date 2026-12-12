@@ -124,6 +124,7 @@ classDiagram
         +IReadOnlyList~ServicerPositionReportLineImportDto~? PositionLines
         +DateOnly ReportAsOfDate
         +string ReportType
+        +Guid? ReservedBatchId
         +string ServicerName
         +string SourceFormat
         +IReadOnlyList~ServicerTransactionReportLineImportDto~? TransactionLines
@@ -162,6 +163,7 @@ classDiagram
         +Guid? CausationId
         +Guid? CommandId
         +Guid? CorrelationId
+        +RemittanceFence? Remittance
         +bool ReplayFlag
         +string? SourceSystem
     }

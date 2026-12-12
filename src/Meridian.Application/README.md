@@ -1281,11 +1281,13 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Security Master instrument, and loan account dimensions before durable storage receives the
   posting candidate, so downstream trial balance, journal, close, and reporting filters do not have
   to infer direct-lending scope from journal-level tags.
-  `DirectLendingServicerStatementService` owns the first servicer statement intake slice for
-  Direct Lending operations: it previews CSV/manual JSON position and remittance statements, maps
-  rows through existing loan and Security Master references, retains accepted imports through the
-  existing servicer report batch command, and applies only operator-selected remittance rows through
-  existing payment, fee, and penalty commands.
+  `DirectLendingServicerStatementService` intersects loan, security and other facility
+  references before classifying remittances. A verified source event has one owner across
+  aliases and revisions. A correction suspends the previous ready row until an authorized
+  decision. Review never posts. Apply claims each event separately, charges contractual
+  penalties before principal changes, and blocks unresolved attempts across restarts.
+  PostgreSQL stores the report and identity together. The single-writer file store reserves
+  the report before dispatch. See the [operator procedure](../../docs/operators/reconciliation-operations.md).
 - Operations Continuity workflow DTO projection also derives the shared accounting-record summary
   from server-owned workflow state. The summary covers retained source records, normalized
   activity, reconciliation history, ledger evidence, approvals, report-pack lineage, export

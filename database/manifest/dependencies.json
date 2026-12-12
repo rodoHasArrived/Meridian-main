@@ -6070,6 +6070,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.RemittanceFence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.RemoveCollateralRequest"
     },
     {
@@ -6125,6 +6131,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ServicerPositionReportLineImportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceIdentityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceReviewRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -29290,6 +29314,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.RemittanceFence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.RemoveCollateralRequest"
     },
     {
@@ -29345,6 +29375,24 @@
       "label": "",
       "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ServicerPositionReportLineImportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceIdentityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceReviewRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -44943,6 +44991,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.DirectLendingCommandMetadataDto",
+      "target": "contract:Meridian.Contracts.DirectLending.RemittanceFence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.DirectLendingCommandResult",
       "target": "contract:Meridian.Contracts.DirectLending.DirectLendingCommandError"
     },
@@ -45417,6 +45471,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceReviewDto",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerStatementRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyRequestDto",
       "target": "contract:Meridian.Contracts.DirectLending.ServicerStatementApplyMode"
     },
@@ -45473,6 +45533,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.ServicerStatementRowDto",
       "target": "contract:Meridian.Contracts.DirectLending.CurrencyCode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.ServicerStatementRowDto",
+      "target": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceIdentityDto"
     },
     {
       "kind": "contract-reference",
@@ -77923,6 +77989,79 @@
       "target": "database:security_master.servicer_report_batch_pkey"
     },
     {
+      "kind": "view_reference",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_cash",
+      "target": "database:security_master.cash_transaction"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_claim_fence_check on security_master.servicer_remittance_claim",
+      "target": "database:security_master.servicer_remittance_claim.fence"
+    },
+    {
+      "constraint": "servicer_remittance_receipt_event_id_fkey",
+      "kind": "foreign-key",
+      "label": "event_id",
+      "source": "database:security_master.servicer_remittance_receipt",
+      "target": "database:security_master.loan_event"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_receipt_event_id_fkey on security_master.servicer_remittance_receipt",
+      "target": "database:security_master.loan_event.event_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_receipt_event_id_fkey on security_master.servicer_remittance_receipt",
+      "target": "database:security_master.loan_event_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_receipt_fence_check on security_master.servicer_remittance_receipt",
+      "target": "database:security_master.servicer_remittance_receipt.fence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_receipt_intent_hash_check on security_master.servicer_remittance_receipt",
+      "target": "database:security_master.servicer_remittance_receipt.intent_hash"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_state_check on security_master.servicer_remittance_state",
+      "target": "database:security_master.servicer_remittance_state.state_json"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_state_check on security_master.servicer_remittance_state",
+      "target": "database:security_master.servicer_remittance_state.version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_state_singleton_check on security_master.servicer_remittance_state",
+      "target": "database:security_master.servicer_remittance_state.singleton"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_state_version_check on security_master.servicer_remittance_state",
+      "target": "database:security_master.servicer_remittance_state.version"
+    },
+    {
+      "kind": "view_reference",
+      "label": "",
+      "source": "database:security_master.servicer_remittance_transaction_line",
+      "target": "database:security_master.servicer_transaction_report_line"
+    },
+    {
       "constraint": "servicer_statement_apply_audit_servicer_statement_batch_id_fkey",
       "kind": "foreign-key",
       "label": "servicer_statement_batch_id",
@@ -80051,6 +80190,36 @@
       "kind": "contains",
       "label": "",
       "source": "schema:security_master",
+      "target": "database:security_master.servicer_remittance_cash"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.servicer_remittance_claim"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.servicer_remittance_receipt"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.servicer_remittance_state"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.servicer_remittance_transaction_line"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
       "target": "database:security_master.servicer_report_batch"
     },
     {
@@ -80163,7 +80332,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "3a5bd4d83e338578b880a6e20639934af6cf2deac29de240f2a75ff89b4f2763",
+  "fingerprint": "4e9acabb62bcbf6e493f946522355287549763570a30ebba5afe3bdb64a9de7d",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86283,6 +86452,12 @@
       "label": "Meridian.Contracts.DirectLending.RefundUnappliedCashRequest"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.RemittanceFence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.RemittanceFence"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.DirectLending.RemoveCollateralRequest",
       "kind": "contract-type",
@@ -86341,6 +86516,24 @@
       "id": "contract:Meridian.Contracts.DirectLending.ServicerPositionReportLineImportDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.DirectLending.ServicerPositionReportLineImportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceIdentityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.ServicerRemittanceIdentityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.ServicerRemittanceReviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.ServicerRemittanceReviewRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.ServicerRemittanceReviewRequestDto"
     },
     {
       "classification": "dto",
@@ -117534,6 +117727,101 @@
       "label": "security_master.servicer_position_report_line_servicer_report_batch_id_fkey on security_master.servicer_position_report_line"
     },
     {
+      "id": "database:security_master.servicer_remittance_cash",
+      "kind": "database-view",
+      "label": "security_master.servicer_remittance_cash",
+      "schema": "security_master"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_claim",
+      "kind": "database-table",
+      "label": "security_master.servicer_remittance_claim",
+      "schema": "security_master"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_claim.fence",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_claim.fence"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_claim_fence_check on security_master.servicer_remittance_claim",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_claim_fence_check on security_master.servicer_remittance_claim"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_receipt",
+      "kind": "database-table",
+      "label": "security_master.servicer_remittance_receipt",
+      "schema": "security_master"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_receipt.fence",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_receipt.fence"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_receipt.intent_hash",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_receipt.intent_hash"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_receipt_event_id_fkey on security_master.servicer_remittance_receipt",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_receipt_event_id_fkey on security_master.servicer_remittance_receipt"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_receipt_fence_check on security_master.servicer_remittance_receipt",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_receipt_fence_check on security_master.servicer_remittance_receipt"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_receipt_intent_hash_check on security_master.servicer_remittance_receipt",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_receipt_intent_hash_check on security_master.servicer_remittance_receipt"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_state",
+      "kind": "database-table",
+      "label": "security_master.servicer_remittance_state",
+      "schema": "security_master"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_state.singleton",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_state.singleton"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_state.state_json",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_state.state_json"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_state.version",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_state.version"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_state_check on security_master.servicer_remittance_state",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_state_check on security_master.servicer_remittance_state"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_state_singleton_check on security_master.servicer_remittance_state",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_state_singleton_check on security_master.servicer_remittance_state"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_state_version_check on security_master.servicer_remittance_state",
+      "kind": "database-object",
+      "label": "security_master.servicer_remittance_state_version_check on security_master.servicer_remittance_state"
+    },
+    {
+      "id": "database:security_master.servicer_remittance_transaction_line",
+      "kind": "database-view",
+      "label": "security_master.servicer_remittance_transaction_line",
+      "schema": "security_master"
+    },
+    {
       "id": "database:security_master.servicer_report_batch",
       "kind": "database-table",
       "label": "security_master.servicer_report_batch",
@@ -117831,11 +118119,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4924,
-    "contract_set_memberships": 6564,
-    "edges": 13320,
-    "foreign_keys": 226,
+    "contract_references": 4927,
+    "contract_set_memberships": 6572,
+    "edges": 13348,
+    "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6538
+    "nodes": 6560
   }
 }

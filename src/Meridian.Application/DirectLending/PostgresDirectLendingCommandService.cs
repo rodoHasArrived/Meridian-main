@@ -315,9 +315,25 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         return DirectLendingCommandResult<LoanServicingStateDto>.Success(servicing);
     }
 
+    private static DirectLendingCommandResult<LoanServicingStateDto>? ValidateRemittanceRequest<T>(
+        Guid loanId, T request, DirectLendingCommandMetadataDto? metadata)
+    {
+        if (metadata?.Remittance is not { } fence)
+            return null;
+
+        return fence.LoanId == loanId && fence.CommandId == metadata.CommandId && !metadata.ReplayFlag
+            && fence.RequestHash == RemittanceFence.HashRequest(request)
+            ? null
+            : DirectLendingCommandResult<LoanServicingStateDto>.Failure(
+                DirectLendingErrorCode.Conflict, "Remittance request differs from the authorized servicing intent.");
+    }
+
     public async Task<DirectLendingCommandResult<LoanServicingStateDto>> ApplyPrincipalPaymentAsync(Guid loanId, ApplyPrincipalPaymentRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (ValidateRemittanceRequest(loanId, request, metadata) is { } conflict)
+            return conflict;
+
         if (request.Amount <= 0m)
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, "Principal payment amount must be positive.");
@@ -372,6 +388,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
     public async Task<DirectLendingCommandResult<LoanServicingStateDto>> ApplyMixedPaymentAsync(Guid loanId, ApplyMixedPaymentRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (ValidateRemittanceRequest(loanId, request, metadata) is { } conflict)
+            return conflict;
+
         if (request.Amount <= 0m)
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, "Payment amount must be positive.");
@@ -445,6 +464,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
     public async Task<DirectLendingCommandResult<LoanServicingStateDto>> AssessFeeAsync(Guid loanId, AssessFeeRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (ValidateRemittanceRequest(loanId, request, metadata) is { } conflict)
+            return conflict;
+
         var stored = await _queryService.LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
         var replay = await TryReplayCommittedLifecycleCommandAsync(loanId, "loan.fee-assessed", request, metadata, ct).ConfigureAwait(false);
         if (replay is not null)
@@ -747,6 +769,10 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (request.TransactionLines is { Count: > 0 })
+            return DirectLendingCommandResult<ServicerReportBatchDto>.Failure(DirectLendingErrorCode.Validation,
+                "Import transactions through the servicer statement workflow.");
+
         var batchId = Guid.NewGuid();
         var positionLines = (request.PositionLines ?? [])
             .Select(line => new ServicerPositionReportLineDto(
@@ -764,25 +790,6 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
                 line.DelinquencyStatus,
                 line.RawPayloadJson))
             .ToArray();
-        var transactionLines = (request.TransactionLines ?? [])
-            .Select(line => new ServicerTransactionReportLineDto(
-                Guid.NewGuid(),
-                batchId,
-                line.LoanId,
-                null,
-                line.TransactionType,
-                line.EffectiveDate,
-                line.TransactionDate,
-                line.SettlementDate,
-                line.GrossAmount,
-                line.PrincipalAmount,
-                line.InterestAmount,
-                line.FeeAmount,
-                line.PenaltyAmount,
-                line.Currency,
-                line.ExternalRef,
-                line.RawPayloadJson))
-            .ToArray();
         var batch = new ServicerReportBatchDto(
             batchId,
             request.ServicerName,
@@ -792,12 +799,12 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             DateTimeOffset.UtcNow,
             request.FileName,
             request.FileHash,
-            positionLines.Length + transactionLines.Length,
+            positionLines.Length,
             "Validated",
             null,
             request.Notes);
 
-        await _operationsStore.SaveServicerBatchAsync(batch, positionLines, transactionLines, ct).ConfigureAwait(false);
+        await _operationsStore.SaveServicerBatchAsync(batch, positionLines, [], ct).ConfigureAwait(false);
 
         if (positionLines.Length > 0)
         {
@@ -1028,6 +1035,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
     public async Task<DirectLendingCommandResult<LoanServicingStateDto>> ChargePrepaymentPenaltyAsync(Guid loanId, ChargePrepaymentPenaltyRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (ValidateRemittanceRequest(loanId, request, metadata) is { } conflict)
+            return conflict;
+
         if (request.OutstandingPrincipal <= 0m)
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, "Outstanding principal must be positive.");

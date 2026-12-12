@@ -109,7 +109,12 @@ public sealed record DirectLendingCommandMetadataDto(
     Guid? CorrelationId,
     Guid? CausationId,
     string? SourceSystem,
-    bool ReplayFlag);
+    bool ReplayFlag)
+{
+    // Never bind a client-supplied remittance authorization from an HTTP command envelope.
+    [JsonIgnore]
+    public RemittanceFence? Remittance { get; init; }
+}
 
 public sealed record DirectLendingCommandEnvelope<TCommand>(
     TCommand Command,

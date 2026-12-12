@@ -18,6 +18,9 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
         _queryService = queryService;
     }
 
+    internal PostgresDirectLendingQueryService StatementQueries => _queryService as PostgresDirectLendingQueryService
+        ?? throw new InvalidOperationException("Servicer intake requires the read-only loan snapshot query.");
+
     public async Task<LoanContractDetailDto> CreateLoanAsync(CreateLoanRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
         => DirectLendingServiceSupport.RequireSuccess(await _commandService.CreateLoanAsync(request, metadata, ct).ConfigureAwait(false));
 

@@ -1953,11 +1953,13 @@ The same additive contract family carries persisted statement-fetch schedule and
 Schedules expose an explicit `SourceKind` (`broker` or `custodian`) so background imports preserve
 the same reconciliation classification as file imports; omitted values on older upsert clients and
 persisted snapshots default to `broker` for compatibility.
-Direct Lending servicer statement intake contracts live under
-`DirectLending/DirectLendingWorkflowDtos.cs`. They publish shared preview/import/apply request and
-result payloads, row-level validation issues, statement kind/status/apply-mode enums, and retained
-evidence routes so browser, WPF, and endpoints use the same operator-reviewed servicer statement
-workflow instead of creating a separate importer contract stack.
+Direct Lending servicer statement requests and results live in
+`DirectLending/DirectLendingWorkflowDtos.cs`. Source selectors, provider event and
+predecessor IDs, operation IDs and review evidence are additive. Preserve v1 row hashes
+for comparison. Use the server-derived owner, revision, disposition and permitted action
+from `DirectLending/ServicerRemittanceDtos.cs` to display current eligibility.
+`RemittanceFence` binds a typed loan command to a specific claim. HTTP clients cannot
+supply that authorization through command metadata.
 The same workstation contract file owns the multi-asset operational coverage DTOs returned by
 `/api/workstation/portfolio/multi-asset-coverage`: `MultiAssetCoverageSummaryDto`,
 `MultiAssetClassCoverageDto`, `MultiAssetEvidenceRequirementDto`, and
