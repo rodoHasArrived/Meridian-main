@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
@@ -20,9 +21,12 @@ public static class ReportAmountBindingBuilder
         var result = ImmutableArray.CreateBuilder<ReportLedgerAmountBindingDto>();
         // Use Ledger's own report-line support and normal-balance calculations, including any
         // rolled-up chart rows, rather than reconstructing accounting rules in the UI layer.
+        var trialSupport = pack.LineProvenance
+            .Where(static item => item.ArtifactName == "trial-balance.csv")
+            .ToLookup(static item => item.RowKey, StringComparer.Ordinal);
         foreach (var row in pack.Statements.TrialBalanceRows.OrderBy(item => item.Path, StringComparer.Ordinal))
         {
-            var support = pack.LineProvenance.Single(item => item.ArtifactName == "trial-balance.csv" && item.RowKey == row.Path);
+            var support = trialSupport[row.Path].Single();
             if (support.LedgerEntryIds.Count == 0)
                 continue;
             var identity = JsonSerializer.Serialize(new
@@ -163,12 +167,20 @@ public static class ReportAmountBindingBuilder
     }
 
     public static bool MatchesRetained(ReportingLedgerPopulationSnapshot snapshot)
+        => TryReplayRetained(snapshot, out _);
+
+    /// <summary>Returns the replay only when every retained binding reproduces in order.
+    /// Callers can describe statement rows from this same pack without a second ledger replay.</summary>
+    public static bool TryReplayRetained(ReportingLedgerPopulationSnapshot snapshot,
+        [NotNullWhen(true)] out LedgerFinancialReportPack? verifiedPack)
     {
+        verifiedPack = null;
         if (snapshot.ReportAmounts.IsDefault || snapshot.ReportAmounts.Any(amount => amount is null
             || amount.Scope is null || amount.JournalEntryIds is null || amount.LedgerEntryIds is null))
             return false;
-        var expected = Build(snapshot);
-        return expected.Length == snapshot.ReportAmounts.Length && expected.Zip(snapshot.ReportAmounts).All(pair =>
+        var pack = snapshot.Replay();
+        var expected = Build(snapshot, pack);
+        var matches = expected.Length == snapshot.ReportAmounts.Length && expected.Zip(snapshot.ReportAmounts).All(pair =>
             pair.First.AmountId == pair.Second.AmountId && pair.First.Label == pair.Second.Label
             && pair.First.Amount == pair.Second.Amount && pair.First.Currency == pair.Second.Currency
             && pair.First.Scope == pair.Second.Scope && pair.Second.SubjectId is null
@@ -176,5 +188,8 @@ public static class ReportAmountBindingBuilder
             && pair.Second.StatementRow is null && pair.Second.ComparativeAmountId is null
             && pair.First.JournalEntryIds.SequenceEqual(pair.Second.JournalEntryIds)
             && pair.First.LedgerEntryIds.SequenceEqual(pair.Second.LedgerEntryIds));
+        if (matches)
+            verifiedPack = pack;
+        return matches;
     }
 }
