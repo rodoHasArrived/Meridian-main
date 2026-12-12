@@ -701,6 +701,7 @@ public static class UiApiRoutes
     public const string ExportAnalysis = "/api/export/analysis";
     public const string ExportPreview = "/api/export/preview";
     public const string ExportFormats = "/api/export/formats";
+    public const string ExportUsageRights = "/api/export/usage-rights";
     public const string ExportQualityReport = "/api/export/quality-report";
     public const string ExportOrderflow = "/api/export/orderflow";
     public const string ExportIntegrity = "/api/export/integrity";

@@ -354,6 +354,7 @@ load_trades <- function(symbol = NULL) {
         ExportProfile profile,
         List<SourceFile> sourceFiles,
         List<ExportedFile> exportedFiles,
+        Meridian.Contracts.Export.ExportUsageRightsAssessment? usageRights,
         CancellationToken ct)
     {
         var manifestPath = Path.Combine(outputDir, "lineage_manifest.json");
@@ -377,8 +378,13 @@ load_trades <- function(symbol = NULL) {
                 startDate = request.StartDate.ToString("o"),
                 endDate = request.EndDate.ToString("o"),
                 sessionFilter = request.SessionFilter.ToString(),
-                minQualityScore = request.MinQualityScore
+                minQualityScore = request.MinQualityScore,
+                intendedUse = request.IntendedUse
             },
+            // Travels with the artifact so a later reader sees which provider rights it was exported under.
+            usageRights = usageRights is null
+                ? (object)new { status = "not-evaluated", basis = "No intended use was requested; provider usage rights were not checked." }
+                : usageRights,
             sources = sourceFiles.Select(f =>
             {
                 var fi = new FileInfo(f.Path);

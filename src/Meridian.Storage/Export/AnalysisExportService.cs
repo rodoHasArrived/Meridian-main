@@ -34,6 +34,7 @@ public sealed partial class AnalysisExportService
     private readonly Dictionary<string, ExportProfile> _profiles;
     private readonly JsonlStoragePolicy _storagePolicy;
     private readonly ExportValidator _validator;
+    private readonly IExportEntitlementCatalog? _entitlements;
 
     public AnalysisExportService(string dataRoot)
         : this(new StorageOptions { RootPath = dataRoot })
@@ -41,8 +42,19 @@ public sealed partial class AnalysisExportService
     }
 
     public AnalysisExportService(StorageOptions storageOptions)
+        : this(storageOptions, entitlements: null)
+    {
+    }
+
+    /// <param name="storageOptions">Storage layout of the retained data.</param>
+    /// <param name="entitlements">
+    /// Operator usage-rights declarations checked when a request names an intended use. Without a
+    /// catalog every source is undeclared, so only internal uses can be established.
+    /// </param>
+    public AnalysisExportService(StorageOptions storageOptions, IExportEntitlementCatalog? entitlements)
     {
         ArgumentNullException.ThrowIfNull(storageOptions);
+        _entitlements = entitlements;
 
         _dataRoot = storageOptions.RootPath;
         _profiles = ExportProfile.GetBuiltInProfiles()
@@ -150,7 +162,8 @@ public sealed partial class AnalysisExportService
                         TradingDays = CountTradingDays(dates.Min(), dates.Max())
                     }
                     : null,
-                SampleRecords = sampleRecords.ToArray()
+                SampleRecords = sampleRecords.ToArray(),
+                UsageRights = await AssessUsageRightsAsync(request, sourceFiles, ct).ConfigureAwait(false)
             };
         }
         catch (Exception ex)
@@ -252,11 +265,24 @@ public sealed partial class AnalysisExportService
                     result.Warnings = [.. result.Warnings, .. warningMessages];
             }
 
-            // Ensure output directory exists
-            Directory.CreateDirectory(request.OutputDirectory);
-
             // Find source files to export
             var sourceFiles = FindSourceFiles(request);
+
+            // Usage rights are judged before anything is written: a refused export leaves no output.
+            result.UsageRights = await AssessUsageRightsAsync(request, sourceFiles, ct).ConfigureAwait(false);
+            if (result.UsageRights is { IsPermitted: false } refused)
+            {
+                _log.Warning(
+                    "Export refused for intended use {IntendedUse}: {Summary}",
+                    refused.IntendedUse, refused.Summary);
+                result.Success = false;
+                result.Error = $"{refused.Summary} {refused.Remediation}";
+                result.CompletedAt = DateTime.UtcNow;
+                return result;
+            }
+
+            // Ensure output directory exists
+            Directory.CreateDirectory(request.OutputDirectory);
             if (sourceFiles.Count is 0)
             {
                 result.Warnings = [.. result.Warnings, "No source data found for the specified criteria"];
@@ -362,7 +388,7 @@ public sealed partial class AnalysisExportService
             if (request.IncludeManifest)
             {
                 var lineagePath = await GenerateLineageManifestAsync(
-                    request.OutputDirectory, request, profile, sourceFiles, exportedFiles, ct);
+                    request.OutputDirectory, request, profile, sourceFiles, exportedFiles, result.UsageRights, ct);
                 result.LineageManifestPath = lineagePath;
             }
 
@@ -431,6 +457,7 @@ public sealed partial class AnalysisExportService
                 Symbol = metadata.Symbol,
                 EventType = metadata.EventType,
                 Date = metadata.Date?.UtcDateTime,
+                PathSource = ExportUsageRightsEvaluator.IsUnattributed(metadata.Source) ? null : metadata.Source,
                 IsCompressed = CompressedJsonlStream.IsCompressed(path)
             };
         }
@@ -497,5 +524,8 @@ public sealed partial class AnalysisExportService
         public string? EventType { get; set; }
         public DateTime? Date { get; set; }
         public bool IsCompressed { get; set; }
+
+        /// <summary>Provider identity encoded in the storage path, when the naming convention carries one.</summary>
+        public string? PathSource { get; set; }
     }
 }
