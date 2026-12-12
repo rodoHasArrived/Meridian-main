@@ -524,8 +524,8 @@ public sealed class DesignerPaperRehearsalTests
         var commission = researchComparison.Measures.Single(measure => measure.Code == "commission-bps");
         commission.Observed.Should().Be(9.803922m);
         commission.Research.Should().Be(9.799022m);
-        commission.Reading.Should().Be(StrategyRunResearchComparisonTokens.ReadingSmallSample,
-            "one fill is too few to read cost against research");
+        commission.Reading.Should().Be(StrategyRunResearchComparisonTokens.ReadingNotJudged);
+        commission.Detail.Should().Contain("1 of 1 fills");
         (await otherCompany.GetAsync($"/api/workstation/runs/{paper.RunId}/research-comparison")).StatusCode
             .Should().Be(HttpStatusCode.NotFound);
 
