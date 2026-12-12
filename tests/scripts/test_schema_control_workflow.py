@@ -203,6 +203,46 @@ class SchemaControlWorkflowTests(unittest.TestCase):
             self.assertEqual(b"SELECT 2;", (checkout / migration.name).read_bytes())
             self.assertEqual(b"SELECT 1;", git_base_file_reader(checkout, base)(migration.name))
 
+    def test_shallow_pr_fetches_exact_event_base_when_merge_parent_has_advanced(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            self._init_repository(root)
+            migration = root / "001.sql"
+            migration.write_bytes(b"SELECT 1;")
+            self._git(root, "add", migration.name)
+            self._git(root, "commit", "-m", "event base")
+            event_base = self._git(root, "rev-parse", "HEAD")
+            head = self._git(root, "commit-tree", "HEAD^{tree}", "-p", event_base, "-m", "PR")
+            migration.write_bytes(b"SELECT 2;")
+            self._git(root, "commit", "-am", "advance main")
+            merge = self._git(
+                root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-p", head, "-m", "merge",
+            )
+            self._git(root, "update-ref", "refs/pull/1/merge", merge)
+
+            checkout = root / "checkout"
+            checkout.mkdir()
+            self._git(checkout, "init")
+            self._git(checkout, "remote", "add", "origin", root.as_uri())
+            self._git(checkout, "fetch", "--depth=2", "origin", "refs/pull/1/merge")
+            self._git(checkout, "checkout", "--detach", "FETCH_HEAD")
+            self.assertEqual("3", self._git(checkout, "rev-list", "--count", "HEAD"))
+            with self.assertRaises(subprocess.CalledProcessError):
+                self._git(checkout, "cat-file", "-e", event_base)
+            evidence = checkout / "build/schema-control/revisions.json"
+            for invalid in ("HEAD^", "f" * 40):
+                result = self._run_revision_step(checkout, event="pull_request", pr_base=invalid)
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(evidence.exists())
+
+            result = self._run_revision_step(checkout, event="pull_request", pr_base=event_base)
+            self.assertEqual(0, result.returncode, result.stderr)
+            revisions = json.loads(evidence.read_text(encoding="utf-8"))
+            self.assertEqual(event_base, revisions["baseline_sha"])
+            self.assertEqual(merge, revisions["candidate_sha"])
+            self.assertEqual(b"SELECT 1;", git_base_file_reader(checkout, event_base)(migration.name))
+            self.assertEqual(b"SELECT 2;", (checkout / migration.name).read_bytes())
+
     def test_pr_revision_evidence_keeps_event_base_when_origin_main_advances(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             root = Path(directory)
