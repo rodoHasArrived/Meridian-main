@@ -143,17 +143,14 @@ public sealed class SecurityMasterImportPlanner
         {
             ct.ThrowIfCancellationRequested();
             var primary = PrimaryOf(request);
-            if (primary is not null && !string.IsNullOrWhiteSpace(primary.Value))
+            (SecurityIdentifierKind Kind, string Value)? key = primary is null || string.IsNullOrWhiteSpace(primary.Value)
+                ? null
+                : (primary.Kind, SecurityIdentifierNormalizer.NormalizeValue(primary.Kind, primary.Value));
+            if (key.HasValue && seenPrimaries.TryGetValue(key.Value, out var firstIndex))
             {
-                var key = (primary.Kind, SecurityIdentifierNormalizer.NormalizeValue(primary.Kind, primary.Value));
-                if (seenPrimaries.TryGetValue(key, out var firstIndex))
-                {
-                    rows.Add(new(index, primary.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
-                        $"Row {firstIndex} already carries {primary.Kind} '{primary.Value}'; this row is skipped."));
-                    continue;
-                }
-
-                seenPrimaries[key] = index;
+                rows.Add(new(index, primary!.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
+                    $"Row {firstIndex} already carries {primary.Kind} '{primary.Value}'; this row is skipped."));
+                continue;
             }
 
             var row = await ClassifyAsync(index, request, now, ct).ConfigureAwait(false);
@@ -167,6 +164,13 @@ public sealed class SecurityMasterImportPlanner
                 {
                     row = row with { Disposition = SecurityMasterImportRowDisposition.Refused, Message = refusal.Message };
                 }
+            }
+
+            // An unresolved row reserves no identity. A corrected row still needs its own decision.
+            if (key is { } resolvedKey && row.Disposition is SecurityMasterImportRowDisposition.Create
+                or SecurityMasterImportRowDisposition.Unchanged or SecurityMasterImportRowDisposition.AmendProposal)
+            {
+                seenPrimaries[resolvedKey] = index;
             }
 
             rows.Add(row);
@@ -219,7 +223,11 @@ public sealed class SecurityMasterImportPlanner
                 .ConfigureAwait(false));
         }
 
-        var candidates = claims.Select(static claim => claim.SecurityId).Distinct().OrderBy(static id => id).ToArray();
+        var byId = request.SecurityId == Guid.Empty ? null : await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
+        var candidateIds = claims.Select(static claim => claim.SecurityId).ToHashSet();
+        if (byId is not null)
+            candidateIds.Add(byId.SecurityId);
+        var candidates = candidateIds.Order().ToArray();
         if (candidates.Length == 0)
         {
             return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
@@ -228,13 +236,20 @@ public sealed class SecurityMasterImportPlanner
         if (candidates.Length > 1)
         {
             return new(index, primary.Value, SecurityMasterImportRowDisposition.Ambiguous, null, candidates, [],
-                $"The row's identifiers are claimed by {candidates.Length} securities; resolve the duplicate before importing.");
+                $"The row's identity resolves to {candidates.Length} securities; resolve the duplicate before importing.");
         }
 
-        var existing = await _store.GetProjectionAsync(candidates[0], ct).ConfigureAwait(false);
+        var existing = candidates[0] == request.SecurityId
+            ? byId
+            : await _store.GetProjectionAsync(candidates[0], ct).ConfigureAwait(false);
         if (existing is null)
         {
-            return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
+            const string message = "An identity claim exists but its security projection is unavailable. Resolve the claim before staging a creation.";
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, candidates, [], message)
+            {
+                Issues = [new(SecurityValidationSeverityDto.Error, "identity_projection_unavailable", "Identity projection unavailable",
+                    message, ["identifiers"], "Inspect the receiving security and retry the import plan.", [])]
+            };
         }
 
         var changed = new List<string>();
@@ -242,6 +257,12 @@ public sealed class SecurityMasterImportPlanner
             changed.Add("assetClass");
         changed.AddRange(DiffTopLevel("commonTerms", existing.CommonTerms, request.CommonTerms));
         changed.AddRange(DiffTopLevel("assetSpecificTerms", existing.AssetSpecificTerms, request.AssetSpecificTerms));
+
+        var identities = ImportIdentifierComparison.Compare(request.Identifiers, existing.Identifiers, asOf);
+        if (identities.Missing.Length > 0)
+            changed.Add("identifiers");
+        if (identities.PrimaryDiffers)
+            changed.Add("identifiers.primary");
 
         return changed.Count == 0
             ? new(index, primary.Value, SecurityMasterImportRowDisposition.Unchanged, existing.SecurityId, candidates, [], null)
