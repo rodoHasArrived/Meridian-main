@@ -94,7 +94,9 @@ public static class PeriodComparisonProjection
         var rows = comparison.Lines.Select(line =>
         {
             var isCount = counts.Contains(line.Key);
-            string Format(decimal value) => isCount ? FormatCount(value) : FormatAmount(value);
+            // A sub-cent shortfall must never be displayed as zero.
+            var liquidity = line.Key is "lowest-cash" or "minimum-threshold" or "funding-gap";
+            string Format(decimal value) => isCount ? FormatCount(value) : FormatAmount(value, liquidity);
             return new PeriodComparisonRow(
                 line.Key,
                 line.Label,
@@ -110,9 +112,11 @@ public static class PeriodComparisonProjection
     }
 
     /// <summary>Two places, thousands separated, negatives in parentheses.</summary>
-    public static string FormatAmount(decimal value)
+    public static string FormatAmount(decimal value) => FormatAmount(value, false);
+
+    private static string FormatAmount(decimal value, bool preservePrecision)
     {
-        var text = Math.Abs(value).ToString("N2", CultureInfo.InvariantCulture);
+        var text = Math.Abs(value).ToString(preservePrecision ? "#,##0.00##########################" : "N2", CultureInfo.InvariantCulture);
         return value < 0m ? $"({text})" : text;
     }
 

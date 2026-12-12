@@ -3664,6 +3664,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashScenarioDto"
     },
     {
@@ -28444,6 +28450,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashScenarioDto"
     },
     {
@@ -43121,6 +43133,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderContributionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
     },
     {
       "kind": "contract-reference",
@@ -80163,7 +80181,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "3a5bd4d83e338578b880a6e20639934af6cf2deac29de240f2a75ff89b4f2763",
+  "fingerprint": "ce17d1284518864ecfae060d1c85f0979768e32a43db2c5f584c030ba3389bfd",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83875,6 +83893,12 @@
       "id": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderSourceSliceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.PortfolioCashLadderSourceSliceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
     },
     {
       "classification": "dto",
@@ -117831,11 +117855,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4924,
-    "contract_set_memberships": 6564,
-    "edges": 13320,
+    "contract_references": 4925,
+    "contract_set_memberships": 6566,
+    "edges": 13323,
     "foreign_keys": 226,
     "logical_references": 6,
-    "nodes": 6538
+    "nodes": 6539
   }
 }

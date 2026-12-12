@@ -2,7 +2,7 @@
 
 # `asset-operations-contracts` data objects - page 2 of 2
 
-Objects 81-158 of 158. References crossing pages remain available in the dependency manifest.
+Objects 81-159 of 159. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -325,6 +325,14 @@ classDiagram
         +int FlowCount
         +string Source
     }
+    class Meridian_Contracts_AssetOperations_PortfolioCashLiquidityDto["PortfolioCashLiquidityDto"] {
+        +decimal AdditionalFundingRequired
+        +DateOnly? FirstBreachDate
+        +DateOnly? FirstRecoveryDate
+        +bool MinimumAtOpening
+        +decimal MinimumCash
+        +DateOnly MinimumCashDate
+    }
     class Meridian_Contracts_AssetOperations_PortfolioCashScenarioDto["PortfolioCashScenarioDto"] {
         +IReadOnlyList~string~ Assumptions
         +string Description
@@ -508,6 +516,7 @@ classDiagram
     Meridian_Contracts_AssetOperations_PortfolioCashLadderBucketDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderSourceSliceDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderBucketDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderContributionDto
+    Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLiquidityDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashScenarioDto
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_EconomicEventReferenceDto
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_ProjectionLineageDto

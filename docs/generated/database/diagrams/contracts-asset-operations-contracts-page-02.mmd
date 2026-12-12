@@ -318,6 +318,14 @@ classDiagram
         +int FlowCount
         +string Source
     }
+    class Meridian_Contracts_AssetOperations_PortfolioCashLiquidityDto["PortfolioCashLiquidityDto"] {
+        +decimal AdditionalFundingRequired
+        +DateOnly? FirstBreachDate
+        +DateOnly? FirstRecoveryDate
+        +bool MinimumAtOpening
+        +decimal MinimumCash
+        +DateOnly MinimumCashDate
+    }
     class Meridian_Contracts_AssetOperations_PortfolioCashScenarioDto["PortfolioCashScenarioDto"] {
         +IReadOnlyList~string~ Assumptions
         +string Description
@@ -501,6 +509,7 @@ classDiagram
     Meridian_Contracts_AssetOperations_PortfolioCashLadderBucketDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderSourceSliceDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderBucketDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderContributionDto
+    Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLiquidityDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashScenarioDto
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_EconomicEventReferenceDto
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_ProjectionLineageDto

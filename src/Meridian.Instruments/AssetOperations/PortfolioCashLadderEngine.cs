@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.SecurityMaster;
@@ -219,7 +218,7 @@ public static partial class PortfolioCashLadderEngine
                 inputs = inputs with { DecisionBlockers = [error.Message] };
             }
         }
-        if (inputs.DecisionBlockers.Count > 0)
+        PortfolioCashLadderDto Blocked(IReadOnlyList<string> reasons)
         {
             return new PortfolioCashLadderDto(
                 EngineVersion,
@@ -233,14 +232,17 @@ public static partial class PortfolioCashLadderEngine
                 Contributions: [],
                 ScenarioCatalog,
                 Assumptions: [],
-                Warnings: warnings.Concat(inputs.DecisionBlockers).Distinct(StringComparer.Ordinal).ToArray(),
+                Warnings: warnings.Concat(reasons).Distinct(StringComparer.Ordinal).ToArray(),
                 inputs.GeneratedAt ?? DateTimeOffset.UtcNow,
                 SecuritiesEvaluated: 0,
                 SecuritiesWithFlows: 0,
                 IsDecisionReady: false,
-                BlockingReasons: inputs.DecisionBlockers.Distinct(StringComparer.Ordinal).ToArray())
+                BlockingReasons: reasons.Distinct(StringComparer.Ordinal).ToArray())
             { Blocker = interestBlocker };
         }
+
+        if (inputs.DecisionBlockers.Count > 0)
+            return Blocked(inputs.DecisionBlockers);
 
         var openingCash = inputs.CashBalances.Sum(static balance => balance.Amount);
 
@@ -300,13 +302,30 @@ public static partial class PortfolioCashLadderEngine
         assumptions.Add(
             "Each instrument contribution is traceable to its projection run and Security Master terms version.");
 
+        // The direct engine also supports illustrative 1:1 currency scenarios. Never
+        // turn those or a missing opening observation into a funding requirement.
+        var liquidity = inputs.CashBalances.Count > 0 && !string.IsNullOrWhiteSpace(inputs.BaseCurrency)
+            && foreignCashCurrencies.Length == 0 && foreignCurrencies.Length == 0
+            && contributions.All(static row => !string.IsNullOrWhiteSpace(row.Currency))
+            ? new DailyLiquidity(windowStart, openingCash, inputs.MinimumCashThreshold)
+            : null;
         var buckets = BuildBuckets(
             contributions,
             windowStart,
             windowEnd,
             bucketDays,
             openingCash,
-            inputs.MinimumCashThreshold);
+            inputs.MinimumCashThreshold,
+            liquidity);
+        PortfolioCashLiquidityDto? summary;
+        try
+        {
+            summary = liquidity?.Summary();
+        }
+        catch (OverflowException)
+        {
+            return Blocked(["The required funding exceeds the supported decimal range."]);
+        }
 
         var securitiesWithoutFlows = inputs.Positions.Count - securitiesWithFlows;
         if (securitiesWithoutFlows > 0)
@@ -336,7 +355,10 @@ public static partial class PortfolioCashLadderEngine
             inputs.Positions.Count,
             securitiesWithFlows,
             IsDecisionReady: true,
-            BlockingReasons: []);
+            BlockingReasons: [])
+        {
+            Liquidity = summary
+        };
     }
 
     /// <summary>
@@ -807,81 +829,6 @@ public static partial class PortfolioCashLadderEngine
 
         return result;
     }
-
-    private static IReadOnlyList<PortfolioCashLadderBucketDto> BuildBuckets(
-        IReadOnlyList<PortfolioCashLadderContributionDto> contributions,
-        DateOnly windowStart,
-        DateOnly windowEnd,
-        int bucketDays,
-        decimal openingCash,
-        decimal minimumCashThreshold)
-    {
-        var buckets = new List<PortfolioCashLadderBucketDto>();
-        var cumulative = openingCash;
-        for (var bucketStart = windowStart; bucketStart < windowEnd; bucketStart = bucketStart.AddDays(bucketDays))
-        {
-            var bucketEndExclusive = bucketStart.AddDays(bucketDays);
-            if (bucketEndExclusive > windowEnd)
-            {
-                bucketEndExclusive = windowEnd;
-            }
-
-            var bucketEnd = bucketEndExclusive.AddDays(-1);
-            var rows = contributions
-                .Where(row => row.DueDate >= bucketStart && row.DueDate < bucketEndExclusive)
-                .ToArray();
-            var inflows = RoundCash(rows.Where(static row => row.Amount > 0m).Sum(static row => row.Amount));
-            var outflows = RoundCash(rows.Where(static row => row.Amount < 0m).Sum(static row => row.Amount));
-            var net = RoundCash(inflows + outflows);
-
-            // Track the running balance by due date within the bucket so a large intra-bucket
-            // outflow that is later offset by an inflow still registers a breach; netting the whole
-            // bucket first would hide the trough (e.g. a day-1 redemption covered by a day-6 coupon).
-            // Flows are netted per day first — with only DateOnly granularity, a same-day outflow and
-            // inflow settle together, so the day's net is what matters, not source order within it.
-            var intraBucketMinimum = cumulative;
-            var runningBalance = cumulative;
-            foreach (var day in rows.GroupBy(static row => row.DueDate).OrderBy(static group => group.Key))
-            {
-                runningBalance = RoundCash(runningBalance + day.Sum(static row => row.Amount));
-                if (runningBalance < intraBucketMinimum)
-                {
-                    intraBucketMinimum = runningBalance;
-                }
-            }
-
-            cumulative = RoundCash(cumulative + net);
-
-            var sources = rows
-                .GroupBy(static row => row.SourceLane, StringComparer.Ordinal)
-                .Select(static group => new PortfolioCashLadderSourceSliceDto(
-                    group.Key,
-                    RoundCash(group.Sum(static row => row.Amount)),
-                    group.Count()))
-                .OrderBy(static slice => slice.Source, StringComparer.Ordinal)
-                .ToArray();
-
-            buckets.Add(new PortfolioCashLadderBucketDto(
-                bucketStart,
-                bucketEnd,
-                FormatBucketLabel(bucketStart, bucketEnd),
-                inflows,
-                outflows,
-                net,
-                cumulative,
-                intraBucketMinimum < minimumCashThreshold,
-                sources));
-        }
-
-        return buckets;
-    }
-
-    private static string FormatBucketLabel(DateOnly bucketStart, DateOnly bucketEnd)
-        => bucketStart == bucketEnd
-            ? bucketStart.ToString("MMM d", CultureInfo.InvariantCulture)
-            : string.Create(
-                CultureInfo.InvariantCulture,
-                $"{bucketStart:MMM d} – {bucketEnd:MMM d}");
 
     private static string ResolveInstrumentLane(string flowType)
     {
