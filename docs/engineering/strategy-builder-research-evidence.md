@@ -88,10 +88,24 @@ comparison cannot be made quiet by leaving out the source that disagrees.
 ### Investigating identical exits with different risk
 
 In **Strategy Builder → Studies → Data sources**, set the same cash, dates, costs, corporate
-action treatment and rules, then choose **Compare sources**. Open a pair to inspect equity and
+action treatment and rules. Leave **Choose a subset** unchecked to request every source. To
+restrict a study, enter two to six distinct source labels, one per line. **Compare sources**
+discovers names from the unrestricted replay. If more than six are found or a name is missing,
+select names from the returned list and try again. The list describes the last request and can
+change as stored history changes. UNKNOWN groups unrecorded provenance. It cannot establish
+an independent provider. A selected run never borrows missing bars from another source.
+
+**Show pairs** limits the visible evidence without changing the study. Compare days for each
+instrument and distinguish no overlap from zero disputed closes. The existing daily threshold
+uses the absolute difference divided by the absolute midpoint, times 10,000. Only values
+strictly over tolerance count. The engine reports zero when the midpoint is zero, so do not
+use that observation as proof of agreement for signed prices. Open a pair to inspect equity and
 simulated fills. To keep a finding, save the definition and choose **Record source comparison**
-in **Retained research**. Recording runs a fresh study on that revision. Choose **Inspect paths**
+in **Retained research**. Recording runs a fresh study on that revision. Choose **Inspect sources**
 on its evidence row to reopen the recorded values, dates, applicability and dataset scope.
+Review the tolerance, omitted sources and each run status. An older file without an inventory
+cannot establish which sources were omitted. Retained pair counts sum instrument-days across
+the instruments, so two instruments on the same date can contribute two observations.
 This last action reads the existing record without launching another run. The
 [decision review](../product/reviews/strategy-source-risk-2026-12-12.md) traces the study
 through portfolio planning, order controls and accounting boundaries.

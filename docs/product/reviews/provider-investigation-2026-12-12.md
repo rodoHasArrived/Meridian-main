@@ -46,10 +46,26 @@ Priority weighs the consequences of an incorrect decision, the number of manual 
 | Horizon | User result and dependencies | Review and release test |
 |---|---|---|
 | Now | Ship proposals 1–2 together after review. Preserve the two table IDs, links and existing authorization. Roll back browser code as a unit. Old viewers can ignore new presentation filters. | Level 2 human review of date semantics, provider evidence and keyboard return. Verify a non-admin on a configured host. |
-| Next | Address linked quote ambiguity as a separate safety change. Next research batch combines source selection, coverage and disagreement detail under the existing study contract. | Test scope isolation and restricted users, two of seven vendors, matching trades with disputed data and canceled reads. Compare research input receipts. |
+| Next | Address linked quote ambiguity as a separate safety change. The research follow-up below implements source selection, coverage and disagreement detail. | Test scope isolation and restricted users, two of seven vendors, matching trades with disputed data and canceled reads. Compare research input receipts. |
 | Later | Build financing contributors, dated attribution and cash revision comparison separately. Coordinate new DTOs and paging with finance owners. Follow with policy and split replay only when revisions survive. | Independent review of amount ties, scope, dates and supersession. Retain old routes and read older evidence fixtures. |
 | Experiment | Validate first-run outcomes, source alignment and research trial histories using bounded synthetic examples. | Require observable evidence and explicit unavailable states. Stop if they reproduce existing controls. |
 | Leave unchanged | Keep separate accounting, treasury and order authority. Keep the seven destinations and existing permission model. | Reject a combined trust score, automatic retries of uncertain orders or a new evidence store for presentation. |
+
+## Research follow-up to proposal 3
+
+The original findings below describe the reviewed baseline. The follow-up uses the existing
+Strategy Builder study and saved-revision evidence path. Selection changes invalidate the
+displayed comparison. A source refusal returns the discovered inventory when available.
+A filter narrows pair details while the headline still covers all measured pairs. The server
+retains responsibility for the unrestricted baseline, daily disputes, provider-specific runs,
+dataset identity and readiness. Recording is a separate, explicit rerun. Neither the selection
+nor the filter grants approval. No evidence migration is required.
+
+[Chromium study capture](quality-comparison/research.png) shows a controlled three-source
+retry after a seven-source refusal, with one incomplete run and a disputed pair. The harness
+mounted the study and its state hook with synthetic HTTP responses. Separate screen tests
+exercise recording and readback, and backend tests exercise actual stored synthetic bars.
+The next independent investigation concerns ambiguity in linked quotes and positions.
 
 ## Rendered evidence
 

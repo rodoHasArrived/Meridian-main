@@ -233,6 +233,30 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
     }
 
     [Fact]
+    public async Task Study_OverLimit_ReturnsInventoryForRetryAndPreservesUnrestrictedBaseline()
+    {
+        var root = Root("seven");
+        string[] names = ["A", "B", "C", "D", "E", "F", "G"];
+        foreach (var name in names)
+            await StoreAsync(root, "DIP", name, Flat());
+
+        var request = Request(BuyTheDip("DIP"));
+        var service = Research(root);
+        var refused = await service.ProviderSensitivityAsync(new(request));
+        refused.Error.Should().Contain("at most 6");
+        refused.Runs.Should().BeNull();
+        refused.StoredSources.Should().Equal(names);
+
+        var retry = await service.ProviderSensitivityAsync(new(request, Sources: [" g ", "a"]));
+        retry.Error.Should().BeNull();
+        retry.StoredSources.Should().Equal(names);
+        retry.AsStored.Should().Be(refused.AsStored);
+        retry.Runs!.Select(run => run.Source).Should().Equal("A", "G");
+        var pair = retry.Comparisons.Should().ContainSingle().Subject;
+        pair.Prices.Should().ContainSingle().Which.Should().BeEquivalentTo(new { SharedDays = 30, DisputedDays = 0 });
+    }
+
+    [Fact]
     public async Task Study_RefusesASourceThatIsNotStoredAndABlankRestriction()
     {
         var single = Root("single");
@@ -241,6 +265,7 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
 
         var unknown = await Research(single).ProviderSensitivityAsync(new(request, Sources: ["GAMMA"]));
         unknown.Runs.Should().BeNull();
+        unknown.StoredSources.Should().Equal("ALPHA");
         unknown.Error.Should().Contain("GAMMA").And.Contain("Stored sources: ALPHA");
 
         (await Research(single).ProviderSensitivityAsync(new(request, PriceToleranceBasisPoints: -1m)))

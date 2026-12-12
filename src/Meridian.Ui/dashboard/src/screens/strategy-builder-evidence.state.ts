@@ -29,7 +29,7 @@ import {
 type BuilderSeam = Pick<StrategyBuilderState, "identity" | "dirty" | "busy" | "checkedBacktestRequest" | "runStudy">;
 type StudiesSeam = Pick<
   StrategyBuilderStudiesState,
-  "parameterPlan" | "sweepObjective" | "priorTrials" | "sweepPlan" | "walkForwardPlan" | "walkForwardObjective" | "slippagePlan" | "tolerancePlan" | "sharedBlocker"
+  "parameterPlan" | "sweepObjective" | "priorTrials" | "sweepPlan" | "walkForwardPlan" | "walkForwardObjective" | "slippagePlan" | "sourcePlan" | "tolerancePlan" | "sharedBlocker"
 >;
 
 export interface EvidenceNotice {
@@ -116,9 +116,10 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
     walkForwardBlocker: studies.walkForwardPlan.blocker,
     slippageError: studies.slippagePlan.error,
     toleranceError: studies.tolerancePlan.error,
+    sourceError: studies.sourcePlan.error,
     noteError: noteProblem
   })])) as Record<StrategyBuilderEvidenceKind, string | null>, [
-    dirty, noteProblem, studies.sharedBlocker, studies.slippagePlan.error, studies.sweepPlan.blocker, studies.tolerancePlan.error,
+    dirty, noteProblem, studies.sharedBlocker, studies.slippagePlan.error, studies.sweepPlan.blocker, studies.tolerancePlan.error, studies.sourcePlan.error,
     studies.walkForwardPlan.blocker
   ]);
 
@@ -170,6 +171,7 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
       walkForwardSettings: studies.walkForwardPlan.settings,
       walkForwardObjective: studies.walkForwardObjective,
       slippageLevels: studies.slippagePlan.levels,
+      sources: studies.sourcePlan.sources,
       priceToleranceBasisPoints: studies.tolerancePlan.basisPoints
     }, note);
     if (!request) {
@@ -181,7 +183,7 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
       () => `${label} recorded for the saved revision.`, `The ${label.toLowerCase()} could not be recorded.`);
   }, [
     blockers, checkedBacktestRequest, definitionId, note, revision, studies.parameterPlan.ranges, studies.priorTrials,
-    studies.slippagePlan.levels, studies.sweepObjective, studies.tolerancePlan.basisPoints, studies.walkForwardObjective,
+    studies.slippagePlan.levels, studies.sweepObjective, studies.sourcePlan.sources, studies.tolerancePlan.basisPoints, studies.walkForwardObjective,
     studies.walkForwardPlan.settings, write
   ]);
 
@@ -207,6 +209,7 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
     thesisForm, updateThesisForm, thesisErrors, saveThesis, thesisBlocker,
     note, setNote, noteError: noteProblem,
     blockers, waitingReason,
+    sourcePlan: studies.sourcePlan, sourceTolerance: studies.tolerancePlan.basisPoints,
     /** The evidence write in flight, if any. */
     active: busy === "studying" ? active : null,
     notice,
