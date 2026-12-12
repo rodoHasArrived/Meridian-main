@@ -63,6 +63,13 @@ public sealed class WorkstationTableViewRegistrationTests
     public void PreviouslyMissingTables_AreRegistered(string tableId)
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
 
+    [Fact]
+    public void CapitalCurrencySavedViews_UseOnlyTheCapitalAccountWorkbenchPermissions()
+    {
+        WorkstationEndpoints.WorkstationTablePermissions["capital-account-currency-roll-forward"]
+            .Should().BeEquivalentTo(new[] { UserPermission.AdminMaintenance, UserPermission.ManageDirectLending });
+    }
+
     [Theory]
     [InlineData("accounting-explanation-drivers")]
     [InlineData("accounting-explanation-entries")]

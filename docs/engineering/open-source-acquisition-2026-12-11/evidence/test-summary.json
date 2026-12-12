@@ -1,0 +1,169 @@
+{
+  "schema": "meridian.arrow-test-summary.v1",
+  "baseline": "2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab",
+  "runs": [
+    {
+      "receipt": "arrow-baseline-negative.trx",
+      "sha256": "400e35d64f29a71baa5858845e4d37aeac131667a5dce3ae4a687320fa71164a",
+      "counts": {
+        "total": "1",
+        "executed": "1",
+        "passed": "0",
+        "failed": "1",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failed": [
+        {
+          "test": "Meridian.Tests.Storage.AnalysisArrowPrecisionTests.ExportAsync_LargeAmountsAndFractionalLots_RetainsExactDecimal128Values",
+          "message": "Expected type to be Apache.Arrow.Decimal128Array, but found Apache.Arrow.DoubleArray."
+        }
+      ]
+    },
+    {
+      "receipt": "arrow-focused.trx",
+      "sha256": "8f79d04360d3ab3ba7ace5e6f7f6873a6c9c47b379a3623987499e8a0306d960",
+      "counts": {
+        "total": "91",
+        "executed": "91",
+        "passed": "90",
+        "failed": "1",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failed": [
+        {
+          "test": "Meridian.Tests.Storage.AnalysisArrowPrecisionTests.ExportAsync_NumberRequiringRoundingOrOverflow_FailsWithoutPublishing(token: \"12345678901234567890.123456789\")",
+          "message": "Expected result.Success to be False, but found True."
+        }
+      ]
+    },
+    {
+      "receipt": "arrow-focused-corrected.trx",
+      "sha256": "bdc03dec39b91ab494ecd7a7b172cf92c12dd78c51ce341ac14a0b63c1010fda",
+      "counts": {
+        "total": "92",
+        "executed": "92",
+        "passed": "92",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failed": []
+    },
+    {
+      "receipt": "arrow-final-focused.trx",
+      "sha256": "66d6915b1af200170120f90abcf8c6f6c5341e08a12259c74b5944c7aa747bf1",
+      "counts": {
+        "total": "93",
+        "executed": "93",
+        "passed": "93",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failed": []
+    },
+    {
+      "receipt": "arrow-release-focused.trx",
+      "sha256": "7e77c359425db6f6b1d01b5af498c8fd2a6ff0e5a833fa872a83604d278fe6ab",
+      "counts": {
+        "total": "93",
+        "executed": "93",
+        "passed": "93",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failed": [],
+      "scope": "Final generated dependency guidance and notice packaging included; 93 focused scenarios."
+    },
+    {
+      "receipt": "arrow-rebased-focused.trx",
+      "sha256": "9ee0b10f4b121600ea1bb0af120d8224ba69e78e62a9eacb477d741665b68ccd",
+      "counts": {
+        "total": "93",
+        "executed": "93",
+        "passed": "93",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failed": [],
+      "scope": "Rebased on d31f5c51; production export and focused tests rebuilt; final formatted test code."
+    }
+  ],
+  "final_source_sha256": {
+    "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs": "36aad027212e29063dedf5414547a67054be68b46455ab8521e6edd978e577af",
+    "src/Meridian.Storage/Export/AnalysisExportService.TextTables.cs": "af81c4be267810dfd6c902a0a9ae34bf4511675e6aa79f4fe012bc598394d46b",
+    "src/Meridian.Storage/Export/AnalysisExportService.IO.cs": "4d55b20d073abb5b073ecc4657979d3641b2eb12c8e27fdb437bfadeda018092",
+    "src/Meridian.Storage/Export/AnalysisExportService.ArrowLoader.cs": "16121fd8a36d9110bbfe552a775681a9025b1482557647ceda41301527500a8f",
+    "src/Meridian.Storage/Export/AnalysisExportService.ArrowSchema.cs": "80e447787ac416e6f5c4df748c84f4e28a3811fb4edf398d4d4db05e92a60a88",
+    "src/Meridian.Storage/Export/AnalysisExportService.cs": "4f40e92718ab136f1d4885429e170976542682215ba8e26ffab092410de64248",
+    "src/Meridian.Storage/Export/ExportProfile.cs": "e2ec64060f5954d1a37cf37dbc9893132c4cef5e69e18076c17c410c0e13a468",
+    "src/Meridian.Storage/Meridian.Storage.csproj": "1ae3dab9814e4e24f0e498db37b1b6e322cd57cbecd7e665a36533225b40ce89",
+    "tests/Meridian.Tests/Storage/AnalysisArrowPrecisionTests.cs": "c7c8603873bf14a0d15e42d4641be61fa181f81177e0c3b2bf0683044283d7c4",
+    "tests/Meridian.Tests/Storage/AnalysisExportServiceTests.cs": "13a6691985926d7e4b89b12853e99b4eb70cf0fcf3171b4df9cfc39ace5de561"
+  },
+  "publication_base": "d31f5c51c64be7b9850f303509a9d47ba3ec85f8"
+}
