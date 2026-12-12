@@ -79,6 +79,10 @@ public sealed class SecurityMasterCompletedImportStatusResponse
     [JsonPropertyName("conflictsDetected")]
     public int ConflictsDetected { get; set; }
 
+    /// <summary>The reason the file was refused before any row could be processed.</summary>
+    [JsonPropertyName("fileError")]
+    public string? FileError { get; set; }
+
     [JsonPropertyName("errorCount")]
     public int ErrorCount { get; set; }
 

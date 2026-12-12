@@ -181,6 +181,13 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
         response.Warnings.Should().Contain(warning =>
             warning.StartsWith("BETA: DIP was read 31 bars for 30 trading days, so 1 sessions were replayed more than once"));
         response.Warnings.Should().NotContain(warning => warning.StartsWith("ALPHA: "));
+        response.Comparisons!.Single().Impact.Should().BeEquivalentTo(new
+        {
+            FirstRepeatedSessions = false,
+            SecondRepeatedSessions = true,
+            Incomplete = true,
+            NeedsReview = true
+        });
     }
 
     [Fact]

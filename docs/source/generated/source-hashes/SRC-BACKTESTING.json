@@ -2,6 +2,6 @@
   "id": "SRC-BACKTESTING",
   "path": "src/Meridian.Backtesting",
   "readme": "src/Meridian.Backtesting/README.md",
-  "readme_hash": "5f190c488bbf0f3ad5336690ccd2a4c65f60072349fcf08dd2e696372be2a089",
-  "source_hash": "963dee45ce2466061ea5484b06b5dd4ede99994c606b14221dbd3ccdd1502378"
+  "readme_hash": "2231688de1332063c97bc42c8b375fd626ed96421745c5aaa2c6600003b2aa9a",
+  "source_hash": "f146413a54c866363d691a800e9fc0033d30f7c98e05730c9194258f61965fc6"
 }

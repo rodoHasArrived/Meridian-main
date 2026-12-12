@@ -46,6 +46,8 @@ public sealed record StrategyBuilderInstrumentCard(
     IReadOnlyList<StrategyCashDistribution> Distributions,
     IReadOnlyList<string> UnsupportedActions)
 {
+    internal IReadOnlyList<StrategyBuilderSecurityTermInput> VersionedInputs { get; init; } = [];
+
     /// <summary>Security Master identifier.</summary>
     public Guid? SecurityId { get; init; }
 
@@ -102,9 +104,9 @@ public sealed record StrategyBuilderReferenceResult(
 /// <para>
 /// Identity is resolved as of the date asked for, so a ticker that has since been reassigned
 /// still resolves to the security that carried it then. Preferred and convertible terms,
-/// trading parameters, dividend schedule and credit rating are read as currently recorded: the
-/// Security Master exposes no history for them, and a warning says so whenever such a value is
-/// supplied to a backtest.
+/// dividend schedule and credit rating are read as currently recorded. The strategy uses the
+/// reference inputs it received throughout the simulated window, and the builder warns when
+/// supplying these inputs.
 /// </para>
 /// <para>
 /// Only confirmed, uncancelled corporate actions are used, matching what the backtest engine
@@ -210,7 +212,7 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
         if (usesCurrentOnlyTerms)
         {
             diagnostics.Add(Warning("instruments",
-                "Recorded terms (dividend rate, call and redemption terms, tick and lot size, rating) are read as they stand today; the Security Master keeps no history for them, so a backtest sees today's terms on every past date."));
+                "Recorded terms (dividend rate, call and redemption terms, tick and lot size, rating) are read as they stand today; this backtest supplies these values throughout its historical window."));
         }
 
         return new StrategyBuilderReferenceResult(true, cards, new StrategyReferenceData(byAlias), diagnostics);
@@ -234,11 +236,22 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
                 dates[name] = date;
         }
 
+        var versionedInputs = new List<StrategyBuilderSecurityTermInput>();
+        void VersionedConstant(StrategyBuilderSecurityTermField field, Guid securityId, long version, decimal? value)
+        {
+            if (value is not { } source)
+                return;
+            var operand = (double)source;
+            constants[field.ReferenceField] = operand;
+            versionedInputs.Add(new(securityId, version, instrument.Alias, symbol, field.TermPath, field.ReferenceField,
+                source.ToString("G29", System.Globalization.CultureInfo.InvariantCulture), operand));
+        }
+
         string? dividendType = null;
         if (await securityMaster!.GetPreferredEquityTermsAsync(detail.SecurityId, ct).ConfigureAwait(false) is { } preferred)
         {
-            Constant("dividend_rate", preferred.DividendRate);
-            Constant("redemption_price", preferred.RedemptionPrice);
+            VersionedConstant(StrategyBuilderSecurityTermField.DividendRate, preferred.SecurityId, preferred.Version, preferred.DividendRate);
+            VersionedConstant(StrategyBuilderSecurityTermField.RedemptionPrice, preferred.SecurityId, preferred.Version, preferred.RedemptionPrice);
             Constant("liquidation_multiple", preferred.LiquidationPreferenceMultiple);
             if (preferred.IsCumulative is { } cumulative)
                 constants["is_cumulative"] = cumulative ? 1d : 0d;
@@ -249,8 +262,8 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
 
         if (await securityMaster.GetConvertibleEquityTermsAsync(detail.SecurityId, ct).ConfigureAwait(false) is { } convertible)
         {
-            Constant("conversion_ratio", convertible.ConversionRatio);
-            Constant("conversion_price", convertible.ConversionPrice);
+            VersionedConstant(StrategyBuilderSecurityTermField.ConversionRatio, convertible.SecurityId, convertible.Version, convertible.ConversionRatio);
+            VersionedConstant(StrategyBuilderSecurityTermField.ConversionPrice, convertible.SecurityId, convertible.Version, convertible.ConversionPrice);
             Date("conversion_start", convertible.ConversionStartDate);
             Date("conversion_end", convertible.ConversionEndDate);
         }
@@ -311,6 +324,7 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
             distributions,
             unsupported)
         {
+            VersionedInputs = versionedInputs,
             SecurityId = detail.SecurityId,
             DisplayName = detail.DisplayName,
             AssetClass = detail.AssetClass,
