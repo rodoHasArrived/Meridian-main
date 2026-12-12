@@ -55,7 +55,7 @@ public sealed class OrderLifecycleSharedFactsTests
     [InlineData("", 100)]
     [InlineData(null, 100)]
     [InlineData("abc", 100)]
-    [InlineData("1e2", 100)]
+    [InlineData("1e1", 100)]
     public void ResolveMultiplier_ReadsADeclaredPositiveNumber_AndOtherwiseAssumesOneHundred(
         string? declared, double expected)
     {

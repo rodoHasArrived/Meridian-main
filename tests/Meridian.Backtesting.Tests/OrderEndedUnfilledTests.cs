@@ -77,6 +77,7 @@ public sealed class OrderEndedUnfilledTests
 
         new BarMidpointFillModel(commission).TryFill(order, Bar()).Fills.Sum(fill => fill.FilledQuantity).Should().Be(100L);
         new OrderBookFillModel(commission).TryFill(order, Book()).Fills.Sum(fill => fill.FilledQuantity).Should().Be(100L);
+        new MarketImpactFillModel(commission).TryFill(order, Bar()).Fills.Sum(fill => fill.FilledQuantity).Should().BePositive();
     }
 
     [Fact]
