@@ -6,7 +6,7 @@ module_id: SRC-LEDGER
 path: src/Meridian.Ledger
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ledger
@@ -67,6 +67,14 @@ Cost-basis relief uses monetary cost per recorded quantity. Face-value amortizat
 economic face represented by that quantity and retains decimal unit-cost precision; share rounding
 is unchanged. Unaffected lots retain their exact basis. Known exact whole-lot basis follows each
 split, factor, amortization, capital-return and wash-sale monetary transform.
+
+`LedgerTaxLotBasisAdjuster.Apply` indexes explicit lot targets within each invocation and merges
+their sorted ordinals with shared/security-scoped adjustments. It preserves full input validation,
+stable economic ordering and the existing admission predicate while avoiding repeated scans of
+unrelated lot adjustments. No state is cached across accounts or calls. Shared-only adjustment
+populations still require per-lot predicate evaluation. See the
+[measured tax-lot performance review](../../docs/engineering/runtime-performance-tax-lot-review-2026-12-10.md)
+for synthetic workload evidence, precision/scoping regressions and reproduction commands.
 
 `JournalEntryMetadata.PreparerAttestation` retains the exact native cash-dividend preparer receipt,
 owner scope and posting fingerprints on the immutable journal for current and frozen report proof.
@@ -176,6 +184,7 @@ submission, posting, period reopen or reinterpretation of accounting template de
 ```bash
 dotnet build src/Meridian.Ledger/Meridian.Ledger.csproj
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~LedgerFinancialStatement|FullyQualifiedName~LedgerInventoryAccountRoleClassifier|FullyQualifiedName~StandardChartOfAccounts"
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~LedgerTaxLot|FullyQualifiedName~LedgerAverageCostWashSaleRounding|FullyQualifiedName~LedgerWashSaleActivation|FullyQualifiedName~LotBasisRelief"
 ```
 
 ## Change rules

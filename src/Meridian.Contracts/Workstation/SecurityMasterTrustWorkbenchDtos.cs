@@ -411,6 +411,12 @@ public sealed record SecurityMasterOpenLotDto(
 {
     /// <summary>True when the positive lot quantity represents a short position.</summary>
     public bool IsShort { get; init; }
+
+    /// <summary>True when neither a retained short flag nor a usable signed position establishes direction.</summary>
+    public bool DirectionUnconfirmed { get; init; }
+
+    [JsonIgnore]
+    public string DirectionLabel => DirectionUnconfirmed ? "Unknown" : IsShort ? "Short" : "Long";
 }
 
 public sealed record SecurityMasterOpenLotProvenanceDto(

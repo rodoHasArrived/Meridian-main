@@ -291,6 +291,7 @@ function buildCapitalAccountWorkbenchView(workbench: CapitalAccountWorkbench | n
         { id: "statements", label: "Statements", value: "0", detail: "No statement lineage loaded", tone: "default" },
         { id: "audit-drill-throughs", label: "Audit drill-throughs", value: "0", detail: "No drill-through targets loaded", tone: "default" }
       ],
+      currencyRows: [],
       investorAccounts: [],
       fundPerformance: [],
       allocationRules: [],
@@ -329,7 +330,7 @@ function buildCapitalAccountWorkbenchView(workbench: CapitalAccountWorkbench | n
         ? `${cashSupportReviewCount} investor capital account${cashSupportReviewCount === 1 ? " requires" : "s require"} cash-support evidence review before the workbench is ready.`
         : workbench.statusReason
       : "The workbench request succeeded, but no investor accounts, allocation evidence, statement lineage, or audit routes matched this scope.",
-    projectedAtLabel: `${formatDateTimeLabel(workbench.projectedAtUtc)} / ${workbench.currency}`,
+    projectedAtLabel: formatDateTimeLabel(workbench.projectedAtUtc),
     workbenchRouteLabel: workbench.workbenchRoute,
     emptyText: "No investor-level capital activity matched this scope. Create or select a private-capital journal event, or adjust the fund and investor scope.",
     summaryCards: [
@@ -337,7 +338,7 @@ function buildCapitalAccountWorkbenchView(workbench: CapitalAccountWorkbench | n
         id: "investor-accounts",
         label: "Investor accounts",
         value: formatCount(workbench.investorAccountCount),
-        detail: `${formatCurrencyWithCode(workbench.netCapitalActivity, workbench.currency, { signed: true })} net activity`,
+        detail: workbench.currencySummaries?.length ? "See subledger currency roll-forward" : "Currency summary unavailable",
         tone: workbench.investorAccountCount > 0 ? "success" : "warning"
       },
       {
@@ -362,6 +363,13 @@ function buildCapitalAccountWorkbenchView(workbench: CapitalAccountWorkbench | n
         tone: workbench.auditDrillThroughs.length > 0 && workbench.auditDrillThroughs.every((item) => item.isAvailable) ? "success" : "warning"
       }
     ],
+    currencyRows: (workbench.currencySummaries ?? []).map(row => ({
+      ...row,
+      opening: formatCurrencyWithCode(row.openingNetActivity, row.currency),
+      activity: formatCurrencyWithCode(row.netCapitalActivity, row.currency, { signed: true }),
+      ending: formatCurrencyWithCode(row.endingNetActivity, row.currency),
+      difference: String(row.rollForwardDifference)
+    })),
     investorAccounts,
     fundPerformance: (workbench.fundPerformance ?? [])
       .map(buildCapitalAccountPerformance)

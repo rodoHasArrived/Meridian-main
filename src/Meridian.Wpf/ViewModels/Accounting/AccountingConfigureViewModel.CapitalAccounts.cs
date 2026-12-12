@@ -45,6 +45,7 @@ public sealed partial class AccountingConfigureViewModel
 
     private void ApplyCapitalAccountWorkbenchRows(CapitalAccountWorkbenchDto workbench)
     {
+        CapitalAccountCurrencyRows.ReplaceWith(workbench.CurrencySummaries);
         CapitalAccountInvestorRows.ReplaceWith(workbench.InvestorAccounts.Select(account =>
         {
             var payment = account.PaymentIntentEvidence is null

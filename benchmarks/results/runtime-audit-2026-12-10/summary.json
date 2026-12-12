@@ -1,0 +1,282 @@
+{
+  "1000-valid": {
+    "before": {
+      "elapsedMs": {
+        "median": 26.2923,
+        "min": 20.7288,
+        "max": 52.0631
+      },
+      "allocatedBytes": {
+        "median": 3908264,
+        "min": 3907816,
+        "max": 3915064
+      },
+      "cpuMs": {
+        "median": 14.214,
+        "min": 11.75,
+        "max": 26.132
+      },
+      "workingSetBytes": {
+        "median": 59559936,
+        "min": 56905728,
+        "max": 61652992
+      },
+      "peakWorkingSetBytes": {
+        "median": 59559936,
+        "min": 56905728,
+        "max": 61652992
+      },
+      "gcTotals": [
+        10,
+        8,
+        0
+      ],
+      "chainBytes": 362936,
+      "verifiedEntriesPerSecondAtMedian": 38033.94910296931
+    },
+    "after": {
+      "elapsedMs": {
+        "median": 24.5116,
+        "min": 18.9022,
+        "max": 32.9809
+      },
+      "allocatedBytes": {
+        "median": 3896336,
+        "min": 3896152,
+        "max": 3897632
+      },
+      "cpuMs": {
+        "median": 12.858,
+        "min": 10.917,
+        "max": 17.861
+      },
+      "workingSetBytes": {
+        "median": 55148544,
+        "min": 54870016,
+        "max": 55160832
+      },
+      "peakWorkingSetBytes": {
+        "median": 55148544,
+        "min": 54870016,
+        "max": 55160832
+      },
+      "gcTotals": [
+        28,
+        0,
+        0
+      ],
+      "chainBytes": 362936,
+      "verifiedEntriesPerSecondAtMedian": 40797.01039507824
+    }
+  },
+  "1000-first-corrupt": {
+    "before": {
+      "elapsedMs": {
+        "median": 0.8956,
+        "min": 0.4311,
+        "max": 1.0884
+      },
+      "allocatedBytes": {
+        "median": 878848,
+        "min": 878848,
+        "max": 886096
+      },
+      "cpuMs": {
+        "median": 0.902,
+        "min": 0.434,
+        "max": 1.108
+      },
+      "workingSetBytes": {
+        "median": 55824384,
+        "min": 52965376,
+        "max": 58515456
+      },
+      "peakWorkingSetBytes": {
+        "median": 55824384,
+        "min": 52965376,
+        "max": 58515456
+      },
+      "gcTotals": [
+        3,
+        1,
+        0
+      ],
+      "chainBytes": 362936,
+      "verifiedEntriesPerSecondAtMedian": null
+    },
+    "after": {
+      "elapsedMs": {
+        "median": 0.0547,
+        "min": 0.0235,
+        "max": 0.2472
+      },
+      "allocatedBytes": {
+        "median": 12320,
+        "min": 12320,
+        "max": 12768
+      },
+      "cpuMs": {
+        "median": 0.057,
+        "min": 0.025,
+        "max": 0.261
+      },
+      "workingSetBytes": {
+        "median": 52051968,
+        "min": 51695616,
+        "max": 52228096
+      },
+      "peakWorkingSetBytes": {
+        "median": 52051968,
+        "min": 51695616,
+        "max": 52228096
+      },
+      "gcTotals": [
+        0,
+        0,
+        0
+      ],
+      "chainBytes": 362936,
+      "verifiedEntriesPerSecondAtMedian": null
+    }
+  },
+  "100000-valid": {
+    "before": {
+      "elapsedMs": {
+        "median": 3075.7192,
+        "min": 2700.3546,
+        "max": 6035.8634
+      },
+      "allocatedBytes": {
+        "median": 390430464,
+        "min": 390418672,
+        "max": 390442464
+      },
+      "cpuMs": {
+        "median": 1551.551,
+        "min": 1357.853,
+        "max": 2888.364
+      },
+      "workingSetBytes": {
+        "median": 127000576,
+        "min": 114655232,
+        "max": 142991360
+      },
+      "peakWorkingSetBytes": {
+        "median": 213532672,
+        "min": 168939520,
+        "max": 213532672
+      },
+      "gcTotals": [
+        2355,
+        141,
+        24
+      ],
+      "chainBytes": 36299936,
+      "verifiedEntriesPerSecondAtMedian": 32512.720927189974
+    },
+    "after": {
+      "elapsedMs": {
+        "median": 2969.3456,
+        "min": 2553.7602,
+        "max": 4147.7455
+      },
+      "allocatedBytes": {
+        "median": 388811080,
+        "min": 388810624,
+        "max": 388812232
+      },
+      "cpuMs": {
+        "median": 1345.965,
+        "min": 1269.219,
+        "max": 1521.887
+      },
+      "workingSetBytes": {
+        "median": 55640064,
+        "min": 55070720,
+        "max": 55640064
+      },
+      "peakWorkingSetBytes": {
+        "median": 55640064,
+        "min": 55070720,
+        "max": 55640064
+      },
+      "gcTotals": [
+        2788,
+        4,
+        0
+      ],
+      "chainBytes": 36299936,
+      "verifiedEntriesPerSecondAtMedian": 33677.4540491346
+    }
+  },
+  "100000-first-corrupt": {
+    "before": {
+      "elapsedMs": {
+        "median": 332.1533,
+        "min": 229.2549,
+        "max": 541.456
+      },
+      "allocatedBytes": {
+        "median": 87165616,
+        "min": 87160784,
+        "max": 87174400
+      },
+      "cpuMs": {
+        "median": 171.181,
+        "min": 114.771,
+        "max": 274.799
+      },
+      "workingSetBytes": {
+        "median": 152154112,
+        "min": 132190208,
+        "max": 185032704
+      },
+      "peakWorkingSetBytes": {
+        "median": 191795200,
+        "min": 172470272,
+        "max": 197517312
+      },
+      "gcTotals": [
+        230,
+        129,
+        29
+      ],
+      "chainBytes": 36299936,
+      "verifiedEntriesPerSecondAtMedian": null
+    },
+    "after": {
+      "elapsedMs": {
+        "median": 0.0444,
+        "min": 0.022,
+        "max": 0.2144
+      },
+      "allocatedBytes": {
+        "median": 12320,
+        "min": 12320,
+        "max": 12768
+      },
+      "cpuMs": {
+        "median": 0.046,
+        "min": 0.023,
+        "max": 0.231
+      },
+      "workingSetBytes": {
+        "median": 53997568,
+        "min": 53686272,
+        "max": 54177792
+      },
+      "peakWorkingSetBytes": {
+        "median": 53997568,
+        "min": 53686272,
+        "max": 54177792
+      },
+      "gcTotals": [
+        0,
+        0,
+        0
+      ],
+      "chainBytes": 36299936,
+      "verifiedEntriesPerSecondAtMedian": null
+    }
+  }
+}

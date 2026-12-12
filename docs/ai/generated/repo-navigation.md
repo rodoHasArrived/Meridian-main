@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-11T01:36:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-11T05:49:10Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -123,7 +123,7 @@ Trace report generation, retained ledger evidence, and shared reporting reads wh
 
 ## Project Index
 
-Every project under `src/` (48) and `tests/` (21). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
+Every project under `src/` (48) and `tests/` (22). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
 14 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
@@ -196,6 +196,7 @@ Every project under `src/` (48) and `tests/` (21). Subsystem routing above cover
 | `Meridian.FundStructure.Tests` | `tests/Meridian.FundStructure.Tests` | `Meridian.Application`, `Meridian.Contracts`, `Meridian.DataIntegration`, `Meridian.Entities`, `Meridian.Ui.Shared`, `Meridian.Workflow` |
 | `Meridian.Lifecycle.Tests` | `tests/Meridian.Lifecycle.Tests` | `Meridian.Application`, `Meridian.Contracts`, `Meridian.Storage` |
 | `Meridian.LifecycleSupervisor.Tests` | `tests/Meridian.LifecycleSupervisor.Tests` | `Meridian.Contracts`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor` |
+| `Meridian.Optimization.Tests` | `tests/Meridian.Optimization.Tests` | `Meridian.Optimization` |
 | `Meridian.ProcessTestHelper` | `tests/Meridian.ProcessTestHelper` | `Meridian.Application`, `Meridian.Documents`, `Meridian.Storage`, `Meridian.Storage.Accounting` |
 | `Meridian.QuantScript.Tests` | `tests/Meridian.QuantScript.Tests` | `Meridian.QuantScript`, `Meridian.QuantScript.Worker` |
 | `Meridian.Rehearsal.Tests` | `tests/Meridian.Rehearsal.Tests` | `Meridian` |
@@ -254,19 +255,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.cs` | Desktop and UI Workflows | `b4c642ce` (2026-12-10T18:32:16-07:00) | 6 |
-| `src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 2 |
-| `src/Meridian.Contracts/Ledger/LedgerBookIdentityRevisionDtos.cs` | Host and Composition | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
-| `src/Meridian.Storage/Ledger/LedgerBookIdentityRules.cs` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
-| `src/Meridian.Storage/Ledger/Migrations/V_ledger_091__ledger_book_identity_revisions.sql` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
-| `src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.BookIdentity.cs` | Providers and Storage | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
-| `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs` | Desktop and UI Workflows | `b4c642ce` (2026-12-10T18:32:16-07:00) | 1 |
-| `src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs` | Host and Composition | `db573815` (2026-12-10T18:29:55-07:00) | 7 |
-| `src/Meridian.Contracts/FixedIncome/BondAnalyticsDtos.cs` | Host and Composition | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
-| `src/Meridian.Instruments/FixedIncome/BondAnalyticsService.cs` | Instrument economics, reference data, and cash-flow projections | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.test.tsx` | Desktop and UI Workflows | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/bond-analytics-panel.tsx` | Desktop and UI Workflows | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
-| `src/Meridian.Ui/dashboard/src/types/bond-analytics.types.ts` | Desktop and UI Workflows | `db573815` (2026-12-10T18:29:55-07:00) | 3 |
-| `src/Meridian.Contracts/FixedIncome/BondScheduleIndependentCheck.cs` | Host and Composition | `db573815` (2026-12-10T18:29:55-07:00) | 1 |
-| `src/Meridian.Instruments/FixedIncome/Verification/QlNetBondScheduleCheck.cs` | Instrument economics, reference data, and cash-flow projections | `db573815` (2026-12-10T18:29:55-07:00) | 1 |
+| `src/Meridian.FinancialOperations/Ledger/AccountingPolicyRuleSelector.cs` | Accounting preparation, reconciliation, and close | `56225036` (2026-12-10T22:32:07-07:00) | 2 |
+| `src/Meridian.Execution/README.md` | Execution, Risk, and Strategies | `64896a6b` (2026-12-10T22:16:57-07:00) | 3 |
+| `src/Meridian.Risk/README.md` | Execution, Risk, and Strategies | `64896a6b` (2026-12-10T22:16:57-07:00) | 2 |
+| `src/Meridian.Backtesting/GlobalUsings.cs` | Backtesting and Strategy Analytics | `0287feb1` (2026-12-10T22:16:03-07:00) | 2 |
+| `src/Meridian.Backtesting/Metrics/BacktestMetricsEngine.cs` | Backtesting and Strategy Analytics | `0287feb1` (2026-12-10T22:16:03-07:00) | 2 |
+| `src/Meridian.Backtesting/BatchBacktestService.cs` | Backtesting and Strategy Analytics | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Backtesting/WalkForward/WalkForwardService.cs` | Backtesting and Strategy Analytics | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/Features/Strategy/StrategyFeatureModule.cs` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/README.md` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/Services/BacktestService.cs` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Wpf/ViewModels/BacktestViewModel.cs` | Desktop and UI Workflows | `c9cad46c` (2026-12-10T21:46:49-07:00) | 2 |
+| `src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.tsx` | Desktop and UI Workflows | `86f5f6e3` (2026-12-10T21:46:38-07:00) | 3 |
+| `src/Meridian.Ui/dashboard/src/features/setup-assistant/setup-assistant-panel.test.tsx` | Desktop and UI Workflows | `86f5f6e3` (2026-12-10T21:46:38-07:00) | 2 |
+| `src/Meridian.Contracts/FixedIncome/AssetLiabilityDtos.cs` | Host and Composition | `7ce40e04` (2026-12-10T21:46:26-07:00) | 2 |
 
