@@ -877,6 +877,8 @@ export interface StrategyBuilderProviderComparison {
 }
 
 export interface StrategyBuilderProviderSensitivityResponse {
+  /** Found by the unrestricted replay, including on a source-selection refusal. */
+  storedSources?: string[] | null;
   datasetIdentity?: string | null;
   validation: StrategyBuilderValidation;
   priceToleranceBasisPoints: number;

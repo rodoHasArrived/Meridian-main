@@ -53,7 +53,7 @@ describe("SourceComparisonResults", () => {
     expect(within(closes).getByRole("row", { name: /DIP \(X\) 30 2 0 0 210\.53 bp/ })).toBeVisible();
     const trades = within(pair).getByRole("table", { name: "Trades only one of ALPHA and BETA entered" });
     expect(within(trades).getByRole("row", { name: /dip ALPHA Their closes differ by more than the tolerance -260\.00/ })).toBeVisible();
-    expect(within(trades).getByRole("row", { name: /dip BETA Their closes agree; the difference is from an earlier day or that day's other prices \+2,080\.00/ })).toBeVisible();
+    expect(within(trades).getByRole("row", { name: /dip BETA No disputed close flagged that day\. Inspect prior days and other prices\. \+2,080\.00/ })).toBeVisible();
     expect(pair).toHaveTextContent("It does not prove why the rule fired on one and not the other.");
     expect(screen.getByText("Only daily closes are compared between sources.")).toBeVisible();
   });
@@ -121,6 +121,23 @@ describe("SourceComparisonResults", () => {
     expect(screen.queryByRole("region", { name: /against/ })).not.toBeInTheDocument();
   });
 
+  it("filters pair detail without hiding the overall finding or omitted sources", () => {
+    const pair = disputed.comparisons![0]!;
+    render(<SourceComparisonResults stale={false} result={{
+      ...disputed, storedSources: ["ALPHA", "BETA", "GAMMA", "DELTA"],
+      comparisons: [pair, { ...pair, second: "GAMMA", prices: [{ ...pair.prices[0]!, sharedDays: 0, disputedDays: 0, onlyInFirst: 30 }] }]
+    }} />);
+    expect(screen.getByText(/Stored sources left out/)).toHaveTextContent("DELTA");
+    const select = screen.getByRole("combobox", { name: /Show pairs/ });
+    fireEvent.change(select, { target: { value: "coverage" } });
+    expect(screen.getByText(/Showing 1 of 2 pairs/)).toBeVisible();
+    expect(screen.getByText(/One-sided dates/)).toHaveTextContent("No shared closes");
+    expect(screen.queryByRole("region", { name: "ALPHA against BETA" })).toBeNull();
+    fireEvent.change(select, { target: { value: "disputed" } });
+    expect(screen.getByRole("region", { name: "ALPHA against BETA" })).toBeVisible();
+    expect(screen.getByTestId("strategy-builder-source-headline")).toHaveTextContent("changes sign");
+  });
+
   it("shows a refused study's reason and no result tables", () => {
     render(<SourceComparisonResults stale={false} result={{
       validation, priceToleranceBasisPoints: 10, error: "No stored bars of this definition's instruments came from GAMMA. Stored sources: ALPHA."
@@ -134,6 +151,6 @@ describe("SourceComparisonResults", () => {
 
   it("marks a result stale once the definition or settings moved on", () => {
     render(<SourceComparisonResults result={disputed} stale />);
-    expect(screen.getByTestId("strategy-builder-source-results")).toHaveTextContent(/changed/i);
+    expect(screen.getByTestId("strategy-builder-source-results")).toHaveTextContent("Comparison inputs have changed");
   });
 });
