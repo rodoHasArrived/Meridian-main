@@ -724,6 +724,43 @@ public sealed class PaperSessionDurablePersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task InitialiseAsync_AfterRestart_RetainsBondPrincipalAndFillLimitForSessionTca()
+    {
+        var at = new DateTimeOffset(2026, 6, 1, 14, 30, 0, TimeSpan.Zero);
+        string sessionId;
+        await using (var writer = Build(BuildStore()))
+        {
+            var session = await writer.CreateSessionAsync(new CreatePaperSessionDto("bond-research", null, 50_000m));
+            sessionId = session.SessionId;
+            var fill = BuildFill("BOND", OrderSide.Buy, 10_000m, 99m) with
+            {
+                OrderId = "bond-limit",
+                Timestamp = at,
+                Commission = 9.90m,
+                UsesFaceValuePercentageOfPar = true,
+                HasOrderTerms = true,
+                OrderLimitPrice = 100m
+            };
+            await writer.RecordFillAsync(sessionId, fill);
+        }
+
+        await using var reader = Build(BuildStore());
+        await reader.InitialiseAsync();
+        var sessionDetail = reader.GetSession(sessionId);
+        sessionDetail.Should().NotBeNull();
+        var report = SessionTcaReporter.Generate(sessionId, sessionDetail!.Summary.StrategyId,
+            sessionDetail.FillHistory!, sessionDetail.OrderHistory);
+
+        // USD 10,000 face at 99% of par costs USD 9,900. A 9.90 commission is 10 bp,
+        // and buying at 99 against a limit of 100 improves on the fill-time limit by 100 bp.
+        report.CostSummary.TotalBuyNotional.Should().Be(9_900m);
+        report.CostSummary.CommissionRateBps.Should().Be(10);
+        report.ExecutionQuality.OrdersWithLimitPrice.Should().Be(1);
+        report.ExecutionQuality.AvgLimitPriceImprovementBps.Should().Be(100);
+        report.ExecutionQuality.TimedFillCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task InitialiseAsync_AfterRestart_ReconstructsPortfolioFromFills()
     {
         var store = BuildStore();

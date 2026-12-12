@@ -15,4 +15,12 @@ public sealed record FillEvent(
     /// When set on a sell/cover fill the engine will close the nominated lot first.
     /// Ignored when the account uses a different <see cref="LotSelectionMethod"/>.
     /// </summary>
-    Guid? TargetLotId = null);
+    Guid? TargetLotId = null)
+{
+    /// <summary>Paper/live fill evidence. Absent for simulated fills and older retained results.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ObservedFillCostEvidence? ObservedCosts { get; init; }
+}
+
+/// <summary>Principal in execution quote currency and whether the gateway supplied the signed commission amount.</summary>
+public sealed record ObservedFillCostEvidence(decimal Principal, bool CommissionReported);
