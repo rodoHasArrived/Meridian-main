@@ -165,7 +165,33 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
 
 ## Run log
 
-### 2026-12-12 · final hosted results for draft #4167
+### 2026-12-12 · draft #4167 follow-up · final head 621e64bf1894879d270ec1e80022fb850ebfea7b
+
+- **cicd-optimization-008** Changed, fixed in the draft at d80450cf09. The fake verifier
+  flushes startup evidence before publishing readiness. The test captures the log before
+  cancellation and checks it after cleanup. Both old SIGINT and SIGTERM cases failed with
+  a 200 ms post-event pause. The new fixture passed five delayed and 15 ordinary signal
+  pairs locally. Existing assertions, production code and signal handling are intact.
+- **cicd-optimization-006** Changed. Run 49018011972 exposed a merge parent (a0e7db59)
+  newer than the event base (8bd80e52). Depth two missed the pinned commit and failed
+  before schema verification. Run 49018011976 was superseded. At 621e64bf18 an absent
+  base triggers a depth-one fetch of the exact validated event SHA. Invalid and unavailable
+  inputs fail closed. Replayed the actual 8f6e0a33 merge locally with disposable PostgreSQL
+  16.14, passed. 139 schema tests, contract tests, regeneration and pre-push checks passed.
+- Final attempt-one Meridian CI 49019465097 passed. Created 19:59:36Z, integration-gate
+  completed 20:16:12Z and quality-gate 20:16:16Z (1,000 s through both). Workflow job
+  150777511661 passed all 17 disposable tests and 13 workflow tests. Script suite 2,940
+  tests, 17 skips, zero failures or errors. Schema 49019465112 passed in 81s of execution
+  including 10s checkout, 1s resolution with exact-SHA fetch and 34s verification.
+  Maintenance 49019465070 passed. CI 49019465169 and CodeQL 49019465320 skipped on draft.
+  **cicd-optimization-007** still open, Generated Repair 49019462504 startup_failure
+  from the public pull_request_target restriction. Downstream repair 49021205297 and
+  publisher 49021209953 skipped. No manual dispatch, rerun, approval or status changes.
+- Both fixes remain in [draft #4167](https://github.com/rodoHasArrived/Meridian-main/pull/4167),
+  pending independent human governance review. After landing, measure at least 30 schema
+  PR successes including fallback incidence and check failed resolutions and race recurrence.
+
+### 2026-12-12 · earlier hosted results for draft #4167 at 124fc893eb
 
 - **cicd-optimization-006** remains draft only, pending independent human governance review.
   Head 124fc893eb9056a08a8a732ba1dae7716ffaf0b1, base 8bd80e521734f56b0c79232e10f1cebbbe7aae2b.
