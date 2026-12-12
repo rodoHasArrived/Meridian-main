@@ -425,6 +425,15 @@ and neither a grant reference nor a synthetic mark substitutes for durable autho
 
 `CashFlows/` owns the versioned calculation-only cash-flow contracts, exercise/notice resolution, standard make-whole formulas, structured coupon/principal walks, deterministic CPR/SMM/PSA prepayments, and replay verification. The `cashFlowContract` companion reads ahead of existing write ceilings; undeclared terms and existing call/put element shapes remain unchanged. See [contractual projection](../../docs/domain/contractual-cash-flow-projection.md).
 
+`CashFlows/Arrangements/FinancialArrangementEvidence` exports complete hypothetical arrangement
+packets and reproduces them with retained calendars and immutable curve snapshots. The packet binds
+fees, component totals, capabilities and assumptions in addition to the engine output. Decimal
+strings preserve exact operands; strict schema/version/shape/dependency checks refuse incomplete or
+altered evidence. Reproduction establishes consistency, not source authenticity, approval or posting
+authority. No new economic calculator or server store is introduced. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md) and the independent
+fixtures in `Meridian.Contracts.UnitTests/FinancialArrangementEvidenceTests`.
+
 Canonical amortization v3 is an explicit opt-in for remaining-face treatment and automatic
 yield-to-worst comparison. Durable quantities retain booked face: v3 applies current/booked factor
 exactly once in addition to partial-disposal quantity scaling. Original acquisition FX remains

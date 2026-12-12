@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -20,6 +21,7 @@ import {
   type FinancialArrangementComparison,
   type FinancialArrangementDefinition,
   type FinancialArrangementPreview,
+  type FinancialArrangementPreviewRequest,
   type FinancialArrangementTemplate
 } from "@/types/financial-arrangement.types";
 
@@ -121,6 +123,9 @@ export function FinancialArrangementBuilder() {
   const [draft, setDraft] = useState<ArrangementDraft>(initialDraft);
   const [submitted, setSubmitted] = useState<{ definition: FinancialArrangementDefinition; result: FinancialArrangementPreview } | null>(null);
   const preview = submitted?.result;
+  const previewRequest = useMemo<FinancialArrangementPreviewRequest | null>(() =>
+    submitted?.result.isCalculated && !draft.chargeOpeningBalanceFee ? { definition: submitted.definition } : null,
+  [submitted, draft.chargeOpeningBalanceFee]);
   const [alternatives, setAlternatives] = useState<FinancialArrangementDefinition[]>([]);
   const [discountRate, setDiscountRate] = useState("");
   const [comparison, setComparison] = useState<FinancialArrangementComparison | null>(null);
@@ -154,10 +159,11 @@ export function FinancialArrangementBuilder() {
     inFlight.current = controller;
     setBusy("preview");
     setError(null);
+    setSubmitted(null);
     try {
       const definition = toArrangementDefinition(draft, template);
       const result = await previewFinancialArrangement({ definition }, { signal: controller.signal });
-      if (!controller.signal.aborted) setSubmitted({ definition, result });
+      if (inFlight.current === controller && !controller.signal.aborted) setSubmitted({ definition, result });
     } catch (reason) {
       if (!controller.signal.aborted) setError(describeApiError(reason, "The arrangement could not be calculated.").summary);
     } finally {
@@ -192,8 +198,8 @@ export function FinancialArrangementBuilder() {
       <div>
         <h3 className="text-sm font-semibold text-foreground">Financial arrangement builder</h3>
         <p className="text-muted-foreground">
-          Describe a hypothetical bond or loan from a supported template and inspect its contractual cash flows. Nothing is stored,
-          posted, originated or traded; unsupported components are refused, never approximated.
+          Describe a hypothetical bond or loan from a supported template and inspect its contractual cash flows. Previewing creates
+          no security, loan or financial transaction; unsupported components are refused.
         </p>
       </div>
 
@@ -363,6 +369,10 @@ export function FinancialArrangementBuilder() {
           ) : null}
         </div>
       ) : null}
+      {preview?.isCalculated && draft.chargeOpeningBalanceFee && (
+        <p role="status">Portable evidence does not yet support annual opening-balance fees. Retain the complete preview.</p>
+      )}
+      <FinancialArrangementEvidencePanel request={previewRequest} />
     </section>
   );
 }

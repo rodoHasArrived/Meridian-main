@@ -16,6 +16,15 @@ Security Master and Strategy access in the receipt's tenant and company. It retu
 backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
 eligible receipt against the caller's scope before returning a revision.
 
+The arrangement `evidence/export` and `evidence/replay` POST routes use the existing Security Master
+or Direct Lending view permission and calculation rate limits. Export returns complete package JSON
+bytes; replay accepts the unchanged file text and returns exact-decimal inspection results only
+after full reproduction. Both call the shared arrangement workbench service and create no financial
+record or authority. Invalid evidence returns typed diagnostics, cancellation propagates, and
+original file preservation belongs to the client. The browser consumer is in the Loan book; native
+WPF inspection remains sequenced under W8-WPF-PARITY-001. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md).
+
 Account asset-liability analysis accepts an authored arrangement or a manual liability profile.
 The existing tenant, company, book and account checks protect the retained request and complete
 derived scenario. Matching submissions reopen one retained result even when they overlap.
