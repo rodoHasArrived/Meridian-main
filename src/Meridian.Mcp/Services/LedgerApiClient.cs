@@ -203,7 +203,7 @@ public sealed class LedgerApiClient
             if (!string.IsNullOrEmpty(credentials.SessionToken) && credentials.SessionToken != rejectedSession)
             {
                 if (credentials.SessionToken.Length != 64 || !credentials.SessionToken.All(char.IsAsciiHexDigit))
-                    throw new InvalidOperationException("MDC_LEDGER_SESSION_TOKEN must contain only the issued session token, without a cookie name or headers.");
+                    throw new WorkstationSessionConfigurationException("MDC_LEDGER_SESSION_TOKEN must contain only the issued session token, without a cookie name or headers.");
                 _cookies.Add(client.BaseAddress!, new Cookie(SessionCookieName, credentials.SessionToken, "/")
                 { Secure = client.BaseAddress!.Scheme == Uri.UriSchemeHttps, HttpOnly = true });
                 return credentials.SessionToken;
@@ -232,17 +232,17 @@ public sealed class LedgerApiClient
             }
             catch (CookieException)
             {
-                throw new InvalidOperationException("Meridian login returned invalid session cookies.");
+                throw new WorkstationSessionConfigurationException("Meridian login returned invalid session cookies.");
             }
             token = _cookies.GetCookies(client.BaseAddress!)[SessionCookieName]?.Value;
             if (string.IsNullOrWhiteSpace(token) && client.BaseAddress!.Scheme == Uri.UriSchemeHttp)
             {
                 var httpsOrigin = new UriBuilder(client.BaseAddress) { Scheme = Uri.UriSchemeHttps }.Uri;
                 if (_cookies.GetCookies(httpsOrigin)[SessionCookieName]?.Secure == true)
-                    throw new InvalidOperationException("Meridian issued a Secure session cookie. Use HTTPS in MDC_API_URL; loopback HTTP sign-in requires the server's declared LocalWorkstation posture and loopback connection. The Secure cookie will not be sent over HTTP.");
+                    throw new WorkstationSessionConfigurationException("Meridian issued a Secure session cookie. Use HTTPS in MDC_API_URL; loopback HTTP sign-in requires the server's declared LocalWorkstation posture and loopback connection. The Secure cookie will not be sent over HTTP.");
             }
             if (string.IsNullOrWhiteSpace(token) || token == rejectedSession)
-                throw new InvalidOperationException("Meridian login did not issue a usable session cookie. A configured operator login is required for scoped ledger reads.");
+                throw new WorkstationSessionConfigurationException("Meridian login did not issue a usable session cookie. A configured operator login is required for scoped ledger reads.");
             return token;
         }
         finally { _signInGate.Release(); }
@@ -258,7 +258,7 @@ public sealed class LedgerApiClient
     {
         var address = Environment.GetEnvironmentVariable("MDC_API_URL") ?? "http://localhost:8080/";
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri))
-            throw new InvalidOperationException("MDC_API_URL must be an absolute API URL.");
+            throw new WorkstationSessionConfigurationException("MDC_API_URL must be an absolute API URL.");
         ValidateAddress(uri);
         return new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
@@ -272,6 +272,6 @@ public sealed class LedgerApiClient
         if (uri is null || !uri.IsAbsoluteUri ||
             (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) ||
             uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
-            throw new InvalidOperationException("MDC_API_URL must be an HTTPS API origin or a loopback HTTP origin, without credentials, query or fragment.");
+            throw new WorkstationSessionConfigurationException("MDC_API_URL must be an HTTPS API origin or a loopback HTTP origin, without credentials, query or fragment.");
     }
 }

@@ -51,8 +51,8 @@ public sealed partial class WorkstationEndpointsTests
         control.RootElement.GetProperty("scope").GetProperty("ledgerBookId").GetGuid().Should().Be(bookId);
         loginCalls[0].Should().Be(1);
 
-        var hiddenRun = await Assert.ThrowsAsync<HttpRequestException>(() => alice.GetJournalAsync("mcp-company-b"));
-        hiddenRun.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await alice.GetJournalAsync("mcp-company-b")).Should().Be(
+            "Run journal not found or not visible to this operator. This is not evidence that the record does not exist.");
         loginCalls[0].Should().Be(1, "a scope refusal must never sign in as another identity");
 
         using var bobHttp = app.GetTestClient();
@@ -60,8 +60,8 @@ public sealed partial class WorkstationEndpointsTests
         var bob = new LedgerTools(new LedgerApiClient(bobHttp, new("bob", McpFixturePassword, apiKey: McpFixtureApiKey)));
         using var ownRun = JsonDocument.Parse(await bob.GetJournalAsync("mcp-company-b"));
         ownRun.RootElement.GetArrayLength().Should().BeGreaterThan(0);
-        var foreignBook = await Assert.ThrowsAsync<HttpRequestException>(() => bob.GetPostedRunningBalanceAsync(periodId, "Cash"));
-        foreignBook.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await bob.GetPostedRunningBalanceAsync(periodId, "Cash")).Should().StartWith(
+            "Posted running balance access refused by the workstation API.");
         loginCalls[0].Should().Be(2);
 
         // An API key, including caller-supplied scope labels, still cannot manufacture a session.
@@ -86,9 +86,8 @@ public sealed partial class WorkstationEndpointsTests
         var tools = new LedgerTools(new LedgerApiClient(http, new(sessionToken: token)));
         (await tools.GetAccountsAsync("mcp-company-a")).Should().Contain("Cash");
         sessions.RevokeSessionsForUser("alice");
-        var expired = await Assert.ThrowsAsync<HttpRequestException>(() => tools.GetAccountsAsync("mcp-company-a"));
-        expired.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        expired.Message.Should().NotContain(token);
+        var expired = await tools.GetAccountsAsync("mcp-company-a");
+        expired.Should().StartWith("Ledger accounts access refused by the workstation API.").And.NotContain(token).And.NotContain("Cash");
         loginCalls[0].Should().Be(0);
     }
 
@@ -107,9 +106,9 @@ public sealed partial class WorkstationEndpointsTests
         using var wrongHttp = app.GetTestClient();
         wrongHttp.BaseAddress = http.BaseAddress;
         var wrong = new LedgerTools(new LedgerApiClient(wrongHttp, new("alice", "incorrect-synthetic-password")));
-        var denied = await Assert.ThrowsAsync<HttpRequestException>(() => wrong.GetAccountsAsync("mcp-company-a"));
-        denied.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        denied.Message.Should().NotContain("incorrect-synthetic-password");
+        var denied = await wrong.GetAccountsAsync("mcp-company-a");
+        denied.Should().StartWith("Ledger accounts access refused by the workstation API.")
+            .And.NotContain("incorrect-synthetic-password").And.NotContain("Cash");
         loginCalls[0].Should().Be(3);
     }
 
@@ -120,9 +119,10 @@ public sealed partial class WorkstationEndpointsTests
         await using var app = await CreateMcpAuthenticationHostAsync(Guid.NewGuid(), Guid.NewGuid(), loginCalls);
         using var http = app.GetTestClient();
         var tools = new LedgerTools(new LedgerApiClient(http, new("alice", McpFixturePassword)));
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => tools.GetAccountsAsync("mcp-company-a"));
-        refused.Message.Should().Contain("Secure session cookie").And.Contain("HTTPS");
-        refused.Message.Should().NotContain(McpFixturePassword);
+        var refused = await tools.GetAccountsAsync("mcp-company-a");
+        refused.Should().StartWith("Ledger accounts unavailable: the MCP server has no usable workstation operator session.")
+            .And.Contain("Secure session cookie").And.Contain("HTTPS").And.Contain("Nothing was read");
+        refused.Should().NotContain(McpFixturePassword);
         loginCalls[0].Should().Be(1);
     }
 

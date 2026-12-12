@@ -111,7 +111,8 @@ governed accounting ledger, keyed by an accounting `periodId`. All twelve tools 
 
 To post, correct or close a ledger, use the workstation's governed accounting flows. No MCP tool
 writes to a ledger. A refused or unavailable result means the session lacks access or the ledger is
-not retained; do not fall back to reading journal files. Assistants route here through the
+not retained; do not fall back to reading journal files. Every ledger, operations and strategy-run
+tool states its failures as described in [Failure results](#failure-results). Assistants route here through the
 `meridian-accounting` skill. `LedgerToolRoutingTests` fails when a tool in `Tools/LedgerTools.cs`
 is missing from this table, the Claude project context, or that skill.
 
@@ -142,8 +143,35 @@ must already allow that sign-in; otherwise use an issued operator session. No ro
 is widened by the MCP client.
 
 Redirects are disabled. Credentials and session cookies are never returned by tools or persisted
-by the MCP client. A 403 or 404 is propagated without another sign-in or a fallback identity.
+by the MCP client. A 403 or 404 is stated without another sign-in or a fallback identity.
 Journal and symbol tools use `offset`/`limit` pagination (default 500, maximum 10,000).
+
+#### Failure results
+
+The workstation-backed tools (ledger, operations and strategy-run reads) answer a failed read with
+a plain statement that starts with what was asked for. No statement relays the API's response body.
+
+| Statement | Meaning | What an assistant may conclude |
+|---|---|---|
+| `... access refused by the workstation API` | HTTP 401 or 403 for the configured operator | The session lacks the permission or scope. No other identity was tried. |
+| `... not found or not visible to this operator` (or a tool-specific "not visible or has no retained ledger") | HTTP 404 | Not evidence that the record does not exist. |
+| `... request was rejected ... as invalid (HTTP 400)` | The API refused the identifiers or filters | Correct the inputs. |
+| `... has not configured the service that answers it` | HTTP 501 or 503 | Nothing can be inferred from the absence. |
+| `... unavailable: workstation API returned HTTP <code>` | Any other status | The read did not complete. |
+| `... unavailable: cannot reach the configured workstation API` | No connection | The read did not complete. |
+| `... did not answer before the MCP client timeout` | The 30-second client timeout elapsed | Nothing was read. These tools only read, so repeating the call is safe. |
+| `... no usable workstation operator session` | `MDC_API_URL` or the session settings are missing or malformed, or sign-in issued no usable cookie | Nothing was read. The statement names the setting to correct and never its value. |
+| `... exceeds the MCP response size limit` | The bounded tools refused a response over 1,048,576 characters | Narrow the filters or use the workstation. |
+
+A statement is never a financial answer: do not treat any of them as zero, empty or reconciled.
+
+An argument a tool refuses (an unknown status, an out-of-range limit, an identifier with a path
+separator) is returned as a tool error whose text starts `Invalid argument.`, carries the tool's
+own message and the parameter name, and ends `Nothing was read or changed.` `ToolFailureFilter`
+relays only those refusals and the session-configuration message, for every tool in the server.
+Any other exception keeps the host's unexplained `An error occurred invoking '<tool>'.` so that
+paths, process output and server detail are not relayed. A value the host cannot bind to the
+declared type (for example text where a GUID is required) is still reported that way.
 
 ### Operations reads
 

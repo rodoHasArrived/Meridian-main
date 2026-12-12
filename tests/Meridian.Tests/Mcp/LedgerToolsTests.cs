@@ -24,13 +24,126 @@ public sealed class LedgerToolsTests
     }
 
     [Fact]
-    public async Task ReadTools_PropagateAuthorizationRefusalAndRejectTraversal()
+    public async Task ReadTools_StateAuthorizationRefusalAndRejectTraversal()
     {
-        using var client = new HttpClient(new RecordingHandler(HttpStatusCode.Forbidden)) { BaseAddress = new Uri("http://localhost/") };
+        using var client = new HttpClient(new RecordingHandler(HttpStatusCode.Forbidden, "sensitive backend details")) { BaseAddress = new Uri("http://localhost/") };
         var tools = new LedgerTools(new LedgerApiClient(client, new("synthetic-operator", "synthetic-password")));
-        await Assert.ThrowsAsync<HttpRequestException>(() => tools.GetAccountsAsync("run-1"));
+        (await tools.GetAccountsAsync("run-1")).Should().Be(
+            "Ledger accounts access refused by the workstation API. The configured operator session lacks the permission or scope; no other identity was tried.");
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetAccountsAsync("../other"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolLedgerAsync("run-1", ".."));
+    }
+
+    public static TheoryData<string> LedgerToolNames => new(LedgerReads.Keys.Order(StringComparer.Ordinal));
+
+    /// <summary>One representative, valid call per ledger tool, keyed by its MCP name.</summary>
+    private static readonly IReadOnlyDictionary<string, Func<LedgerTools, CancellationToken, Task<string>>> LedgerReads =
+        new Dictionary<string, Func<LedgerTools, CancellationToken, Task<string>>>(StringComparer.Ordinal)
+        {
+            ["get_run_trial_balance"] = (tools, ct) => tools.GetRunTrialBalanceAsync("run-1", DateTimeOffset.Parse("2026-10-31T23:59:59Z"), ct),
+            ["get_run_ledger_integrity"] = (tools, ct) => tools.GetRunLedgerIntegrityAsync("run-1", ct),
+            ["get_posted_ledger_journal"] = (tools, ct) => tools.GetPostedJournalAsync(Period, ct),
+            ["get_posted_trial_balance"] = (tools, ct) => tools.GetPostedTrialBalanceAsync(Period, ct),
+            ["get_posted_running_balance"] = (tools, ct) => tools.GetPostedRunningBalanceAsync(Period, "1000", ct),
+            ["explain_accounting_policy_resolution"] = (tools, ct) => tools.ExplainAccountingPolicyResolutionAsync("fund-1", ct: ct),
+            ["get_ledger_completeness"] = (tools, ct) => tools.GetCompletenessAsync(Book, Period, Aggregate, "acct-1", ct: ct),
+            ["get_ledger_journal"] = (tools, ct) => tools.GetJournalAsync("run-1", ct: ct),
+            ["get_ledger_trial_balance"] = (tools, ct) => tools.GetTrialBalanceAsync("run-1", ct: ct),
+            ["get_ledger_accounts"] = (tools, ct) => tools.GetAccountsAsync("run-1", ct: ct),
+            ["get_ledger_running_balance"] = (tools, ct) => tools.GetRunningBalanceAsync("run-1", "Cash", ct: ct),
+            ["get_symbol_ledger"] = (tools, ct) => tools.GetSymbolLedgerAsync("run-1", "ACME", ct: ct),
+        };
+
+    private static readonly Guid Period = Guid.Parse("3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a");
+    private static readonly Guid Book = Guid.Parse("a8d4c2e1-9b7f-4e6d-8c5b-3a2f1e0d9c8b");
+    private static readonly Guid Aggregate = Guid.Parse("7c6b5a49-3827-4615-a4b3-c2d1e0f9a8b7");
+
+    [Fact]
+    public void FailureScenarios_CoverEveryLedgerTool()
+    {
+        typeof(LedgerTools).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Select(method => method.GetCustomAttributes(typeof(ModelContextProtocol.Server.McpServerToolAttribute), false)
+                .Cast<ModelContextProtocol.Server.McpServerToolAttribute>().SingleOrDefault()?.Name)
+            .OfType<string>()
+            .Should().BeEquivalentTo(LedgerReads.Keys, "a new ledger tool needs the same explicit failure statements");
+    }
+
+    [Theory]
+    [MemberData(nameof(LedgerToolNames))]
+    public async Task EveryLedgerTool_StatesRefusalInvisibilityAndServerFailure_WithoutTheResponseBody(string tool)
+    {
+        foreach (var (status, expected) in new[]
+        {
+            (HttpStatusCode.Forbidden, "access refused by the workstation API"),
+            (HttpStatusCode.NotFound, "not visible"),
+            (HttpStatusCode.BadRequest, "rejected by the workstation API as invalid"),
+            (HttpStatusCode.ServiceUnavailable, "Nothing can be inferred from its absence"),
+            (HttpStatusCode.InternalServerError, "HTTP 500"),
+        })
+        {
+            using var client = new HttpClient(new RecordingHandler(status, "sensitive backend details")) { BaseAddress = new Uri("http://localhost/") };
+            var tools = new LedgerTools(new LedgerApiClient(client, new("synthetic-operator", "synthetic-password")));
+
+            var result = await LedgerReads[tool](tools, CancellationToken.None);
+
+            result.Should().Contain(expected, "{0} answered HTTP {1}", tool, (int)status).And.NotContain("sensitive");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(LedgerToolNames))]
+    public async Task EveryLedgerTool_SaysTheWorkstationIsUnreachable_RatherThanFailingUnexplained(string tool)
+    {
+        using var client = new HttpClient(new FailingHandler(_ => throw new HttpRequestException("connection refused 10.0.0.7"))) { BaseAddress = new Uri("http://localhost/") };
+        var tools = new LedgerTools(new LedgerApiClient(client, new("synthetic-operator", "synthetic-password")));
+
+        var result = await LedgerReads[tool](tools, CancellationToken.None);
+
+        result.Should().EndWith("unavailable: cannot reach the configured workstation API.").And.NotContain("10.0.0.7");
+    }
+
+    [Theory]
+    [MemberData(nameof(LedgerToolNames))]
+    public async Task EveryLedgerTool_NamesTheSettingToCorrect_WhenNoOperatorSessionIsConfigured(string tool)
+    {
+        var handler = new RecordingHandler(HttpStatusCode.OK);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        // A session setting that carries a cookie name is refused before any request is sent.
+        var tools = new LedgerTools(new LedgerApiClient(client, new(sessionToken: "mdc-session=synthetic-secret-value")));
+
+        var result = await LedgerReads[tool](tools, CancellationToken.None);
+
+        result.Should().Contain("no usable workstation operator session").And.Contain("MDC_LEDGER_SESSION_TOKEN")
+            .And.Contain("Nothing was read").And.NotContain("synthetic-secret-value");
+        handler.Request.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ClientTimeout_IsStatedAsSafeToRepeat_WhileCallerCancellationStillPropagates()
+    {
+        using var client = new HttpClient(new FailingHandler(async ct =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            throw new InvalidOperationException("unreachable");
+        }))
+        { BaseAddress = new Uri("http://localhost/"), Timeout = TimeSpan.FromMilliseconds(100) };
+        var tools = new LedgerTools(new LedgerApiClient(client, new(sessionToken: new string('a', 64))));
+
+        (await tools.GetAccountsAsync("run-1")).Should().Be(
+            "Ledger accounts unavailable: the workstation API did not answer before the MCP client timeout. Nothing was read. This tool only reads, so repeating the call is safe.");
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tools.GetAccountsAsync("run-1", ct: cancelled.Token));
+    }
+
+    [Fact]
+    public async Task UnexpectedFailure_IsNotRewordedAsAStatement()
+    {
+        using var client = new HttpClient(new FailingHandler(_ => throw new InvalidOperationException("internal detail"))) { BaseAddress = new Uri("http://localhost/") };
+        var tools = new LedgerTools(new LedgerApiClient(client, new(sessionToken: new string('a', 64))));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => tools.GetAccountsAsync("run-1"));
     }
 
     [Fact]
@@ -151,6 +264,11 @@ public sealed class LedgerToolsTests
                 Content = unknownLength ? new UnknownLengthContent(content) : new StringContent(content)
             });
         }
+    }
+
+    private sealed class FailingHandler(Func<CancellationToken, Task<HttpResponseMessage>> fail) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => fail(ct);
     }
 
     private sealed class UnknownLengthContent(string value) : HttpContent
