@@ -11,6 +11,11 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Infrastructure
 
+Yahoo Finance daily history distinguishes an explicitly empty chart from a vendor error,
+an incomplete HTTP response or unusable quote evidence, so a composite can try the next source.
+Its direct minute and hourly bars declare regular-session alignment for intraday backfill coverage.
+Synthesized four-hour bars have unknown interval coverage.
+
 `AlpacaOptionsChainProvider` joins complete native contract metadata with complete snapshot pages
 and verifies identity, expiration, underlying, exercise style, multiplier and supported deliverables.
 It reuses the shared governed option-contract validation and observation provenance introduced for

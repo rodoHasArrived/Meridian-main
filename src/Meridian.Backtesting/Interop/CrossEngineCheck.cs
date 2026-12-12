@@ -132,6 +132,52 @@ public static class SyntheticEngineScenarios
         DataProvenance = "meridian:SyntheticEngineScenarios.StopLimitLadder"
     };
 
+    /// <summary>
+    /// Five daily bars with thin volume and market orders larger than a bar can absorb at one print.
+    /// At bar 0's close: market buy A 800 and market buy B 200; at bar 2's close: market sell 600.
+    /// $0.01 per share, starting cash 200,000 USD.
+    /// <list type="table">
+    ///   <listheader><term>Convention</term><description>A / B / sell fills</description></listheader>
+    ///   <item><term>Next-bar midpoint, uncapped</term><description>800 @ 100.75 / 200 @ 100.75 / 600 @ 100.70</description></item>
+    ///   <item><term>Next-bar midpoint, 10% cap shared per bar</term><description>120 @ 100.75 / none / 90 @ 100.70 (remainders expire)</description></item>
+    ///   <item><term>Submission close, uncapped</term><description>800 @ 100.40 / 200 @ 100.40 / 600 @ 100.90</description></item>
+    ///   <item><term>NautilusTrader last print, then one tick</term><description>503 @ 100.40 + 297 @ 100.41 / 200 @ 100.40 / 450 @ 100.90 + 150 @ 100.89</description></item>
+    /// </list>
+    /// Bar 0's last print is its close (volume 2,003: quarters of 500, close 503). Bar 2 closes at its
+    /// low, so its last print is the 450-share low print. The cap is one budget per bar and symbol, shared
+    /// by every order filling on that bar, so A takes bar 1's whole 120 shares and B fills nothing.
+    /// </summary>
+    public static EngineScenario ThinLiquidity()
+    {
+        static ScenarioBar Bar(int day, decimal open, decimal high, decimal low, decimal close, long volume)
+        {
+            var session = new DateOnly(2026, 3, 2).AddDays(day);
+            return new ScenarioBar(session, new DateTimeOffset(session.ToDateTime(new TimeOnly(21, 0)), TimeSpan.Zero),
+                open, high, low, close, volume);
+        }
+
+        return new EngineScenario(
+            "synthetic.thin-liquidity",
+            "1",
+            new ScenarioInstrument("SYNTH", null, "USD"),
+            [
+                Bar(0, 100.00m, 100.60m, 99.80m, 100.40m, 2_003),
+                Bar(1, 100.50m, 101.20m, 100.30m, 101.00m, 1_200),
+                Bar(2, 101.10m, 101.60m, 100.90m, 100.90m, 1_800),
+                Bar(3, 100.80m, 101.00m, 100.20m, 100.60m, 900),
+                Bar(4, 100.60m, 100.90m, 100.40m, 100.70m, 1_500)
+            ],
+            [
+                new ScheduledOrder(0, ScenarioOrderSide.Buy, 800m),
+                new ScheduledOrder(0, ScenarioOrderSide.Buy, 200m),
+                new ScheduledOrder(2, ScenarioOrderSide.Sell, 600m)
+            ],
+            StartingCash: 200_000m,
+            PerUnitCommission: 0.01m,
+            IsSynthetic: true,
+            DataProvenance: "meridian:SyntheticEngineScenarios.ThinLiquidity");
+    }
+
     /// <summary>Built-in scenarios by CLI name.</summary>
     public static IReadOnlyDictionary<string, Func<EngineScenario>> ByName { get; } =
         new Dictionary<string, Func<EngineScenario>>(StringComparer.OrdinalIgnoreCase)
@@ -139,7 +185,8 @@ public static class SyntheticEngineScenarios
             ["round-trip"] = () => RoundTrip(),
             ["limit-ladder"] = LimitLadder,
             ["stop-market-ladder"] = StopMarketLadder,
-            ["stop-limit-ladder"] = StopLimitLadder
+            ["stop-limit-ladder"] = StopLimitLadder,
+            ["thin-liquidity"] = ThinLiquidity
         };
 }
 
@@ -173,6 +220,16 @@ public sealed record ConventionFamilyOutcome(ConventionFamily Family, EngineRunR
 /// </summary>
 public sealed record LimitConventionOutcome(string LimitFillConvention, EngineRunResult Reference);
 
+/// <summary>
+/// The independent expectation for one scenario under one market-fill and bar-liquidity convention
+/// pair, so an operator can see how much the outcome depends on liquidity the bars do not show.
+/// </summary>
+public sealed record LiquidityConventionOutcome(
+    string FillConvention,
+    string BarLiquidityConvention,
+    decimal? ParticipationRate,
+    EngineRunResult Reference);
+
 /// <summary>One engine's run and how it compares with the independent expectation for its convention.</summary>
 public sealed record CrossEngineCheckEntry(
     EngineRunResult Result,
@@ -197,6 +254,12 @@ public sealed record CrossEngineCheckReport(
     /// are left out. Empty when the scenario has no stop orders.
     /// </summary>
     public IReadOnlyList<ConventionFamilyOutcome> StopConventionSensitivity { get; init; } = [];
+
+    /// <summary>
+    /// Reference outcomes under each characterised market-fill and liquidity pairing. Empty unless
+    /// some order exceeds a quarter of a bar's volume or the native run was capped.
+    /// </summary>
+    public IReadOnlyList<LiquidityConventionOutcome> LiquidityConventionSensitivity { get; init; } = [];
 }
 
 /// <summary>
@@ -215,11 +278,25 @@ public static class CrossEngineCheck
         => RunAsync(scenario, nautilus, clock, FillConservatism.Conservative, ct);
 
     /// <param name="nativeConservatism">Limit/stop semantics for the native engine run.</param>
+    public static Task<CrossEngineCheckReport> RunAsync(
+        EngineScenario scenario,
+        NautilusWorkerClient? nautilus,
+        TimeProvider clock,
+        FillConservatism nativeConservatism,
+        CancellationToken ct = default)
+        => RunAsync(scenario, nautilus, clock, nativeConservatism, nativeMaxParticipationRate: 0m, ct);
+
+    /// <summary>The participation cap the liquidity sensitivity shows when the native run is uncapped.</summary>
+    public const decimal DefaultSensitivityParticipationRate = 0.10m;
+
+    /// <param name="nativeConservatism">Limit/stop semantics for the native engine run.</param>
+    /// <param name="nativeMaxParticipationRate">Participation cap for the native run, one budget per bar and symbol shared by all orders; 0 leaves it uncapped.</param>
     public static async Task<CrossEngineCheckReport> RunAsync(
         EngineScenario scenario,
         NautilusWorkerClient? nautilus,
         TimeProvider clock,
         FillConservatism nativeConservatism,
+        decimal nativeMaxParticipationRate,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scenario);
@@ -227,7 +304,7 @@ public static class CrossEngineCheck
         var runtime = $"{RuntimeInformation.FrameworkDescription}; {RuntimeInformation.OSDescription}";
         var entries = new List<CrossEngineCheckEntry>();
 
-        var native = await NativeScenarioRunner.RunAsync(scenario, nativeConservatism, ct).ConfigureAwait(false);
+        var native = await NativeScenarioRunner.RunAsync(scenario, nativeConservatism, nativeMaxParticipationRate, ct).ConfigureAwait(false);
         entries.Add(Entry(scenario, native, ExternalComponentCatalog.MeridianNative, runtime, clock));
 
         EngineRunResult? external = null;
@@ -253,12 +330,38 @@ public static class CrossEngineCheck
                     BarFillConventions.NextBarOpenCloseMidpoint, family.LimitFill, family.StopMarketFill, family.StopLimitFill)))
                 .ToList()
             : [];
+        var sensitivityRate = nativeMaxParticipationRate > 0m ? nativeMaxParticipationRate : DefaultSensitivityParticipationRate;
+        var liquiditySensitivity = scenario.HasOrdersAboveQuarterBarVolume || nativeMaxParticipationRate > 0m
+            ? new (string Fill, string Liquidity, decimal? Rate)[]
+                {
+                    (BarFillConventions.NextBarOpenCloseMidpoint, BarLiquidityConventions.Unlimited, null),
+                    (BarFillConventions.NextBarOpenCloseMidpoint, BarLiquidityConventions.NextBarParticipationCapRemainderExpires, sensitivityRate),
+                    (BarFillConventions.SubmissionBarClose, BarLiquidityConventions.Unlimited, null),
+                    (BarFillConventions.SubmissionBarClose, BarLiquidityConventions.LastPrintSizeThenOneTickThrough, null)
+                }
+                .Select(c => new LiquidityConventionOutcome(c.Fill, c.Liquidity, c.Rate,
+                    ReferenceScenarioCalculator.Calculate(scenario, c.Fill, LimitConventionOrNull(scenario), StopMarketConventionOrNull(scenario),
+                        StopLimitConventionOrNull(scenario), c.Liquidity, c.Rate)))
+                .ToList()
+            : [];
         return new CrossEngineCheckReport(scenario, entries, pair)
         {
             LimitConventionSensitivity = sensitivity,
-            StopConventionSensitivity = stopSensitivity
+            StopConventionSensitivity = stopSensitivity,
+            LiquidityConventionSensitivity = liquiditySensitivity
         };
     }
+
+    // The liquidity sensitivity holds limit and stop rules at Meridian's default (conservative) ones,
+    // so only the market-order liquidity assumption varies between its outcomes.
+    private static string? LimitConventionOrNull(EngineScenario scenario)
+        => scenario.HasLimitOrders ? LimitFillConventions.OpenAtOrThroughElseTradeThrough : null;
+
+    private static string? StopMarketConventionOrNull(EngineScenario scenario)
+        => scenario.HasStopMarketOrders ? StopFillConventions.TouchAtStopGapAtOpen : null;
+
+    private static string? StopLimitConventionOrNull(EngineScenario scenario)
+        => scenario.HasStopLimitOrders ? StopFillConventions.TouchTriggerWorstInLimitThenOpenOrTradeThrough : null;
 
     private static CrossEngineCheckEntry Entry(EngineScenario scenario, EngineRunResult result,
         ExternalComponentDescriptor component, string runtime, TimeProvider clock)
@@ -270,7 +373,11 @@ public static class CrossEngineCheck
             result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.LimitFillConvention, out var limitConvention);
             result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopMarketFillConvention, out var stopMarketConvention);
             result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopLimitFillConvention, out var stopLimitConvention);
-            var reference = ReferenceScenarioCalculator.Calculate(scenario, convention, limitConvention, stopMarketConvention, stopLimitConvention);
+            result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.BarLiquidityConvention, out var liquidityConvention);
+            decimal? participationRate = result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.ParticipationRate, out var rateText)
+                && CanonicalDecimal.TryParse(rateText, out var rate) ? rate : null;
+            var reference = ReferenceScenarioCalculator.Calculate(scenario, convention, limitConvention, stopMarketConvention, stopLimitConvention,
+                liquidityConvention, participationRate);
             if (reference.Status == EngineRunStatus.Completed)
                 check = CrossEngineReconciler.Reconcile(reference, result);
         }
@@ -328,6 +435,39 @@ public static class CrossEngineCheck
                 ["scenarioId"] = report.Scenario.ScenarioId,
                 ["scenarioContentHash"] = report.Scenario.ContentHash(),
                 ["marketFillConvention"] = BarFillConventions.NextBarOpenCloseMidpoint,
+                ["outcomes"] = outcomes
+            };
+            await AtomicFileWriter.WriteAsync(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct)
+                .ConfigureAwait(false);
+            written.Add(path);
+        }
+
+        if (report.LiquidityConventionSensitivity.Count > 0)
+        {
+            var outcomes = new JsonArray();
+            foreach (var outcome in report.LiquidityConventionSensitivity)
+            {
+                outcomes.Add(new JsonObject
+                {
+                    ["fillConvention"] = outcome.FillConvention,
+                    ["barLiquidityConvention"] = outcome.BarLiquidityConvention,
+                    ["participationRate"] = outcome.ParticipationRate is { } rate ? CanonicalDecimal.Format(rate) : null,
+                    ["status"] = outcome.Reference.Status.ToString(),
+                    ["resultContentHash"] = outcome.Reference.ContentHash(),
+                    ["fills"] = Fills(outcome.Reference.Fills),
+                    ["endingCash"] = Cash(outcome.Reference.EndingCash),
+                    ["warnings"] = new JsonArray(outcome.Reference.Warnings.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray()),
+                    ["unsupported"] = new JsonArray(outcome.Reference.Unsupported.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray())
+                });
+            }
+
+            var path = Path.Combine(directory, "liquidity-convention-sensitivity.json");
+            var document = new JsonObject
+            {
+                ["schema"] = "meridian.liquidity-convention-sensitivity/v1",
+                ["provenance"] = EngineRunResult.Provenance,
+                ["scenarioId"] = report.Scenario.ScenarioId,
+                ["scenarioContentHash"] = report.Scenario.ContentHash(),
                 ["outcomes"] = outcomes
             };
             await AtomicFileWriter.WriteAsync(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct)

@@ -2,7 +2,9 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-10
+
+This update reviewed check routing and evidence boundaries.
 
 This page answers one question for every kind of check Meridian runs: **what does a pass actually
 establish, and what does it not?** Use it before writing "verified", "tested", "accepted" or
@@ -36,7 +38,7 @@ flowchart BT
 | Development-verified | Automated tests pass against Meridian's own contracts and deterministic synthetic fixtures. | Provider, custodian or broker behavior; operator usability; production fitness. |
 | Service-backed verified | The behavior holds against a real PostgreSQL server and the composed host. | Behavior against a live vendor, a production database, or production data volumes. |
 | Live-verified | A provider use was exercised against the real service, with a dated record kept privately by the owner. | Coverage of any other endpoint, entitlement, account type or date than the one recorded. |
-| Independently reviewed | A reviewer separate from the author examined a Level 2 or Level 3 change. | Operator acceptance, or that unreviewed follow-up changes are safe. |
+| Independently reviewed | The evidence identifies the reviewer, commit, scope and decision. Record a separate agent review as AI critique and identify human review explicitly. | Operator acceptance or review of a later commit. |
 | Operator-accepted | The owner exercised the workflow and recorded an acceptance decision against named evidence. | Production certification, or acceptance of later commits. |
 | Production-certified | The release evidence chain passed for the supported deployment posture. | Support for unsupported postures (see [ADR-019](../adr/019-production-support-matrix-and-deployment-posture.md)). |
 
@@ -69,9 +71,10 @@ are defined in the same document.
 
 ## Reading a green pull request
 
-A green `Meridian CI / quality-gate` and `Meridian CI / integration-gate` mean a change is
-**development-verified and service-backed verified for what the suites cover**. They do not
-mean:
+Read the jobs and their summaries for the candidate commit. Meridian CI routes work by change
+scope, so a green aggregate can include deliberate docs-only skips of .NET, browser or
+service-backed suites. Credit development and integration verification only to checks that ran
+and passed. Those checks do not establish:
 
 - a provider is `live-verified`;
 - an accounting, valuation or reconciliation rule is economically correct beyond the cases its

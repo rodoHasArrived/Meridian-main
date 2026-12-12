@@ -131,7 +131,9 @@ public sealed partial class AlpacaOptionsChainProvider
         var connection = ProviderRuntimeProvenance.Find(this);
         var indicative = _optionsFeed == "indicative";
         var delayed = indicative || _underlyingFeed == "delayed_sip";
-        return new(ProviderId, connection?.Id, connection?.Environment ?? AlpacaTradingApi.DescribeEnvironment(_tradingApiBaseUrl),
+        // Chain snapshots can be shared. Only tenant-aware receipt assembly may reveal a tenant connection.
+        return new(ProviderId, connection?.TenantId is null ? connection?.Id : null,
+            connection?.Environment ?? AlpacaTradingApi.DescribeEnvironment(_tradingApiBaseUrl),
             $"Options: {(_optionsFeed == "opra" ? "OPRA" : "Indicative derived quotes; derived trades delayed 15 minutes")}; Underlying: {_underlyingFeed}",
             $"Explicit {_optionsFeed} request accepted; subscription/OPRA agreement not independently reported",
             "Source-timestamped options observations; collection is not atomic", ProviderPriority,

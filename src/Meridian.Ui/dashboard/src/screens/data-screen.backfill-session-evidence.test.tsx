@@ -86,14 +86,20 @@ describe("Retained session investigation", () => {
 
   it("loads a history receipt on demand and retries an unavailable read without resubmitting the acquisition", async () => {
     const user = userEvent.setup();
+    const intradayReceipt: BackfillBatchReceipt = {
+      ...receipt, granularity: "5Min", intradayCoverage: { status: "Partial", completeSessions: [] }
+    };
+    const summary = { ...summarize(receipt), granularity: intradayReceipt.granularity, intradayCoverageStatus: "Partial" };
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ error: "Receipt store unavailable." }, { status: 503 }))
-      .mockResolvedValueOnce(Response.json(receipt));
+      .mockResolvedValueOnce(Response.json(intradayReceipt));
     vi.stubGlobal("fetch", fetch);
-    renderWithRouter(<WorkstationBackfillReceipts rows={[run]} error={null} />);
+    renderWithRouter(<WorkstationBackfillReceipts rows={[{ ...run, batchReceipts: [summary] }]} error={null} />);
     await user.click(screen.getByText("Completed"));
     expect(fetch).not.toHaveBeenCalled();
     await inspect(user);
+    expect(screen.getByText("Intraday intervals: partial")).toBeVisible();
+    expect(screen.getByText("4 observed sessions · 4 expected")).toBeVisible();
     expect(await screen.findByRole("alert")).toHaveTextContent("Session dates could not be loaded.");
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("list", { name: "missing session dates" })).toHaveTextContent("2026-11-25");

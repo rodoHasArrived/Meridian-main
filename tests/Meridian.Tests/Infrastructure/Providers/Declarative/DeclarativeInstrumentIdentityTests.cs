@@ -140,6 +140,32 @@ public sealed class DeclarativeInstrumentIdentityTests : IDisposable
         acquisition.ProviderSymbol.Should().Be("FB@2026-01-05..2026-01-06;META@2026-01-07..2026-01-08");
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task RenameWindows_SharePageBudgetAndHaveIndependentCursorSequences(int budget)
+    {
+        var handler = new StubHandler(request => StubHandler.Ok(Page(
+            request.RequestUri!.Query.Contains("cursor=", StringComparison.Ordinal) ? null : "second")));
+        using var runtime = Runtime(handler, ("acme-api-key", "k"));
+        var definition = AcmeDefinition.Replace("\"maxPages\": 5", $"\"maxPages\": {budget}", StringComparison.Ordinal);
+        var report = runtime.Discover([Instance("acme-us") with { InstrumentMap = RenameWindows }],
+            Definitions(("acme.json", definition)));
+        using var provider = runtime.Activate(report.Instances.Single(), out _)!;
+
+        var acquire = () => provider.AcquireAsync("META", new DateOnly(2026, 1, 5), new DateOnly(2026, 1, 8));
+        if (budget == 3)
+        {
+            await FluentActions.Awaiting(acquire).Should().ThrowAsync<DeclarativeResponseRejectedException>();
+            provider.LastAcquisition!.Rejections.Should().ContainSingle(r => r.Code == "page-limit");
+        }
+        else
+        {
+            (await acquire()).Outcome.Should().Be("empty");
+        }
+        handler.Requests.Should().HaveCount(budget);
+    }
+
     [Fact]
     public async Task RowForTheOtherIdentifier_IsRejectedAsInstrumentMismatch()
     {

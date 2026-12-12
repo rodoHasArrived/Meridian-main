@@ -92,6 +92,20 @@ public static class EngineAssumptionKeys
     /// </summary>
     public const string StopLimitFillConvention = "stopLimitFillConvention";
 
+    /// <summary>
+    /// How much of a market order a bar absorbs at the fill rule's price and what happens to the
+    /// rest; one of <see cref="BarLiquidityConventions"/>. Declared only when it can change the
+    /// outcome (see <see cref="BarLiquidityConventions"/>).
+    /// </summary>
+    public const string BarLiquidityConvention = "barLiquidityConvention";
+
+    /// <summary>
+    /// The participation cap, as a fraction of bar volume, that
+    /// <see cref="BarLiquidityConventions.NextBarParticipationCapRemainderExpires"/> applies.
+    /// Declared only with that convention.
+    /// </summary>
+    public const string ParticipationRate = "participationRate";
+
     /// <summary>The assumptions that must agree before two runs' numbers are comparable.</summary>
     public static IReadOnlyList<string> Comparable { get; } = [FillConvention, FeePerUnit, SlippageBps, AccountType, Currency];
 
@@ -99,7 +113,8 @@ public static class EngineAssumptionKeys
     /// Assumptions that only some scenarios need. They are compared whenever either run declares
     /// them, and a run that leaves one undeclared is never presumed to agree with one that does.
     /// </summary>
-    public static IReadOnlyList<string> ComparableWhenDeclared { get; } = [LimitFillConvention, StopMarketFillConvention, StopLimitFillConvention];
+    public static IReadOnlyList<string> ComparableWhenDeclared { get; } =
+        [LimitFillConvention, StopMarketFillConvention, StopLimitFillConvention, BarLiquidityConvention, ParticipationRate];
 }
 
 /// <summary>Canonical values of <see cref="EngineAssumptionKeys.FillConvention"/>.</summary>

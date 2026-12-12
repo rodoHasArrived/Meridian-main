@@ -2,11 +2,36 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Core.Serialization;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Contracts;
 
 namespace Meridian.Tests.Infrastructure.Providers;
 
 public sealed partial class AlpacaOptionsChainProviderTests
 {
+    private sealed class ObservationCredentials(string? tenant) : ICredentialContext
+    {
+        public string? ProvenanceTenantId => tenant;
+        public string? ProvenanceConnectionId => "connection-0123456789abcdef01234567";
+        public string? Get(string name) => null;
+        public bool IsConfigured(string name) => false;
+    }
+
+    [Theory]
+    [InlineData("tenant-a", null)]
+    [InlineData(null, "connection-0123456789abcdef01234567")]
+    public async Task GetChainSnapshotAsync_SharedObservationsExcludeTenantConnections(string? tenant, string? expected)
+    {
+        using var timeout = Deadline();
+        using var handler = Market();
+        using var http = new HttpClient(handler);
+        var provider = ProviderRuntimeProvenance.Attach(Create(http), new ObservationCredentials(tenant));
+
+        var chain = await provider.GetChainSnapshotAsync("ACME", Expiry, ct: timeout.Token);
+
+        chain!.Observation!.Provenance.ConnectionId.Should().Be(expected);
+        chain.Calls.Single().Observation!.Provenance.ConnectionId.Should().Be(expected);
+    }
+
     [Fact]
     public async Task GetChainSnapshotAsync_SameDayExpiryWithoutGreeksOrIv_RetainsObservedQuote()
     {

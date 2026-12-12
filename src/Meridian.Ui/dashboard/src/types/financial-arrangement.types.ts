@@ -4,8 +4,8 @@ import type { ContractualCashFlowResult, RateScenario } from "./contractual-cash
 /** Mirrors Meridian.Contracts.CashFlows.Arrangements; every arrangement is hypothetical. */
 export type ArrangementRateUnit = "Fraction" | "Percent" | "BasisPoints";
 export type ArrangementRepaymentKind = "Bullet" | "EqualPrincipal" | "LevelPayment" | "InterestOnlyThenEqualPrincipal" | "ExplicitSchedule";
-export type ArrangementFeeKind = "Upfront" | "PeriodicFixed" | "Exit" | "Commitment";
-export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal";
+export type ArrangementFeeKind = "Upfront" | "PeriodicFixed" | "Exit" | "Commitment" | "AnnualOpeningBalance";
+export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal" | "AnnualRateOnLoanAccrualPeriods";
 export type ArrangementPerspective = "Lender" | "Borrower";
 export type ArrangementDiagnosticSeverity = "Info" | "Warning" | "Unsupported" | "Error";
 export type ArrangementSupportLevel = "Supported" | "Partial" | "Unsupported" | "NotApplicable";
@@ -64,6 +64,13 @@ export interface ArrangementCashFlowLine {
   openingBalance: BondDecimal | null;
   closingBalance: BondDecimal | null;
   rateBasis: string;
+  feeAccrual?: {
+    periodId: string;
+    annualRate: BondDecimal;
+    rateUnit: ArrangementRateUnit;
+    dayCount: string;
+    yearFraction: BondDecimal;
+  } | null;
 }
 export interface ArrangementCashFlowTotals {
   interest: BondDecimal;
