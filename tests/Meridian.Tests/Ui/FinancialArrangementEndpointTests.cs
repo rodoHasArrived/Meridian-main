@@ -57,6 +57,56 @@ public sealed class FinancialArrangementEndpointTests
     }
 
     [Fact]
+    public async Task Borrower_compares_a_declining_servicing_charge_with_an_upfront_charge()
+    {
+        await using var app = await CreateApp(UserPermission.ViewDirectLending);
+        using var client = app.GetTestClient();
+
+        var upfront = JsonSerializer.Deserialize<FinancialArrangementDefinition>(BulletJson, Json)! with
+        {
+            TemplateId = FinancialArrangementTemplates.FixedRateAmortizingLoan,
+            MaturityDate = new DateOnly(2031, 1, 1),
+            Perspective = ArrangementPerspective.Borrower,
+            Repayment = new(ArrangementRepaymentKind.EqualPrincipal)
+        };
+        var recurring = upfront with
+        {
+            Fees = [new("servicing", ArrangementFeeKind.AnnualOpeningBalance,
+                ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods, 1m)]
+        };
+
+        var response = await client.PostAsJsonAsync("/api/financial-arrangements/preview", new { definition = recurring }, Json);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
+        result.GetProperty("isCalculated").GetBoolean().Should().BeTrue();
+        result.GetProperty("isPostable").GetBoolean().Should().BeFalse();
+        result.GetProperty("grantsTransactionAuthority").GetBoolean().Should().BeFalse();
+        var feeLines = result.GetProperty("cashFlows").EnumerateArray().Where(x => x.GetProperty("component").GetString() == "Fee").ToArray();
+        feeLines.Select(x => x.GetProperty("amount").GetDecimal()).Should().Equal(-1_000m, -800m, -600m, -400m, -200m);
+        feeLines[0].GetProperty("feeAccrual").GetProperty("yearFraction").GetDecimal().Should().Be(1m);
+
+        var unsupported = recurring with
+        {
+            TemplateId = FinancialArrangementTemplates.FixedRateBullet,
+            Repayment = new(ArrangementRepaymentKind.Bullet)
+        };
+        var comparison = await client.PostAsJsonAsync("/api/financial-arrangements/compare",
+            new FinancialArrangementComparisonRequest([upfront, recurring, unsupported], DiscountRate: 5m,
+                DiscountRateUnit: ArrangementRateUnit.Percent), Json);
+        comparison.StatusCode.Should().Be(HttpStatusCode.OK);
+        var rows = (await comparison.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("rows");
+        rows[1].GetProperty("feesDelta").GetDecimal().Should().Be(2_000m);
+        rows[1].GetProperty("totalPaymentsDelta").GetDecimal().Should().Be(2_000m);
+        rows[1].GetProperty("interestDelta").GetDecimal().Should().Be(0m);
+        // Independent PV: discount [27,000, 25,600, 24,200, 22,800, 21,400] on days
+        // [365, 730, 1096, 1461, 1826] from inception. Effective cost solves PV = 100,000.
+        rows[1].GetProperty("presentValue").GetDecimal().Should().BeApproximately(105_356.64405321m, .00000001m);
+        rows[1].GetProperty("effectiveAnnualCost").GetDecimal().Should().BeApproximately(.06996223m, .00000001m);
+        rows[2].GetProperty("calculated").GetBoolean().Should().BeFalse();
+        rows[2].GetProperty("totalPaymentsDelta").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task Templates_compare_and_amendment_routes_answer_and_missing_permission_is_forbidden()
     {
         await using (var app = await CreateApp(UserPermission.ViewDirectLending))

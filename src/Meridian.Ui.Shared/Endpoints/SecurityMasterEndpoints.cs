@@ -1756,6 +1756,7 @@ public static partial class SecurityMasterEndpoints
                     Failed = snapshot.LastCompleted.Failed,
                     ConflictsDetected = snapshot.LastCompleted.ConflictsDetected,
                     ErrorCount = snapshot.LastCompleted.ErrorCount,
+                    FileError = snapshot.LastCompleted.FileError,
                     StartedAtUtc = snapshot.LastCompleted.StartedAtUtc,
                     CompletedAtUtc = snapshot.LastCompleted.CompletedAtUtc
                 },
