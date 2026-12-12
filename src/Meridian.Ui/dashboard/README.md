@@ -6,10 +6,18 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui/dashboard
+
+`AccountBondTools` authors the opt-in combined rate/spread scenario through the existing account
+risk API. `AccountBondRiskResult` displays executed assumptions, native-currency covered totals,
+rate/spread/interaction effects and unmodeled holdings directly from the server. Legacy results
+without analysis metadata remain inspectable. Account/book/date changes cancel and discard the
+previous request; the browser does not calculate monetary scenario results. See
+[bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
 In Data → Storage assurance, Quality Watch shows declarative connector health from retained
 acquisition receipts. Operators with provider configuration access can inspect the receipt and
@@ -3850,8 +3858,10 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Data sources study.** `strategy-builder-source-study.tsx` adds a "Data sources" tab to the
   studies (`/provider-sensitivity`): the backtest rerun on each stored source's bars alone, a row
   per source, and for each pair of sources the disputed closes and the trades only one run made.
-  The headline states the worst disagreement found; one stored source reads "Nothing to compare",
-  never as agreement.
+  The headline states the worst disagreement found. One source reads "Nothing to compare".
+  Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
+  the effect of commissions. **Inspect paths** in retained research reopens these findings on
+  the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are
@@ -3963,6 +3973,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |

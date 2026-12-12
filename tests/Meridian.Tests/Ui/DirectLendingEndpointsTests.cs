@@ -533,8 +533,10 @@ public sealed class DirectLendingEndpointsTests
             row.Severity == "Critical");
     }
 
-    [Fact]
-    public async Task DirectLendingEndpoints_ShouldPreviewImportAndApplyServicerStatementRows()
+    [Theory]
+    [InlineData("loanId")]
+    [InlineData("securityId")]
+    public async Task DirectLendingEndpoints_ShouldPreviewImportAndApplyServicerStatementRows(string identifierColumn)
     {
         await using var app = await CreateAppAsync(services =>
         {
@@ -543,7 +545,14 @@ public sealed class DirectLendingEndpointsTests
         });
 
         var client = app.GetTestClient();
-        var createResponse = await client.PostAsJsonAsync("/api/loans", BuildCreateRequest());
+        var securityId = Guid.Parse("27d48044-c555-424e-b130-0c893e3fedfa");
+        var loan = BuildCreateRequest();
+        var terms = loan.Terms with
+        {
+            SecurityMasterReference = new DirectLendingSecurityMasterReferenceDto(
+                securityId, "DL-TERM", "test-fixture", "approval", "ledger-map")
+        };
+        var createResponse = await client.PostAsJsonAsync("/api/loans", loan with { Terms = terms });
         var created = await createResponse.Content.ReadFromJsonAsync<LoanContractDetailDto>();
         created.Should().NotBeNull();
         var loanId = created!.LoanId;
@@ -553,14 +562,15 @@ public sealed class DirectLendingEndpointsTests
         (await client.PostAsJsonAsync($"/api/loans/{loanId}/drawdowns", new BookDrawdownRequest(100_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 24), "wire-servicer")))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
+        var reportedId = identifierColumn == "securityId" ? securityId : loanId;
         var request = new ServicerStatementImportRequestDto(
             ServicerStatementKind.Remittance,
             "Northwind Servicer",
             new DateOnly(2026, 4, 30),
             "csv",
             "remittance.csv",
-            "rowId,kind,loanId,statementDate,effectiveDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode\n" +
-            $"REM-1,Remittance,{loanId:D},2026-04-30,2026-04-30,10500.00,10000.00,500.00,0.00,0.00,USD,remit-1,ApplyMixedPayment",
+            $"rowId,kind,{identifierColumn},statementDate,effectiveDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode\n" +
+            $"REM-1,Remittance,{reportedId:D},2026-04-30,2026-04-30,10500.00,10000.00,500.00,0.00,0.00,USD,remit-1,ApplyMixedPayment",
             ImportedBy: "ops-user",
             FundAccountId: "fund-direct-lending",
             CashAccountId: "cash-operating");

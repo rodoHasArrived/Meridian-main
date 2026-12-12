@@ -695,9 +695,10 @@ public sealed class StrategyBuilderEvidenceService(
                 pair.Prices.Sum(price => price.OnlyInFirst),
                 pair.Prices.Sum(price => price.OnlyInSecond),
                 // Max over nullable values skips an instrument with no shared day and is null when none has one.
-                pair.Prices.Max(price => price.LargestDifferenceBasisPoints)))
+                pair.Prices.Max(price => price.LargestDifferenceBasisPoints)) { Impact = pair.Impact })
         ],
-        response.StoredSources);
+        response.StoredSources)
+    { DatasetIdentity = response.DatasetIdentity };
 
     /// <summary>Most pairs of sources a review line describes; the rest are counted.</summary>
     private const int MaxDescribedSourcePairs = 4;
@@ -762,7 +763,7 @@ public sealed class StrategyBuilderEvidenceService(
         var hasRules = ran.Any(source => source.RuleContribution is not null);
         bool Flagged(StrategyBuilderSourcePairEvidence pair) =>
             pair.Agreement == StrategyBuilderProviderAgreement.DifferentTrades || pair.NetPnlSignDiffers || pair.RuleContributionSignDiffers == true
-            || Vacuous(pair) is not null || (hasRules && pair.RuleContributionSignDiffers is null);
+            || pair.Impact?.NeedsReview == true || Vacuous(pair) is not null || (hasRules && pair.RuleContributionSignDiffers is null);
 
         // Pairs that raise a question are described first, so a long list never hides one.
         var ordered = study.Comparisons.OrderByDescending(Flagged).ToArray();
@@ -772,12 +773,12 @@ public sealed class StrategyBuilderEvidenceService(
             ? ""
             : $" {Count(rest, "more pair")} {(rest == 1 ? "is" : "are")} kept with the record"
                 + (flagged > MaxDescribedSourcePairs
-                    ? $", {(flagged - MaxDescribedSourcePairs).ToString(CultureInfo.InvariantCulture)} of them with different trades or a result of opposite sign."
+                    ? $", {(flagged - MaxDescribedSourcePairs).ToString(CultureInfo.InvariantCulture)} of them requiring review."
                     : ".");
         return Read(
             question: flagged > 0 || notRun.Length > 0 || uncompared.Count > 0,
             string.Join(" ", ordered.Take(MaxDescribedSourcePairs).Select(pair =>
-                DescribePair(pair, study.PriceToleranceBasisPoints)
+                DescribePair(pair, study.PriceToleranceBasisPoints) + DescribeImpact(pair.Impact)
                 + (Vacuous(pair) is { } nothing ? $" {nothing}" : "")
                 + (hasRules && pair.RuleContributionSignDiffers is null ? " Whether the rules added value on both is not known: one run had no baseline." : "")))
             + more + unrun + leftOut
@@ -791,6 +792,28 @@ public sealed class StrategyBuilderEvidenceService(
             : pair.SharedEntries == 0 && pair.OnlyInFirst == 0 && pair.OnlyInSecond == 0
                 ? "Neither run made a trade, so the sources were not tested against each other."
                 : null;
+
+    private static string DescribeImpact(StrategyBuilderProviderImpact? impact)
+    {
+        // Historical files predate this measurement. Preserve their original advisory policy.
+        if (impact is not { NeedsReview: true })
+            return "";
+
+        var detail = impact.WidestDifference is { } gap
+            ? FormattableString.Invariant($" Widest shared equity gap (second less first) {gap.Difference:G29} on {gap.Date:yyyy-MM-dd}.")
+            : "";
+        if (impact.Incomplete)
+            detail += " Equity or fill comparability is limited.";
+        if (impact.FirstRepeatedSessions || impact.SecondRepeatedSessions)
+            detail += " A source replayed repeated sessions.";
+        if (impact.FirstFillDifference is { } date)
+            detail += FormattableString.Invariant($" Simulated fills first differ on {date:yyyy-MM-dd}.");
+        if (impact.FirstMaxDrawdown != impact.SecondMaxDrawdown)
+            detail += " Full-run drawdowns differ or one is unavailable.";
+        if (impact.CommissionDifference != 0m)
+            detail += FormattableString.Invariant($" Commission difference {impact.CommissionDifference:G29}.");
+        return detail;
+    }
 
     private static string DescribePair(StrategyBuilderSourcePairEvidence pair, decimal toleranceBasisPoints)
     {
