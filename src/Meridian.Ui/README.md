@@ -6,10 +6,14 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui
+
+A Security Master correction preview can open the retained research evidence for a matching
+versioned preferred or convertible input. The browser displays the scope and limits of the research
+search alongside the receipt. See the [dashboard README](dashboard/README.md).
 
 Account bond risk can opt into a combined rate/spread scenario. The dashboard displays native-
 currency paired totals, explicit interaction and retained assumptions from the shared financial

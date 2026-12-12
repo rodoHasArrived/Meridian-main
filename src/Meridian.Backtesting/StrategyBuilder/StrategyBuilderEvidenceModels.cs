@@ -63,7 +63,27 @@ public sealed record StrategyBuilderBacktestEvidence(
     StrategyBuilderAttribution? Attribution,
     ComposedTradeStatistics? TradeStatistics,
     IReadOnlyList<string> DataQualityWarnings,
-    string OutcomeFingerprint);
+    string OutcomeFingerprint)
+{
+    /// <summary>Exact supported Security Master fields evaluated by the primary strategy. Null for pre-capture records.</summary>
+    public IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+}
+
+/// <summary>Direct numeric projections supported for retained expression lineage.</summary>
+public sealed record StrategyBuilderSecurityTermField(string TermPath, string ReferenceField)
+{
+    public static StrategyBuilderSecurityTermField DividendRate { get; } = new("preferredTerms.dividendRate", "dividend_rate");
+    public static StrategyBuilderSecurityTermField RedemptionPrice { get; } = new("preferredTerms.redemptionPrice", "redemption_price");
+    public static StrategyBuilderSecurityTermField ConversionRatio { get; } = new("convertibleTerms.conversionRatio", "conversion_ratio");
+    public static StrategyBuilderSecurityTermField ConversionPrice { get; } = new("convertibleTerms.conversionPrice", "conversion_price");
+    public static IReadOnlyList<StrategyBuilderSecurityTermField> Supported { get; } =
+        Array.AsReadOnly(new[] { DividendRate, RedemptionPrice, ConversionRatio, ConversionPrice });
+}
+
+/// <summary>One evaluated input from a versioned Security Master projection read for this run.</summary>
+public sealed record StrategyBuilderSecurityTermInput(
+    Guid SecurityId, long StreamVersion, string Alias, string Symbol, string TermPath,
+    string ReferenceField, string SourceValue, double EngineValue);
 
 /// <summary>What a retained walk-forward study found.</summary>
 /// <param name="TrainingDays">Days in each training period.</param>
