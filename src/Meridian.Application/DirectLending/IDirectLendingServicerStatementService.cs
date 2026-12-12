@@ -11,6 +11,9 @@ public interface IDirectLendingServicerStatementService
 
     Task<ServicerStatementImportResultDto> ImportAsync(ServicerStatementImportRequestDto request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default);
 
+    /// <summary>Null means a direct report with no statement ownership record.</summary>
+    Task<bool?> CanReadReportAsync(Guid batchId, CancellationToken ct = default);
+
     Task<ServicerStatementPreviewDto?> GetBatchAsync(Guid batchId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ServicerStatementRowDto>> GetRowsAsync(Guid batchId, CancellationToken ct = default);
@@ -37,6 +40,14 @@ public interface IDirectLendingServicerStatementService
     /// the row has no open attempt.
     /// </summary>
     Task<ServicerStatementPreviewDto?> ResolveApplyOutcomeAsync(
-        Guid batchId, string rowId, bool wasApplied, string resolvedBy, string note, CancellationToken ct = default)
+        Guid batchId, string rowId, bool wasApplied, string resolvedBy, string note, CancellationToken ct = default,
+        Guid? attemptId = null, long? expectedVersion = null, string? evidence = null)
         => Task.FromResult<ServicerStatementPreviewDto?>(null);
+
+    Task<IReadOnlyList<ServicerRemittanceReviewDto>> ListReviewsAsync(CancellationToken ct = default);
+
+    Task<ServicerRemittanceReviewDto?> GetReviewAsync(Guid reviewId, CancellationToken ct = default);
+
+    Task<ServicerStatementImportResultDto?> ReviewAsync(
+        Guid reviewId, ServicerRemittanceReviewRequestDto request, string actor, CancellationToken ct = default);
 }

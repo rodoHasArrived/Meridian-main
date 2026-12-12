@@ -358,6 +358,24 @@
       "object_type": "table"
     },
     {
+      "comment": "Currently authorized servicing attempts, replaced under the same version lock as remittance history.",
+      "fingerprint": "139d451875bb483017851e982231b9584e0323ff8c9369506687761e6a34e386",
+      "object": "security_master.servicer_remittance_claim",
+      "object_type": "table"
+    },
+    {
+      "comment": "Immutable remittance owner to committed loan event linkage, unique across all facilities and aliases.",
+      "fingerprint": "c55248f60e4c95af5ae1d759f99189b8c30ec9b383f21e4288d17777bd8139b3",
+      "object": "security_master.servicer_remittance_receipt",
+      "object_type": "table"
+    },
+    {
+      "comment": "Versioned servicer history covering scoped aliases, accepted revisions, deliveries, reviews, mappings and attempts.",
+      "fingerprint": "44196252f84d47f14708e2f2ac551a678510eafe05206152d39e1192d20a4551",
+      "object": "security_master.servicer_remittance_state",
+      "object_type": "table"
+    },
+    {
       "comment": "Dated pool-factor points of a projected structured-credit tranche, in terms-document order (ordinal). Serves the factor-as-of lookup used by amortization.",
       "fingerprint": "610af3d7fc5cf5f50c921ed16a0f544597deca1d35797a9df8de3dcc00d3a3ff",
       "object": "security_master.structured_credit_factor_schedule_projection",
@@ -5245,6 +5263,138 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "cf66d774f34599ec85274b89e8d9a4fd619b2b42481d613a191a8995fb1f6b37",
+      "kind": "view_reference",
+      "source": "security_master.servicer_remittance_cash",
+      "source_kind": "view",
+      "source_name": "servicer_remittance_cash",
+      "source_schema": "security_master",
+      "target": "security_master.cash_transaction",
+      "target_kind": "relation",
+      "target_name": "cash_transaction",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "4287fb4071ddc3ef0ee594c157178fd51eb4cf7ef2627a6e3fff1ad4f045d8f6",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_claim_fence_check on security_master.servicer_remittance_claim",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.servicer_remittance_claim.fence",
+      "target_kind": "table column",
+      "target_name": "servicer_remittance_claim",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "47e664b46c515e46eb9efb8ec404c502ef5d9787bfebd72fd4a7cc4dc29398da",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_receipt_event_id_fkey on security_master.servicer_remittance_receipt",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_event.event_id",
+      "target_kind": "table column",
+      "target_name": "loan_event",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "9606bd99afd7f289cb677f245eee17eb31ad3a903c3dcb06a335987db99514d6",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_receipt_event_id_fkey on security_master.servicer_remittance_receipt",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_event_pkey",
+      "target_kind": "index",
+      "target_name": "loan_event_pkey",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "47985110d34a51e5546d63c935c44ee8f3bc9c6e9e88f896be29e0ff5192b0e0",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_receipt_fence_check on security_master.servicer_remittance_receipt",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.servicer_remittance_receipt.fence",
+      "target_kind": "table column",
+      "target_name": "servicer_remittance_receipt",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "8412cd490229d84504e52df2b4970fbfabbd6e4048b7c31ffe5024dfd0e22baa",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_receipt_intent_hash_check on security_master.servicer_remittance_receipt",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.servicer_remittance_receipt.intent_hash",
+      "target_kind": "table column",
+      "target_name": "servicer_remittance_receipt",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "00d2eeaffaa7b44d89a726fb8f714b4f182b9ba60468569e5fb99a546fc5145e",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_state_check on security_master.servicer_remittance_state",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.servicer_remittance_state.state_json",
+      "target_kind": "table column",
+      "target_name": "servicer_remittance_state",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "4864b84c73e1d9bf0d25db034be321d04958e61c9fc5c87a9b16780f4209b374",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_state_check on security_master.servicer_remittance_state",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.servicer_remittance_state.version",
+      "target_kind": "table column",
+      "target_name": "servicer_remittance_state",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "a7c978b957d976ea72622e68c0f906fabc7a554cdbdebb136d23ab20d7120ab6",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_state_singleton_check on security_master.servicer_remittance_state",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.servicer_remittance_state.singleton",
+      "target_kind": "table column",
+      "target_name": "servicer_remittance_state",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "54e90b09598fcb82a5919f07232a2514063d6610d70d764f4ca36955cac7c2b4",
+      "kind": "normal",
+      "source": "security_master.servicer_remittance_state_version_check on security_master.servicer_remittance_state",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.servicer_remittance_state.version",
+      "target_kind": "table column",
+      "target_name": "servicer_remittance_state",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "f2f6b1af126b2ae0228d7823e0635d7047cd6871cb41bfda97f16c8bb2aba142",
+      "kind": "view_reference",
+      "source": "security_master.servicer_remittance_transaction_line",
+      "source_kind": "view",
+      "source_name": "servicer_remittance_transaction_line",
+      "source_schema": "security_master",
+      "target": "security_master.servicer_transaction_report_line",
+      "target_kind": "relation",
+      "target_name": "servicer_transaction_report_line",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "0ef879b2434a962c1be9d377c16c55192301c77a61223248f94be4134fdcc643",
       "kind": "normal",
       "source": "security_master.servicer_statement_apply_audit_servicer_statement_batch_id_fkey on security_master.servicer_statement_apply_audit",
@@ -5441,7 +5591,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "d02b0e68fad65994a893fffa04ff2e02bbe617039b832fa7ebd8c2a02bd68e92",
+  "fingerprint": "d8a4c816dda9256bf1f08d0d11517ee5ec45fd20dab03d2185e339d4a5aa3d70",
   "foreign_tables": [],
   "functions": [
     {
@@ -5596,6 +5746,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "guard_corporate_action_mutation()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "413f399d4c661262d662f96f5c998bb9730f37c0c909d18c8d445deeac685805",
+      "fingerprint": "2256f39d32a81c103b35b2aae4134cb13a76128f0737fd5181a0ed66c8c4308d",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "keep_remittance_evidence",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "security_master",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "keep_remittance_evidence()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -53450,6 +53631,1618 @@
           "comment": null,
           "data_type": "uuid",
           "default": null,
+          "fingerprint": "17260103500a7da21a523a252a3a6f87f6a434324ba95b7d64a871f6a6e88c26",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "cash_transaction_id",
+          "nullable": true,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "5733f742a675f49092b0cc92809d2de5bf203e3e2aea2d13978267b9933de682",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": true,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0edc319eef75753cbef231c252e36db020a620d7fe405d52bcc9629673185a87",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_type",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "ab0178e7d85185ce1f18d1dd964f87d90c17b23e2ba00c14bc000017c5550ae2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "effective_date",
+          "nullable": true,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "af6d8895f10325552992bb14b1f0b773fda63ee1b93eada80e4329f0c88e3a8c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_date",
+          "nullable": true,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "1db5d4fbf4331513336a51093c3edff59a9c1560afa1d2fbe91f35af059299cb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "settlement_date",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "6b82249f6de05185006bdd222f0d82ee7c48e116ecca70f7bc7fd0d0077b8e13",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "amount",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "bf41f071fcc1312ddc14de8d66e166a75c3ec8a7d581cc173092aff5a72660b2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "303d60e5ecb7b913c8fe183a30043ee56217969b7890313920d271d9766d2cfb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "counterparty",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "a009695532456cf9df1ec60a3820267db286ec2d6c43618519229c070af9cfd6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_ref",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "bbe50bc6376b184eb98af7e9deedc8a3b585efd33a7bb2f9f4aab020137ff079",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "source_event_id",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "722af3a7f98d63d3cafb350587f8de0723e57f5f367e1363f52888cb57ae31cb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": true,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "b5249c89a23872cd87e5d66c1e40d4f35a16f13d1cfeee538e6b6f74a4089c2d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "voided_at",
+          "nullable": true,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [],
+      "definition": "SELECT cash_transaction_id,\n    loan_id,\n    transaction_type,\n    effective_date,\n    transaction_date,\n    settlement_date,\n    amount,\n    currency,\n    counterparty,\n    external_ref,\n    source_event_id,\n    recorded_at,\n    voided_at\n   FROM security_master.cash_transaction;",
+      "definition_hash": "bb7b1516fc3125f41cf53772a59bc1bb5fb9a7706c82d81507c184da2104494a",
+      "fingerprint": "aed321469fdceec0ccf5f43929a93f1cdc0a520b2bd6a50215182d1149899b51",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [],
+      "is_partition": false,
+      "kind": "view",
+      "name": "servicer_remittance_cash",
+      "options": [
+        "security_invoker=true"
+      ],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "nothing",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "6f34f5c045bcec93685838237989197876a1565762c64d017b6ee901d015cad9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "owner_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "0f7b85517be82f2f384ccb685d760c77568ce31544e4886b82f2d03811e8f3cd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "attempt_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "c41ef260889ea81bf72fb01247b860b1d901dc25db214841d706232bc43c83de",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "command_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "312fa5ad908efa6d9377cbce2b761e526c177e0e27595430a59a7b289b4c604b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "471eb5bf712b268a1c76efe779b714d604189e5f1812c04a7f1499360b27cc30",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fence",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Currently authorized servicing attempts, replaced under the same version lock as remittance history.",
+      "constraints": [
+        {
+          "columns": [
+            "fence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (jsonb_typeof(fence) = 'object'::text)",
+          "delete_action": null,
+          "fingerprint": "805fa3a830e0b249e2e1fbad67cbe80bd0a9df71c58813c66bc5cb7905afc5ec",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_fence_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "owner_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (owner_id)",
+          "delete_action": null,
+          "fingerprint": "b639ba024e093aea94e39c220cd1384e4679036494f0c32c0c0608b8e6936f03",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "attempt_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (attempt_id)",
+          "delete_action": null,
+          "fingerprint": "303b0516d9fcafaba0e73b00d551f680e4130f2d76f4c026aff4f8116f009521",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_attempt_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "command_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (command_id)",
+          "delete_action": null,
+          "fingerprint": "9dfdd1cadaff3f41d0e61737a00dd6526c3aad9fbb9314e0381d26c06842966e",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_command_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "5acc9d373a391ed259c265243972e1ffd6b6c5ae1fbb2b3a85e89738428dd5d8",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_claim_attempt_id_key ON security_master.servicer_remittance_claim USING btree (attempt_id)",
+          "expression": null,
+          "fingerprint": "dd7d8842f3a704767dcca9fc67a91467819136447530b1bf6b38aa042ce9fa71",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "attempt_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_claim_attempt_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_claim_command_id_key ON security_master.servicer_remittance_claim USING btree (command_id)",
+          "expression": null,
+          "fingerprint": "ce7d50cefcbbb61be96c08cc4c00b66b8d05ffc0acf4f262319b138d3d061d3c",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "command_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_claim_command_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_claim_pkey ON security_master.servicer_remittance_claim USING btree (owner_id)",
+          "expression": null,
+          "fingerprint": "f66c722135edda5bcedd18b321402481a3fa9096c6fb734dec1dfc79f85c1dbf",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "owner_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_claim_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "servicer_remittance_claim",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "6f34f5c045bcec93685838237989197876a1565762c64d017b6ee901d015cad9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "owner_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "0f7b85517be82f2f384ccb685d760c77568ce31544e4886b82f2d03811e8f3cd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "attempt_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "c41ef260889ea81bf72fb01247b860b1d901dc25db214841d706232bc43c83de",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "command_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "312fa5ad908efa6d9377cbce2b761e526c177e0e27595430a59a7b289b4c604b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "82daed2d37f1bcaec12c2390fa8c0b2d2338bea080b3b81a107bae7c8c2d0f95",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "event_id",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "864d7786124f1759f07476112c16071669b8cf6c52f5ad4364598c056553e963",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "intent_hash",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "d51f6b6ff0dcf46ca08d60201e2aa821d62b5854dd80c243f37abeff7dedd02d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fence",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "7c3207b5991e0819c54011b779314b0bb9c8ba21b8de7c4867abd9471fce7cde",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "committed_at",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Immutable remittance owner to committed loan event linkage, unique across all facilities and aliases.",
+      "constraints": [
+        {
+          "columns": [
+            "fence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (jsonb_typeof(fence) = 'object'::text)",
+          "delete_action": null,
+          "fingerprint": "99180c72e881e172a39e48000a51ae160248364be992f5aa2dbcedbbd63595db",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_fence_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "intent_hash"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (intent_hash ~ '^[0-9a-f]{64}$'::text)",
+          "delete_action": null,
+          "fingerprint": "ab1e60fd626b8261651077d9437bc46431953b10d701e1cb5a3cd849b1bb6dc9",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_intent_hash_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "event_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (event_id) REFERENCES security_master.loan_event(event_id)",
+          "delete_action": "no_action",
+          "fingerprint": "5afd4a127cf6d9f255677aa366a385184e031db920743e4a6fe8458b65b3f44c",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "servicer_remittance_receipt_event_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "event_id"
+          ],
+          "referenced_schema": "security_master",
+          "referenced_table": "loan_event",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "owner_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (owner_id)",
+          "delete_action": null,
+          "fingerprint": "b1ab31e8f3b52da101b752fce06f44a25f2bedc9e29fef11643e1415a1b00f5a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "attempt_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (attempt_id)",
+          "delete_action": null,
+          "fingerprint": "a6de92bbb4554a5f3cae125e4ab7f1bace363129334758b1f3b0e28849d7e796",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_attempt_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "command_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (command_id)",
+          "delete_action": null,
+          "fingerprint": "e274df8c9de8f4015ce819b8dfafe5c9011c81866761dc2deb2e49325f9f9321",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_command_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "event_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (event_id)",
+          "delete_action": null,
+          "fingerprint": "00a0a17bfccd88905a96fb7e4125d07ffb463a40a9a4790a14efc1bd9c717888",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_event_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "8d77ab929d7490e2a73cf69a3b62c2f525da8436d3ef24a11ea4bbbf92d6a9f7",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_attempt_id_key ON security_master.servicer_remittance_receipt USING btree (attempt_id)",
+          "expression": null,
+          "fingerprint": "ae9bdc5e3994a071c7d81718f9bda8cdb957767800a30228a5f4880d8fb1dbb3",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "attempt_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_attempt_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_command_id_key ON security_master.servicer_remittance_receipt USING btree (command_id)",
+          "expression": null,
+          "fingerprint": "d930e22e701d512f2fd64fb7097f591a682c668bc1d9a5d7620fa7d7d565dd6d",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "command_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_command_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_event_id_key ON security_master.servicer_remittance_receipt USING btree (event_id)",
+          "expression": null,
+          "fingerprint": "15aed6f23823697e97cf8f272f78f6ded090aba53e881aff172096c892ce4f01",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "event_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_event_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_pkey ON security_master.servicer_remittance_receipt USING btree (owner_id)",
+          "expression": null,
+          "fingerprint": "c1983d6bec8369c7186d328cd4d3241fa5b44583ab59ee0915e2d9be40007e55",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "owner_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "servicer_remittance_receipt",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_servicer_remittance_receipts BEFORE DELETE OR UPDATE ON security_master.servicer_remittance_receipt FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+          "definition_hash": "4abb4709570c6374a98a57512a89a89c87bf566543c5d3ac88fca1fdec9def3c",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "56d379898902ec24727b573795370009687715bf044c957baab57efeddd74ae4",
+          "function_schema": "security_master",
+          "function_signature": "keep_remittance_evidence()",
+          "level": "statement",
+          "name": "keep_servicer_remittance_receipts",
+          "relation": "servicer_remittance_receipt",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "boolean",
+          "default": null,
+          "fingerprint": "8d029729661efaf07d4893a213599fcc159635ac4d10974e50a42623b8bd8195",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "singleton",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "bool",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "json",
+          "default": null,
+          "fingerprint": "4772789c55a42f789834bfa6358ce84e50244697f27f88c3764ddf5ab5733cbf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "state_json",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "json",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Versioned servicer history covering scoped aliases, accepted revisions, deliveries, reviews, mappings and attempts.",
+      "constraints": [
+        {
+          "columns": [
+            "version",
+            "state_json"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version = 0 AND state_json IS NULL OR version > 0 AND state_json IS NOT NULL AND (json_typeof(state_json) = ANY (ARRAY['object'::text, 'array'::text])))",
+          "delete_action": null,
+          "fingerprint": "33431649e0f845fb2c7b74d355070362aa33fb05867ad4f27b849322c63fac8d",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "singleton"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (singleton)",
+          "delete_action": null,
+          "fingerprint": "a7a5622e877c2afd7874ee01cc48e5f8521a0a69ad7fe15ab4c1fd53991ad29c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_singleton_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version >= 0)",
+          "delete_action": null,
+          "fingerprint": "c596d31165615c2c2ddd476b44cf15baebf2d0ee1b98464fd021df94f216e7f4",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "singleton"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (singleton)",
+          "delete_action": null,
+          "fingerprint": "f63f503ca894556ae43fb632e2a29225a300d305a4b188d3deb724ca484669eb",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "cb1900e34c016082f3a3bb25d83a57cd62979550562bd065df7a39697b2ffeed",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_state_pkey ON security_master.servicer_remittance_state USING btree (singleton)",
+          "expression": null,
+          "fingerprint": "e8e445ca19d3886eb257b12b5f53f28431803fa94597f0cf52b1803d45bcfd62",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "singleton"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_state_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "servicer_remittance_state",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_servicer_remittance_state BEFORE DELETE ON security_master.servicer_remittance_state FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+          "definition_hash": "1c8d2faf9458e37a25ae2bf0d60f4867ce3ece4140ace9eebfcdb3e77bff6dd5",
+          "enabled": "origin",
+          "events": [
+            "delete"
+          ],
+          "fingerprint": "b571c2ab6d81e6dce02ee4014e262fc4eef3496c6239709769a5541f55c66d6b",
+          "function_schema": "security_master",
+          "function_signature": "keep_remittance_evidence()",
+          "level": "statement",
+          "name": "keep_servicer_remittance_state",
+          "relation": "servicer_remittance_state",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "df974d2e2bd669cec9d32eeb27732e926fbc79439aff338d31aea192faf6e71f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "servicer_transaction_line_id",
+          "nullable": true,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "3a7da4defacc74ea5374c0932a32307af1962f83729465d7277fc7ecf9e9e2bb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "servicer_report_batch_id",
+          "nullable": true,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "f1fc91b209fa402c29ff3a91c79be74ffd8e2dc0405e4318bba2d95b6e318ca1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "fef85b974eb5329172a5c931069a705449288d0b018dcc9beb7b2d9f8b6d249f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "servicer_transaction_id",
+          "nullable": true,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "609efd2e38f96bcc054595efaf5819bfef02f66288d81fd68465e47641b6ad90",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_type",
+          "nullable": true,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "1ae1cec414794ce1d57d3652d651348a156127447097df94a406ed2d3145e75a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "effective_date",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "7d18cea83358836bf38def30c8e2f7e883fa7106d0df3603f88880dd8ce5a172",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_date",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "9e568171b44520756dc837ba8ff0e5a55249a8d515770f631fcf71ef7132feaf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "settlement_date",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "4bda3cdbfc9f3e1651cd7c3721b72cd1a0dbd97bfe3b329805d82b5c020403f1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "gross_amount",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "06190414f96ca5fa11583849abc7980d8e8a70b050e9d454cb3c6d27c0ea1b27",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "principal_amount",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "c0157b60e647809ae8bfa86004d5affec777ac8766cdc0aa958f49f35aa091b9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "interest_amount",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "a1f770ab56cd247e6c3d4a1589e7998bd8fc7c66cf3396b0f8b43dcea1a955f8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fee_amount",
+          "nullable": true,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "4a76290910cabbc66aa2d0e514fc5b8cee0fe4b574b3e5ad3421f4defef4ebd2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "penalty_amount",
+          "nullable": true,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "fb72cde9a6615aec139b3d3cde8e97f21aeb310e909a625b10e18f40f46698bc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": true,
+          "ordinal_position": 14,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "965dca52e21efa094d4009fdcb54fe720ff389a806fea3f3b9fd65deb6b55c2b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_ref",
+          "nullable": true,
+          "ordinal_position": 15,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "8d74578f24b4bb088b5b33ff2b13c280e77deea6f1195b9a74336a49ab7ccf78",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "raw_payload",
+          "nullable": true,
+          "ordinal_position": 16,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "aafc74846fe3538f3b9931b9201e0236cbf42e40cb3e75e490e2dedd7bebd2c8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "created_at",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [],
+      "definition": "SELECT servicer_report_line_id AS servicer_transaction_line_id,\n    servicer_report_batch_id,\n    loan_id,\n    servicer_transaction_id,\n    transaction_type,\n    effective_date,\n    transaction_date,\n    settlement_date,\n    gross_amount,\n    principal_amount,\n    interest_amount,\n    fee_amount,\n    penalty_amount,\n    currency,\n    external_ref,\n    raw_payload,\n    created_at\n   FROM security_master.servicer_transaction_report_line;",
+      "definition_hash": "66b1191927cadb6fe555cb33e739fde6af932633c32c369c1a36415707346c93",
+      "fingerprint": "24589d5c362b02e07fd307e543d2afa8653614b4c4d80ff712c8b951698d4a62",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [],
+      "is_partition": false,
+      "kind": "view",
+      "name": "servicer_remittance_transaction_line",
+      "options": [
+        "security_invoker=true"
+      ],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "nothing",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
           "fingerprint": "5fa11eae681274987f27e6b050b30194737d206518d3ceb35ee40b0c479a285b",
           "generated": null,
           "generated_expression": null,
@@ -56045,7 +57838,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a798e956176b90c350240be995eed9f0a7343637539ce4e7cac01912e9f7c812",
+      "fingerprint": "99ddab4667c9556adf5e22a32522adfffb709621bbfc956cd4a24b3704b90cd9",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -56107,7 +57900,26 @@
       "schema": "security_master",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_servicer_transaction_lines BEFORE DELETE OR UPDATE ON security_master.servicer_transaction_report_line FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+          "definition_hash": "7591d6d0f050dfdcf43855ef1ecbd140b8eac3ec5e685d3c4a0c06c0770ec86a",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "fb0202e6f541bd4873f9476912912af5bd131586d69ee13785211d670ae032df",
+          "function_schema": "security_master",
+          "function_signature": "keep_remittance_evidence()",
+          "level": "statement",
+          "name": "keep_servicer_transaction_lines",
+          "relation": "servicer_transaction_report_line",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -60233,6 +62045,30 @@
       "forced": false,
       "policies": [],
       "relation": "servicer_position_report_line",
+      "schema": "security_master"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "4db33b641699735b5ee2189330aeb6abdfdfe9a56c977d16ae3e5eba36b4f92c",
+      "forced": false,
+      "policies": [],
+      "relation": "servicer_remittance_claim",
+      "schema": "security_master"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "e6aecc1274ba7702f0897cf5f7346336e1011c86abe63870d1e84388a9ee922a",
+      "forced": false,
+      "policies": [],
+      "relation": "servicer_remittance_receipt",
+      "schema": "security_master"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "9dea05cb608cfad52dfb3403c1afe484258fab6567ef92d29b7fc124fb47e80f",
+      "forced": false,
+      "policies": [],
+      "relation": "servicer_remittance_state",
       "schema": "security_master"
     },
     {
@@ -107773,6 +109609,994 @@
           "comment": null,
           "data_type": "uuid",
           "default": null,
+          "fingerprint": "6f34f5c045bcec93685838237989197876a1565762c64d017b6ee901d015cad9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "owner_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "0f7b85517be82f2f384ccb685d760c77568ce31544e4886b82f2d03811e8f3cd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "attempt_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "c41ef260889ea81bf72fb01247b860b1d901dc25db214841d706232bc43c83de",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "command_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "312fa5ad908efa6d9377cbce2b761e526c177e0e27595430a59a7b289b4c604b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "471eb5bf712b268a1c76efe779b714d604189e5f1812c04a7f1499360b27cc30",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fence",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Currently authorized servicing attempts, replaced under the same version lock as remittance history.",
+      "constraints": [
+        {
+          "columns": [
+            "fence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (jsonb_typeof(fence) = 'object'::text)",
+          "delete_action": null,
+          "fingerprint": "805fa3a830e0b249e2e1fbad67cbe80bd0a9df71c58813c66bc5cb7905afc5ec",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_fence_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "owner_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (owner_id)",
+          "delete_action": null,
+          "fingerprint": "b639ba024e093aea94e39c220cd1384e4679036494f0c32c0c0608b8e6936f03",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "attempt_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (attempt_id)",
+          "delete_action": null,
+          "fingerprint": "303b0516d9fcafaba0e73b00d551f680e4130f2d76f4c026aff4f8116f009521",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_attempt_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "command_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (command_id)",
+          "delete_action": null,
+          "fingerprint": "9dfdd1cadaff3f41d0e61737a00dd6526c3aad9fbb9314e0381d26c06842966e",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_claim_command_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "5acc9d373a391ed259c265243972e1ffd6b6c5ae1fbb2b3a85e89738428dd5d8",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_claim_attempt_id_key ON security_master.servicer_remittance_claim USING btree (attempt_id)",
+          "expression": null,
+          "fingerprint": "dd7d8842f3a704767dcca9fc67a91467819136447530b1bf6b38aa042ce9fa71",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "attempt_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_claim_attempt_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_claim_command_id_key ON security_master.servicer_remittance_claim USING btree (command_id)",
+          "expression": null,
+          "fingerprint": "ce7d50cefcbbb61be96c08cc4c00b66b8d05ffc0acf4f262319b138d3d061d3c",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "command_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_claim_command_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_claim_pkey ON security_master.servicer_remittance_claim USING btree (owner_id)",
+          "expression": null,
+          "fingerprint": "f66c722135edda5bcedd18b321402481a3fa9096c6fb734dec1dfc79f85c1dbf",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "owner_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_claim_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "servicer_remittance_claim",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "6f34f5c045bcec93685838237989197876a1565762c64d017b6ee901d015cad9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "owner_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "0f7b85517be82f2f384ccb685d760c77568ce31544e4886b82f2d03811e8f3cd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "attempt_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "c41ef260889ea81bf72fb01247b860b1d901dc25db214841d706232bc43c83de",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "command_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "312fa5ad908efa6d9377cbce2b761e526c177e0e27595430a59a7b289b4c604b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "82daed2d37f1bcaec12c2390fa8c0b2d2338bea080b3b81a107bae7c8c2d0f95",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "event_id",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "864d7786124f1759f07476112c16071669b8cf6c52f5ad4364598c056553e963",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "intent_hash",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "d51f6b6ff0dcf46ca08d60201e2aa821d62b5854dd80c243f37abeff7dedd02d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fence",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "7c3207b5991e0819c54011b779314b0bb9c8ba21b8de7c4867abd9471fce7cde",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "committed_at",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Immutable remittance owner to committed loan event linkage, unique across all facilities and aliases.",
+      "constraints": [
+        {
+          "columns": [
+            "fence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (jsonb_typeof(fence) = 'object'::text)",
+          "delete_action": null,
+          "fingerprint": "99180c72e881e172a39e48000a51ae160248364be992f5aa2dbcedbbd63595db",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_fence_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "intent_hash"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (intent_hash ~ '^[0-9a-f]{64}$'::text)",
+          "delete_action": null,
+          "fingerprint": "ab1e60fd626b8261651077d9437bc46431953b10d701e1cb5a3cd849b1bb6dc9",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_intent_hash_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "event_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (event_id) REFERENCES security_master.loan_event(event_id)",
+          "delete_action": "no_action",
+          "fingerprint": "5afd4a127cf6d9f255677aa366a385184e031db920743e4a6fe8458b65b3f44c",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "servicer_remittance_receipt_event_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "event_id"
+          ],
+          "referenced_schema": "security_master",
+          "referenced_table": "loan_event",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "owner_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (owner_id)",
+          "delete_action": null,
+          "fingerprint": "b1ab31e8f3b52da101b752fce06f44a25f2bedc9e29fef11643e1415a1b00f5a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "attempt_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (attempt_id)",
+          "delete_action": null,
+          "fingerprint": "a6de92bbb4554a5f3cae125e4ab7f1bace363129334758b1f3b0e28849d7e796",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_attempt_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "command_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (command_id)",
+          "delete_action": null,
+          "fingerprint": "e274df8c9de8f4015ce819b8dfafe5c9011c81866761dc2deb2e49325f9f9321",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_command_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "event_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (event_id)",
+          "delete_action": null,
+          "fingerprint": "00a0a17bfccd88905a96fb7e4125d07ffb463a40a9a4790a14efc1bd9c717888",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_receipt_event_id_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "8d77ab929d7490e2a73cf69a3b62c2f525da8436d3ef24a11ea4bbbf92d6a9f7",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_attempt_id_key ON security_master.servicer_remittance_receipt USING btree (attempt_id)",
+          "expression": null,
+          "fingerprint": "ae9bdc5e3994a071c7d81718f9bda8cdb957767800a30228a5f4880d8fb1dbb3",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "attempt_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_attempt_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_command_id_key ON security_master.servicer_remittance_receipt USING btree (command_id)",
+          "expression": null,
+          "fingerprint": "d930e22e701d512f2fd64fb7097f591a682c668bc1d9a5d7620fa7d7d565dd6d",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "command_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_command_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_event_id_key ON security_master.servicer_remittance_receipt USING btree (event_id)",
+          "expression": null,
+          "fingerprint": "15aed6f23823697e97cf8f272f78f6ded090aba53e881aff172096c892ce4f01",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "event_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_event_id_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_receipt_pkey ON security_master.servicer_remittance_receipt USING btree (owner_id)",
+          "expression": null,
+          "fingerprint": "c1983d6bec8369c7186d328cd4d3241fa5b44583ab59ee0915e2d9be40007e55",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "owner_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_receipt_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "servicer_remittance_receipt",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_servicer_remittance_receipts BEFORE DELETE OR UPDATE ON security_master.servicer_remittance_receipt FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+          "definition_hash": "4abb4709570c6374a98a57512a89a89c87bf566543c5d3ac88fca1fdec9def3c",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "56d379898902ec24727b573795370009687715bf044c957baab57efeddd74ae4",
+          "function_schema": "security_master",
+          "function_signature": "keep_remittance_evidence()",
+          "level": "statement",
+          "name": "keep_servicer_remittance_receipts",
+          "relation": "servicer_remittance_receipt",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "boolean",
+          "default": null,
+          "fingerprint": "8d029729661efaf07d4893a213599fcc159635ac4d10974e50a42623b8bd8195",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "singleton",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "bool",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "json",
+          "default": null,
+          "fingerprint": "4772789c55a42f789834bfa6358ce84e50244697f27f88c3764ddf5ab5733cbf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "state_json",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "json",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Versioned servicer history covering scoped aliases, accepted revisions, deliveries, reviews, mappings and attempts.",
+      "constraints": [
+        {
+          "columns": [
+            "version",
+            "state_json"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version = 0 AND state_json IS NULL OR version > 0 AND state_json IS NOT NULL AND (json_typeof(state_json) = ANY (ARRAY['object'::text, 'array'::text])))",
+          "delete_action": null,
+          "fingerprint": "33431649e0f845fb2c7b74d355070362aa33fb05867ad4f27b849322c63fac8d",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "singleton"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (singleton)",
+          "delete_action": null,
+          "fingerprint": "a7a5622e877c2afd7874ee01cc48e5f8521a0a69ad7fe15ab4c1fd53991ad29c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_singleton_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version >= 0)",
+          "delete_action": null,
+          "fingerprint": "c596d31165615c2c2ddd476b44cf15baebf2d0ee1b98464fd021df94f216e7f4",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "singleton"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (singleton)",
+          "delete_action": null,
+          "fingerprint": "f63f503ca894556ae43fb632e2a29225a300d305a4b188d3deb724ca484669eb",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "servicer_remittance_state_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "cb1900e34c016082f3a3bb25d83a57cd62979550562bd065df7a39697b2ffeed",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX servicer_remittance_state_pkey ON security_master.servicer_remittance_state USING btree (singleton)",
+          "expression": null,
+          "fingerprint": "e8e445ca19d3886eb257b12b5f53f28431803fa94597f0cf52b1803d45bcfd62",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "singleton"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "servicer_remittance_state_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "servicer_remittance_state",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_servicer_remittance_state BEFORE DELETE ON security_master.servicer_remittance_state FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+          "definition_hash": "1c8d2faf9458e37a25ae2bf0d60f4867ce3ece4140ace9eebfcdb3e77bff6dd5",
+          "enabled": "origin",
+          "events": [
+            "delete"
+          ],
+          "fingerprint": "b571c2ab6d81e6dce02ee4014e262fc4eef3496c6239709769a5541f55c66d6b",
+          "function_schema": "security_master",
+          "function_signature": "keep_remittance_evidence()",
+          "level": "statement",
+          "name": "keep_servicer_remittance_state",
+          "relation": "servicer_remittance_state",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
           "fingerprint": "5fa11eae681274987f27e6b050b30194737d206518d3ceb35ee40b0c479a285b",
           "generated": null,
           "generated_expression": null,
@@ -110368,7 +113192,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a798e956176b90c350240be995eed9f0a7343637539ce4e7cac01912e9f7c812",
+      "fingerprint": "99ddab4667c9556adf5e22a32522adfffb709621bbfc956cd4a24b3704b90cd9",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -110430,7 +113254,26 @@
       "schema": "security_master",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER keep_servicer_transaction_lines BEFORE DELETE OR UPDATE ON security_master.servicer_transaction_report_line FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+          "definition_hash": "7591d6d0f050dfdcf43855ef1ecbd140b8eac3ec5e685d3c4a0c06c0770ec86a",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "fb0202e6f541bd4873f9476912912af5bd131586d69ee13785211d670ae032df",
+          "function_schema": "security_master",
+          "function_signature": "keep_remittance_evidence()",
+          "level": "statement",
+          "name": "keep_servicer_transaction_lines",
+          "relation": "servicer_transaction_report_line",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -114352,7 +117195,685 @@
       "relation": "security_rate_repair_state",
       "schema": "security_master",
       "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER keep_servicer_remittance_receipts BEFORE DELETE OR UPDATE ON security_master.servicer_remittance_receipt FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+      "definition_hash": "4abb4709570c6374a98a57512a89a89c87bf566543c5d3ac88fca1fdec9def3c",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "56d379898902ec24727b573795370009687715bf044c957baab57efeddd74ae4",
+      "function_schema": "security_master",
+      "function_signature": "keep_remittance_evidence()",
+      "level": "statement",
+      "name": "keep_servicer_remittance_receipts",
+      "relation": "servicer_remittance_receipt",
+      "schema": "security_master",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER keep_servicer_remittance_state BEFORE DELETE ON security_master.servicer_remittance_state FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+      "definition_hash": "1c8d2faf9458e37a25ae2bf0d60f4867ce3ece4140ace9eebfcdb3e77bff6dd5",
+      "enabled": "origin",
+      "events": [
+        "delete"
+      ],
+      "fingerprint": "b571c2ab6d81e6dce02ee4014e262fc4eef3496c6239709769a5541f55c66d6b",
+      "function_schema": "security_master",
+      "function_signature": "keep_remittance_evidence()",
+      "level": "statement",
+      "name": "keep_servicer_remittance_state",
+      "relation": "servicer_remittance_state",
+      "schema": "security_master",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER keep_servicer_transaction_lines BEFORE DELETE OR UPDATE ON security_master.servicer_transaction_report_line FOR EACH STATEMENT EXECUTE FUNCTION security_master.keep_remittance_evidence()",
+      "definition_hash": "7591d6d0f050dfdcf43855ef1ecbd140b8eac3ec5e685d3c4a0c06c0770ec86a",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "fb0202e6f541bd4873f9476912912af5bd131586d69ee13785211d670ae032df",
+      "function_schema": "security_master",
+      "function_signature": "keep_remittance_evidence()",
+      "level": "statement",
+      "name": "keep_servicer_transaction_lines",
+      "relation": "servicer_transaction_report_line",
+      "schema": "security_master",
+      "timing": "before"
     }
   ],
-  "views": []
+  "views": [
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "17260103500a7da21a523a252a3a6f87f6a434324ba95b7d64a871f6a6e88c26",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "cash_transaction_id",
+          "nullable": true,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "5733f742a675f49092b0cc92809d2de5bf203e3e2aea2d13978267b9933de682",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": true,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0edc319eef75753cbef231c252e36db020a620d7fe405d52bcc9629673185a87",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_type",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "ab0178e7d85185ce1f18d1dd964f87d90c17b23e2ba00c14bc000017c5550ae2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "effective_date",
+          "nullable": true,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "af6d8895f10325552992bb14b1f0b773fda63ee1b93eada80e4329f0c88e3a8c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_date",
+          "nullable": true,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "1db5d4fbf4331513336a51093c3edff59a9c1560afa1d2fbe91f35af059299cb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "settlement_date",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "6b82249f6de05185006bdd222f0d82ee7c48e116ecca70f7bc7fd0d0077b8e13",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "amount",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "bf41f071fcc1312ddc14de8d66e166a75c3ec8a7d581cc173092aff5a72660b2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "303d60e5ecb7b913c8fe183a30043ee56217969b7890313920d271d9766d2cfb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "counterparty",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "a009695532456cf9df1ec60a3820267db286ec2d6c43618519229c070af9cfd6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_ref",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "bbe50bc6376b184eb98af7e9deedc8a3b585efd33a7bb2f9f4aab020137ff079",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "source_event_id",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "722af3a7f98d63d3cafb350587f8de0723e57f5f367e1363f52888cb57ae31cb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": true,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "b5249c89a23872cd87e5d66c1e40d4f35a16f13d1cfeee538e6b6f74a4089c2d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "voided_at",
+          "nullable": true,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [],
+      "definition": "SELECT cash_transaction_id,\n    loan_id,\n    transaction_type,\n    effective_date,\n    transaction_date,\n    settlement_date,\n    amount,\n    currency,\n    counterparty,\n    external_ref,\n    source_event_id,\n    recorded_at,\n    voided_at\n   FROM security_master.cash_transaction;",
+      "definition_hash": "bb7b1516fc3125f41cf53772a59bc1bb5fb9a7706c82d81507c184da2104494a",
+      "fingerprint": "aed321469fdceec0ccf5f43929a93f1cdc0a520b2bd6a50215182d1149899b51",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [],
+      "is_partition": false,
+      "kind": "view",
+      "name": "servicer_remittance_cash",
+      "options": [
+        "security_invoker=true"
+      ],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "nothing",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "df974d2e2bd669cec9d32eeb27732e926fbc79439aff338d31aea192faf6e71f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "servicer_transaction_line_id",
+          "nullable": true,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "3a7da4defacc74ea5374c0932a32307af1962f83729465d7277fc7ecf9e9e2bb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "servicer_report_batch_id",
+          "nullable": true,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "f1fc91b209fa402c29ff3a91c79be74ffd8e2dc0405e4318bba2d95b6e318ca1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "loan_id",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "fef85b974eb5329172a5c931069a705449288d0b018dcc9beb7b2d9f8b6d249f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "servicer_transaction_id",
+          "nullable": true,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "609efd2e38f96bcc054595efaf5819bfef02f66288d81fd68465e47641b6ad90",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_type",
+          "nullable": true,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "1ae1cec414794ce1d57d3652d651348a156127447097df94a406ed2d3145e75a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "effective_date",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "7d18cea83358836bf38def30c8e2f7e883fa7106d0df3603f88880dd8ce5a172",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "transaction_date",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "9e568171b44520756dc837ba8ff0e5a55249a8d515770f631fcf71ef7132feaf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "settlement_date",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "4bda3cdbfc9f3e1651cd7c3721b72cd1a0dbd97bfe3b329805d82b5c020403f1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "gross_amount",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "06190414f96ca5fa11583849abc7980d8e8a70b050e9d454cb3c6d27c0ea1b27",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "principal_amount",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "c0157b60e647809ae8bfa86004d5affec777ac8766cdc0aa958f49f35aa091b9",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "interest_amount",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "a1f770ab56cd247e6c3d4a1589e7998bd8fc7c66cf3396b0f8b43dcea1a955f8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fee_amount",
+          "nullable": true,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "numeric(24,2)",
+          "default": null,
+          "fingerprint": "4a76290910cabbc66aa2d0e514fc5b8cee0fe4b574b3e5ad3421f4defef4ebd2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "penalty_amount",
+          "nullable": true,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "numeric",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "fb72cde9a6615aec139b3d3cde8e97f21aeb310e909a625b10e18f40f46698bc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": true,
+          "ordinal_position": 14,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "965dca52e21efa094d4009fdcb54fe720ff389a806fea3f3b9fd65deb6b55c2b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_ref",
+          "nullable": true,
+          "ordinal_position": 15,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "8d74578f24b4bb088b5b33ff2b13c280e77deea6f1195b9a74336a49ab7ccf78",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "raw_payload",
+          "nullable": true,
+          "ordinal_position": 16,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "aafc74846fe3538f3b9931b9201e0236cbf42e40cb3e75e490e2dedd7bebd2c8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "created_at",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [],
+      "definition": "SELECT servicer_report_line_id AS servicer_transaction_line_id,\n    servicer_report_batch_id,\n    loan_id,\n    servicer_transaction_id,\n    transaction_type,\n    effective_date,\n    transaction_date,\n    settlement_date,\n    gross_amount,\n    principal_amount,\n    interest_amount,\n    fee_amount,\n    penalty_amount,\n    currency,\n    external_ref,\n    raw_payload,\n    created_at\n   FROM security_master.servicer_transaction_report_line;",
+      "definition_hash": "66b1191927cadb6fe555cb33e739fde6af932633c32c369c1a36415707346c93",
+      "fingerprint": "24589d5c362b02e07fd307e543d2afa8653614b4c4d80ff712c8b951698d4a62",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [],
+      "is_partition": false,
+      "kind": "view",
+      "name": "servicer_remittance_transaction_line",
+      "options": [
+        "security_invoker=true"
+      ],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "nothing",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "security_master",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    }
+  ]
 }
