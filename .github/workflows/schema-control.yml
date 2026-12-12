@@ -71,7 +71,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # The merge parents usually include the event base. Manual refs need full history.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
 
       - name: Resolve schema control revisions
         id: revisions
@@ -82,6 +83,15 @@ jobs:
           MANUAL_BASELINE_REF: ${{ inputs.baseline_ref }}
         run: |
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if [[ ! "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Expected the full pull request base SHA." >&2
+              exit 1
+            fi
+            # GitHub can rebuild the merge against a newer main than the event records.
+            # Keep HEAD unchanged and compare only against the recorded commit.
+            if ! git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --no-recurse-submodules --depth=1 origin "$PR_BASE_SHA"
+            fi
             BASELINE_REF="$PR_BASE_SHA"
           else
             BASELINE_REF="$MANUAL_BASELINE_REF"

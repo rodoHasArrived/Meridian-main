@@ -542,7 +542,7 @@ def check_brands(root: Path) -> list[str]:
 # The browser adapter now uses structural primary roles. Read its actual state classes;
 # brand-signal fills and invented white labels are not the adapter's contrast contract.
 WS_INDEX = Path("src/Meridian.Ui/dashboard/src/styles/index.css")
-WS_BUTTON = Path("src/Meridian.Ui/dashboard/src/design-system/button.tsx")
+WS_BUTTON = Path("src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx")
 
 
 def button_colour_utility(classes: list[str], kind: str, state: str = "") -> str | None:

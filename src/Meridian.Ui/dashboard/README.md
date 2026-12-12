@@ -6,10 +6,18 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui/dashboard
+
+`AccountBondTools` authors the opt-in combined rate/spread scenario through the existing account
+risk API. `AccountBondRiskResult` displays executed assumptions, native-currency covered totals,
+rate/spread/interaction effects and unmodeled holdings directly from the server. Legacy results
+without analysis metadata remain inspectable. Account/book/date changes cancel and discard the
+previous request; the browser does not calculate monetary scenario results. See
+[bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
 Shared Security Master schedule detail interfaces live in `src/types/security-master-schedule.ts`.
 The root type barrel exports that leaf module directly; `workstation-6.ts` retains its named
@@ -3186,6 +3194,22 @@ navigation nor the command palette offers it while the screen still renders a pe
 not-connected state. It stays mounted, so existing deep links and bookmarks resolve rather than
 404. Restore it to both seams — which still read their labels from the route-catalog/view-model
 seams, so discovery labels remain centralized — when the family-office endpoints are wired.
+### Trace a Security Master correction into retained research
+
+Open the instrument's Passport and inspect published corrections, or open a governed revision's impact
+preview. Select its retained receipt, then **Inspect retained research**. For each match the application
+shows the exact definition revision and evidence ID, the field and instrument alias used by the
+backtest, the stored decimal value and the numeric input supplied to the strategy engine. Open the
+record to inspect the research window and outcome fingerprint. Continue to the next page when offered.
+Published history lists accessible reviewed receipts in pages of 20, newest first.
+
+Coverage includes retained Strategy Builder backtests that evaluated a versioned preferred dividend
+rate, redemption price, convertible conversion ratio or conversion price. A matching ticker, a field
+overridden by the strategy or an unevaluated operand cannot establish use. Older research can lack
+input receipts. Unknown coverage and scan continuations are displayed separately. A match identifies
+use of the pre-correction input. Determining the effect on returns requires a separate research run.
+Opening a match does not rerun research or change the governance state of either record.
+
 Strategy workspace navigation uses canonical Strategy labels for subroutes, including the retained
 `/strategy/lab` route, so browser discovery does not expose `Research` as a visible root or
 lane name while compatibility routes continue to resolve.
@@ -3854,8 +3878,10 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Data sources study.** `strategy-builder-source-study.tsx` adds a "Data sources" tab to the
   studies (`/provider-sensitivity`): the backtest rerun on each stored source's bars alone, a row
   per source, and for each pair of sources the disputed closes and the trades only one run made.
-  The headline states the worst disagreement found; one stored source reads "Nothing to compare",
-  never as agreement.
+  The headline states the worst disagreement found. One source reads "Nothing to compare".
+  Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
+  the effect of commissions. **Inspect paths** in retained research reopens these findings on
+  the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are
@@ -3967,6 +3993,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
@@ -3992,6 +4019,8 @@ analytical read with no development fallback and no posting action. See
 <!-- source-todos:end -->
 
 ## Design-system development
+
+Start at the [component registry](../../../Meridian%20Design%20System/api/README.md#find-a-canonical-component) to find the native entry point and supported capabilities. See the [component architecture guide](../../../Meridian%20Design%20System/docs/COMPONENT_GOVERNANCE.md) for ownership and the Data Quality Watch example. Keep feature queries, projections, scenarios, and tests beside the feature. Reusable components receive presentation data and callbacks over their props.
 
 From the repository root, `npm run check:design-system` runs the focused integration
 checks without installing dependencies, rewriting baselines, regenerating checked-in assets, or starting

@@ -98,6 +98,14 @@ public static class SecurityMasterExchangePackageReader
             if (package.Securities.Count > MaxSecurities)
                 return Refuse($"The package carries {package.Securities.Count:N0} securities; the limit is {MaxSecurities:N0}.");
 
+            if (package.Securities.Any(static s => s is null || s.Identifiers?.Any(static i => i is null) == true)
+                || package.Crosswalk.Any(static e => e is null)
+                || package.Omissions.Any(static o => o is null)
+                || package.ControlTotals.Any(static t => t is null || t.Count < 0))
+            {
+                return Refuse("The package contains an empty entry or a negative control count.");
+            }
+
             var actual = SecurityMasterExchangeExporter.ComputeContentHash(package);
             if (!string.Equals(actual, package.ContentSha256, StringComparison.OrdinalIgnoreCase))
             {
@@ -129,7 +137,7 @@ public static class SecurityMasterExchangePackageReader
 
             var stated = package.ControlTotals
                 .Where(static t => string.Equals(t.Status, nameof(SecurityStatusDto.Active), StringComparison.Ordinal))
-                .Sum(static t => t.Count);
+                .Sum(static t => (long)t.Count);
             var notCreatable = package.Omissions
                 .Where(static o => o.Code == SecurityMasterExchangeOmissionCodes.NoCurrentPrimaryIdentifier)
                 .Select(static o => o.SecurityId)
@@ -167,7 +175,8 @@ public static class SecurityMasterExchangePackageReader
             return read.IsValid;
         }
 
-        requests = JsonSerializer.Deserialize(content, SecurityMasterJsonContext.Default.ListCreateSecurityRequest) ?? [];
+        requests = JsonSerializer.Deserialize(content, SecurityMasterJsonContext.Default.ListCreateSecurityRequest)
+            ?? throw new JsonException("A Security Master JSON import must contain an array or exchange package.");
         errors = [];
         return true;
     }
