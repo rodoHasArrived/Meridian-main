@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { formatUtcTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { getJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
@@ -87,9 +88,9 @@ function BalanceEvidenceRows({ evidence }: { evidence: BankBalanceReview }) {
             <>
               <p className="font-mono">{observation.amount} {observation.currency}</p>
               <p>{observation.date} · {observation.source}</p>
-              <p className="break-all text-muted-foreground">Snapshot {observation.snapshotId} · Recorded {observation.recordedAt}</p>
+              <p className="break-all text-muted-foreground">Snapshot {observation.snapshotId} · Recorded {formatUtcTimestamp(new Date(observation.recordedAt), { precision: "second" })}</p>
             </>
-          ) : "Unavailable"}</dd>
+          ) : VALUE_STATE_LABELS.unavailable}</dd>
         </div>
         <div>
           <dt className="font-medium">Bank statement close</dt>
@@ -99,11 +100,11 @@ function BalanceEvidenceRows({ evidence }: { evidence: BankBalanceReview }) {
               <p>{statement.date}</p>
               <p className="break-all text-muted-foreground">Batch {statement.batchId}{statement.revision == null ? "" : ` · Revision ${statement.revision}`}</p>
             </>
-          ) : "Unavailable"}</dd>
+          ) : VALUE_STATE_LABELS.unavailable}</dd>
         </div>
         <div className="sm:col-span-2">
           <dt className="font-medium">Observation minus statement</dt>
-          <dd className="font-mono">{evidence.difference == null ? "Unavailable" : `${evidence.difference} ${statement?.currency}`}</dd>
+          <dd className="font-mono">{evidence.difference == null || !statement ? VALUE_STATE_LABELS.unavailable : `${evidence.difference} ${statement.currency}`}</dd>
           <dd className="text-muted-foreground">{evidence.comparisonStatus}</dd>
         </div>
       </dl>
