@@ -10,7 +10,7 @@ import {
   buildTopErrorRow,
   buildUnacknowledgedAnomalyRow,
   buildUnhealthySymbolRow
-} from "@/screens/data-quality-watch.view-model";
+} from "./data-quality-watch.view-model";
 import type {
   QualityAnomaly,
   QualityCompletenessScore,
@@ -18,7 +18,7 @@ import type {
   QualityHealthSnapshot,
   QualityLatencyStatistics,
   QualitySymbolHealth
-} from "@/types/data-quality-watch.types";
+} from "./data-quality-watch.types";
 
 const snapshot: QualityHealthSnapshot = {
   status: "degraded",

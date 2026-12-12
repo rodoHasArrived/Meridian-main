@@ -193,7 +193,7 @@ flowchart TB
 Solid arrows show build outputs, asset projection, or API consumption. Dotted
 arrows show visual guidance. The native clients each require their own interaction,
 accessibility, and integration verification. The [architecture guide](docs/ARCHITECTURE.md)
-expands the build and runtime dependencies; the source map below identifies owners.
+expands the build and runtime dependencies. [Component architecture and governance](docs/COMPONENT_GOVERNANCE.md) defines ownership, the native implementation lookup, and lifecycle transitions.
 
 ### Sources
 

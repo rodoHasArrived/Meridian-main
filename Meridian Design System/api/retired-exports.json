@@ -1,7 +1,7 @@
 {
   "$schema": "meridian/retired-exports/1",
   "authored": true,
-  "note": "Exports removed from the public namespace whose source files are still retained in the package for migration. The build compiles the manifest's export list only, so these are never revived. scripts/check_design_system_governance.py reads this file: a retained source export that is neither in the manifest nor listed here fails, and so does a listed name that reappears in the manifest or whose source has gone. Removal notes: docs/UPGRADING.md.",
+  "note": "Exports retired from the public namespace. The source names a retained migration file or is null when the implementation has been removed. The build compiles the manifest's export list only, so these are never revived. scripts/check_design_system_governance.py reads this file: a retained source export that is neither in the manifest nor listed here fails, and so does a retired name that reappears in the manifest or a broken retained-source reference. Removal notes: docs/UPGRADING.md.",
   "exports": {
     "DenseDataTable":      { "source": "components/data/DenseDataTable.jsx",      "removedIn": "4.0",  "replacement": "DataGrid" },
     "ExpandableDataTable": { "source": "components/data/ExpandableDataTable.jsx", "removedIn": "4.0",  "replacement": "DataGrid" },

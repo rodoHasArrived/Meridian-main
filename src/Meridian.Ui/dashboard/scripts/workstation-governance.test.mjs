@@ -23,3 +23,11 @@ test("worksheet exceptions do not exempt browse tables elsewhere in the same own
   assert.equal(scanSource(file, 'function Editor(){return <table className="accounting-journal-table"><tbody /></table>}').length, 0);
   assert.equal(scanSource(file, 'function Queue(){return <table aria-label="New records"><tbody /></table>}').length, 1);
 });
+
+test("keeps the same display checks after moving a screen into a nested feature", () => {
+  const source = 'function Queue(){return <table aria-label="Orders"><tbody /></table>}';
+  const [before] = scanSource("src/screens/queue.tsx", source);
+  const [after] = scanSource("src/features/orders/views/queue.tsx", source);
+  assert.equal(after.rule, before.rule);
+  assert.notEqual(after.id, before.id);
+});
