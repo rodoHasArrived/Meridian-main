@@ -58,6 +58,7 @@ remains in the [roadmap registry](../../roadmap/README.md) and
 
 | Plan | Home | Lane | State |
 |---|---|---|---|
+| [Financial Technology Reuse](../plans/financial-technology-reuse.md) | `docs/engineering/plans/` | Financial engineering | Proposed sequence with initial bond date tests |
 | [Intercompany Contracts and Entity Controls](../plans/intercompany-entity-controls.md) | `docs/engineering/plans/` | Accounting and Ledger | Adopted staged implementation; financial, browser and Windows evidence remains explicit |
 | [Carta-Inspired Commitment-to-Cash](../plans/carta-inspired-capital-lifecycle.md) | `docs/engineering/plans/` | Accounting and Ledger | Active first-slice delivery plan; later capabilities remain candidates; roadmap registry owns delivery status |
 | [Intercompany Gaps and Proposals (2026-11)](../plans/intercompany-gaps-and-proposals-2026-11.md) | `docs/engineering/plans/` | Accounting and Ledger | Draft; read-only gap review and ranked proposals; roadmap registry owns status |

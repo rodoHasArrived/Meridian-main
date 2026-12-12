@@ -13,6 +13,7 @@ state. Plans are working inputs, not status sources; live roadmap status stays i
 
 | Plan | Purpose |
 |---|---|
+| [Financial Technology Reuse](financial-technology-reuse.md) | Ranked feasibility and acceptance tests for nine financial technology opportunities |
 | [Intercompany Contracts and Entity Controls](intercompany-entity-controls.md) | Adopted P1–P5 stages, evidence-preserving migration, authority and verification boundaries |
 | [Carta-Inspired Commitment-to-Cash](carta-inspired-capital-lifecycle.md) | Bounded W12-CAPITAL-001 delivery contract, operator sequence and later capability candidates |
 | [Intercompany Gaps and Proposals (2026-11)](intercompany-gaps-and-proposals-2026-11.md) | Read-only gap review with P1–P5 proposals: acceptance backlog, Agreement 360, entity master, settlement and netting, consolidation depth |
