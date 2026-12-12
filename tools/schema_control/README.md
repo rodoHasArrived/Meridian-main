@@ -133,7 +133,9 @@ to validate migration changes against the intended PR base.
 Pull-request runs use `github.event.pull_request.base.sha` as the migration comparison baseline.
 The candidate SHA identifies the commit actually checked out by Actions; for pull requests this is
 normally GitHub's merge commit. Advancing `origin/main` cannot change the comparison for the same
-recorded candidate/baseline pair.
+recorded candidate/baseline pair. PR checkouts fetch two generations, including both merge
+parents and their file contents. If the event base is unavailable, revision resolution fails
+before verification. Manual runs retain full history for arbitrary baseline refs.
 
 Manual `check` and `snapshot` runs require an explicit `baseline_ref` input. Supply a full commit
 SHA for repeatable runs, or a Git ref that the workflow resolves once before running checks:
