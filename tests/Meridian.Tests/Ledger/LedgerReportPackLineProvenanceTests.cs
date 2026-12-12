@@ -59,6 +59,57 @@ public sealed class LedgerReportPackLineProvenanceTests
     }
 
     [Fact]
+    public void RollupAddsDescendantsInTrialBalanceOrderAfterEachSelectedRowsDirectBalance()
+    {
+        var chart = new ChartOfAccounts();
+        chart.Register("Assets:Cash:Reserve", LedgerAccountType.Asset);
+        chart.Register("Assets:Cashback", LedgerAccountType.Asset);
+        var trialBalance = new Dictionary<LedgerAccount, decimal>
+        {
+            [new("assets : Cash :: Bank", LedgerAccountType.Asset, "A")] = decimal.MaxValue - 1m,
+            [new("ASSETS:CASH:Bank", LedgerAccountType.Asset, "B")] = 1m,
+            [new("Assets:Cash:Reserve:Unregistered", LedgerAccountType.Asset)] = 1m,
+            [new("Assets:Cash", LedgerAccountType.Asset)] = -decimal.MaxValue,
+            [new("Assets:Cashback", LedgerAccountType.Asset)] = decimal.MaxValue
+        };
+
+        // Summing children before the direct balance, or rolling up the unselected Assets
+        // root, would overflow. Unregistered descendants still contribute to selected rows.
+        var rows = chart.AggregateBalances(trialBalance, " assets :: CASH ");
+
+        rows.Select(row => row.Path).Should().Equal("Assets:Cash", "Assets:Cash:Reserve");
+        rows[0].DirectBalance.Should().Be(-decimal.MaxValue);
+        rows[0].AggregateBalance.Should().Be(1m);
+        rows[1].DirectBalance.Should().Be(0m);
+        rows[1].AggregateBalance.Should().Be(1m);
+    }
+
+    [Fact]
+    public void ProvenanceIncludesEveryIdentityAtOrBelowTheNormalizedPathAndExcludesSiblingPrefixes()
+    {
+        var ledger = new Meridian.Ledger.Ledger();
+        var chart = new ChartOfAccounts();
+        chart.Register("Assets:Cash:Bank", LedgerAccountType.Asset);
+        var direct = new LedgerAccount("Assets:Cash", LedgerAccountType.Asset);
+        var bankA = new LedgerAccount("assets : CASH :: bank", LedgerAccountType.Asset, "A", "investor-a");
+        var bankB = new LedgerAccount("ASSETS:Cash:Bank", LedgerAccountType.Asset, "B", "investor-b");
+        var sibling = new LedgerAccount("Assets:Cashback", LedgerAccountType.Asset);
+        ledger.PostLines(Start, "opening", [(bankA, 2m, 0m), (sibling, 40m, 0m), (LedgerAccounts.CapitalAccount, 0m, 42m)]);
+        ledger.PostLines(Start, "addition", [(direct, 1m, 0m), (bankB, 3m, 0m), (LedgerAccounts.CapitalAccount, 0m, 4m)]);
+        var end = Start.AddDays(1);
+        var request = new LedgerReportPackRequest("pack", "fund", "period", Start.AddDays(-1), end, end, "USD", "tester", end);
+
+        var pack = LedgerReportPackBuilder.Build(ledger, request, chart);
+
+        var cash = pack.LineProvenance.Single(row => row.ArtifactName == "trial-balance.csv" && row.RowKey == "Assets:Cash");
+        var bank = pack.LineProvenance.Single(row => row.ArtifactName == "balance-sheet.csv" && row.RowKey == "Assets:Cash:Bank");
+        cash.Value.Should().Be(6m);
+        bank.Value.Should().Be(5m);
+        cash.LedgerEntryIds.Should().Equal(new[] { direct, bankA, bankB }.SelectMany(ledger.GetEntries).Select(line => line.EntryId).Order());
+        bank.LedgerEntryIds.Should().Equal(new[] { bankA, bankB }.SelectMany(ledger.GetEntries).Select(line => line.EntryId).Order());
+    }
+
+    [Fact]
     public void LineProvenanceCsv_JoinsIdentifiersAndEscapesOnlyCellsThatNeedIt()
     {
         var (ledger, _) = BuildBook();

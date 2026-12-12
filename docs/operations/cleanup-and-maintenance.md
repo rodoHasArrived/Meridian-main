@@ -51,7 +51,7 @@ GitHub Desktop, or a live validation lane owns them.
 
 ## Docs, scripts, and prompt cleanup
 
-- Review duplicate legacy guides in `docs/development`, `docs/operations`, `docs/plans`, and `docs/status`.
+- Review duplicate legacy guides in `docs/development`, `docs/operations`, and `docs/status`.
 - Route active onboarding to:
   - [`docs/start/README.md`](../start/README.md)
   - [`docs/engineering/README.md`](../engineering/README.md)

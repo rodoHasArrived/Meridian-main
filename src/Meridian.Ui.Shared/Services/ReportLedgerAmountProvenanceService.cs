@@ -22,16 +22,17 @@ public sealed partial class ReportLedgerAmountProvenanceService(
             return [];
         ReportingCertifiedManifestValidation.Validate(manifest);
         var population = ReportingLedgerPopulationSnapshot.Decode(manifest.AuthoritativeSource);
-        if (!MatchesManifestPopulation(manifest, population) || !ReportAmountBindingBuilder.MatchesRetained(population))
+        if (!MatchesManifestPopulation(manifest, population) || !ReportAmountBindingBuilder.TryReplayRetained(population, out var pack))
             throw new ReportingGovernanceException("Retained generated amount bindings do not reproduce from the certified ledger population.");
-        var rows = ReportAmountBindingBuilder.DescribeStatementRows(population);
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(population, pack);
+        var comparisons = IndexComparatives(population);
         return population.ReportAmounts.Select(amount => amount with
         {
             SubjectId = $"report:{manifest.RunId}:{amount.AmountId}",
             SourceSnapshotHash = manifest.AuthoritativeSource.CheckpointHash,
             AmountPassport = ReportReference($"report:{manifest.RunId}:{amount.AmountId}", amount, manifest.AuthoritativeSource),
             StatementRow = rows.TryGetValue(amount.AmountId, out var row) ? row : null,
-            ComparativeAmountId = Comparative(amount, population, rows)?.AmountId
+            ComparativeAmountId = Comparative(amount, population, rows, comparisons)?.AmountId
         }).ToArray();
     }
 
@@ -52,12 +53,23 @@ public sealed partial class ReportLedgerAmountProvenanceService(
             throw new AmountPassportScopeMismatchException();
 
         ReportingLedgerPopulationSnapshot population;
+        ReportLedgerAmountBindingDto amount;
+        AmountPassportChangeDto? change = null;
         try
         {
             ReportingCertifiedManifestValidation.Validate(manifest);
             population = ReportingLedgerPopulationSnapshot.Decode(source);
-            if (!MatchesManifestPopulation(manifest, population) || !ReportAmountBindingBuilder.MatchesRetained(population))
+            if (!MatchesManifestPopulation(manifest, population) || !ReportAmountBindingBuilder.TryReplayRetained(population, out var pack))
                 throw new ReportingGovernanceException("Retained amount bindings no longer reproduce from the report snapshot.");
+            var amounts = population.ReportAmounts.Where(candidate => candidate.AmountId == amountId).Take(2).ToArray();
+            if (amounts.Length != 1 || amounts[0].Scope != scope)
+                return null;
+            amount = amounts[0];
+
+            // Only carry the requested comparison across the asynchronous evidence reads.
+            if (passport is not null && population.Request.StatementControl?.Comparison is not null)
+                change = RetainedChange(runId, amount, population, source,
+                    ReportAmountBindingBuilder.DescribeStatementRows(population, pack));
         }
         catch (Exception exception) when (exception is ReportingGovernanceException or InvalidDataException
             or ArgumentException or LedgerValidationException or InvalidOperationException)
@@ -70,10 +82,6 @@ public sealed partial class ReportLedgerAmountProvenanceService(
             return WithPassport(invalidPacket, new(passport, null, AmountPassportFacts.CurrencyUnit, "calculated", false),
                 source, null, [], history ?? [], false, false);
         }
-        var amounts = population.ReportAmounts.Where(amount => amount.AmountId == amountId).ToArray();
-        if (amounts.Length != 1 || amounts[0].Scope != scope)
-            return null;
-        var amount = amounts[0];
         var evidence = new Dictionary<string, LedgerAmountProofEvidenceDto>(StringComparer.Ordinal);
         var nodes = new Dictionary<string, EvidenceNodeDto>(StringComparer.Ordinal);
         var edges = new List<EvidenceEdgeDto>();
@@ -161,7 +169,7 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         var withPassport = WithPassport(packet, ReportReference(subjectId, amount, source),
             source, amount.Amount, passportSources, history ?? [],
             amount.LedgerEntryIds.Count > 0 && passportSources.Count == amount.LedgerEntryIds.Count, staleSupport);
-        return WithRetainedChange(withPassport, runId, amount, population, source);
+        return WithRetainedChange(withPassport, change);
     }
 
     /// <summary>
