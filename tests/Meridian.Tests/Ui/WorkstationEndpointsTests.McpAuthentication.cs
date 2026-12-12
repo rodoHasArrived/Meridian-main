@@ -87,7 +87,8 @@ public sealed partial class WorkstationEndpointsTests
         (await tools.GetAccountsAsync("mcp-company-a")).Should().Contain("Cash");
         sessions.RevokeSessionsForUser("alice");
         var expired = await tools.GetAccountsAsync("mcp-company-a");
-        expired.Should().StartWith("Ledger accounts access refused by the workstation API.").And.NotContain(token).And.NotContain("Cash");
+        expired.Should().StartWith("Ledger accounts unavailable: the MCP server has no usable workstation operator session.")
+            .And.Contain("refused or expired").And.NotContain(token).And.NotContain("Cash");
         loginCalls[0].Should().Be(0);
     }
 
@@ -107,8 +108,8 @@ public sealed partial class WorkstationEndpointsTests
         wrongHttp.BaseAddress = http.BaseAddress;
         var wrong = new LedgerTools(new LedgerApiClient(wrongHttp, new("alice", "incorrect-synthetic-password")));
         var denied = await wrong.GetAccountsAsync("mcp-company-a");
-        denied.Should().StartWith("Ledger accounts access refused by the workstation API.")
-            .And.NotContain("incorrect-synthetic-password").And.NotContain("Cash");
+        denied.Should().StartWith("Ledger accounts unavailable: the MCP server has no usable workstation operator session.")
+            .And.Contain("sign-in failed (HTTP 401)").And.NotContain("incorrect-synthetic-password").And.NotContain("Cash");
         loginCalls[0].Should().Be(3);
     }
 

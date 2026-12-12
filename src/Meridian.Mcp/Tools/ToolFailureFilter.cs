@@ -41,7 +41,7 @@ public static class ToolFailureFilter
     public static string? Describe(Exception error) => error switch
     {
         // .NET appends "(Parameter 'name')" to the message, which names the argument to correct.
-        ArgumentException argument => $"Invalid argument. {argument.Message} Nothing was read or changed.",
+        ArgumentException argument => $"Invalid argument. {argument.Message}",
         WorkstationSessionConfigurationException configuration =>
             $"The MCP server has no usable workstation operator session. {configuration.Message} Nothing was read.",
         // Reflection-invoked tools surface their own exception wrapped once.

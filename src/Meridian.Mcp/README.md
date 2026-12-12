@@ -153,22 +153,23 @@ a plain statement that starts with what was asked for. No statement relays the A
 
 | Statement | Meaning | What an assistant may conclude |
 |---|---|---|
-| `... access refused by the workstation API` | HTTP 401 or 403 for the configured operator | The session lacks the permission or scope. No other identity was tried. |
+| `... access refused by the workstation API` | HTTP 401 or 403 for the configured operator | The session lacks the permission or scope. No identity other than the configured operator was tried. |
 | `... not found or not visible to this operator` (or a tool-specific "not visible or has no retained ledger") | HTTP 404 | Not evidence that the record does not exist. |
 | `... request was rejected ... as invalid (HTTP 400)` | The API refused the identifiers or filters | Correct the inputs. |
 | `... has not configured the service that answers it` | HTTP 501 or 503 | Nothing can be inferred from the absence. |
 | `... unavailable: workstation API returned HTTP <code>` | Any other status | The read did not complete. |
 | `... unavailable: cannot reach the configured workstation API` | No connection | The read did not complete. |
-| `... did not answer before the MCP client timeout` | The 30-second client timeout elapsed | Nothing was read. These tools only read, so repeating the call is safe. |
-| `... no usable workstation operator session` | `MDC_API_URL` or the session settings are missing or malformed, or sign-in issued no usable cookie | Nothing was read. The statement names the setting to correct and never its value. |
+| `... did not answer before the MCP client timeout` | The 30-second client timeout elapsed before the sign-in or the response headers arrived | No data was returned. The call only signs in and reads, so repeating it is safe. A response body that stalls after its headers is not covered by this timeout and ends only when the caller cancels. |
+| `... no usable workstation operator session` | The session settings are missing or malformed, the issued session was refused or expired with no sign-in credentials, sign-in failed (its HTTP status is given), or sign-in issued no usable cookie | Nothing was read; this says nothing about the data or the operator's permissions on it. The statement names the setting to correct and never its value. |
 | `... exceeds the MCP response size limit` | The bounded tools refused a response over 1,048,576 characters | Narrow the filters or use the workstation. |
 
 A statement is never a financial answer: do not treat any of them as zero, empty or reconciled.
 
 An argument a tool refuses (an unknown status, an out-of-range limit, an identifier with a path
 separator) is returned as a tool error whose text starts `Invalid argument.`, carries the tool's
-own message and the parameter name, and ends `Nothing was read or changed.` `ToolFailureFilter`
-relays only those refusals and the session-configuration message, for every tool in the server.
+own message and the parameter name. A malformed `MDC_API_URL` is refused when the session client
+is first created, so it is also a tool error, starting `The MCP server has no usable workstation
+operator session.` `ToolFailureFilter` relays only those two kinds, for every tool in the server.
 Any other exception keeps the host's unexplained `An error occurred invoking '<tool>'.` so that
 paths, process output and server detail are not relayed. A value the host cannot bind to the
 declared type (for example text where a GUID is required) is still reported that way.

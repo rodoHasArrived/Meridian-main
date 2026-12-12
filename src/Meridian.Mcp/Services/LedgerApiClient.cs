@@ -209,8 +209,7 @@ public sealed class LedgerApiClient
                 return credentials.SessionToken;
             }
             if (string.IsNullOrWhiteSpace(credentials.Username) || string.IsNullOrEmpty(credentials.Password))
-                throw new HttpRequestException("The configured Meridian operator session was refused or expired. Supply a new issued session token or configure operator sign-in credentials.",
-                    null, HttpStatusCode.Unauthorized);
+                throw new WorkstationSessionConfigurationException("The configured Meridian operator session was refused or expired. Supply a new issued session token in MDC_LEDGER_SESSION_TOKEN or configure operator sign-in credentials.");
             using var request = new HttpRequestMessage(HttpMethod.Post, "api/auth/login")
             {
                 Content = JsonContent.Create(new LedgerApiLoginRequest(credentials.Username, credentials.Password),
@@ -222,8 +221,8 @@ public sealed class LedgerApiClient
                 request.Headers.Add("X-Api-Key", credentials.ApiKey);
             using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                throw new HttpRequestException("Meridian ledger sign-in failed. Check the configured ledger operator credentials and server login policy.",
-                    null, response.StatusCode);
+                // A failed sign-in is not an answer about the data, so it never carries the read's status.
+                throw new WorkstationSessionConfigurationException($"Meridian operator sign-in failed (HTTP {(int)response.StatusCode}). Check the configured ledger operator credentials and server login policy.");
             try
             {
                 if (response.Headers.TryGetValues("Set-Cookie", out var cookies))

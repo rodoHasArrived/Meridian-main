@@ -48,6 +48,8 @@ public sealed class ToolFailureFilterTests : IAsyncLifetime
         _services = services.BuildServiceProvider();
         _serverRun = _services.GetRequiredService<McpServer>().RunAsync(_stop.Token);
 
+        // A transport fault must fail the test, not hang the run.
+        _stop.CancelAfter(TimeSpan.FromMinutes(2));
         _client = await McpClient.CreateAsync(
             new StreamClientTransport(clientToServer.Writer.AsStream(), serverToClient.Reader.AsStream()),
             cancellationToken: _stop.Token);
@@ -61,8 +63,7 @@ public sealed class ToolFailureFilterTests : IAsyncLifetime
         result.IsError.Should().BeTrue();
         Text(result).Should().Contain("Invalid argument.")
             .And.Contain("Accepted values: Open, InReview, Resolved, Dismissed, SignedOff.")
-            .And.Contain("(Parameter 'status')")
-            .And.Contain("Nothing was read or changed.");
+            .And.Contain("(Parameter 'status')");
         _handler.Requests.Should().Be(0);
     }
 
@@ -99,6 +100,7 @@ public sealed class ToolFailureFilterTests : IAsyncLifetime
 
         var result = await CallAsync("get_ledger_accounts", new() { ["runId"] = "run-1" });
 
+        result.IsError.Should().NotBe(true, "a refusal is a stated outcome of a read the tool completed");
         Text(result).Should().StartWith("Ledger accounts access refused by the workstation API.").And.NotContain("sensitive");
     }
 
@@ -117,7 +119,7 @@ public sealed class ToolFailureFilterTests : IAsyncLifetime
     public void Describe_ExplainsOnlyCallerCorrectableFailures()
     {
         ToolFailureFilter.Describe(new ArgumentOutOfRangeException("limit", "limit must be between 1 and 500."))
-            .Should().Be("Invalid argument. limit must be between 1 and 500. (Parameter 'limit') Nothing was read or changed.");
+            .Should().Be("Invalid argument. limit must be between 1 and 500. (Parameter 'limit')");
         ToolFailureFilter.Describe(new WorkstationSessionConfigurationException("MDC_API_URL must be an absolute API URL."))
             .Should().Be("The MCP server has no usable workstation operator session. MDC_API_URL must be an absolute API URL. Nothing was read.");
         ToolFailureFilter.Describe(new System.Reflection.TargetInvocationException(new ArgumentException("Path is required.", "path")))

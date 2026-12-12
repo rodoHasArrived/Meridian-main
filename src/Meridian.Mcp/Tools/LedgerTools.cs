@@ -87,8 +87,10 @@ public sealed class LedgerTools(LedgerApiClient api)
     [Description("Read complete journal entries and audit metadata for a retained strategy run. Results are paged; offset starts at 0 and limit is 1..10000.")]
     public Task<string> GetJournalAsync(string runId, string? from = null, string? to = null, int offset = 0, int limit = 500, CancellationToken ct = default)
     {
-        if (offset < 0 || limit is < 1 or > 10000)
-            throw new ArgumentOutOfRangeException(nameof(limit));
+        if (offset < 0)
+            throw new ArgumentOutOfRangeException(nameof(offset), "offset must be 0 or greater.");
+        if (limit is < 1 or > 10000)
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 10000.");
         return Explain("Run journal", () => api.ReadAsync(runId, "entries", new Dictionary<string, string?>
         {
             ["from"] = from,
@@ -127,8 +129,10 @@ public sealed class LedgerTools(LedgerApiClient api)
     public Task<string> GetSymbolLedgerAsync(string runId, string symbol, string? from = null, string? to = null, int offset = 0, int limit = 500, CancellationToken ct = default)
     {
         LedgerApiClient.ValidateSegment(symbol, nameof(symbol));
-        if (offset < 0 || limit is < 1 or > 10000)
-            throw new ArgumentOutOfRangeException(nameof(limit));
+        if (offset < 0)
+            throw new ArgumentOutOfRangeException(nameof(offset), "offset must be 0 or greater.");
+        if (limit is < 1 or > 10000)
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 10000.");
         return Explain("Symbol ledger", () => api.ReadAsync(runId, "symbols/" + Uri.EscapeDataString(symbol), new Dictionary<string, string?>
         {
             ["from"] = from,

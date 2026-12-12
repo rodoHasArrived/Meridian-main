@@ -23,7 +23,7 @@ internal static class WorkstationReads
     /// Runs one workstation read and states each failure in terms of <paramref name="subject"/>.
     /// </summary>
     /// <param name="subject">What was asked for, capitalized, for example "Trial balance".</param>
-    /// <param name="read">The read. It must be a GET; the timeout statement tells the caller a repeat is safe.</param>
+    /// <param name="read">The read. It may only sign in and issue a GET; the timeout statement tells the caller a repeat is safe.</param>
     /// <param name="ct">The caller's token. Its cancellation propagates; only the HTTP client's own timeout is reported as a statement.</param>
     /// <param name="notFound">Optional statement for HTTP 404 when the tool can say more precisely what is absent.</param>
     /// <param name="tooLarge">Optional statement for a response over the MCP size limit.</param>
@@ -40,7 +40,7 @@ internal static class WorkstationReads
         }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            return $"{subject} access refused by the workstation API. The configured operator session lacks the permission or scope; no other identity was tried.";
+            return $"{subject} access refused by the workstation API. The configured operator session lacks the permission or scope; no identity other than the configured operator was tried.";
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
         {
@@ -65,7 +65,7 @@ internal static class WorkstationReads
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             // HttpClient reports its own timeout as a cancellation the caller never requested.
-            return $"{subject} unavailable: the workstation API did not answer before the MCP client timeout. Nothing was read. This tool only reads, so repeating the call is safe.";
+            return $"{subject} unavailable: the workstation API did not answer before the MCP client timeout. No data was returned. The call only signs in and reads, so repeating it is safe.";
         }
         catch (InvalidDataException)
         {

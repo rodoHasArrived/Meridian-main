@@ -29,7 +29,7 @@ public sealed class LedgerToolsTests
         using var client = new HttpClient(new RecordingHandler(HttpStatusCode.Forbidden, "sensitive backend details")) { BaseAddress = new Uri("http://localhost/") };
         var tools = new LedgerTools(new LedgerApiClient(client, new("synthetic-operator", "synthetic-password")));
         (await tools.GetAccountsAsync("run-1")).Should().Be(
-            "Ledger accounts access refused by the workstation API. The configured operator session lacks the permission or scope; no other identity was tried.");
+            "Ledger accounts access refused by the workstation API. The configured operator session lacks the permission or scope; no identity other than the configured operator was tried.");
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetAccountsAsync("../other"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolLedgerAsync("run-1", ".."));
     }
@@ -130,11 +130,68 @@ public sealed class LedgerToolsTests
         var tools = new LedgerTools(new LedgerApiClient(client, new(sessionToken: new string('a', 64))));
 
         (await tools.GetAccountsAsync("run-1")).Should().Be(
-            "Ledger accounts unavailable: the workstation API did not answer before the MCP client timeout. Nothing was read. This tool only reads, so repeating the call is safe.");
+            "Ledger accounts unavailable: the workstation API did not answer before the MCP client timeout. No data was returned. The call only signs in and reads, so repeating it is safe.");
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tools.GetAccountsAsync("run-1", ct: cancelled.Token));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task FailedSignIn_IsNeverStatedAsARefusalOrAbsenceOfTheData(HttpStatusCode loginStatus)
+    {
+        var reads = 0;
+        using var client = new HttpClient(new FailingHandler(_ =>
+        {
+            reads++;
+            return Task.FromResult(new HttpResponseMessage(loginStatus) { Content = new StringContent("sensitive login detail") });
+        }))
+        { BaseAddress = new Uri("http://localhost/") };
+        var tools = new LedgerTools(new LedgerApiClient(client, new("synthetic-operator", "synthetic-password")));
+
+        var result = await tools.GetRunTrialBalanceAsync("run-1", DateTimeOffset.Parse("2026-10-31T23:59:59Z"));
+
+        result.Should().Be("Trial balance unavailable: the MCP server has no usable workstation operator session. " +
+            $"Meridian operator sign-in failed (HTTP {(int)loginStatus}). Check the configured ledger operator credentials and server login policy. " +
+            "Nothing was read, so nothing can be inferred about the data.");
+        reads.Should().Be(1, "only the sign-in was attempted");
+    }
+
+    [Fact]
+    public async Task RefusedIssuedSessionWithoutSignInCredentials_AsksForANewSession_NotForMorePermission()
+    {
+        using var client = new HttpClient(new RecordingHandler(HttpStatusCode.Unauthorized, "sensitive")) { BaseAddress = new Uri("http://localhost/") };
+        var tools = new LedgerTools(new LedgerApiClient(client, new(sessionToken: new string('a', 64))));
+
+        var result = await tools.GetAccountsAsync("run-1");
+
+        result.Should().Contain("no usable workstation operator session").And.Contain("refused or expired")
+            .And.Contain("MDC_LEDGER_SESSION_TOKEN").And.NotContain("lacks the permission").And.NotContain(new string('a', 64));
+    }
+
+    [Theory]
+    [InlineData(-1, 500, "offset must be 0 or greater.", "offset")]
+    [InlineData(0, 10001, "limit must be between 1 and 10000.", "limit")]
+    public async Task PagingBounds_NameTheParameterThatIsOutOfRange(int offset, int limit, string message, string parameter)
+    {
+        var handler = new RecordingHandler(HttpStatusCode.OK);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var tools = new LedgerTools(new LedgerApiClient(client, new("synthetic-operator", "synthetic-password")));
+
+        foreach (var read in new Func<Task<string>>[]
+        {
+            () => tools.GetJournalAsync("run-1", offset: offset, limit: limit),
+            () => tools.GetSymbolLedgerAsync("run-1", "ACME", offset: offset, limit: limit),
+        })
+        {
+            var error = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(read);
+            error.ParamName.Should().Be(parameter);
+            error.Message.Should().StartWith(message);
+        }
+        handler.Request.Should().BeNull();
     }
 
     [Fact]
