@@ -100,8 +100,13 @@ access token, and the resulting access token remains in `IProviderCredentialStor
 
 After Link exchange, run item sync from the shared Plaid endpoint flow.
 
-- Balance sync records `RecordAccountBalanceSnapshotRequest` evidence with Plaid source/freshness
-  metadata.
+- Balance sync records a current deposit balance only when Plaid reports a `depository` account,
+  the response Item and account IDs match the link exactly, and the currency is recognized and
+  matches the active Meridian bank account. The amount must fit the fund-account store without
+  rounding. A reported zero or negative amount is retained. Available funds, credit and loan
+  balances, and investment account value carry different meanings and do not enter bank cash history
+  through this flow. The snapshot uses the UTC date of the provider read. It does not establish a
+  statement closing date or spendable liquidity.
 - Transaction sync reads every page from the last committed item cursor. It retains the complete
   update and its external-to-Meridian account bindings before applying any bank lines. Added and
   modified booked transactions replace the matching feed observation. Removed transactions retract
@@ -115,6 +120,27 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
 
 Webhooks enqueue lightweight item events only. Operators should expect workers or manual sync to
 poll Plaid APIs after webhook receipt; duplicate and out-of-order webhooks are safe.
+
+### Checking balance sync results
+
+`POST /api/plaid/items/{itemId}/sync` populates `balanceOutcomes` when balance sync is requested and
+fund-account storage is available. Each outcome identifies a mapped Meridian account and the
+admission result. A successful HTTP response can include both `Recorded` and skipped accounts.
+`balanceSnapshotsRecorded` counts only new snapshots that were saved. Skipped observations leave
+existing snapshots intact. A balance-only sync leaves the transaction cursor intact and advances
+the Item's last sync time only when at least one balance was saved.
+
+| Status | Operator action |
+| --- | --- |
+| `NoObservation` | Check whether Plaid returned the selected account and whether the saved Item mapping is still correct. |
+| `DuplicateObservation` or `AmbiguousMapping` | Check for duplicate results or competing linked Plaid accounts targeting the same Meridian bank account, including across environments. |
+| `MissingCurrentBalance` or `MissingOrUnsupportedCurrency` | Check product coverage and use a bank statement when the feed cannot supply a usable balance. |
+| `CurrencyMismatch` or `UnsupportedAccountType` | Review the mapping and account product. Route non-deposit observations through their appropriate workflow. |
+| `AccountUnavailable` | Check that the mapped Meridian bank account is active and belongs to the expected entity. |
+| `UnrepresentableBalance` | Investigate the source amount before submitting alternate evidence. |
+
+This behavior is covered using synthetic Plaid HTTP responses. Live institution availability and
+entitlements remain unverified by these tests. [Plaid account balance schema](https://plaid.com/docs/api/accounts/#account-balance-schema)
 
 ### Recovering an incomplete transaction sync
 
