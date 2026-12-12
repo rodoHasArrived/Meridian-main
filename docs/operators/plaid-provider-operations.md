@@ -142,6 +142,22 @@ the Item's last sync time only when at least one balance was saved.
 This behavior is covered using synthetic Plaid HTTP responses. Live institution availability and
 entitlements remain unverified by these tests. [Plaid account balance schema](https://plaid.com/docs/api/accounts/#account-balance-schema)
 
+### Reviewing a bank balance against a statement
+
+- In the browser workstation, select one bank fund account in the operating scope, open
+  **Portfolio → Cash ladder**, and choose **Review bank balance**.
+- In the desktop workstation, open **Fund Operations → Banking**, select a bank account, and
+  choose **Review bank balance**.
+
+The review shows the retained amount, source, observation date, snapshot reference, and recording
+time. It also shows the selected statement's closing amount, currency, header date, batch, and
+revision when retained. A prior UTC date or a cached Plaid balance is stale. When the same date
+and currency can be established, Meridian subtracts the final statement closing balance from a
+validated, uncached production Plaid deposit balance. The provider observation can be intraday.
+Earlier running balances, legacy observations, manually entered snapshots, test-environment Plaid
+balances, and competing statements can leave the difference unavailable. The review is read-only
+and leaves reconciliation runs intact.
+
 ### Recovering an incomplete transaction sync
 
 Check the Plaid item list for `transactionsSyncIncomplete` and the Plaid provider readiness
