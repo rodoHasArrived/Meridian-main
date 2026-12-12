@@ -41,4 +41,67 @@ export interface AssetPositionMarketValuation {
   }>;
   diagnostics: string[];
   blockers: Array<{ code: string; reason: string; metric: "All" | "UnrealizedPnl" | "MarketValue" }>;
+  calculationId?: string | null;
+  bondExplanation?: AssetPositionBondValuation | null;
+}
+
+export interface AssetPositionBondValuation {
+  settlementDate: string;
+  carryingAsOfDate: string;
+  accrualStart: string | null;
+  accrualEnd: string | null;
+  nextPaymentDate: string | null;
+  dayCountConvention: string | null;
+  couponCashBasis: string | null;
+  rounding: string;
+  completeness: string;
+  originalFace: string | null;
+  annualCouponRate: string | null;
+  accruedInterestPer100: string | null;
+  cleanMarketValue: string | null;
+  settlementAccruedInterest: string | null;
+  dirtyMarketValue: string | null;
+  principalCarryingAmount: string | null;
+  accruedInterestCarryingAmount: string | null;
+  comparableCarryingValue: string | null;
+  marketOverBookDifference: string | null;
+  quotation: {
+    basis: "Unspecified" | "Clean" | "Dirty";
+    convention: "Unspecified" | "Per100Face" | "CurrencyPerUnit";
+    status: "Unspecified" | "Bid" | "Ask" | "Mid" | "Evaluated" | "Trade";
+    settlementDate: string;
+    settlementBasis: string;
+  } | null;
+  observationRevision: string | null;
+  hierarchyAsOf: string | null;
+  priceSelectionContentSha256: string | null;
+  securityVersion: number;
+  securityTermsContentSha256: string | null;
+  accountingContributions: Array<{
+    component: string;
+    journalEntryId: string;
+    entryId: string;
+    periodId: string;
+    globalSequence: number;
+    effectiveDate: string;
+    recordedAt: string;
+    ledgerAccountName: string;
+    currency: string;
+    debit: string;
+    credit: string;
+    accountingPolicyId: string;
+    accountingPolicyVersion: string;
+    sourceContentSha256: string | null;
+  }>;
+  inputEvidence: unknown;
+  accountingEvidence?: unknown;
+}
+
+export interface RetainedAssetPositionValuation {
+  calculationId: string;
+  vaultId: string;
+  documentId: string;
+  contentHashSha256: string;
+  retainedAt: string;
+  result: AssetPositionMarketValuation;
 }

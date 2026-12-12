@@ -142,14 +142,18 @@ public sealed class MarginStressScenarioService(
         {
             var retained = run.Scenarios[i];
             var current = recomputed[i];
-            foreach (var account in retained.Accounts)
+            var unmatched = current.Accounts.ToDictionary(
+                account => Key(account.ProviderId, account.AccountId), StringComparer.OrdinalIgnoreCase);
+            foreach (var account in retained.Accounts ?? [])
             {
-                var match = current.Accounts.FirstOrDefault(item =>
-                    string.Equals(item.ProviderId, account.ProviderId, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(item.AccountId, account.AccountId, StringComparison.OrdinalIgnoreCase));
-                if (match is null || !SameJson(match, account))
+                if (!unmatched.Remove(Key(account.ProviderId, account.AccountId), out var match) || !SameJson(match, account))
                     differences.Add($"Scenario '{retained.Scenario.Name}', account {account.ProviderId}/{account.AccountId}: the current model gives a different result.");
             }
+            foreach (var missing in unmatched.Values)
+                differences.Add($"Scenario '{retained.Scenario.Name}': retained account result {missing.ProviderId}/{missing.AccountId} is missing.");
+
+            if (!SameJson(current.CurrencyTotals, retained.CurrencyTotals))
+                differences.Add($"Scenario '{retained.Scenario.Name}': retained currency totals differ from the recomputed totals.");
         }
 
         var status = baselineAltered

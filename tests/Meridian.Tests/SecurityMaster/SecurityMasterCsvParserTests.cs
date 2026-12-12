@@ -73,6 +73,16 @@ public sealed class SecurityMasterCsvParserTests
     }
 
     [Fact]
+    public void RepeatedCurrencyCannotSilentlyOverrideTheFirstColumn()
+    {
+        var requests = new SecurityMasterCsvParser().Parse(
+            "\uFEFFCurrency,Ticker,Name,AssetClass, currency \nJPY,JP1,Synthetic JP equity,Equity,USD", out var errors, TestActor);
+
+        requests.Should().BeEmpty();
+        errors.Should().Equal("Row 2: Repeated field 'Currency'");
+    }
+
+    [Fact]
     public void ParsedRow_CarriesEverySuppliedIdentifier()
     {
         var parsed = Parse($"{Header}\nAAPL,Apple Inc.,Equity,USD,XNAS,US0378331005,037833100,BBG000B9XRY4");

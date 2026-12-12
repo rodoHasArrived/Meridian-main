@@ -356,7 +356,7 @@ public sealed class BrokerFeeScheduleScenarioTests
             var refused = schedule.Quote(Request(FeeInstrumentClass.Cfd, 100, 50m));
 
             priced.ScheduleId.Should().Be(schedule.Id);
-            priced.ScheduleVersion.Should().Be("lean-0ab297a8e6fe");
+            priced.ScheduleVersion.Should().Be("lean-" + schedule.Provenance.UpstreamCommit![..12]);
             refused.ScheduleId.Should().Be(schedule.Id);
             refused.ScheduleVersion.Should().Be(schedule.Version);
         }

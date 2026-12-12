@@ -55,6 +55,7 @@ public sealed class SecurityMasterCsvParser
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         using var reader = new StringReader(csvContent);
         string[]? headers = null;
+        var duplicateCurrency = false;
         int lineNumber = 0;
         while (reader.ReadLine() is { } line)
         {
@@ -63,10 +64,17 @@ public sealed class SecurityMasterCsvParser
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            var values = ParseCsvLine(line);
+            var values = ParseCsvLine(headers is null ? line.TrimStart('\uFEFF') : line);
             if (headers == null)
             {
                 headers = values.Select(v => v.Trim()).ToArray();
+                duplicateCurrency = headers.Count(header => header.Equals("Currency", StringComparison.OrdinalIgnoreCase)) > 1;
+                continue;
+            }
+
+            if (duplicateCurrency)
+            {
+                yield return new(lineNumber, null, $"Row {lineNumber}: Repeated field 'Currency'");
                 continue;
             }
 

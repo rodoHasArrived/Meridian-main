@@ -45,7 +45,12 @@ public sealed record RunPositionContribution(
     decimal CostBasis,
     decimal UnrealisedPnl,
     decimal ContractMultiplier = 1m,
-    Meridian.Execution.Sdk.PositionPriceQuotation MarkQuotation = Meridian.Execution.Sdk.PositionPriceQuotation.PerUnit);
+    Meridian.Execution.Sdk.PositionPriceQuotation MarkQuotation = Meridian.Execution.Sdk.PositionPriceQuotation.PerUnit)
+{
+    /// <summary>Currency of the retained cost basis, when the source supplies it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? CostBasisCurrency { get; init; }
+}
 
 /// <summary>Cross-strategy gross/net exposure summary.</summary>
 /// <param name="GrossExposure">Sum of all absolute market values.</param>

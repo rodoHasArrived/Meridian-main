@@ -136,6 +136,29 @@ public sealed class LinearAccountStressModelTests
     }
 
     [Fact]
+    public void Evaluate_DollarNeutralBookWithShortMaintenanceOverride_RallyBreachesDespiteFlatEquity()
+    {
+        var baseline = Baseline("RegulationT", equity: 40_000m, cash: 40_000m, loan: 0m,
+            Linear("LONG", 200m, 20_000m), Linear("SHORT", -200m, -20_000m));
+        var scenario = Scenario("Uniform rally", 20m) with { ShortMaintenanceRatePercent = 150m };
+
+        var result = LinearAccountStressModel.Evaluate(baseline, scenario);
+
+        // Equal opposite price changes cancel, but both absolute maintenance requirements rise.
+        result.Positions.Single(p => p.Symbol == "LONG").ValueChange.Should().Be(4_000m);
+        result.Positions.Single(p => p.Symbol == "SHORT").ValueChange.Should().Be(-4_000m);
+        result.StressedEquity.Should().Be(40_000m);
+        // 25% long plus 150% short, applied to 20,000 per side, then 24,000 per side.
+        result.BaselineModeledMaintenance.Should().Be(35_000m);
+        result.StressedModeledMaintenance.Should().Be(42_000m);
+        result.StressedModeledHeadroom.Should().Be(-2_000m);
+        result.ModeledBreach.Should().BeTrue();
+        // 35,000 x (1 + m) = 40,000 at m = 1/7.
+        result.ReverseStressStatus.Should().Be("BreachOnUniformRise");
+        result.UniformPriceChangeToZeroHeadroomPercent.Should().Be(14.285714m);
+    }
+
+    [Fact]
     public void Evaluate_SymbolOverride_ReplacesTheUniformChangeForThatSymbolOnly()
     {
         var baseline = Baseline("RegulationT", equity: 20_000m, cash: 0m, loan: null,
@@ -216,6 +239,29 @@ public sealed class LinearAccountStressModelTests
     }
 
     [Theory]
+    [InlineData("EUR", -2_000)]
+    [InlineData("MIXED", null)]
+    public void Evaluate_LegacyForeignOptionTreatment_ExcludesItsNativeValueFromDollarRequirements(string currency, int? nativeValue)
+    {
+        var baseline = Baseline("RegulationT", equity: 40_000m, cash: 30_000m, loan: null,
+            Linear("ABC", 100m, 10_000m),
+            Position("SPY250620P00500000", -1m, -2_000m, currency, MarginStressPositionTreatments.OptionNotModeled));
+
+        var result = LinearAccountStressModel.Evaluate(baseline, Scenario("Equity fall", -20m));
+
+        result.StressedEquity.Should().Be(38_000m);
+        result.StressedModeledMaintenance.Should().BeNull();
+        result.StressedModeledHeadroom.Should().BeNull();
+        result.ModeledBreach.Should().BeNull();
+        result.UniformPriceChangeToZeroHeadroomPercent.Should().BeNull();
+        result.NotModeledMarketValue.Should().Be(0m);
+        var option = result.Positions.Single(p => p.Symbol == "SPY250620P00500000");
+        option.Treatment.Should().Be(MarginStressPositionTreatments.ForeignCurrencyNotModeled);
+        option.BaselineMarketValue.Should().Be(nativeValue);
+        option.StressedModeledMaintenance.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("PortfolioMargin", 12_000, 38_000)]
     [InlineData("Cash", 0, 50_000)]
     public void Evaluate_RegimeDefaults_UseTheDocumentedRates(string regime, int maintenance, int headroom)
@@ -285,7 +331,7 @@ public sealed class LinearAccountStressModelTests
         var usdA = LinearAccountStressModel.Evaluate(Baseline("Cash", 100_000m, 0m, null, Linear("A", 1m, 100_000m)) with { AccountId = "U1" }, Scenario("S", -10m));
         var usdB = LinearAccountStressModel.Evaluate(Baseline("Cash", 50_000m, 0m, null, Linear("B", 1m, 50_000m)) with { AccountId = "U2" }, Scenario("S", -10m));
         var eur = LinearAccountStressModel.Evaluate(
-            Baseline("Cash", 50_000m, 0m, null, Linear("C", 1m, 50_000m)) with { AccountId = "E1", Currency = "EUR" },
+            Baseline("Cash", 50_000m, 0m, null, Position("C", 1m, 50_000m, "EUR", MarginStressPositionTreatments.Linear)) with { AccountId = "E1", Currency = "EUR" },
             Scenario("S", -10m));
 
         var totals = LinearAccountStressModel.TotalByCurrency([usdA, usdB, eur]);
@@ -311,6 +357,7 @@ public sealed class LinearAccountStressModelTests
     [Theory]
     [InlineData("AAPL  250117C00150000", "USD", 1, 100, MarginStressPositionTreatments.OptionNotModeled)]
     [InlineData("SPY250620P00500000", "USD", 1, 100, MarginStressPositionTreatments.OptionNotModeled)]
+    [InlineData("SPY250620P00500000", "EUR", -1, -100, MarginStressPositionTreatments.ForeignCurrencyNotModeled)]
     [InlineData("SAP", "EUR", 10, 1000, MarginStressPositionTreatments.ForeignCurrencyNotModeled)]
     [InlineData("MSFT", "MIXED", 10, 1000, MarginStressPositionTreatments.ForeignCurrencyNotModeled)]
     [InlineData("MSFT", null, 10, 0, MarginStressPositionTreatments.Unvalued)]

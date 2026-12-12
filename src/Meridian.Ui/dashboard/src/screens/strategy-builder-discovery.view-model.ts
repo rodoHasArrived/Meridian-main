@@ -11,8 +11,10 @@ import type {
   StrategyBuilderDiscoveryMissingPolicy,
   StrategyBuilderDiscoveryPriceBasis,
   StrategyBuilderDiscoveryRankTerm,
+  StrategyBuilderDiscoveryPortfolioRow,
   StrategyBuilderDiscoveryRequest,
-  StrategyBuilderDiscoveryRow
+  StrategyBuilderDiscoveryRow,
+  StrategyBuilderDiscoveryStability
 } from "@/types";
 
 export const MAX_DISCOVERY_SYMBOLS = 500;
@@ -250,4 +252,33 @@ export function buildGrowthChart(series: { symbol: string; growth?: number[] | n
     return { symbol: item.symbol, points, last: item.growth[item.growth.length - 1] };
   });
   return { width, height, lines, min, max };
+}
+
+export const STABILITY_LABELS: Record<StrategyBuilderDiscoveryStability, string> = {
+  ShortlistedUnderEverySource: "Shortlisted under every source",
+  ShortlistedUnderNoSource: "Shortlisted under no source",
+  DependsOnSource: "Depends on the source",
+  OneSourceOnly: "One source only: not cross-checked",
+  NotCovered: "No compared source stores it"
+};
+
+export const HOLDING_MATCH_LABELS: Record<StrategyBuilderDiscoveryPortfolioRow["match"], string> = {
+  NotHeld: "Not held",
+  SameSecurity: "Held (same security)",
+  TickerOnly: "Held (matched by ticker only)"
+};
+
+export type IssuerLimitPlan = { ok: true; share: number | null } | { ok: false; error: string };
+
+/** The issuer limit as typed, in percent; blank for no limit. Sent as a fraction. */
+export function planIssuerLimit(text: string): IssuerLimitPlan {
+  if (text.trim() === "") return { ok: true, share: null };
+  const value = Number(text);
+  if (!Number.isFinite(value) || value <= 0 || value > 100) return { ok: false, error: "The issuer limit is a percentage of gross exposure above 0 and at most 100." };
+  return { ok: true, share: value / 100 };
+}
+
+/** A share of gross exposure (a fraction) as a percentage, or the unavailable label. */
+export function formatShare(share: number | null | undefined): string {
+  return share === null || share === undefined ? VALUE_STATE_LABELS.unavailable : formatPercent(share * 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }

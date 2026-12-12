@@ -9,6 +9,9 @@ namespace Meridian.Execution.Models;
 /// </summary>
 public interface IMultiAccountPortfolioState : IPortfolioState
 {
+    /// <summary>Currency declared for cost basis throughout this book, when evidenced.</summary>
+    string? CostBasisCurrency => null;
+
     /// <summary>Read-only list of all tracked accounts (brokerage + bank).</summary>
     IReadOnlyList<IAccountPortfolio> Accounts { get; }
 
