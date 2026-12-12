@@ -25,7 +25,7 @@ public static class LedgerReportPackBuilder
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(request);
 
-        var statements = LedgerFinancialStatementBuilder.BuildForPeriod(
+        var (statements, periodEntries) = LedgerFinancialStatementBuilder.BuildPeriodStatements(
             ledger,
             request.PeriodStart,
             request.AsOf,
@@ -33,9 +33,10 @@ public static class LedgerReportPackBuilder
             financialAccountId,
             request.LineDimensions,
             request.StatementControl);
+        var asOfEntries = ledger.GetJournalEntries(to: request.AsOf);
         var statementControl = request.StatementControl is null ? null
-            : LedgerStatementControlPackBuilder.Build(ledger, request, statements, financialAccountId, priorStatementControl);
-        var preparerAttestations = ledger.GetJournalEntries(to: request.AsOf)
+            : LedgerStatementControlPackBuilder.Build(asOfEntries, request, statements, financialAccountId, priorStatementControl);
+        var preparerAttestations = asOfEntries
             .Where(entry => entry.Lines.Any(line => (string.IsNullOrWhiteSpace(financialAccountId)
                 || string.Equals(line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
                 && MatchesLineDimensions(line.Dimensions, request.LineDimensions)))
@@ -52,8 +53,14 @@ public static class LedgerReportPackBuilder
             CreateFinancialStatementsJsonArtifact(request, statements, preparerAttestations),
             CreateTaxLotRealizedGainsArtifact(taxLotReliefProjections ?? []),
         };
-        var generalLedgerLines = SelectGeneralLedgerLines(ledger, request, financialAccountId);
-        var provenance = BuildLineProvenance(ledger, request, statements, financialAccountId, generalLedgerLines);
+        var generalLedgerLines = SelectGeneralLedgerLines(periodEntries, request, financialAccountId);
+        // Classify a transfer once per journal for both P&L attribution and income evidence.
+        // Detail and the manifest still include every scoped posting, including the close.
+        var transfers = periodEntries.Where(entry => LedgerFinancialStatementBuilder.IsClosingTransfer(
+            entry, financialAccountId, request.LineDimensions)).ToHashSet<JournalEntry>(ReferenceEqualityComparer.Instance);
+        var activityLines = transfers.Count == 0 ? generalLedgerLines
+            : generalLedgerLines.Where(item => !transfers.Contains(item.Entry)).ToArray();
+        var provenance = BuildLineProvenance(ledger, request, statements, financialAccountId, activityLines);
         artifacts.Add(CreateLineProvenanceArtifact(provenance));
         if (statementControl is not null)
         {
@@ -67,11 +74,7 @@ public static class LedgerReportPackBuilder
             artifacts.Add(new("accounting-preparer-attestations.json", "application/json", content, Sha256Digest.ComputeUtf8(content)));
         }
         artifacts.Add(CreateGeneralLedgerDetailArtifact(generalLedgerLines));
-        artifacts.Add(CreateProfitAndLossAttributionArtifact(
-            generalLedgerLines
-                .Where(item => !LedgerFinancialStatementBuilder.IsClosingTransfer(
-                    item.Entry, financialAccountId, request.LineDimensions))
-                .ToArray()));
+        artifacts.Add(CreateProfitAndLossAttributionArtifact(activityLines));
 
         var canonicalEvidence = (taxLotReliefProjections ?? [])
             .Where(static projection => projection.CanonicalOpenLots.Count > 0)
@@ -480,13 +483,11 @@ public static class LedgerReportPackBuilder
     /// financial-account and dimension scope, in a deterministic order.
     /// </summary>
     private static IReadOnlyList<GeneralLedgerLine> SelectGeneralLedgerLines(
-        IReadOnlyLedger ledger,
+        JournalEntry[] periodEntries,
         LedgerReportPackRequest request,
         string? financialAccountId)
     {
-        var opening = LedgerFinancialStatementBuilder.OpeningCutoff(request.PeriodStart, request.StatementControl);
-        return ledger.GetJournalEntries(opening, request.AsOf)
-            .Where(entry => entry.Timestamp > opening)
+        return periodEntries
             .SelectMany(static entry => entry.Lines.Select(line => new GeneralLedgerLine(entry, line)))
             .Where(item => string.IsNullOrWhiteSpace(financialAccountId)
                 || string.Equals(item.Line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -570,14 +571,11 @@ public static class LedgerReportPackBuilder
         LedgerReportPackRequest request,
         LedgerFinancialStatements statements,
         string? financialAccountId,
-        IReadOnlyList<GeneralLedgerLine> generalLedgerLines)
+        IReadOnlyList<GeneralLedgerLine> activityLines)
     {
         var incomeJournals = statements.PeriodIncome is null ? null
-            : generalLedgerLines
-                .Where(item => !LedgerFinancialStatementBuilder.IsClosingTransfer(
-                    item.Entry, financialAccountId, request.LineDimensions))
-                .Select(static item => item.Entry.JournalEntryId).ToHashSet();
-        var support = new LineProvenanceSupport(ledger, request, financialAccountId, incomeJournals);
+            : activityLines.Select(static item => item.Entry.JournalEntryId).ToHashSet();
+        var support = new LineProvenanceSupport(ledger, request, statements, financialAccountId, incomeJournals);
         return BuildProvenanceForArtifact("trial-balance.csv", statements.TrialBalanceRows, income: false)
             .Concat(BuildProvenanceForArtifact("income-statement.csv", statements.PeriodIncome?.Rows ?? statements.IncomeStatementRows, income: true))
             .Concat(BuildProvenanceForArtifact("balance-sheet.csv", statements.BalanceSheetRows, income: false))
@@ -627,7 +625,7 @@ public static class LedgerReportPackBuilder
         private readonly string? _financialAccountId;
         private readonly LedgerLineDimensionSet? _lineDimensions;
         private readonly IReadOnlySet<Guid>? _incomeJournals;
-        private readonly (LedgerAccount Account, string Path)[] _postedAccounts;
+        private readonly Dictionary<string, List<LedgerAccount>> _accountsByPath = new(StringComparer.OrdinalIgnoreCase);
         private readonly string[] _requestLinks;
         private readonly HashSet<string> _requestLinkSet;
         private readonly Dictionary<LedgerAccount, LedgerEntry[]> _accountLines = [];
@@ -638,6 +636,7 @@ public static class LedgerReportPackBuilder
         public LineProvenanceSupport(
             IReadOnlyLedger ledger,
             LedgerReportPackRequest request,
+            LedgerFinancialStatements statements,
             string? financialAccountId,
             IReadOnlySet<Guid>? incomeJournals)
         {
@@ -648,10 +647,16 @@ public static class LedgerReportPackBuilder
             _incomeJournals = incomeJournals;
             // Statement rows roll together accounts sharing a chart path, including different
             // investors and symbols. Their summary account is not an actual posting identity.
-            _postedAccounts = ledger.Accounts
-                .Select(static account => (account,
-                    string.Join(':', account.Name.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))))
-                .ToArray();
+            foreach (var row in statements.TrialBalanceRows.Concat(statements.PeriodIncome?.Rows ?? []))
+                _accountsByPath.TryAdd(row.Path, []);
+            foreach (var account in ledger.Accounts)
+            {
+                var path = ChartOfAccounts.NormalizePostingPath(account.Name);
+                if (_accountsByPath.TryGetValue(path, out var direct))
+                    direct.Add(account);
+                foreach (var parent in ChartOfAccounts.RegisteredAncestors(path, _accountsByPath))
+                    _accountsByPath[parent].Add(account);
+            }
             _requestLinks = request.ReconciliationEvidenceLinks
                 .Concat(request.ApprovalEvidenceLinks)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -677,9 +682,9 @@ public static class LedgerReportPackBuilder
         {
             LedgerEntry[]? single = null;
             List<LedgerEntry>? merged = null;
-            foreach (var (account, path) in _postedAccounts)
+            foreach (var account in _accountsByPath[row.Path])
             {
-                if (account.AccountType != row.Account.AccountType || !IsAtOrBelow(path, row.Path))
+                if (account.AccountType != row.Account.AccountType)
                     continue;
 
                 var lines = LinesFor(account, restrictToIncome);
@@ -735,15 +740,21 @@ public static class LedgerReportPackBuilder
             if (cache.TryGetValue(account, out var lines))
                 return lines;
 
-            // The three tables are point-in-time balances. Restricting their support to current
-            // activity silently omitted prior-period balances from retained proof.
-            lines = _ledger.GetEntries(account, null, _asOf)
-                .Where(entry => !restrictToIncome || _incomeJournals!.Contains(entry.JournalEntryId))
-                .Where(entry => _financialAccountId is null
-                    || string.Equals(entry.Account.FinancialAccountId, _financialAccountId, StringComparison.OrdinalIgnoreCase))
-                .Where(entry => MatchesLineDimensions(entry.Dimensions, _lineDimensions))
-                .ToArray();
-            Array.Sort(lines, TimestampThenEntryId);
+            if (restrictToIncome)
+            {
+                // A controlled income row is an ordered subset of the same scoped as-of lines.
+                lines = LinesFor(account, restrictToIncome: false)
+                    .Where(entry => _incomeJournals!.Contains(entry.JournalEntryId)).ToArray();
+            }
+            else
+            {
+                lines = _ledger.GetEntries(account, null, _asOf)
+                    .Where(entry => _financialAccountId is null
+                        || string.Equals(entry.Account.FinancialAccountId, _financialAccountId, StringComparison.OrdinalIgnoreCase))
+                    .Where(entry => MatchesLineDimensions(entry.Dimensions, _lineDimensions))
+                    .ToArray();
+                Array.Sort(lines, TimestampThenEntryId);
+            }
             cache.Add(account, lines);
             return lines;
         }
@@ -758,14 +769,6 @@ public static class LedgerReportPackBuilder
 
             return link;
         }
-
-        /// <summary>The path equals <paramref name="rowPath"/> or lies below it (<c>rowPath:</c>…), ignoring case.</summary>
-        private static bool IsAtOrBelow(string path, string rowPath)
-            => path.Length == rowPath.Length
-                ? string.Equals(path, rowPath, StringComparison.OrdinalIgnoreCase)
-                : path.Length > rowPath.Length
-                    && path[rowPath.Length] == ':'
-                    && path.AsSpan(0, rowPath.Length).Equals(rowPath, StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed record RowSupport(Guid[] JournalEntryIds, Guid[] LedgerEntryIds, string[] EvidenceLinks);

@@ -17,39 +17,62 @@ public sealed partial class ReportLedgerAmountProvenanceService
         => new(ReportIdentity(subjectId, amount.Scope, source), amount.Currency, CurrencyUnit, "calculated",
             amount.Amount == 0m, ExactValue: Exact(amount.Amount));
 
+    // List resolves every current row. Keep ambiguous identities unavailable even when only
+    // one of the duplicates has a matching scope or currency.
+    internal static Dictionary<string, ReportLedgerAmountBindingDto?>? IndexComparatives(
+        ReportingLedgerPopulationSnapshot population)
+    {
+        if (population.Request.StatementControl?.Comparison is null)
+            return null;
+
+        var amounts = new Dictionary<string, ReportLedgerAmountBindingDto?>(StringComparer.Ordinal);
+        foreach (var amount in population.ReportAmounts)
+        {
+            if (!amounts.TryAdd(amount.AmountId, amount))
+                amounts[amount.AmountId] = null;
+        }
+        return amounts;
+    }
+
     /// <summary>
     /// The comparative prior-period binding for the same statement row and measure in the same retained
     /// population, or null. Comparative rows themselves have no comparative.
     /// </summary>
     internal static ReportLedgerAmountBindingDto? Comparative(ReportLedgerAmountBindingDto amount,
-        ReportingLedgerPopulationSnapshot population, IReadOnlyDictionary<string, ReportAmountStatementRowDto> rows)
+        ReportingLedgerPopulationSnapshot population, IReadOnlyDictionary<string, ReportAmountStatementRowDto> rows,
+        IReadOnlyDictionary<string, ReportLedgerAmountBindingDto?>? index = null)
     {
         if (population.Request.StatementControl?.Comparison is not { } prior
             || !rows.TryGetValue(amount.AmountId, out var row) || row.ComparisonPeriodId is not null)
             return null;
         var priorId = ReportAmountBindingBuilder.ComparativeIdentity(row, prior.PeriodId);
-        var matches = population.ReportAmounts.Where(candidate => candidate.AmountId == priorId).ToArray();
-        return matches.Length == 1 && matches[0].Currency == amount.Currency && matches[0].Scope == amount.Scope
-            ? matches[0] : null;
+        // A single passport only needs one prior amount, so avoid building the list index for it.
+        ReportLedgerAmountBindingDto? match;
+        if (index is not null)
+            match = index.GetValueOrDefault(priorId);
+        else
+        {
+            var matches = population.ReportAmounts.Where(candidate => candidate.AmountId == priorId).Take(2).ToArray();
+            match = matches.Length == 1 ? matches[0] : null;
+        }
+        return match is not null && match.Currency == amount.Currency && match.Scope == amount.Scope ? match : null;
     }
 
     /// <summary>Adds the Change group from the retained comparative figure; nothing is recomputed live.</summary>
-    private static EvidencePacketDto WithRetainedChange(EvidencePacketDto packet, string runId,
-        ReportLedgerAmountBindingDto amount, ReportingLedgerPopulationSnapshot population,
-        ReportingAuthoritativeSourceCheckpoint source)
+    private static EvidencePacketDto WithRetainedChange(EvidencePacketDto packet, AmountPassportChangeDto? change)
     {
-        if (packet.LedgerAmount?.AmountPassport is not { ExactValue: not null } passport
-            || RetainedChange(runId, amount, population, source) is not { } change)
+        if (change is null || packet.LedgerAmount?.AmountPassport is not { ExactValue: not null } passport)
             return packet;
         return packet with { LedgerAmount = packet.LedgerAmount with { AmountPassport = passport with { Change = change } } };
     }
 
     /// <summary>The Change group for a current-period amount, or null without a retained comparative.</summary>
     internal static AmountPassportChangeDto? RetainedChange(string runId, ReportLedgerAmountBindingDto amount,
-        ReportingLedgerPopulationSnapshot population, ReportingAuthoritativeSourceCheckpoint source)
+        ReportingLedgerPopulationSnapshot population, ReportingAuthoritativeSourceCheckpoint source,
+        IReadOnlyDictionary<string, ReportAmountStatementRowDto> rows)
     {
         if (population.Request.StatementControl?.Comparison is not { } prior
-            || Comparative(amount, population, ReportAmountBindingBuilder.DescribeStatementRows(population)) is not { } comparative)
+            || Comparative(amount, population, rows) is not { } comparative)
             return null;
         return new AmountPassportChangeDto("retained-comparative", Exact(comparative.Amount),
             Exact(amount.Amount - comparative.Amount), prior.PeriodId.ToString("D"), Date(prior.StartDate),
