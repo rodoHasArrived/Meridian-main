@@ -329,7 +329,7 @@ The counts below are generated from the [roadmap registry](docs/roadmap/README.m
 <!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 <!-- Rendered by build/scripts/docs/render-roadmap-docs.py from docs/roadmap/data/*.yml; edit the registry, not this block. -->
 
-Registry snapshot 2026-11-25: 86 roadmap items.
+Registry snapshot 2026-11-25: 87 roadmap items.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#7A6B52","pie4":"#986717","pie5":"#AAA49A","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
@@ -337,7 +337,7 @@ pie showData title Roadmap items by status
     "Done" : 17
     "Accepted" : 15
     "Ready for acceptance" : 5
-    "In progress" : 37
+    "In progress" : 38
     "Planned" : 12
 ```
 
@@ -353,7 +353,7 @@ pie showData title Roadmap items by status
 | W7 | 1 | 1 | 0 | 0 | `W7-LIVE-001` |
 | W8 | 3 | 0 | 3 | 0 | `W8-UX-CONSOL-001`, `W8-UX-TRUST-001`, `W8-WPF-PARITY-001` |
 | W9 | 12 | 11 | 1 | 0 | `W9-TRUTH-001`, `W9-DEMO-002`, `W9-PAPER-003`, … |
-| W10 | 18 | 0 | 14 | 4 | `W10-ALM-001`, `W10-ARRANGE-001`, `W10-BOND-001`, … |
+| W10 | 19 | 0 | 15 | 4 | `W10-ALM-001`, `W10-ARRANGE-001`, `W10-BOND-001`, … |
 | W11 | 7 | 1 | 1 | 5 | `W11-PASSPORT-001`, `W11-COVER-001`, `W11-STAKE-001`, … |
 | W12 | 19 | 5 | 13 | 1 | `W12-BOOK-001`, `W12-CAPITAL-001`, `W12-CREDIT-001`, … |
 | W13 | 4 | 0 | 4 | 0 | `W13-CONNECT-001`, `W13-INTEROP-001`, `W13-OMS-001`, … |
