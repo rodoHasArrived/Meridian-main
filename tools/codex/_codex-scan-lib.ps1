@@ -25,10 +25,10 @@ function Get-CodexRelativePath {
         [Parameter(Mandatory = $true)][string]$Path
     )
 
-    $rootPath = (Resolve-Path -LiteralPath $Root).Path.TrimEnd('\')
+    $rootPath = (Resolve-Path -LiteralPath $Root).Path.TrimEnd([char[]]'\/')
     $resolvedPath = (Resolve-Path -LiteralPath $Path).Path
     if ($resolvedPath.StartsWith($rootPath, [System.StringComparison]::OrdinalIgnoreCase)) {
-        return $resolvedPath.Substring($rootPath.Length).TrimStart('\').Replace('\', '/')
+        return $resolvedPath.Substring($rootPath.Length).TrimStart([char[]]'\/').Replace('\', '/')
     }
 
     return $resolvedPath.Replace('\', '/')
@@ -37,7 +37,7 @@ function Get-CodexRelativePath {
 function Test-CodexExcludedPath {
     param([Parameter(Mandatory = $true)][string]$Path)
 
-    return $Path -match '\\(\.git|bin|obj|artifacts|node_modules|coverage|TestResults)\\'
+    return $Path -match '[\\/](\.git|bin|obj|artifacts|node_modules|coverage|TestResults)[\\/]'
 }
 
 function Get-CodexFiles {
@@ -149,7 +149,7 @@ function Write-CodexFindingReport {
         foreach ($finding in ($Findings | Sort-Object Severity, Path, Line, Rule)) {
             $location = if ($finding.Line -gt 0) { "$($finding.Path):$($finding.Line)" } else { $finding.Path }
             $message = $finding.Message.Replace('|', '\|')
-            $lines.Add("| $($finding.Severity) | $($finding.Rule) | `$location` | $message |")
+            $lines.Add(('| {0} | {1} | `{2}` | {3} |' -f $finding.Severity, $finding.Rule, $location, $message))
         }
         Set-Content -LiteralPath $resolved -Value $lines -Encoding UTF8
         Write-Host "Wrote report: $resolved"
