@@ -122,6 +122,9 @@
     <!-- HiGHS LP/MIP/convex-QP solver (MIT). Official ERGO-Code wrapper + native runtimes; upstream commit
          f3f113d230429a8c0014b12ab0dd1a3847e58c55. Provenance: src/Meridian.Optimization/THIRD-PARTY-NOTICES.md -->
     <PackageVersion Include="Highs.Native" Version="1.16.0" />
+    <!-- Managed symmetric eigendecomposition for scale-aware covariance admission (MIT).
+         Reviewed v5.0.0 / 4435308e1b0efcb40dc483140059a4e3a2204044; no native provider. -->
+    <PackageVersion Include="MathNet.Numerics" Version="5.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="Quantitative Finance">

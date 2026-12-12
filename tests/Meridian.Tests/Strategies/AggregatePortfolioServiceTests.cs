@@ -15,6 +15,32 @@ public sealed class AggregatePortfolioServiceTests
 {
     // ─── GetAggregatedPositions ──────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("JPY")]
+    public void NativePortfolio_UsesOnlyDeclaredCostBasisCurrency(string? declaredCurrency)
+    {
+        var book = new PaperTradingPortfolio(100000m);
+        if (declaredCurrency is not null)
+            book.BindPositionAccountingEvidenceScope("scope", declaredCurrency);
+
+        book.ApplyFill(new ExecutionReport
+        {
+            OrderId = "cost-basis-currency",
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            ReportType = ExecutionReportType.Fill,
+            OrderStatus = Meridian.Execution.Sdk.OrderStatus.Filled,
+            OrderQuantity = 10m,
+            FilledQuantity = 10m,
+            FillPrice = 150m
+        });
+        var (service, registry) = Build();
+        registry.Register("run-1", book);
+
+        service.GetAggregatedPositions().Single().Contributions.Single().CostBasisCurrency.Should().Be(declaredCurrency);
+    }
+
     [Fact]
     public void GetAggregatedPositions_EmptyRegistry_ReturnsEmpty()
     {

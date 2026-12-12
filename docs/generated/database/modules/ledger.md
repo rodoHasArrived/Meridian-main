@@ -4,7 +4,7 @@
 
 - Relations: 77
 - Functions/procedures: 43
-- Triggers: 88
+- Triggers: 89
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.

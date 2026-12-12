@@ -886,7 +886,7 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             return [];
         }
 
-        var headers = SplitCsvLine(lines[0]).Select(static h => h.Trim()).ToArray();
+        var headers = SplitCsvLine(lines[0].TrimStart('\uFEFF')).Select(static h => h.Trim()).ToArray();
         var duplicateIdentifiers = headers
             .Where(header => header.Equals("loanId", StringComparison.OrdinalIgnoreCase) ||
                 header.Equals("securityId", StringComparison.OrdinalIgnoreCase))

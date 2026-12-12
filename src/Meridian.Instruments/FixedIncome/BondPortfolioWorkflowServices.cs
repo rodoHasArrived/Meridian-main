@@ -16,6 +16,16 @@ public sealed class BondComparisonService(IBondWorkflowService bonds) : IBondCom
             || request.Context.KnownAt.Value.Offset != TimeSpan.Zero || request.Context.KnownAt > DateTimeOffset.UtcNow
             || request.Context.AsOf > DateTimeOffset.UtcNow)
             throw new ArgumentException("A comparison identity, explicit settlement/knowledge cutoffs and one to 100 rows are required.");
+        if (request.ScreeningCriteria is { } criteria)
+        {
+            BondScreeningService.ValidateCriteria(criteria, DateTimeOffset.UtcNow);
+            if (criteria.Cursor is not null || criteria.AsOf != DateOnly.FromDateTime(request.Context.AsOf.UtcDateTime)
+                || criteria.KnownAtUtc != request.Context.KnownAt || request.Bonds.Count is < 2 or > 10
+                || request.Bonds.Any(row => row is null || row.SecurityId == Guid.Empty)
+                || request.Bonds.Select(row => row.SecurityId).Distinct().Count() != request.Bonds.Count)
+                throw new ArgumentException("Screened comparisons require cursor-free criteria with matching cutoffs and two to 10 distinct security IDs.");
+        }
+        ct.ThrowIfCancellationRequested();
         var results = new List<BondWorkflowResult>();
         var issues = new List<string>();
         foreach (var row in request.Bonds)
@@ -30,6 +40,7 @@ public sealed class BondComparisonService(IBondWorkflowService bonds) : IBondCom
             else
                 results.Add(result);
         }
+        ct.ThrowIfCancellationRequested();
         return new(request.RunId, "bond-comparison-v1", request.Context, results, issues,
             issues.Count == 0 && results.All(row => !row.IsBlocked && row.Metrics.All(metric => metric.Available)));
     }

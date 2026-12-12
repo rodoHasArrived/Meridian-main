@@ -1021,6 +1021,9 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W1 · unranked | `W1-DATA-ALIGN-001` | `in_progress` | — | Time-series alignment execution service |
 | W1 · unranked | `W1-DATA-DEDUP-001` | `planned` | — | Archive deduplication maintenance task |
 | W1 · unranked | `W1-DATA-PROVCFG-001` | `in_progress` | — | Provider configuration, connection templates and quota-aware backfill |
+| W1 · unranked | `W1-DATA-OBS-001` | `in_progress` | — | Provider historical observation integrity and source agreement |
+| W1 · unranked | `W1-DATA-RETAIN-001` | `in_progress` | — | Dependency-aware market-data retention and sealed research working sets |
+| W1 · unranked | `W1-DATA-SYNTH-001` | `in_progress` | — | Synthetic financial worlds with an independent oracle and fault-detection coverage |
 | W5X · unranked | `W5X-OEG-001` | `planned` | — | Operational evidence graph product surface |
 | W8 · unranked | `W8-WPF-PARITY-001` | `in_progress` | `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001` | WPF desktop workstation reactivation and web-UI parity |
 | W8 · unranked | `W8-UX-CONSOL-001` | `in_progress` | `DEC-UI-LANE-003`, `DEC-UI-CONSOLIDATION-001` | Browser workstation screen consolidation |
@@ -1042,7 +1045,7 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W10 · 5 | `W10-JRNL-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Durable recurring journal schedules and draft runner |
 | W10 · 6 | `W10-TAX-001` | `planned` | `DEC-DEPTH-SLATE-001` | Tax character, wash-sale, and lot-relief operator surface |
 | W10 · 7 | `W10-SEAM-001` | `in_progress` | `DEC-DEPTH-SLATE-001`, `DEC-IC-CONFIRM-001`, `DEC-IC-CONFIRM-002` | Unified close-readiness projection behind one shared contract |
-| W10 · 8 | `W10-RECON-003` | `planned` | `DEC-DEPTH-SLATE-001` | Unified tolerance model and what-if replay workbench |
+| W10 · 8 | `W10-RECON-003` | `in_progress` | `DEC-DEPTH-SLATE-001` | Unified tolerance model and what-if replay workbench |
 | W10 · 9 | `W10-RECON-004` | `planned` | `DEC-DEPTH-SLATE-001` | Operator-taught match rules with promotion gate |
 | W10 · 10 | `W10-PERF-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Portfolio and investor return measurement |
 | W10 · 11 | `W10-CONSOL-001` | `in_progress` | `DEC-DEPTH-SLATE-001`, `DEC-W13-STATUS-001` | Intercompany elimination on consolidated ledger views |
@@ -1052,6 +1055,7 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W10 · unranked | `W10-ALM-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Bounded asset-liability analysis over posted positions and declared terms |
 | W10 · unranked | `W10-CFSCEN-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Bounded contractual cash-flow scenarios with retained, comparable runs |
 | W10 · unranked | `W10-ARRANGE-001` | `in_progress` | `DEC-FOUNDATION-BOUND-001` | Template-bounded financial arrangement builder with capability assessment and amendment preview |
+| W10 · unranked | `W10-VERIFY-001` | `in_progress` | — | Independent numerical verification of analytics kernels (QLNet and HiGHS) |
 | W11 · 1 | `W11-PASSPORT-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001`, `DEC-DECIDE-ACT-PROVE-001` | Number Passport contract across amount surfaces |
 | W11 · 2 | `W11-COVER-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-SINGLE-PRINCIPAL-001`, `DEC-DECIDE-ACT-PROVE-001` | Verified Coverage measurement and operator surface |
 | W11 · 3 | `W11-STAKE-001` | `planned` | `DEC-CHARTER-DIRECTION-001` | Governed stakeholder verification access on delivered packages |
@@ -1059,11 +1063,11 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W11 · 5 | `W11-PACK-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-PACK-SPLIT-001` | Runtime contract-pack governance for profile-backed Security Master classes |
 | W11 · 6 | `W11-EXEC-001` | `planned` | `DEC-CHARTER-DIRECTION-001`, `DEC-TRADING-STRATEGY-DIRECTION-001` | Trading and Execution bounded-context ownership |
 | W11 · unranked | `W11-PACK-002` | `accepted` | `DEC-PACK-SPLIT-001`, `DEC-PACK-CODEGEN-001`, `DEC-PACK-ACCEPT-001` | Generated Security Master class plumbing from one declaration |
-| W12 · unranked | `W12-BOOK-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Accounting book, basis, and FX control workbench |
+| W12 · unranked | `W12-BOOK-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Accounting book, basis, and FX control workbench |
 | W12 · unranked | `W12-CAPITAL-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Governed investor capital and allocation lifecycle |
 | W12 · unranked | `W12-YEND-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Fiscal year-end close and opening-balance roll-forward |
 | W12 · unranked | `W12-FINRPT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Ledger-backed financial statement control pack |
-| W12 · unranked | `W12-CREDIT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | DirectLoan operations and evidence reconciliation |
+| W12 · unranked | `W12-CREDIT-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | DirectLoan operations and evidence reconciliation |
 | W12 · unranked | `W12-ICAGREE-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001` | Intercompany accounting profiles and legacy attribution |
 | W12 · unranked | `W12-ENTITY-001` | `accepted` | — | Effective entity lifecycle and audited book-control migration |
 | W12 · unranked | `W12-ICPAIR-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-CONFIRM-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
@@ -1076,8 +1080,12 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W12 · unranked | `W12-ICCOMPOUND-001` | `ready_for_acceptance` | `DEC-IC-COMPOUND-001` | Periodic compounding of governed intercompany interest on posted accruals |
 | W12 · unranked | `W12-ICSCHEDULE-001` | `ready_for_acceptance` | `DEC-IC-SCHEDULE-001` | Opt-in, reviewed intercompany accrual schedules |
 | W12 · unranked | `W12-EXTGL-001` | `in_progress` | — | Governed external GL posting (QuickBooks Online) |
+| W12 · unranked | `W12-INTEROP-001` | `in_progress` | — | File-based financial interoperability for ledgers, holdings, statements and reference data |
+| W12 · unranked | `W12-RULES-001` | `in_progress` | — | Governed accounting rules with retained revisions and explainable policy selection |
 | W13 · unranked | `W13-STRAT-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001`, `DEC-DECIDE-ACT-PROVE-001` | Governed strategy formulation and execution lifecycle |
 | W13 · unranked | `W13-OMS-001` | `in_progress` | `DEC-TRADING-STRATEGY-DIRECTION-001`, `DEC-VALUE-PROPOSITION-001`, `DEC-W13-STATUS-001`, `DEC-DECIDE-ACT-PROVE-001` | Governed order management and broker execution workbench |
+| W13 · unranked | `W13-CONNECT-001` | `in_progress` | — | Truthful broker, bank and reference-rate connectivity |
+| W13 · unranked | `W13-INTEROP-001` | `in_progress` | — | External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader) |
 | W14 · unranked | `W14-ATTEST-001` | `in_progress` | `DEC-SINGLE-PRINCIPAL-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 
 <!-- END AUTO-GENERATED: CHARTER-OPEN-ROWS -->

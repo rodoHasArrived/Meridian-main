@@ -183,6 +183,25 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
         (await directLending.GetServicingStateAsync(termLoan, ct))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
     }
 
+    [Fact]
+    public async Task ImportAsync_BomBeforeLoanId_RejectsContradictorySecurityId()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var (directLending, termLoan, revolver) = await CreateTwoFundedLoansAsync();
+        var contract = await directLending.GetLoanAsync(revolver, ct);
+        var securityId = contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
+        var service = new DirectLendingServicerStatementService(directLending);
+
+        var result = await service.ImportAsync(Remittance(
+            "\uFEFFloanId,securityId,rowId,kind,statementDate,effectiveDate,grossAmount,principalAmount,currency\n" +
+            $"{termLoan:D},{securityId:D},REM-BAD,Remittance,2026-04-30,2026-04-30,5000.00,5000.00,USD"), ct: ct);
+
+        result.Status.Should().Be("Rejected");
+        result.Preview.Issues.Should().ContainSingle(issue => issue.IssueCode == "servicer-statement.loan-reference-conflict");
+        (await service.ListBatchesAsync(ct)).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("unknown-security", "servicer-statement.security-id-unknown", "securityId")]
     [InlineData("empty-security", "servicer-statement.security-id-unknown", "securityId")]
