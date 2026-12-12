@@ -8,6 +8,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;
+using Meridian.Storage.Ledger;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
@@ -35,6 +36,54 @@ public sealed class PrivateCapitalEndpointsTests
     private static readonly DateOnly NoticeDate = new(2026, 11, 10);
     private static readonly DateTimeOffset Now = new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly PrivateCapitalScopeDto Scope = new(Tenant, Company, EntityId.ToString("D"), Fund, BookId, "USD");
+
+    [Fact]
+    public async Task PostingWorkpaper_EmptyOwnedBook_ReturnsItsExactScopeWithoutCommitmentAuthority()
+    {
+        var fixture = new Fixture();
+        await using var app = await fixture.StartAsync(missing: "lifecycle");
+
+        using var response = await app.GetTestClient().GetAsync(Url("/posting-workpaper"));
+
+        response.EnsureSuccessStatusCode();
+        var paper = await response.Content.ReadFromJsonAsync<CapitalPostingWorkpaperDto>();
+        Assert.NotNull(paper);
+        Assert.Equal(BookId, paper.LedgerBookId);
+        Assert.Equal(Fund, paper.FundProfileId);
+        Assert.Empty(paper.Rows);
+        Assert.Empty(paper.CurrencyTotals);
+        await fixture.Drafts.Received(1).ListAsync(Fund, BookId, Arg.Any<CancellationToken>(), Tenant, Company);
+    }
+
+    [Fact]
+    public async Task PostingWorkpaper_MissingBookCannotReadAcrossBooks()
+    {
+        var fixture = new Fixture();
+        await using var app = await fixture.StartAsync();
+
+        using var response = await app.GetTestClient().GetAsync(Root + "/posting-workpaper");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(fixture.Drafts.ReceivedCalls());
+        Assert.Empty(fixture.Journals.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData(UserPermission.ManageDirectLending, "other-tenant", HttpStatusCode.Forbidden)]
+    [InlineData(UserPermission.ViewLedgerReports, Tenant, HttpStatusCode.Forbidden)]
+    public async Task PostingWorkpaper_UnauthorizedBookRead_DoesNotLoadDraftsOrJournals(
+        UserPermission permission, string owner, HttpStatusCode expected)
+    {
+        var fixture = new Fixture();
+        fixture.Registry.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fund, owner, Company));
+        await using var app = await fixture.StartAsync(permission: permission);
+
+        using var response = await app.GetTestClient().GetAsync(Url("/posting-workpaper"));
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Empty(fixture.Drafts.ReceivedCalls());
+        Assert.Empty(fixture.Journals.ReceivedCalls());
+    }
 
     [Theory]
     [InlineData("lifecycle")]
@@ -346,6 +395,8 @@ public sealed class PrivateCapitalEndpointsTests
 
     private sealed class Fixture
     {
+        public IManualJournalEntryDraftStore Drafts { get; } = Substitute.For<IManualJournalEntryDraftStore>();
+        public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
         public IPrivateCapitalStore Store { get; } = Substitute.For<IPrivateCapitalStore>();
         public ILedgerBookService Books { get; } = Substitute.For<ILedgerBookService>();
         public IFundProfileTenancyRegistry Registry { get; } = Substitute.For<IFundProfileTenancyRegistry>();
@@ -353,6 +404,10 @@ public sealed class PrivateCapitalEndpointsTests
 
         public Fixture()
         {
+            Drafts.ListAsync(Fund, BookId, Arg.Any<CancellationToken>(), Tenant, Company).Returns([]);
+            Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+            Journals.GetLedgerBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(
+                new LedgerBookRecord(BookId, Fund, EntityId, FundStructureNodeKindDto.Entity, "Synthetic capital book", "USD", Now, Now));
             Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(Book());
             Books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([Period()]);
             Registry.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fund, Tenant, Company));
@@ -375,6 +430,7 @@ public sealed class PrivateCapitalEndpointsTests
                 configureServices: services =>
                 {
                     services.AddSingleton(Store);
+                    services.AddSingleton(new CapitalPostingWorkpaperService(Drafts, Journals));
                     if (missing != "lifecycle")
                         services.AddSingleton(new PrivateCapitalLifecycleService(Store));
                     if (missing != "books")

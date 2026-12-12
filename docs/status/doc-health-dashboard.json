@@ -1,11 +1,11 @@
 {
-  "total_files": 1147,
-  "orphaned_count": 347,
+  "total_files": 1155,
+  "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:9b6db2b98f635f5cd4319c875d36490b9a3add119111498b5007c42f1dbe55a2",
+  "signal_digest": "sha256:d9416deee2048c0ec7ab50e3a65088bb1629e8a9c032cc8ae69f6ea6b08a81cd",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -316,6 +316,7 @@
     "docs/operators/setup-continuity-review.md",
     "docs/product/reviews/adversarial-program-review-2026-08-25.md",
     "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
+    "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -949,6 +950,13 @@
     },
     {
       "path": "benchmarks/BOTTLENECK_REPORT.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/Meridian.ArrowExport.Probe/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2838,6 +2846,41 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/acquisition-register.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/evidence/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/opportunity-portfolio.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/validation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-07.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3797,6 +3840,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/capital-posting-workpaper.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/deployment-packaging.md",
       "has_heading": true,
       "todo_count": 1,
@@ -4393,6 +4443,13 @@
     },
     {
       "path": "docs/product/reviews/reporting-operating-model-2026-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/session-fill-evidence-2026-12-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
