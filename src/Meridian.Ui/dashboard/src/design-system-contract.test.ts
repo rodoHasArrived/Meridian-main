@@ -213,8 +213,8 @@ describe("dashboard design-system contract", () => {
     const componentNames = new Set(manifest.components.map((component) => component.name));
     const bridge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/assets.ts");
     const primitives = readDesignSystemPrimitives();
-    const button = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/button.tsx");
-    const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/badge.tsx");
+    const button = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx");
+    const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx");
     const status = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/status.tsx");
     const masthead = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/masthead.tsx");
     const navRail = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/nav-rail.tsx");
@@ -245,8 +245,8 @@ describe("dashboard design-system contract", () => {
     expect(bridge).toContain("DESIGN_SYSTEM_MANIFEST_FILE");
     expect(bridge).toContain("DESIGN_SYSTEM_SHELL_ASSET_MAPPINGS");
     expect(bridge).toContain("DESIGN_SYSTEM_CORE_COMPONENTS");
-    expect(primitives).toContain('export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/button"');
-    expect(primitives).toContain('export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/badge"');
+    expect(primitives).toContain('export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives/button"');
+    expect(primitives).toContain('export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives/badge"');
     expect(primitives).toContain('export { DesignSystemTrustStrip } from "@/design-system/trust-strip"');
     expect(button).toContain("export const DesignSystemButton");
     expect(badge).toContain("export function DesignSystemBadge");
@@ -777,7 +777,7 @@ describe("dashboard design-system contract", () => {
   it("keeps evidence semantic states aligned across browser, WPF, docs, and screenshot gates", () => {
     // The badge variant vocabulary now lives in the design-system primitive adapter that
     // `@/components/ui/badge` re-exports, so assert the semantic tones at their source.
-    const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/badge.tsx");
+    const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx");
     const statusStyles = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/status-styles.ts");
     const evidenceScreen = readRepositoryFile("src/Meridian.Ui/dashboard/src/screens/evidence-workbench-screen.tsx");
     const evidenceAssuranceLists = readRepositoryFile("src/Meridian.Ui/dashboard/src/screens/evidence-workbench-assurance-lists.tsx");
@@ -874,8 +874,8 @@ describe("dashboard design-system contract", () => {
     expect(existsSync(resolve(process.cwd(), "src/design-system/primitives.tsx"))).toBe(true);
 
     const primitives = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives.tsx");
-    const button = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/button.tsx");
-    const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/badge.tsx");
+    const button = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx");
+    const badge = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx");
     const status = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/status.tsx");
     const masthead = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/masthead.tsx");
     const trustStrip = readRepositoryFile("src/Meridian.Ui/dashboard/src/design-system/trust-strip.tsx");
@@ -887,8 +887,8 @@ describe("dashboard design-system contract", () => {
     // `primitives.tsx` remains the compatibility barrel while the adapters live in
     // per-component modules.
     for (const reexport of [
-      'export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/button"',
-      'export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/badge"',
+      'export { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives/button"',
+      'export { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives/badge"',
       'DesignSystemStatus',
       'DesignSystemMasthead',
       'export { DesignSystemTrustStrip } from "@/design-system/trust-strip"',
@@ -936,10 +936,10 @@ describe("dashboard design-system contract", () => {
 
     // @/components/ui/button and @/components/ui/badge stay stable public imports that
     // re-export the primitive adapters rather than forking behavior.
-    expect(button).toContain('import { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives"');
+    expect(button).toContain('import { DesignSystemButton, type DesignSystemButtonProps } from "@/design-system/primitives/button"');
     expect(button).toContain("export const Button = DesignSystemButton");
     expect(button).toContain("export type ButtonProps = DesignSystemButtonProps");
-    expect(badge).toContain('import { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives"');
+    expect(badge).toContain('import { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives/badge"');
     expect(badge).toContain("export const Badge = DesignSystemBadge");
     expect(badge).toContain("export type BadgeProps = DesignSystemBadgeProps");
 
