@@ -174,7 +174,10 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
             for (var i = j; i < n; i++)
             {
                 // Use the symmetric average so tiny asymmetries accepted by validation are not lost.
-                var value = (i == j ? q[i, j] : 0.5 * (q[i, j] + q[j, i])) / objectiveScale;
+                // Scale before averaging: adding two large finite entries can overflow even when
+                // the normalized Hessian and its symmetric average are representable.
+                var value = i == j ? q[i, j] / objectiveScale
+                    : 0.5 * (q[i, j] / objectiveScale) + 0.5 * (q[j, i] / objectiveScale);
                 if (value != 0.0)
                 {
                     indices.Add(i);

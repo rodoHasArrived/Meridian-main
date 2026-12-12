@@ -19,8 +19,11 @@ declares the limit execution settings (`prob_fill_on_limit=1`, no liquidity cons
 adaptive high/low ordering) and reports each fill's order type, limit price and maker/taker side.
 Stop-limit orders are refused: NautilusTrader 1.231.0 stop-limit fills on bars were observed outside
 the bar's traded range (pinned by `StopLimitObservationTests` in `tests/scripts/test_nautilus_worker.py`).
-Use `--cross-engine-check --scenario limit-ladder|stop-market-ladder|stop-limit-ladder` to compare
-fills across engines. It reports the commission rate NautilusTrader actually applied, which
+It also fixes `book_type=L1_MBP` and declares its bar liquidity model: a market order larger than
+the bar's last trade print fills that print at the close and the rest one tick through it. Limit
+and stop orders larger than a quarter of a bar's volume are refused.
+Use `--cross-engine-check --scenario limit-ladder|stop-market-ladder|stop-limit-ladder|thin-liquidity`
+(optionally `--native-max-participation 0.10`) to compare fills across engines. It reports the commission rate NautilusTrader actually applied, which
 can differ from the requested rate because NautilusTrader rounds `Money` to currency precision.
 
 See [docs/integrations/external-engine-interop.md](../../docs/integrations/external-engine-interop.md).

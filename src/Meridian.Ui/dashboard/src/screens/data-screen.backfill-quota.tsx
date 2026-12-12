@@ -246,7 +246,7 @@ export function WorkstationBackfillReceipts({ rows, error }: { rows: BackfillExe
             )}
             {row.errorMessage && <p className="text-xs text-muted-foreground">{row.errorMessage}</p>}
             {row.batchReceipts?.length || row.routingAttempts?.length ? (
-              <BackfillBatchReceipts receipts={row.batchReceipts ?? []} attempts={row.routingAttempts ?? []} />
+              <BackfillBatchReceipts executionId={row.executionId} receipts={row.batchReceipts ?? []} attempts={row.routingAttempts ?? []} />
             ) : null}
           </div>
         </details>
@@ -297,7 +297,7 @@ export function BackfillSubmissionPanel({ vm, providerField }: {
         </div>
       )}
       {latestSubmission && (latestSubmission.batchReceipts?.length || latestSubmission.routingAttempts?.length) ? (
-        <BackfillBatchReceipts receipts={latestSubmission.batchReceipts ?? []} attempts={latestSubmission.routingAttempts ?? []} />
+        <BackfillBatchReceipts executionId={latestSubmission.executionId} receipts={latestSubmission.batchReceipts ?? []} attempts={latestSubmission.routingAttempts ?? []} />
       ) : null}
     </>
   );

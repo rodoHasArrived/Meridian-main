@@ -12,6 +12,7 @@ namespace Meridian.Tests.FixedIncome;
 [Trait("Category", "Unit")]
 public sealed class AssetLiabilityEngineTests
 {
+    private static readonly Guid SecurityId = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly DateOnly Start = new(2027, 1, 1);
     private static readonly AccountCashForecastScopeDto Scope = new("synthetic-tenant", "synthetic-company",
         Guid.Parse("11111111-1111-1111-1111-111111111111").ToString("D"), Guid.Parse("22222222-2222-2222-2222-222222222222").ToString("D"), "USD");
@@ -35,6 +36,106 @@ public sealed class AssetLiabilityEngineTests
         ladder.LargestShortfall.Should().Be(20_000m);
         ladder.IsComplete.Should().BeTrue();
         result.Immunization.Single(c => c.Condition == "Every interim payment funded").Status.Should().Be(AlmCheckStatus.NotMet);
+    }
+
+    [Theory]
+    [InlineData(AlmBucketFrequency.Monthly)]
+    [InlineData(AlmBucketFrequency.Quarterly)]
+    [InlineData(AlmBucketFrequency.Annual)]
+    public void DatedShortfall_PreservesFirstBreachAndWorstDeficitAcrossReportingFrequencies(AlmBucketFrequency frequency)
+    {
+        var firstPayment = Start.AddDays(4);
+        var profile = Profile(Flow("first", firstPayment, "USD", 80m), Flow("second", Start.AddDays(9), "USD", 40m));
+        var asset = Asset("USD", null, null, [Receipt("USD", Start.AddDays(19), 150m)]);
+        var result = AssetLiabilityEngine.Build(Inputs(profile, [asset], [new("USD", 60m, "statement", 10m)],
+            horizon: new(2027, 4, 30)) with
+        { Frequency = frequency });
+
+        // Balances 60 -> -20 -> -60 -> 90. The worst gap against the reserve of 10 is 70.
+        var ladder = result.Ladders.Single();
+        ladder.FirstShortfallDate.Should().Be(firstPayment);
+        ladder.FirstShortfallBucketEnd.Should().Be(ladder.Buckets[0].End);
+        ladder.LargestShortfall.Should().Be(70m);
+        ladder.Buckets[0].BelowMinimum.Should().BeFalse();
+        ladder.ClosingLiquidity.Should().Be(90m);
+        result.Immunization.Single(c => c.Condition == "Every interim payment funded").Status.Should().Be(AlmCheckStatus.NotMet);
+    }
+
+    [Fact]
+    public void SameDateReceiptsAndPayments_AreNettedAtDayEndAgainstTheReserve()
+    {
+        var day = Start.AddDays(7);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("payment", day, "USD", 90m)),
+            [Asset("USD", null, null, [Receipt("USD", day, 90m)])], [new("USD", 10m, "statement", 10m)],
+            horizon: day));
+
+        var ladder = result.Ladders.Single();
+        ladder.FirstShortfallDate.Should().BeNull();
+        ladder.LargestShortfall.Should().BeNull();
+        ladder.ClosingLiquidity.Should().Be(10m);
+    }
+
+    [Fact]
+    public void OpeningReserveBreach_IsDatedEvenWhenALaterReceiptRestoresLiquidity()
+    {
+        var day = Start.AddDays(8);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("payment", day, "USD", 5m)),
+            [Asset("USD", null, null, [Receipt("USD", day, 20m)])], [new("USD", 5m, "statement", 10m)],
+            horizon: day));
+
+        var ladder = result.Ladders.Single();
+        ladder.FirstShortfallDate.Should().Be(Start);
+        ladder.LargestShortfall.Should().Be(5m);
+        ladder.ClosingLiquidity.Should().Be(20m);
+    }
+
+    [Fact]
+    public void UnknownLaterInSameBucket_PreservesAnObservedEarlierShortfall()
+    {
+        var day = Start.AddDays(1);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("known", day, "USD", 12m),
+            Flow("unknown", Start.AddDays(2), "USD", null), Flow("later", Start.AddDays(3), "USD", 1_000m)),
+            [], [new("USD", 10m, "statement")], horizon: Start.AddDays(5)));
+
+        var ladder = result.Ladders.Single();
+        ladder.IsComplete.Should().BeFalse();
+        ladder.FirstShortfallDate.Should().Be(day);
+        ladder.LargestShortfall.Should().Be(2m);
+        ladder.ClosingLiquidity.Should().BeNull();
+        result.Immunization.Single(c => c.Condition == "Every interim payment funded").Status.Should().Be(AlmCheckStatus.NotMet);
+    }
+
+    [Fact]
+    public void OverduePayment_IsChargedOnStartDateAndStartDateAssetReceiptIsNotCountedTwice()
+    {
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("unsettled", Start.AddDays(-2), "USD", 25m)),
+            [Asset("USD", null, null, [Receipt("USD", Start, 20m)])], [new("USD", 20m, "settled opening statement")],
+            horizon: Start));
+
+        var ladder = result.Ladders.Single();
+        ladder.FirstShortfallDate.Should().Be(Start);
+        ladder.LargestShortfall.Should().Be(5m);
+        ladder.Buckets.Single().AssetContractualReceipts.Should().Be(0m);
+        ladder.Issues.Should().Contain(issue => issue.Contains("settled", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void UnavailableAssetSchedule_BlocksOnlyItsOwnCurrencyAssessment()
+    {
+        var day = Start.AddDays(5);
+        var missing = Asset("USD", null, null, []) with { CashFlowsUnavailable = true };
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("dollars", day, "USD", 20m), Flow("euros", day, "EUR", 30m)),
+            [missing], [new("USD", 10m, "statement"), new("EUR", 25m, "statement")], horizon: day));
+
+        var usd = result.Ladders.Single(l => l.Currency == "USD");
+        usd.IsComplete.Should().BeFalse();
+        usd.ClosingLiquidity.Should().BeNull();
+        usd.LargestShortfall.Should().BeNull();
+        usd.Buckets.Single().NetFlow.Should().BeNull();
+        var eur = result.Ladders.Single(l => l.Currency == "EUR");
+        eur.IsComplete.Should().BeTrue();
+        eur.FirstShortfallDate.Should().Be(day);
+        eur.LargestShortfall.Should().Be(5m);
     }
 
     [Fact]
@@ -221,10 +322,10 @@ public sealed class AssetLiabilityEngineTests
         => new(id, date, currency, amount, AlmLiabilityBasis.Contractual, "Scheduled payment");
 
     private static AlmAssetCashFlowDto Receipt(string currency, DateOnly date, decimal amount)
-        => new(Guid.Empty, date, currency, 0m, amount, false);
+        => new(SecurityId, date, currency, 0m, amount, false);
 
     private static AlmAssetPositionDto Asset(string currency, decimal? pv, decimal? dv01, IReadOnlyList<AlmAssetCashFlowDto> flows,
         params (string Name, decimal Value)[] scenarios)
-        => new(Guid.NewGuid(), currency, 1m, pv, dv01, scenarios.Select(s => new BondPortfolioScenarioValue(s.Name, s.Value, s.Value - pv)).ToArray(),
+        => new(SecurityId, currency, 1m, pv, dv01, scenarios.Select(s => new BondPortfolioScenarioValue(s.Name, s.Value, s.Value - pv)).ToArray(),
             flows, false, true, []);
 }

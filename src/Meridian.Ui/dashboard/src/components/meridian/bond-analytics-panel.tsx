@@ -23,6 +23,8 @@ import type {
 type CashFlow = BondAnalyticsResult["cashFlows"][number];
 type IndependentCheck = NonNullable<BondAnalyticsResult["independentCheck"]>;
 type IndependentComparison = IndependentCheck["comparisons"][number];
+type ScheduleCheck = NonNullable<BondAnalyticsResult["independentScheduleCheck"]>;
+type ScheduleFlow = ScheduleCheck["cashFlows"][number];
 
 const independentColumns: DenseDataTableColumn<IndependentComparison>[] = [
   { id: "measure", label: "Measure", render: (row) => row.measure },
@@ -74,6 +76,61 @@ function IndependentCheckSection({ check }: { check: IndependentCheck }) {
     </section>
   );
 }
+const scheduleFlowColumns: DenseDataTableColumn<ScheduleFlow>[] = [
+  { id: "date", label: "Payment date", render: (row) => row.meridianPaymentDate ?? row.independentPaymentDate ?? "" },
+  { id: "meridianInterest", label: "Meridian interest", align: "right", render: (row) => row.meridianPaymentDate ? bondDecimalText(row.meridianInterest) : "Missing" },
+  { id: "independentInterest", label: "Independent interest", align: "right", render: (row) => row.independentPaymentDate ? bondDecimalText(row.independentInterest) : "Missing" },
+  { id: "meridianPrincipal", label: "Meridian principal", align: "right", render: (row) => row.meridianPaymentDate ? bondDecimalText(row.meridianPrincipal) : "Missing" },
+  { id: "independentPrincipal", label: "Independent principal", align: "right", render: (row) => row.independentPaymentDate ? bondDecimalText(row.independentPrincipal) : "Missing" },
+  { id: "matches", label: "Result", render: (row) => (row.matches ? "Matches" : "Differs") }
+];
+
+const scheduleTitle: Record<ScheduleCheck["status"], string> = {
+  Agreed: "Schedule check agreed",
+  Diverged: "Schedule check diverged",
+  NotComparable: "Schedule check not comparable",
+  Unavailable: "Schedule check unavailable"
+};
+
+function ScheduleCheckSection({ check }: { check: ScheduleCheck }) {
+  const engine = check.engineVersion ? `${check.engine} ${check.engineVersion}` : check.engine;
+  const differing = check.cashFlows.filter((row) => !row.matches);
+  return (
+    <section aria-label="Independent schedule check" className="flex flex-col gap-2">
+      <StatusBanner
+        tone={independentTone[check.status]}
+        title={scheduleTitle[check.status]}
+        detail={check.reason ?? `${engine} rebuilt the bond from its declared terms and reproduced every payment and measure within tolerance.`}
+        role={check.status === "Diverged" ? "alert" : "status"}
+      />
+      <p className="text-xs text-muted-foreground">Engine {engine}{check.method ? ` · ${check.method}` : ""}</p>
+      {check.comparisons.length ? (
+        <DenseDataTable
+          columns={independentColumns}
+          rows={check.comparisons}
+          getRowId={(row) => row.measure}
+          ariaLabel="Independent schedule comparisons"
+          caption="Meridian measures beside the bond rebuilt from declared terms"
+          emptyText="No measures were compared."
+        />
+      ) : null}
+      {check.cashFlows.length ? (
+        <DenseDataTable
+          columns={scheduleFlowColumns}
+          rows={differing.length ? differing : check.cashFlows}
+          getRowId={(row) => `${row.meridianPaymentDate ?? ""}|${row.independentPaymentDate ?? ""}`}
+          ariaLabel="Independent schedule payments"
+          caption={differing.length
+            ? `${differing.length} of ${check.cashFlows.length} payment dates differ`
+            : `All ${check.cashFlows.length} payment dates match`}
+          emptyText="No payments were compared."
+        />
+      ) : null}
+      <p className="text-xs text-muted-foreground">{check.scope}</p>
+    </section>
+  );
+}
+
 const cashFlowColumns: DenseDataTableColumn<CashFlow>[] = [
   { id: "payment", label: "Payment date", render: (row) => row.paymentDate },
   {
@@ -546,6 +603,7 @@ export function BondAnalyticsPanel({ securityId, priceAccountId, calculate = get
               </>
             )}
             {!result.isBlocked && result.independentCheck ? <IndependentCheckSection check={result.independentCheck} /> : null}
+            {!result.isBlocked && result.independentScheduleCheck ? <ScheduleCheckSection check={result.independentScheduleCheck} /> : null}
             {!isFloating ? <BondEconomicsHorizon key={`${result.securityId}:${result.context.asOf}:${result.context.settlementDate}:${result.cleanPrice}`} result={result} /> : null}
             {result.diagnostics.length ? (
               <StatusBanner

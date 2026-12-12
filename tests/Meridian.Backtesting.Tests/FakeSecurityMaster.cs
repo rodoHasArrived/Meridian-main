@@ -6,7 +6,8 @@ namespace Meridian.Backtesting.Tests;
 /// <summary>
 /// An in-memory Security Master for strategy tests: seed securities by ticker with terms,
 /// trading parameters and corporate actions, then hand it to anything that reads the query
-/// service. Lookups ignore the as-of date; history is not modelled.
+/// service. Lookups ignore the as-of date, except for tickers reassigned with
+/// <see cref="Reassign"/>; no other history is modelled.
 /// </summary>
 internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurityMasterRuntimeStatus
 {
@@ -17,6 +18,7 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
     private readonly Dictionary<Guid, TradingParametersDto> _trading = [];
     private readonly Dictionary<Guid, SecurityEconomicDefinitionRecord> _economic = [];
     private readonly Dictionary<Guid, List<CorporateActionDto>> _actions = [];
+    private readonly Dictionary<string, List<(DateOnly From, Guid Id)>> _reassignments = new(StringComparer.OrdinalIgnoreCase);
 
     public bool IsAvailable { get; set; } = true;
 
@@ -49,13 +51,34 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         return id;
     }
 
+    /// <summary>
+    /// Adds a second security that takes over <paramref name="ticker"/> from <paramref name="from"/>;
+    /// lookups as of an earlier date still find the security that carried it before.
+    /// </summary>
+    public Guid Reassign(string ticker, DateOnly from, string assetClass = "Equity", string currency = "USD", string? issuer = null)
+    {
+        var previous = _tickers[ticker];
+        var id = Add(ticker, assetClass, currency: currency, issuer: issuer);
+        _tickers[ticker] = previous;
+        if (!_reassignments.TryGetValue(ticker, out var list))
+            _reassignments[ticker] = list = [];
+        list.Add((from, id));
+        return id;
+    }
+
     /// <summary>Records preferred terms for a security.</summary>
     public FakeSecurityMaster WithPreferredTerms(
-        Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool cumulative = true)
+        Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool cumulative = true, long version = 1)
     {
         _preferred[id] = new PreferredEquityTermsDto(
             id, "Preferred", dividendRate, cumulative ? "Cumulative" : "Fixed", cumulative, redemptionPrice, null, callable,
-            false, null, "Senior", 1m, 1);
+            false, null, "Senior", 1m, version);
+        return this;
+    }
+
+    public FakeSecurityMaster WithConvertibleTerms(Guid id, decimal ratio, decimal price, long version)
+    {
+        _convertible[id] = new(id, "Convertible", null, ratio, price, null, null, version);
         return this;
     }
 
@@ -97,7 +120,24 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
 
     public Task<SecurityDetailDto?> GetByIdentifierAsync(
         SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null) =>
-        Task.FromResult(IsAvailable && kind == SecurityIdentifierKind.Ticker && _tickers.TryGetValue(value, out var id) ? _details[id] : null);
+        Task.FromResult(IsAvailable && kind == SecurityIdentifierKind.Ticker && Resolve(value, asOfUtc) is { } id ? _details[id] : null);
+
+    private Guid? Resolve(string ticker, DateTimeOffset? asOfUtc)
+    {
+        if (!_tickers.TryGetValue(ticker, out var id))
+            return null;
+        if (asOfUtc is { } asOf && _reassignments.TryGetValue(ticker, out var list))
+        {
+            var date = DateOnly.FromDateTime(asOf.UtcDateTime);
+            foreach (var (from, successor) in list.OrderBy(entry => entry.From))
+            {
+                if (from <= date)
+                    id = successor;
+            }
+        }
+
+        return id;
+    }
 
     public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default) =>
         Task.FromResult(_details.GetValueOrDefault(securityId));

@@ -2,6 +2,6 @@
   "id": "SRC-LEDGER",
   "path": "src/Meridian.Ledger",
   "readme": "src/Meridian.Ledger/README.md",
-  "readme_hash": "e069caf991366e0bf02372e10b152f0916d946ecc1241cba6553120c059bf3da",
-  "source_hash": "dee79b030ba19b3731debc1367f66386d4eb87b7994aa73d1e4f8b014f968dc5"
+  "readme_hash": "9f7b150a74899fdcfd9826044f25f58ed5ac547980c1783d524e35ffcf5b5a26",
+  "source_hash": "12159f4f2394e5f7db22957645dd66bb1d1a7aad966b23d5b25302393d795ea0"
 }

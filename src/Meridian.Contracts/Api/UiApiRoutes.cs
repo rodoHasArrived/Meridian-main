@@ -71,6 +71,7 @@ public static class UiApiRoutes
     public const string BackfillGapFill = "/api/backfill/gap-fill";
     public const string BackfillPresets = "/api/backfill/presets";
     public const string BackfillExecutions = "/api/backfill/executions";
+    public const string BackfillExecutionReceipt = "/api/backfill/executions/{executionId}/receipts/{revisionId}";
     public const string BackfillStatistics = "/api/backfill/statistics";
     public const string BackfillSchedules = "/api/backfill/schedules";
     public const string BackfillSchedulesById = "/api/backfill/schedules/{id}";
@@ -600,6 +601,8 @@ public static class UiApiRoutes
     public const string ReferenceDataBondMigrationBatchPreview = "/api/reference-data/bonds/migration-preview/batch";
     public const string WorkstationAssetOperations = "/api/workstation/assets/{securityId:guid}/operations";
     public const string WorkstationAssetMarketValuation = "/api/workstation/assets/{securityId:guid}/market-valuation";
+    public const string WorkstationAssetMarketValuationsRetained = "/api/workstation/assets/{securityId:guid}/market-valuation/retained";
+    public const string WorkstationAssetMarketValuationRetained = "/api/workstation/assets/{securityId:guid}/market-valuation/retained/{calculationId}";
     public const string ReferenceDataOptionContract = "/api/reference-data/options/contracts/{contractSymbol}";
     public const string ReferenceDataOptionSeries = "/api/reference-data/options/series/{optionChainId}";
     public const string ReferenceDataOptionUnderlyingLinkage = "/api/reference-data/options/contracts/{contractSymbol}/underlying-linkage";
@@ -1157,6 +1160,8 @@ public static class UiApiRoutes
     public const string LedgerAccountingConfigurationRevisions = "/api/ledger/accounting-configuration/revisions";
     public const string LedgerAccountingConfigurationRevision = "/api/ledger/accounting-configuration/revisions/{configurationVersion}";
     public const string LedgerAccountingConfigurationImpact = "/api/ledger/accounting-configuration/impact";
+    public const string LedgerAccountingPolicies = "/api/ledger/accounting-policies";
+    public const string LedgerAccountingPolicyResolution = "/api/ledger/accounting-policies/resolution";
     public const string LedgerAuditIntegrity = "/api/ledger/audit-integrity";
     public const string LedgerCloseManagementPeriodPlan = "/api/ledger/close-management/period-plan/{workflowId:guid}";
     public const string LedgerCloseManagementPeriodPlanConfiguration = "/api/ledger/close-management/period-plan/configuration";
@@ -1271,6 +1276,16 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderSavedScans = "/api/workstation/strategy/builder/saved-scans";
     public const string WorkstationStrategyBuilderSavedScanById = "/api/workstation/strategy/builder/saved-scans/{scanId}";
     public const string WorkstationStrategyBuilderSavedScanRun = "/api/workstation/strategy/builder/saved-scans/{scanId}/run";
+    public const string WorkstationStrategyBuilderDiscoveryScreen = "/api/workstation/strategy/builder/discovery/screen";
+    public const string WorkstationStrategyBuilderDiscoveryCompare = "/api/workstation/strategy/builder/discovery/compare";
+    public const string WorkstationStrategyBuilderDiscoverySourceStability = "/api/workstation/strategy/builder/discovery/source-stability";
+    public const string WorkstationStrategyBuilderDiscoveryPortfolioContext = "/api/workstation/strategy/builder/discovery/portfolio-context";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreens = "/api/workstation/strategy/builder/discovery/saved-screens";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreenById = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreenRun = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/run";
+    public const string WorkstationStrategyBuilderPopulations = "/api/workstation/strategy/builder/discovery/populations";
+    public const string WorkstationStrategyBuilderPopulationById = "/api/workstation/strategy/builder/discovery/populations/{populationId}";
+    public const string WorkstationStrategyBuilderPopulationScan = "/api/workstation/strategy/builder/discovery/populations/{populationId}/scan";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";
     public const string WorkstationStrategyBuilderDividendsBySymbol = "/api/workstation/strategy/builder/dividends/{symbol}";
     public const string WorkstationStrategyBuilderResearch = "/api/workstation/strategy/builder/definitions/{definitionId}/research";

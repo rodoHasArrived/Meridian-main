@@ -9,6 +9,16 @@ import type {
   StrategyBuilderCostSensitivityRequest,
   StrategyBuilderCostSensitivityResponse,
   StrategyBuilderDefinitionSummary,
+  StrategyBuilderDiscoveryCompareRequest,
+  StrategyBuilderDiscoveryCompareResponse,
+  StrategyBuilderDiscoveryPortfolioRequest,
+  StrategyBuilderDiscoveryPortfolioResponse,
+  StrategyBuilderDiscoveryStabilityRequest,
+  StrategyBuilderDiscoveryStabilityResponse,
+  StrategyBuilderDiscoveryRequest,
+  StrategyBuilderDiscoveryResponse,
+  StrategyBuilderDiscoverySavedRun,
+  StrategyBuilderDiscoverySavedScreen,
   StrategyBuilderDividendHistory,
   StrategyBuilderDividendImportRequest,
   StrategyBuilderDividendImportResult,
@@ -19,11 +29,14 @@ import type {
   StrategyBuilderPairStatisticsRequest,
   StrategyBuilderPairStatisticsResponse,
   StrategyBuilderPeriodRequest,
+  StrategyBuilderPopulationScanRequest,
+  StrategyBuilderPopulationScanResponse,
   StrategyBuilderPeriodResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderRecordEvidenceRequest,
   StrategyBuilderResearchFile,
+  StrategyBuilderResearchPopulation,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
   StrategyBuilderSaveScanRequest,
@@ -46,7 +59,10 @@ import { isApiError } from "@/lib/api-errors";
 import {
   STRATEGY_BUILDER_API_ENDPOINTS,
   strategyBuilderDefinitionEndpoint,
+  strategyBuilderDiscoverySavedScreenEndpoint,
+  strategyBuilderDiscoverySavedScreenRunEndpoint,
   strategyBuilderDividendsEndpoint,
+  strategyBuilderPopulationEndpoint,
   strategyBuilderEvidenceEndpoint,
   strategyBuilderResearchEndpoint,
   strategyBuilderSavedScanEndpoint,
@@ -313,6 +329,73 @@ export function readStrategyBuilderEvidenceRefusal(error: unknown): StrategyBuil
     error: typeof body.error === "string" && body.error.trim() ? body.error.trim() : error.message,
     currentRevision: typeof body.currentRevision === "string" && body.currentRevision ? body.currentRevision : null
   };
+}
+
+// --- Discovery ---
+
+/** Screens stored instruments. A refused screen (400) answers in its ordinary shape, with `error` set. */
+export function runStrategyBuilderDiscoveryScreen(request: StrategyBuilderDiscoveryRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderDiscoveryResponse>(STRATEGY_BUILDER_API_ENDPOINTS.discoveryScreen, request, options);
+}
+
+export function compareStrategyBuilderDiscoveryCandidates(request: StrategyBuilderDiscoveryCompareRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderDiscoveryCompareResponse>(STRATEGY_BUILDER_API_ENDPOINTS.discoveryCompare, request, options);
+}
+
+/** Screens once per stored source. A refused check (400) answers in its ordinary shape, with `error` set. */
+export function checkStrategyBuilderDiscoverySourceStability(request: StrategyBuilderDiscoveryStabilityRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderDiscoveryStabilityResponse>(STRATEGY_BUILDER_API_ENDPOINTS.discoverySourceStability, request, options);
+}
+
+/** Relates candidates to the caller's current holdings; needs trade-read permission (403 otherwise). */
+export function getStrategyBuilderDiscoveryPortfolioContext(request: StrategyBuilderDiscoveryPortfolioRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderDiscoveryPortfolioResponse>(STRATEGY_BUILDER_API_ENDPOINTS.discoveryPortfolioContext, request, options);
+}
+
+export function getStrategyBuilderDiscoverySavedScreens(options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderDiscoverySavedScreen[]>(STRATEGY_BUILDER_API_ENDPOINTS.discoverySavedScreens, options);
+}
+
+export function saveStrategyBuilderDiscoveryScreen(name: string, screen: StrategyBuilderDiscoveryRequest, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderDiscoverySavedScreen>(STRATEGY_BUILDER_API_ENDPOINTS.discoverySavedScreens, { name, screen }, options);
+}
+
+export function runStrategyBuilderDiscoverySavedScreen(screenId: string, asOf?: string, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderDiscoverySavedRun>(strategyBuilderDiscoverySavedScreenRunEndpoint(screenId, asOf), null, options);
+}
+
+export async function deleteStrategyBuilderDiscoverySavedScreen(screenId: string, options: ApiRequestOptions = {}) {
+  await deleteJson<null>(strategyBuilderDiscoverySavedScreenEndpoint(screenId), options);
+}
+
+export function getStrategyBuilderPopulations(options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderResearchPopulation[]>(STRATEGY_BUILDER_API_ENDPOINTS.populations, options);
+}
+
+/** Freezes the screen's shortlist, screened again on the server, as a research population. */
+export function createStrategyBuilderPopulation(name: string, screen: StrategyBuilderDiscoveryRequest, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderResearchPopulation>(STRATEGY_BUILDER_API_ENDPOINTS.populations, { name, screen }, options);
+}
+
+export function scanStrategyBuilderPopulation(populationId: string, request: StrategyBuilderPopulationScanRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderPopulationScanResponse>(strategyBuilderPopulationEndpoint(populationId, "scan"), request, options);
+}
+
+/** A 400 from a discovery route carries the ordinary response shape with its reason; anything else is an error. */
+async function postDiscovery<T>(path: string, request: unknown, options: ApiRequestOptions): Promise<T> {
+  try {
+    return await postJson<T>(path, request, options);
+  } catch (error) {
+    if (isApiError(error) && error.status === 400 && error.responseBody) {
+      try {
+        const body = JSON.parse(error.responseBody) as T & { error?: string | null; scan?: unknown };
+        if (body && (typeof body.error === "string" || body.scan)) return body;
+      } catch {
+        // Not the response shape: report the error as it came.
+      }
+    }
+    throw error;
+  }
 }
 
 async function postRun<T>(path: string, request: unknown, options: ApiRequestOptions): Promise<T> {

@@ -23,7 +23,7 @@ public sealed class LedgerToolRoutingTests
     [Fact]
     public void LedgerTools_ExposeTheDocumentedToolSet()
     {
-        LedgerToolNames().Should().HaveCount(11).And.OnlyHaveUniqueItems();
+        LedgerToolNames().Should().HaveCount(12).And.OnlyHaveUniqueItems();
     }
 
     [Theory]

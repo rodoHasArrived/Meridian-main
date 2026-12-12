@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.ReferenceData;
 using Meridian.Infrastructure.Utilities;
 
@@ -154,7 +155,7 @@ public sealed class PlaidHttpClient : IPlaidClient
             var currency = balances is { UnofficialCurrencyCode: null } && CurrencyCodeCatalog.IsRecognized(balances.IsoCurrencyCode)
                 ? balances.IsoCurrencyCode!.ToUpperInvariant()
                 : null;
-            return new PlaidBalanceDto(account.AccountId, balances?.Available, balances?.Current, currency, asOf, IsFresh: true)
+            return new PlaidBalanceDto(account.AccountId, ExactBalance(balances?.Available), ExactBalance(balances?.Current), currency, asOf, IsFresh: true)
             {
                 AccountType = account.Type
             };
@@ -473,9 +474,18 @@ public sealed class PlaidHttpClient : IPlaidClient
         [property: JsonPropertyName("balances")] PlaidBalanceResponse? Balances,
         [property: JsonPropertyName("owners")] PlaidOwnerResponse[] Owners);
 
+    private static decimal? ExactBalance(JsonElement? field)
+    {
+        if (field is null || field.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return null;
+        if (field.Value.ValueKind == JsonValueKind.Number && SecurityScheduleDecimal.TryRead(field.Value, out var amount))
+            return amount;
+        throw new InvalidDataException("Plaid returned a balance outside the exact decimal range.");
+    }
+
     private sealed record PlaidBalanceResponse(
-        [property: JsonPropertyName("available")] decimal? Available,
-        [property: JsonPropertyName("current")] decimal? Current,
+        [property: JsonPropertyName("available")] JsonElement? Available,
+        [property: JsonPropertyName("current")] JsonElement? Current,
         [property: JsonPropertyName("iso_currency_code")] string? IsoCurrencyCode,
         [property: JsonPropertyName("unofficial_currency_code")] string? UnofficialCurrencyCode);
 

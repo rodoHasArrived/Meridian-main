@@ -82,9 +82,10 @@ function plan(overrides: Partial<SetupAssistantPlanDto> = {}): SetupAssistantPla
         lastVerifiedAtUtc: "2026-12-01T09:00:00Z",
         hasRegressed: true
       }),
-      capability({ id: "live-execution", label: "Live trading", status: "RestrictedByAuthorization", isSelected: false, firstUseLabel: null, firstUseRoute: null })
+      capability({ id: "live-execution", label: "Live trading", status: "RestrictedByAuthorization", requiredPrerequisiteIds: ["execution-approval"], isSelected: false, firstUseLabel: null, firstUseRoute: null })
     ],
     prerequisites: [
+      { id: "execution-approval", label: "Live execution approval", status: "Restricted", detail: "Review execution authority on the host.", authority: "Governed", remediation: null, isDeferred: false },
       { id: "persistence-ledger", label: "Ledger database connection", status: "NotConfigured", detail: "", authority: "HostEnvironment", remediation: null, isDeferred: false },
       { id: "persistence-security-master", label: "Security Master database connection", status: "NotConfigured", detail: "", authority: "HostEnvironment", remediation: null, isDeferred: true }
     ],
@@ -151,12 +152,45 @@ describe("SetupAssistantPanel", () => {
 
     const addable = await screen.findByRole("list", { name: "Capabilities you can add" });
     expect(within(addable).getByText("Live trading")).toBeInTheDocument();
-    expect(within(addable).getByText("Governed separately")).toBeInTheDocument();
+    expect(within(addable).getAllByText("Governed separately").length).toBeGreaterThan(0);
+  });
+
+  it("inspects an additional capability without adding it or initiating a recheck", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi(plan());
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    await user.click(await screen.findByText("Add a capability later"));
+    const addable = screen.getByRole("list", { name: "Capabilities you can add" });
+    await user.click(within(addable).getByText("Inspect prerequisites for Live trading"));
+    expect(within(addable).getByText(/Live execution approval/)).toBeVisible();
+    expect(within(addable).getByText("Review execution authority on the host.")).toBeVisible();
+    expect(api.update).not.toHaveBeenCalled();
+    expect(api.recheck).not.toHaveBeenCalled();
+  });
+
+  it("withdraws stale readiness after a failed recheck and recovers with a read-only retry", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi(plan());
+    api.recheck.mockRejectedValueOnce(new Error("Host timed out"));
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    expect(await screen.findByRole("link", { name: "Open the workstation" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Recheck readiness" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open the workstation" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry readiness" }));
+    expect(await screen.findByRole("link", { name: "Open the workstation" })).toBeInTheDocument();
+    expect(api.load).toHaveBeenCalledTimes(2);
+    expect(api.recheck).toHaveBeenCalledTimes(1);
+    expect(api.update).not.toHaveBeenCalled();
   });
 
   it("shows nothing as ready when the host cannot be read", async () => {
     const api: SetupAssistantApi = {
-      load: vi.fn().mockRejectedValue(new Error("Request failed (503)")),
+      load: vi.fn().mockRejectedValueOnce(new Error("Request failed (503)")).mockResolvedValue(plan()),
       update: vi.fn(),
       recheck: vi.fn()
     };
@@ -164,6 +198,11 @@ describe("SetupAssistantPanel", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing is shown as ready");
     expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry readiness" }));
+    expect(await screen.findByRole("link", { name: "Open the workstation" })).toBeInTheDocument();
+    expect(api.load).toHaveBeenCalledTimes(2);
+    expect(api.recheck).not.toHaveBeenCalled();
+    expect(api.update).not.toHaveBeenCalled();
   });
 
   it("keeps the previous plan when a progress update fails", async () => {

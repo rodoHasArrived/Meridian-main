@@ -1,3 +1,4 @@
+using Meridian.Connectivity.Fix;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.ExceptionServices;
@@ -480,6 +481,10 @@ public sealed class UiServer : IAsyncDisposable
             builder.Services.Configure<Meridian.Execution.Margin.RegTMarginOptions>(
                 builder.Configuration.GetSection(Meridian.Execution.Margin.RegTMarginOptions.SectionKey));
             builder.Services.AddHostedBrokerageGateways();
+            // Optional read-only FIX drop copy (QuickFIX/n). Registers nothing unless enabled.
+            builder.Services.AddFixDropCopy(
+                builder.Configuration.GetSection(FixDropCopyOptions.SectionKey).Get<FixDropCopyOptions>()
+                ?? new FixDropCopyOptions());
             if (usesPaperGateway)
             {
                 builder.Services.AddSingleton<PaperTradingPortfolio>(sp => tradeFillPostingOptions.Enabled && tradeFillPostingOptions.CanonicalAccounting is { } canonical
@@ -762,9 +767,25 @@ public sealed class UiServer : IAsyncDisposable
         _app.MapArchiveMaintenanceEndpoints();
 
         MapLifecycleEndpoints();
+        MapFixDropCopyEndpoints();
 
         _app.MapUiEndpointsWithStatus(statusHandlers);
 
+    }
+
+    private void MapFixDropCopyEndpoints()
+    {
+        // Diagnostic status for the optional read-only FIX drop copy: session state, engine
+        // provenance, admission counts and recent quarantine reasons. No secrets are included.
+        _app.MapGet("/api/connectivity/fix-drop-copy/status", (HttpContext context) =>
+        {
+            if (!IsLoopbackRequest(context))
+                return ApiProblemDetails.Forbidden(context);
+            var session = context.RequestServices.GetService<FixDropCopySession>();
+            return session is null
+                ? Results.Ok(new { enabled = false, configurationSection = FixDropCopyOptions.SectionKey })
+                : Results.Ok(new { enabled = true, status = session.GetStatus() });
+        });
     }
 
     private void MapLifecycleEndpoints()
