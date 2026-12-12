@@ -1,5 +1,12 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_RejectedIntercompanyDraftEvidenceDto["RejectedIntercompanyDraftEvidenceDto"] {
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid ProposalId
+        +string SourceDigest
+        +int Version
+    }
     class Meridian_Contracts_Ledger_ReopenClosePeriodRequestDto["ReopenClosePeriodRequestDto"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor

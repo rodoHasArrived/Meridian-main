@@ -2,11 +2,63 @@
 
 # `security-master-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 656. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 665. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityIdentityClaim["SecurityIdentityClaim"] {
+        +bool IsActive
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow["SecurityIncomeCashFlow"] {
+        +decimal AmountPerUnit
+        +SecurityIncomeComponent Component
+        +Guid CorpActId
+        +string Currency
+        +string EventType
+        +DateOnly ExDate
+        +bool IsIncome
+        +SecurityIncomeCashFlowKind Kind
+        +DateOnly PaymentDate
+        +DateOnly? RecordDate
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowGap["SecurityIncomeCashFlowGap"] {
+        +Guid CorpActId
+        +string EventType
+        +DateOnly ExDate
+        +string Reason
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowKind["SecurityIncomeCashFlowKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowProjector["SecurityIncomeCashFlowProjector"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto["SecurityIncomeCashFlowScheduleDto"] {
+        +DateTimeOffset AsOf
+        +string AssetClass
+        +SecurityCashFlowBehavior CashFlowBehavior
+        +IReadOnlyList~SecurityIncomeCashFlow~ Flows
+        +IReadOnlyList~SecurityIncomeCashFlowGap~ Gaps
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIncomeComponent["SecurityIncomeComponent"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermDto["SecurityInstrumentTermDto"] {
+        +IReadOnlyList~SecurityInstrumentTermDto~ Children
+        +string? DeclaredType
+        +string Group
+        +bool IsDeclared
+        +string JsonType
+        +string Key
+        +string Label
+        +string Path
+        +string? RawJson
+        +bool Required
+        +string? Role
+        +SecurityInstrumentTermState State
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermState["SecurityInstrumentTermState"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermUnitStatus["SecurityInstrumentTermUnitStatus"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto["SecurityInstrumentTermsDto"] {
@@ -386,55 +438,13 @@ classDiagram
         +string Meaning
         +decimal? MinFraction
     }
-    class Meridian_Contracts_SecurityMaster_SecurityRateFieldUnits["SecurityRateFieldUnits"] {
-        +IReadOnlyList~SecurityRateFieldDeclaration~ All
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRateIngestionPointDto["SecurityRateIngestionPointDto"] {
-        +SecurityRateObservationDto Observation
-        +DateOnly PointDate
-        +decimal? ReviewedDiscountFactor
-        +string? Tenor
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRateIngestionRules["SecurityRateIngestionRules"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRateObservationDto["SecurityRateObservationDto"] {
-        +string? Currency
-        +SecurityRateObservationKind Kind
-        +DateOnly ObservationDate
-        +string OriginalValue
-        +string Provider
-        +DateTimeOffset? PublishedAt
-        +DateTimeOffset RetrievedAt
-        +string SeriesId
-        +string SourceUnits
-        +string Transformation
-        +SecurityRateUnit Unit
-        +decimal Value
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRateObservationKind["SecurityRateObservationKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRatePointEvidenceDto["SecurityRatePointEvidenceDto"] {
-        +SecurityRateConstructionMethod ConstructionMethod
-        +string MethodDescription
-        +SecurityRateObservationDto Observation
-        +string ReviewedBy
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRateUnit["SecurityRateUnit"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRawPriceDto["SecurityRawPriceDto"] {
-        +decimal Price
-        +DateTimeOffset PriceAsOf
-        +SecurityPriceQuotationEvidence? Quotation
-        +string SourceId
-        +SecurityPriceUnit Unit
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRecordProvenance["SecurityRecordProvenance"] {
-        +DateTimeOffset? AsOf
-        +string? Reason
-        +string? SourceRecordId
-        +string SourceSystem
-        +string? UpdatedBy
-    }
+    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowKind
+    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeComponent
+    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow
+    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowGap
+    Meridian_Contracts_SecurityMaster_SecurityInstrumentTermDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermState
+    Meridian_Contracts_SecurityMaster_SecurityInstrumentTermDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermUnitStatus
+    Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermDto
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSchemaDto
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSourceDto
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsStatus
@@ -463,12 +473,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence --> Meridian_Contracts_SecurityMaster_SecurityPriceBasis
     Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence --> Meridian_Contracts_SecurityMaster_SecurityQuotationConvention
     Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence --> Meridian_Contracts_SecurityMaster_SecurityQuoteStatus
-    Meridian_Contracts_SecurityMaster_SecurityRateFieldUnits --> Meridian_Contracts_SecurityMaster_SecurityRateFieldDeclaration
-    Meridian_Contracts_SecurityMaster_SecurityRateIngestionPointDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationDto
-    Meridian_Contracts_SecurityMaster_SecurityRateObservationDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationKind
-    Meridian_Contracts_SecurityMaster_SecurityRateObservationDto --> Meridian_Contracts_SecurityMaster_SecurityRateUnit
-    Meridian_Contracts_SecurityMaster_SecurityRatePointEvidenceDto --> Meridian_Contracts_SecurityMaster_SecurityRateConstructionMethod
-    Meridian_Contracts_SecurityMaster_SecurityRatePointEvidenceDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationDto
-    Meridian_Contracts_SecurityMaster_SecurityRawPriceDto --> Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence
-    Meridian_Contracts_SecurityMaster_SecurityRawPriceDto --> Meridian_Contracts_SecurityMaster_SecurityPriceUnit
 ```

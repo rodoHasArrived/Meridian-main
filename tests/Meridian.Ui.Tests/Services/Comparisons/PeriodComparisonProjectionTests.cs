@@ -77,4 +77,21 @@ public sealed class PeriodComparisonProjectionTests
         PeriodComparisonApiClient.BuildCashLadderComparisonRoute(new DateOnly(2026, 10, 31))
             .Should().Be($"{UiApiRoutes.PortfolioCashLadderComparison}?baselineAsOf=2026-10-31");
     }
+
+    [Fact]
+    public void CashLadderKeepsSmallFundingGapsAndTheServersDates()
+    {
+        var comparison = Comparison(lines:
+        [
+            PeriodComparisonLineDto.Create("funding-gap", "Additional funding required", 0.0001m, 0m),
+            PeriodComparisonLineDto.Create("lowest-cash", "Lowest daily cash", -0.0001m, 1234m)
+        ]) with
+        { Notes = ["First breach on 2026-12-03."] };
+
+        var view = PeriodComparisonProjection.Project(comparison, countKeys: PeriodComparisonProjection.CashLadderCountKeys);
+        view.Rows[0].Current.Should().Be("0.0001");
+        view.Rows[1].Current.Should().Be("(0.0001)");
+        view.Rows[1].Prior.Should().Be("1,234.00");
+        view.Notes.Should().Equal(comparison.Notes);
+    }
 }

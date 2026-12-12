@@ -8,6 +8,7 @@ import { Braces, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { StrategyBuilderEconomicDataPanel } from "@/screens/strategy-builder-economic-data";
 import { StrategyBuilderBacktestPanel } from "@/screens/strategy-builder-backtest";
 import { StrategyBuilderDiscoveryPanel } from "@/screens/strategy-builder-discovery";
 import { useStrategyBuilderDiscovery } from "@/screens/strategy-builder-discovery.state";
@@ -120,6 +121,9 @@ export function StrategyBuilderScreen() {
           </div>
         </div>
       )}
+
+      <StrategyBuilderEconomicDataPanel existingNames={seriesNames}
+        onAdd={(series) => builder.applyDefinition({ ...builder.definition, series: [...builder.definition.series, series] }, "Bound retained economic input")} />
 
       <StrategyBuilderBacktestPanel
         form={builder.backtestForm}

@@ -3,7 +3,7 @@
 **Status:** active
 **Placement:** supporting
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-11
 
 This page keeps the durable provenance record for open-source components that Meridian
 incorporates beyond ordinary framework packages: what was taken, at which exact version, under
@@ -66,3 +66,32 @@ and upgrade procedure are maintained in
 | Runtime and availability | Explicit managed provider; no MKL/OpenBLAS selection or process-global provider mutation. Loaded assembly version must be `5.0.0.0` and is retained in the result. Missing/incompatible assembly and numerical failure are explicit outcomes. The all-zero analytical shortcut loads no engine and records no runtime version. |
 | Verification scope | Package repository-signature verification succeeded; independently reproduced binary/source correspondence was not tested. The scoped resolved Optimization dependency query reported no known vulnerabilities on 2026-12-10; this is not a full repository audit. Financial regression execution and pending review are reported in the implementation assessment and PR. |
 | Review and upgrades | Level 2; follow the canonical component record's upgrade procedure, preserve the reviewed package/tag/assembly identities and notices, re-run independent synthetic fixtures and failure scenarios, and obtain independent human review before merge. |
+
+## Apache Arrow exact financial interchange
+
+Reviewed 2026-12-11. Apache Arrow was already a Meridian Storage dependency; this batch
+acquires its exact decimal array capabilities for the existing analysis-export workflow.
+The [assessment](../engineering/open-source-acquisition-2026-12-11/README.md) and
+[validation record](../engineering/open-source-acquisition-2026-12-11/validation.md) distinguish
+new behavior, source inspection, executed proof and outstanding acceptance.
+
+| Field | Record |
+| --- | --- |
+| Upstream repository | [apache/arrow-dotnet](https://github.com/apache/arrow-dotnet). The NuGet nuspec still names `apache/arrow`; the exact recorded commit belongs to the split .NET repository. |
+| Exact version and source | Existing central pin `Apache.Arrow` **23.0.0**, upstream tag `v23.0.0`, commit `79e3844aca811abb3f9c463c0c27d407723e13be`; actual loaded assembly `23.0.0.0`. Neither a development branch nor a new package version is adopted. |
+| Applicable license | Apache-2.0 at the exact commit: [LICENSE.txt](https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/LICENSE.txt), [NOTICE.txt](https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/NOTICE.txt). |
+| Copyright and embedded code | Upstream NOTICE: Copyright 2018–2025 The Apache Software Foundation. Package metadata additionally states 2016–2025 ASF. LICENSE retains embedded FlatBuffers copyright (C) 2014 Google Inc., origin v23.5.9, under Apache-2.0. |
+| Actual reused source components | Upstream [Decimal128Array.cs](https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal128Array.cs), [Decimal256Array.cs](https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Arrays/Decimal256Array.cs), [DecimalUtility.cs](https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/DecimalUtility.cs), decimal type declarations and [ArrowFileWriter.cs](https://github.com/apache/arrow-dotnet/blob/79e3844aca811abb3f9c463c0c27d407723e13be/src/Apache.Arrow/Ipc/ArrowFileWriter.cs) / ArrowStreamWriter.cs. Builders retain scaled integer coefficients and null bitmaps; IPC writes the standard schema/buffers. |
+| Incorporated packages/files | Unmodified `lib/net8.0/Apache.Arrow.dll` and resolved `lib/net8.0/Apache.Arrow.Scalars.dll` 23.0.0. No upstream source file is copied into Meridian. Existing package references/pins are unchanged. |
+| Modification status | Upstream binaries unmodified. Meridian-owned parser admission, column inference, export metadata and generated consumer are integration code, not a claim to have ported upstream algorithms. |
+| Integration mechanism | Native package through existing `AnalysisExportService`; independent Python consumer uses PyArrow 23.0.0 and pandas 2.2.3 only for optional analysis/conformance. Meridian does not require a Python worker or service. |
+| Transitive dependencies | Resolved net8.0 Arrow asset depends on `Apache.Arrow.Scalars` 23.0.0; that selected asset has no additional runtime dependencies. Embedded FlatBuffers is source inside Arrow, not a newly added Meridian package. Other framework assets have different dependency graphs and were not selected. |
+| Financial authority | Typed export only. No instrument identity, account, posting, position, FX, valuation or execution authority is delegated to Arrow. The generated loader refuses legacy numeric encoding, unknown schema, missing/mixed producer versions and floating fields. |
+| Numeric scope | Signed Int64 and exact CLR decimals admitted from raw JSON; common precision/scale uses Decimal128 or Decimal256. CLR maximum plus `1e-28` needs precision 57. Numeric value is preserved; original JSON spelling, arbitrary precision and later consumer arithmetic are outside the contract. |
+| Redistribution obligations | Keep the Apache-2.0 license, ASF NOTICE and applicable embedded notices with distributions. [`THIRD-PARTY-NOTICES.Arrow.txt`](../../src/Meridian.Storage/THIRD-PARTY-NOTICES.Arrow.txt) retains the exact source texts and uses `CopyToOutputDirectory=PreserveNewest`, `Pack=true`. Apache-2.0 includes patent terms and termination conditions; no endorsement rights are granted. Published application/installer inclusion remains a release acceptance check. |
+| Integrity and security evidence | NuGet repository signature verification succeeded for both exact packages. Source-to-binary reproducibility was not tested. The scoped resolved Storage dependency query reported no known vulnerabilities; this is time-bounded feed evidence, not a security guarantee or full repository audit. No new network/runtime authority is added. |
+| Known operational limitations | Existing exporter buffers a whole group. Unknown later columns/type mixtures fail instead of being dropped/coerced. Decimal256 needs a compatible consumer. The browser preview is not a wire-precision certificate. Optional Python packages are independently installed; missing Python does not disable Meridian. |
+| Relevant upstream tests inspected | `Decimal128ArrayTests.cs`, `Decimal256ArrayTests.cs`, `DecimalUtilityTests.cs`, `ArrowFileReaderTests.cs`, `ArrowFileWriterTests.cs` at the exact commit. Their upstream test suite was not executed. |
+| Meridian regression tests | `AnalysisArrowPrecisionTests` plus existing `AnalysisExportServiceTests` in `Meridian.Storage.Tests`; raw signed coefficient decoding gives an independent oracle. `benchmarks/Meridian.ArrowExport.Probe` runs real native export and actual generated-loader conformance, including intentional one-cent corruption. |
+| Upgrade procedure | Review release/license/NOTICE and decimal/IPC changes; change central pin deliberately; record resolved package/assembly/commit identities and signatures; retain new notices; rerun exact boundary, null/type, schema, staging/cancellation and C#→PyArrow cases; inspect Decimal256/pandas behavior and benchmark costs. Preserve old receipts and metadata. Do not relabel legacy double output or mix producer versions to manufacture equivalence. |
+| Independent review | Level 2. Agent review was executed separately from implementation; user-required independent human review, hosted gates and Windows/operator acceptance remain distinct and must precede merge. |

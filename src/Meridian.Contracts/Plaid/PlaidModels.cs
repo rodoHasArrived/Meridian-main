@@ -186,9 +186,13 @@ public sealed record PlaidBalanceDto(
     string PlaidAccountId,
     decimal? Available,
     decimal? Current,
-    string Currency,
+    string? Currency,
     DateTimeOffset AsOf,
-    bool IsFresh);
+    bool IsFresh)
+{
+    /// <summary>Account type reported by Plaid on the balance response.</summary>
+    public string? AccountType { get; init; }
+}
 
 public sealed record PlaidTransactionDto(
     string TransactionId,
@@ -275,7 +279,30 @@ public sealed record PlaidSyncResult(
     int InvestmentTransactionsRecorded,
     int IdentityRecordsUpdated,
     DateTimeOffset SyncedAt,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>Balance evidence outcomes for the item's mapped fund accounts, when requested.</summary>
+    public IReadOnlyList<PlaidBalanceOutcomeDto> BalanceOutcomes { get; init; } = [];
+}
+
+/// <summary>The result of admitting a Plaid observation for a mapped fund account.</summary>
+public sealed record PlaidBalanceOutcomeDto(Guid MeridianAccountId, PlaidBalanceOutcomeStatusDto Status);
+
+/// <summary>Why a mapped fund account did or did not receive a new balance snapshot.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PlaidBalanceOutcomeStatusDto>))]
+public enum PlaidBalanceOutcomeStatusDto
+{
+    Recorded,
+    NoObservation,
+    AmbiguousMapping,
+    DuplicateObservation,
+    UnsupportedAccountType,
+    MissingCurrentBalance,
+    MissingOrUnsupportedCurrency,
+    AccountUnavailable,
+    CurrencyMismatch,
+    UnrepresentableBalance
+}
 
 public sealed record PlaidWebhookEventDto(
     string EventId,
@@ -344,6 +371,13 @@ public interface IPlaidClient
         PlaidClientCredentials credentials,
         string accessToken,
         CancellationToken ct = default);
+
+    /// <summary>Reads balances for a specific linked item. The HTTP adapter verifies the response item.</summary>
+    Task<IReadOnlyList<PlaidBalanceDto>> GetBalancesForItemAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
+        CancellationToken ct = default) => GetBalancesAsync(credentials, accessToken, ct);
 
     Task<PlaidTransactionsSyncResult> SyncTransactionsAsync(
         PlaidClientCredentials credentials,

@@ -10,6 +10,7 @@ using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Backfill;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -233,6 +234,58 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
     }
 
     [Fact]
+    public async Task Study_OverLimit_ReturnsInventoryForRetryAndPreservesUnrestrictedBaseline()
+    {
+        var root = Root("seven");
+        string[] names = ["A", "B", "C", "D", "E", "F", "G"];
+        foreach (var name in names)
+            await StoreAsync(root, "DIP", name, Flat());
+
+        var request = Request(BuyTheDip("DIP"));
+        var service = Research(root);
+        var refused = await service.ProviderSensitivityAsync(new(request));
+        refused.Error.Should().Contain("at most 6");
+        refused.Runs.Should().BeNull();
+        refused.StoredSources.Should().Equal(names);
+
+        var retry = await service.ProviderSensitivityAsync(new(request, Sources: [" g ", "a"]));
+        retry.Error.Should().BeNull();
+        retry.StoredSources.Should().Equal(names);
+        retry.AsStored.Should().Be(refused.AsStored);
+        retry.Runs!.Select(run => run.Source).Should().Equal("A", "G");
+        var pair = retry.Comparisons.Should().ContainSingle().Subject;
+        pair.Prices.Should().ContainSingle().Which.Should().BeEquivalentTo(new { SharedDays = 30, DisputedDays = 0 });
+    }
+
+    [Fact]
+    public async Task Study_SealedSubset_CompletesEveryPairAndStillChecksExcludedPartitions()
+    {
+        var root = Root("sealed");
+        string[] names = ["A", "B", "C", "D", "E", "F", "G"];
+        foreach (var name in names)
+            await StoreAsync(root, "DIP", name, Flat());
+
+        var manifest = await new FileResearchWorkingSetStore(new StorageOptions { RootPath = root })
+            .SealAsync(new ResearchWorkingSetRequest("Seven sources", ["DIP"], _sessions[0], _sessions[^1]), "researcher");
+        var backtest = Request(BuyTheDip("DIP")) with { WorkingSetId = manifest.WorkingSetId };
+        var selection = new StrategyBuilderProviderSensitivityRequest(backtest, Sources: names[..6]);
+        var service = Research(root);
+
+        var result = await service.ProviderSensitivityAsync(selection);
+        result.Error.Should().BeNull();
+        result.DatasetIdentity.Should().Be(manifest.DatasetIdentity);
+        result.StoredSources.Should().Equal(names);
+        result.Runs.Should().HaveCount(6).And.OnlyContain(run => run.Status == StrategyBuilderProviderRunStatus.Ran);
+        result.Comparisons.Should().HaveCount(15).And.OnlyContain(pair => pair.Prices.Single().SharedDays == 30);
+
+        // A restriction never narrows the integrity boundary of the sealed baseline.
+        await StoreAsync(root, "DIP", "G", LosingDip("G"));
+        var altered = await service.ProviderSensitivityAsync(selection);
+        altered.Error.Should().Contain("working set check failed");
+        altered.Comparisons.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Study_RefusesASourceThatIsNotStoredAndABlankRestriction()
     {
         var single = Root("single");
@@ -241,6 +294,7 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
 
         var unknown = await Research(single).ProviderSensitivityAsync(new(request, Sources: ["GAMMA"]));
         unknown.Runs.Should().BeNull();
+        unknown.StoredSources.Should().Equal("ALPHA");
         unknown.Error.Should().Contain("GAMMA").And.Contain("Stored sources: ALPHA");
 
         (await Research(single).ProviderSensitivityAsync(new(request, PriceToleranceBasisPoints: -1m)))

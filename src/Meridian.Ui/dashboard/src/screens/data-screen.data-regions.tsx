@@ -1,3 +1,4 @@
+import { QualityComparison } from "./data-screen.quality-comparison";
 import { useState } from "react";
 import { SecurityCreateDraftPanel } from "@/components/meridian/security-create-draft";
 import { createDraftFormFromCoverageDraft } from "@/components/meridian/security-create-draft.view-model";
@@ -13,6 +14,7 @@ import {
   CellActionTrigger,
   ContextMenu,
   type CellActionApi,
+  type QualityException,
   useCellActions
 } from "@/screens/data-screen.cell-actions";
 import type { CoverageGapsViewModel } from "@/screens/data-screen.coverage-gaps.view-model";
@@ -21,7 +23,7 @@ import { formatCount, formatNumber, formatTimestamp, VALUE_STATE_LABELS } from "
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { statusBadgeVariant, statusPanelClass, statusTextClass } from "@/design-system/status-styles";
 
-/** Reveal the provider capability matrix region in response to a contextual "compare" action. */
+/** Reveal the provider capability matrix region in response to a capability action. */
 function revealCapabilityMatrix(toast: ToastApi, symbol?: string) {
   const target = typeof document !== "undefined" ? document.getElementById("capability-matrix-title") : null;
   if (!target) {
@@ -31,7 +33,7 @@ function revealCapabilityMatrix(toast: ToastApi, symbol?: string) {
   target.scrollIntoView({ behavior: "smooth", block: "start" });
   toast.info(
     "Provider capability matrix",
-    symbol ? `Comparing provider coverage relevant to ${symbol}.` : undefined
+    symbol ? "Showing declared capabilities across providers." : undefined
   );
 }
 
@@ -191,9 +193,11 @@ export function DataQualityRegion({
   actionApi?: Partial<CellActionApi>;
 }) {
   const toast = useToast();
+  const [comparison, setComparison] = useState<QualityException | null>(null);
   const cellActions = useCellActions({
     toast,
     onOpenCapabilityMatrix: (symbol) => revealCapabilityMatrix(toast, symbol),
+    onCompare: setComparison,
     onAfterMutation: () => void panel.refresh(),
     ...(actionApi ? { api: actionApi } : {})
   });
@@ -314,6 +318,7 @@ export function DataQualityRegion({
                                       kind: "quality-gap" as const,
                                       symbol: gap.symbol,
                                       gapId: gap.gapId,
+                                      eventType: gap.eventType,
                                       dashboardVersion: panel.model?.dashboardVersion ?? "",
                                       provider: gap.provider,
                                       from: gap.from,
@@ -352,6 +357,7 @@ export function DataQualityRegion({
                                           {cellActions.running ? "Working…" : "Backfill gap"}
                                         </Button>
                                         <CellActionTrigger
+                                          className="opacity-100!"
                                           label={`Actions for the ${gap.symbol} quality gap`}
                                           onOpen={(event) => cellActions.openFor(event, context)}
                                         />
@@ -393,6 +399,8 @@ export function DataQualityRegion({
                         kind: "anomaly" as const,
                         symbol: anomaly.symbol,
                         anomalyId: anomaly.id,
+                        timestamp: anomaly.timestamp,
+                        provider: anomaly.provider,
                         anomalyType: `Type ${anomaly.type}`
                       };
                       return (
@@ -406,6 +414,7 @@ export function DataQualityRegion({
                             Type {anomaly.type}: {anomaly.description}
                           </span>
                           <CellActionTrigger
+                            className="opacity-100!"
                             label={`Actions for the ${anomaly.symbol} anomaly`}
                             onOpen={(event) => cellActions.openFor(event, context)}
                           />
@@ -426,6 +435,7 @@ export function DataQualityRegion({
         onClose={cellActions.menu.close}
         label={cellActions.menu.label}
       />
+      {comparison && <QualityComparison target={comparison} close={() => setComparison(null)} />}
       <CellActionConfirmDialog
         confirm={cellActions.confirm}
         running={cellActions.running}

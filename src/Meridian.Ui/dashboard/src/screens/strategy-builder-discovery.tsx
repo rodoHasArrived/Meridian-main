@@ -495,7 +495,14 @@ function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }
           {(populationScan.scan.warnings ?? []).map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
           <ol className="list-decimal pl-5 text-xs">
             {(populationScan.scan.rows ?? []).map((row) => (
-              <li key={row.label}><span className="font-mono">{row.label}</span>: {row.run.objective !== null && row.run.objective !== undefined ? fixed(row.run.objective, 2) : row.run.error ?? "did not run"}</li>
+              <li key={row.label}>
+                <span className="font-mono">{row.label}</span>: {row.run.objective !== null && row.run.objective !== undefined ? fixed(row.run.objective, 2) : row.run.error ?? "did not run"}
+                {(row.economicInputs ?? []).map(input => (
+                  <p key={input.seriesName} className="break-all text-muted-foreground">
+                    {input.seriesName}: receipt <code>{input.receiptSha256}</code> · {input.unavailableDays} of {input.tradingDays} sessions unavailable · admission <code>{input.admissionSha256}</code>
+                  </p>
+                ))}
+              </li>
             ))}
           </ol>
         </div>

@@ -63,7 +63,8 @@ public sealed record StrategyBuilderBacktestEvidence(
     StrategyBuilderAttribution? Attribution,
     ComposedTradeStatistics? TradeStatistics,
     IReadOnlyList<string> DataQualityWarnings,
-    string OutcomeFingerprint)
+    string OutcomeFingerprint,
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
 {
     /// <summary>Exact supported Security Master fields evaluated by the primary strategy. Null for pre-capture records.</summary>
     public IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
@@ -264,7 +265,8 @@ public sealed record StrategyBuilderEvidenceRecord(
     StrategyBuilderWalkForwardEvidence? WalkForward = null,
     StrategyBuilderCostEvidence? CostSensitivity = null,
     StrategyBuilderSweepEvidence? Sweep = null,
-    StrategyBuilderSourceEvidence? SourceAgreement = null);
+    StrategyBuilderSourceEvidence? SourceAgreement = null,
+    string? StrategyArtifactId = null);
 
 /// <summary>Outcome of running a retained backtest again.</summary>
 public enum StrategyBuilderReproductionOutcome

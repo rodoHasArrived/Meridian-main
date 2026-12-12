@@ -34,6 +34,7 @@ internal sealed class PolygonSingleContractResponse
 
 internal sealed class PolygonSnapshotResponse
 {
+    [JsonPropertyName("request_id")] public string? RequestId { get; set; }
     [JsonPropertyName("results")] public List<PolygonOptionSnapshotResult>? Results { get; set; }
     [JsonPropertyName("status")] public string? Status { get; set; }
     [JsonPropertyName("next_url")] public string? NextUrl { get; set; }
@@ -41,6 +42,7 @@ internal sealed class PolygonSnapshotResponse
 
 internal sealed class PolygonSingleSnapshotResponse
 {
+    [JsonPropertyName("request_id")] public string? RequestId { get; set; }
     [JsonPropertyName("results")] public PolygonOptionSnapshotResult? Results { get; set; }
     [JsonPropertyName("status")] public string? Status { get; set; }
     [JsonPropertyName("next_url")] public string? NextUrl { get; set; }
@@ -70,6 +72,7 @@ internal sealed class PolygonGreeks
 
 internal sealed class PolygonDayData
 {
+    [JsonPropertyName("previous_close")] public decimal? PreviousClose { get; set; }
     [JsonPropertyName("close")] public decimal? Close { get; set; }
     [JsonPropertyName("volume")] public decimal? Volume { get; set; }
     [JsonPropertyName("last_updated")] public long? LastUpdated { get; set; }
@@ -115,7 +118,7 @@ internal sealed class PolygonUnderlyingAsset
     [JsonPropertyName("timeframe")] public string? Timeframe { get; set; }
 }
 
-internal sealed record PolygonObserved<T>(T Value, DateTimeOffset ReceivedAt, string Status);
+internal sealed record PolygonObserved<T>(T Value, DateTimeOffset ReceivedAt, string Status, string? RequestId = null);
 internal sealed record PolygonPageSet<T>(IReadOnlyList<PolygonObserved<T>> Items, int PagesRead);
 
 [JsonSerializable(typeof(PolygonReferenceContractsResponse))]

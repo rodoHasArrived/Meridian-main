@@ -47,6 +47,34 @@ Reference routes under `/api/reference-data/bonds` include `POST /screen`,
 `GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
 tenant/company scope. Use account routes for account-specific pricing or retained results.
 
+## Check portfolio funding before settlement
+
+Open **Portfolio → Cash ladder**, select the scenario and apply a minimum cash balance.
+The default threshold is zero. Use the portfolio scope and a single currency. The ladder
+requires confirmed opening cash, holdings and projection inputs. Missing evidence, an
+unsupported account filter or a currency mismatch prevents a funding conclusion.
+
+The cash line shows bucket closes. **Lowest daily cash** includes the opening observation
+and the balance after netting all settlements on each date. The earliest tied minimum wins.
+**Additional funding required** is the amount needed at opening to keep every modeled
+balance at or above the threshold. It is the largest shortfall, never the sum of daily
+deficits. Equality is safe. First recovery is the first return to the threshold or higher
+after the first breach. A later breach is possible. A deficit at opening can recover on
+the as-of date. The model does not resolve intraday sequencing or initiate a transfer.
+
+For example, USD 100,000 at opening, a USD 150,000 payment on day 3 and an equal receipt
+on day 6 close the week at USD 100,000. The low is USD −50,000 on day 3. Maintaining a
+USD 10,000 reserve requires USD 60,000. Select **Inspect flows on the minimum date** to
+see the payments and receipts that settled that day. For a low at opening, review the
+opening cash source instead. Select the chart bar for the full bucket.
+
+**Vs end of last month** in the browser and **Run Cash Flow** on desktop show both
+periods' thresholds, daily minima, funding requirements and dates. Desktop uses the default
+portfolio query. Each period starts at its own as-of date. Read the comparison notes for
+historical terms coverage. A blocked period yields reasons for the affected side and no
+amounts or variances. Distinct valid currencies cannot be compared without conversion.
+Account forecasts retain their separate native-currency schedules and replay format.
+
 ## Import holdings and terms
 
 1. Use the versioned fixed-income workflow integration template. Retain original payloads, apply
@@ -593,6 +621,33 @@ evidence is not production certification.
 Legacy floating-v3 observed-fixing receipt pins remain replayable through floating-v3 analytics.
 The new workflow explicitly refuses those receipt pins and uses retained typed bond-market inputs;
 no selected receipt silently becomes a latest observation.
+
+## Review execution costs for a session
+
+With trade-view permission for the session, request
+`GET /api/execution/sessions/{sessionId}/tca`. For fills recorded as face
+value at a percentage of par, total notional is clean principal. A sale of
+10,000 face at 98.5 contributes 9,850 to sell notional. The symbol's average
+sell price stays in quote units (98.5). A commission of 9.85 is 10 basis
+points of clean principal. Review accrued interest, settlement cash and posted
+fees using the financial records for the trade.
+
+Compare `executionQuality.benchmarkedFillCount` with `costSummary.totalFills`
+before interpreting average limit-price improvement. Each included fill uses
+its reported limit when terms are explicit, otherwise the latest available
+order snapshot at the fill timestamp. Market fills and fills lacking a usable
+limit are excluded from the average. A count of zero means the reported
+average carries no benchmark evidence.
+
+At both session and symbol level, compare `commissionCoverage.reportedFills`
+with `totalFills`. The coverage rate divides signed reported commission by
+the principal of those same fills. An explicit zero fee contributes its
+principal, a rebate reduces the numerator, and an absent fee contributes
+neither. If no fee is reported there is no covered rate. The older
+`commissionRateBps` still divides reported fees by principal across all
+fills. Only fills with reported fees participate in the outlier median.
+Before comparing rates across sessions, verify the fee and principal currency
+and inspect how much notional each rate covers.
 
 ## Position valuation and accounting explanation
 

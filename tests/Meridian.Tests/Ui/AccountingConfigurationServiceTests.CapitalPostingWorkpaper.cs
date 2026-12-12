@@ -121,6 +121,7 @@ public sealed partial class AccountingConfigurationServiceTests
         var (lifecycle, drafts, journals) = await WorkpaperFixtureAsync();
         var subscription = WorkpaperSubscription();
         await drafts.SaveAsync(subscription with { Status = ManualJournalEntryStatusDto.Submitted });
+        const string redemptionEventId = "redemption-002";
         var redemption = subscription with
         {
             JournalEntryId = Guid.Parse("e1000000-0000-0000-0000-000000000002"),
@@ -128,8 +129,8 @@ public sealed partial class AccountingConfigurationServiceTests
             TreasuryContext = subscription.TreasuryContext! with
             {
                 FundEventType = "Redemption",
-                FundEventId = "redemption-002",
-                IdempotencyKey = "redemption-002"
+                FundEventId = redemptionEventId,
+                IdempotencyKey = redemptionEventId
             },
             Lines = subscription.Lines.Select(line => line with
             {

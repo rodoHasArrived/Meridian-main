@@ -50,7 +50,19 @@ export interface PortfolioCashScenario {
   assumptions: string[];
 }
 
+export interface PortfolioCashLiquidity {
+  minimumCash: string;
+  minimumCashDate: string;
+  minimumAtOpening: boolean;
+  firstBreachDate?: string | null;
+  firstRecoveryDate?: string | null;
+  additionalFundingRequired: string;
+}
+
 export interface PortfolioCashLadder {
+  isDecisionReady?: boolean;
+  blockingReasons?: string[];
+  liquidity?: PortfolioCashLiquidity | null;
   engineVersion: string;
   asOfDate: string;
   horizonDays: number;

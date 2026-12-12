@@ -539,6 +539,8 @@ public static class UiApiRoutes
     public const string FinancialArrangementPreview = "/api/financial-arrangements/preview";
     public const string FinancialArrangementComparison = "/api/financial-arrangements/compare";
     public const string FinancialArrangementAmendmentPreview = "/api/financial-arrangements/amendments/preview";
+    public const string FinancialArrangementEvidenceExport = "/api/financial-arrangements/evidence/export";
+    public const string FinancialArrangementEvidenceReplay = "/api/financial-arrangements/evidence/replay";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
     public const string SecurityMasterCashFlowProjectionRunCompare = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -1287,6 +1289,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderPopulations = "/api/workstation/strategy/builder/discovery/populations";
     public const string WorkstationStrategyBuilderPopulationById = "/api/workstation/strategy/builder/discovery/populations/{populationId}";
     public const string WorkstationStrategyBuilderPopulationScan = "/api/workstation/strategy/builder/discovery/populations/{populationId}/scan";
+    public const string WorkstationStrategyBuilderEconomicDatasets = "/api/workstation/strategy/builder/economic-datasets";
+    public const string WorkstationStrategyBuilderEconomicDatasetByReceipt = "/api/workstation/strategy/builder/economic-datasets/{receiptSha256}";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";
     public const string WorkstationStrategyBuilderDividendsBySymbol = "/api/workstation/strategy/builder/dividends/{symbol}";
     public const string WorkstationStrategyBuilderResearch = "/api/workstation/strategy/builder/definitions/{definitionId}/research";
@@ -1396,6 +1400,7 @@ public static class UiApiRoutes
     public const string FundAccountBrokerageSyncReconcileLedger = "/api/fund-accounts/{accountId}/brokerage-sync/reconcile-ledger";
     public const string FundAccountBrokerageSyncReconciliationLatest = "/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest";
     public const string FundAccountCloseReadiness = "/api/fund-accounts/{accountId}/close-readiness";
+    public const string FundAccountBankBalanceReview = "/api/fund-accounts/{accountId}/bank-balance-review";
 
     // Portfolio cash-flow projection endpoints
     public const string PortfolioCashFlows = "/api/portfolio/{runId}/cash-flows";
