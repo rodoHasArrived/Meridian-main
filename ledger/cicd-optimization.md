@@ -180,8 +180,9 @@ same full-index diff, rename list and baseline database/contract archive. Synthe
 depth-two PostgreSQL 16.14 verify passed, cleanup recorded. Schema tests 138 OK. Mutation
 harness caught a KeyError, fixed and retested. Clean verify-workflows 2,936 tests, 18 skips,
 0 failures/errors. verify-docs passed on committed tree. actionlint, whitespace (load warnings),
-regen --fix and pre-push passed. No full local aggregate or release dispatch. Hosted results
-pending at submission. Rejected additional shards and cross-job binary reuse under contention.
+regen --fix and pre-push passed. No full local aggregate or release dispatch. Draft run 48950091228 succeeded in 75s with 10s checkout and 30s verification
+(n=1, not a main rollout). Meridian CI 48950091212 pending. Generated Repair 48950091250
+reproduced -007 with zero jobs. CI and CodeQL skipped on draft. Rejected additional shards and cross-job binary reuse under contention.
 No trigger, authority, gate membership or security changes.
 
 ### 2026-12-06 run 2 · week 1 · focus: security/validation-integrity override (Passes K, L, M, R)
