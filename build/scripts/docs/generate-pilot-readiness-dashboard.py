@@ -27,12 +27,13 @@ from dashboard_rendering import (
 
 
 DATA_SOURCES = [
-    "docs/status/provider-validation-matrix.md",
+    "docs/reference/provider-validation-matrix.md",
     "docs/status/evidence/dk1-pilot-parity-runbook.md",
     "docs/status/kernel-readiness-dashboard.md",
     "artifacts/pilot-acceptance/latest/pilot-readiness.json",
     "scripts/dev/*dk1*",
     "tests/scripts/test_*dk1*",
+    "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
 ]
 
 PILOT_ACCEPTANCE_ARTIFACT = "artifacts/pilot-acceptance/latest/pilot-readiness.json"
@@ -87,7 +88,7 @@ CHECKS = [
         "id": "provider-matrix",
         "category": "Provider Evidence",
         "label": "Pilot provider matrix covers Alpaca, Robinhood, Yahoo, and Wave 1 status",
-        "paths": ["docs/status/provider-validation-matrix.md"],
+        "paths": ["docs/reference/provider-validation-matrix.md"],
         "terms": ["Alpaca", "Robinhood", "Yahoo", "Wave 1"],
         "weight": 2,
         "remediation": "Refresh the provider validation matrix before claiming DK1 pilot readiness.",
@@ -144,18 +145,20 @@ CHECKS = [
     {
         "id": "readiness-handoff",
         "category": "Trading Readiness",
-        "label": "Pilot posture is consumed by the shared trading readiness lane",
-        "paths": [
-            "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-            "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs",
-        ],
-        "terms": [
-            "/api/workstation/trading/readiness",
-            "ProviderTrustGate",
-            "operator sign-off",
-        ],
-        "weight": 2,
+        "label": "Shared trading readiness resolves DK1 posture and projects trust-gate work items",
+        "paths": ["src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs"],
+        "terms": ["Resolve<Dk1TrustGateReadinessService>", "OperatorWorkItemKindDto.ProviderTrustGate"],
+        "weight": 1,
         "remediation": "Keep the DK1 trust-gate handoff wired into the shared trading readiness contract.",
+    },
+    {
+        "id": "readiness-handoff-procedure",
+        "category": "Trading Readiness",
+        "label": "DK1 runbook documents where operators inspect the trust gate",
+        "paths": ["docs/status/evidence/dk1-pilot-parity-runbook.md"],
+        "terms": ["/api/workstation/trading/readiness", "operator sign-off"],
+        "weight": 1,
+        "remediation": "Document the trading readiness endpoint and the packet-bound operator sign-off in the DK1 runbook.",
     },
 ]
 

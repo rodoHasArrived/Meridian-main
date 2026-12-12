@@ -1,8 +1,8 @@
 using System.Net;
 using FluentAssertions;
-using Meridian.Core.Exceptions;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Tests.TestHelpers;
 using Xunit;
@@ -19,10 +19,11 @@ public sealed class PolygonCoherenceTests
         var factory = new TestHttpClientFactory(http);
         var provider = new PolygonOptionsChainProvider(factory, apiKey: "short-key");
 
-        var retrieve = () => provider.GetExpirationsAsync("AAPL");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Func<Task> fetch = () => provider.GetExpirationsAsync("AAPL", timeout.Token);
 
-        var failure = await retrieve.Should().ThrowAsync<ProviderSearchException>();
-        failure.Which.Failure.Should().Be(ProviderSearchFailure.CredentialsUnavailable);
+        (await fetch.Should().ThrowAsync<OptionsDataUnavailableException>()).Which.Outcome
+            .Should().Be(OptionsDataOutcome.Unavailable);
         handler.RequestCount.Should().Be(0);
     }
 

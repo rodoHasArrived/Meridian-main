@@ -2,17 +2,15 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-10
 
 Task-oriented entry points for the things people most often want to do with Meridian. Each
-workflow gives the shortest verified path, its prerequisites, and what is **not** yet covered,
-then links to the canonical procedure that owns the details. Commands run from the repository
-root against a source checkout; an installed workstation exposes the same host options through
-its supervisor (see [Operators](../operators/README.md)).
+workflow gives a starting point, prerequisites and links to the owning procedure. Run the source
+examples from the repository root. For installed launch, preflight and recovery, use
+[Operator Documentation](../operators/README.md).
 
-Every command below uses options documented by the host's own help. Run
-`dotnet run --project src/Meridian/Meridian.csproj -- --help` for the full list, or read the
-[command reference](../HELP.md).
+Use the [CLI Reference](../reference/cli-reference.md) for options, handler boundaries and
+known gaps in the host help.
 
 > **Data in these examples is synthetic or public.** Never paste real account numbers,
 > credentials or statements into issues, PRs or documentation.
@@ -34,15 +32,14 @@ flowchart LR
         R --> L[Review the ledger]
         L --> G[Produce a governed report]
     end
-    S --> L
 ```
 
-The arrows show typical order, not enforced gates. Each stage keeps its own approval and evidence
-rules; completing one never approves the next.
+The diagram illustrates common navigation paths. Strategy promotion, journal posting and
+report release each require their own evidence and approvals.
 
-## 1. See the product without any setup
+## 1. Try the seeded demo
 
-**Prerequisites:** .NET SDK from `global.json`; Node.js 24 to build the workstation bundle once.
+**Prerequisites** are the [.NET SDK](../../global.json), Node.js 24, npm and Python 3.11 or newer.
 
 ```bash
 npm --prefix src/Meridian.Ui/dashboard ci --include=optional
@@ -61,13 +58,13 @@ Reopen it with `--demo`; remove it with `--reset-demo`.
 [Provider credentials](../operators/provider-credentials.md), never in `appsettings.json`.
 
 ```bash
-dotnet run --project src/Meridian/Meridian.csproj -- --check-config
+dotnet run --project src/Meridian/Meridian.csproj -- --validate-config
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-credentials
 dotnet run --project src/Meridian/Meridian.csproj -- --test-connectivity
 dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
 ```
 
-`--check-config` validates configuration offline. `--validate-credentials` and
+`--validate-config` checks the configuration without starting the collector. `--validate-credentials` and
 `--test-connectivity` contact the configured providers. `--detect-providers` shows which providers
 are available and configured. (`--recommend-providers` appears in `--help` but is not implemented;
 see the [CLI Reference](../reference/cli-reference.md#known-help-text-gaps).)
@@ -84,18 +81,22 @@ is in the [Provider Validation Matrix](../reference/provider-validation-matrix.m
 
 ## 3. Retrieve historical prices
 
-Daily bars from the default historical provider (Stooq, no key required):
+Request daily bars from Stooq. This example requires outbound access to a public provider and
+writes to the configured data root. Use a dedicated development data root when evaluating it.
 
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- \
-  --backfill --backfill-symbols AAPL,MSFT --backfill-from 2024-01-01 --backfill-to 2024-12-31
+  --backfill --backfill-provider stooq --backfill-symbols AAPL,MSFT \
+  --backfill-from 2024-01-01 --backfill-to 2024-12-31
 ```
 
-Choose another configured provider with `--backfill-provider <name>`. Inspect what you stored with
-`--symbol-status AAPL` or `--query summary`.
+When the provider flag is omitted, the request takes `Backfill.Provider` from configuration
+(the sample selects `composite`). Review [routing and fallback](../operators/provider-backfill-operations.md)
+for the sources that can serve your request. Inspect stored data with `--symbol-status AAPL` or
+`--query summary`.
 
-To load bars you already have in a CSV, preview first; the preview writes nothing and prints a
-plan hash that the append must quote:
+Preview a CSV before appending bars. The preview leaves stored bars intact and prints a plan hash
+that the append must quote.
 
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- \
@@ -104,9 +105,9 @@ dotnet run --project src/Meridian/Meridian.csproj -- \
 ```
 
 **Financial semantics:** state the price basis (`raw`, `split-adjusted`, `dividend-adjusted`,
-`fully-adjusted`) whenever you know it. When the option is omitted the bars are recorded with
-basis `unknown` rather than assumed raw. Mixing bases in one series misstates returns around
-corporate actions, and a missing session should be treated as a gap, not a zero price.
+`fully-adjusted`) whenever you know it. The importer uses a consistent CSV `PriceBasis` column if the flag is absent
+and rejects a conflicting explicit basis. Basis is `unknown` if neither source supplies it. Mixing
+bases can distort returns around corporate actions. Treat a missing expected trading session as a coverage gap.
 
 **Owners:** [Provider backfill operations](../operators/provider-backfill-operations.md),
 [data uniformity](../reference/data-uniformity.md).
@@ -126,38 +127,40 @@ in progress on the roadmap (`W13-STRAT-001`).
 **Owners:** [Strategy engine foundation](../architecture/strategy-engine-foundation.md),
 [strategy builder integration](../architecture/strategy-builder-integration.md).
 
-## 5. Import a statement and reconcile
+## 5. Validate a statement and reconcile
 
-**Prerequisites:** a broker or custodian statement in a supported format (custodian CSV, camt.053,
-BAI2). Validate before importing:
+For local validation, use the connector-backed path with the repository's synthetic
+[camt.053 fixture](../../tests/Meridian.Tests/TestData/Golden/statement-connectors/camt053-sample.xml).
 
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- \
-  --statement-validate --statement-source-kind local --statement-source-path ./statements/sample.csv
-dotnet run --project src/Meridian/Meridian.csproj -- \
-  --statement-import --statement-source-kind local --statement-source-path ./statements/sample.csv
-dotnet run --project src/Meridian/Meridian.csproj -- \
-  --statement-reconcile --statement-source-kind local --statement-source-path ./statements/sample.csv
+  --statement-validate --statement-broker samplebroker --statement-date 2026-05-31 \
+  --statement-source-path tests/Meridian.Tests/TestData/Golden/statement-connectors/camt053-sample.xml
 ```
 
-`--statement-reconcile` matches imported rows and produces unresolved cases. Work those cases in
-**Accounting → Reconciliation**, where each break shows expected versus actual, tolerance and
-history.
+Check `valid=True` and the expected row count. For a multi-statement camt.053 input, retain the
+displayed statement choice and check its period and account before using it.
 
-**Keep in mind:** a break's disposition and any correcting journal are separate decisions.
-Journal posting follows the ledger's own approval and period-lock rules described in the
-[ledger architecture](../architecture/ledger-architecture.md).
+For governed casework, use an authenticated operator and the
+[Statement Reconciliation Report procedure](../operators/statement-reconciliation-report-operations.md).
+It resolves the active account binding, primary book and exact open period before retaining the
+statement. Use its returned workflow ID and reconciliation handoff to follow any breaks.
+A reconciliation disposition and a correcting journal have separate authorities. See the
+[ledger architecture](../architecture/ledger-architecture.md) for posting and period controls.
 
-**Owners:** [Reconciliation operations](../operators/reconciliation-operations.md),
-[statement reconciliation reports](../operators/statement-reconciliation-report-operations.md).
+The standalone `--statement-reconcile` command prints match and unresolved counts for its
+file-based matching path. This command supplies no mapping profile, so the generic
+`local` source returns zero matched rows.
+Treat queue publication as a separate outcome and verify it through the governed procedure.
 
 ## 6. Review the ledger and produce a report
 
 Open **Accounting → Ledger** for journals and trial balance, and **Reporting** for governed
 report packs with line provenance and PDF or XLSX export.
 
-An AI assistant can read the same books through the MCP server's read-only ledger,
-reconciliation and Security Master tools:
+An MCP client can read through the local host using the server's read-only ledger,
+reconciliation and Security Master tools. Start the intended host first and configure the
+[MCP host URL and operator session](../../src/Meridian.Mcp/README.md#accounting-reads).
 
 ```bash
 dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj
@@ -166,21 +169,26 @@ dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj
 **Not covered:** the MCP server also exposes repository-maintenance tools that can edit files
 (`apply_repo_edit`); the accounting tools are read-only and cannot post journals.
 
-**Owners:** [Ledger architecture](../architecture/ledger-architecture.md),
-[governed reporting operations](../operators/governed-reporting-operations.md),
-[MCP server](../../src/Meridian.Mcp/README.md).
+To investigate a booked change, compare compatible posted periods in the browser and select
+**Explain change**. Check the scope and cutoff, then open the contributing journal and its proof.
+A zero residual establishes arithmetic agreement within that comparison. Check unclassified entries
+and missing or unreviewed source evidence before drawing an economic conclusion. See
+[Posted Balance Explanations](../operators/posted-balance-explanations.md) and
+[Governed Reporting Operations](../operators/governed-reporting-operations.md).
 
 ## 7. Investigate a failure
 
-| Symptom | First command | Then read |
+| Symptom | First action | Then read |
 | --- | --- | --- |
-| Host will not start or configuration rejected | `--check-config`, then `--selftest` | [Operator runbook](../operators/operator-runbook.md) |
+| Host will not start or configuration rejected | `--validate-config`, then `--selftest` | [Operator runbook](../operators/operator-runbook.md) |
 | Provider calls failing | `--test-connectivity` | [Failover and recovery](../operators/failover-and-recovery.md) |
-| Stored data looks corrupt after a crash | `--wal-repair` | [Failover and recovery](../operators/failover-and-recovery.md) |
+| Suspected WAL corruption after a crash | Stop the affected writer and preserve the coordinated recovery set | [Failover and recovery](../operators/failover-and-recovery.md#ingest-wal-replay-semantics) |
 | Stored files from an older version | `--check-schemas` | [Storage design](../architecture/storage-design.md) |
 | An alert fired | — | The alert's `runbook_url`, which always resolves into the [operator runbook](../operators/operator-runbook.md) |
 
-`--wal-repair` rewrites WAL files keeping only valid records. Take a copy of the data root first.
+WAL repair can rewrite sealed segments and retains the rewritten originals in quarantine.
+Follow the [storage write-error procedure](../operators/operator-runbook.md#storage-write-errors)
+and review the [CLI dispatch gap](../reference/cli-reference.md#known-help-text-gaps) before attempting a repair.
 
 ## Where to go next
 

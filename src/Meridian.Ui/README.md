@@ -6,10 +6,30 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui
+
+A Security Master correction preview can open the retained research evidence for a matching
+versioned preferred or convertible input. The browser displays the scope and limits of the research
+search alongside the receipt. See the [dashboard README](dashboard/README.md).
+
+Account bond risk can opt into a combined rate/spread scenario. The dashboard displays native-
+currency paired totals, explicit interaction and retained assumptions from the shared financial
+service; it does not recalculate them. Legacy packets remain inspectable without invented
+metadata. See [the operator workflow](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and roadmap `W10-STRESS-001`; new WPF authoring remains sequenced under `W8-WPF-PARITY-001`.
+
+Dashboard source extends the existing Accounting comparison with population-bound posted-balance
+explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,
+arithmetic reconciliation and independent evidence verification remain separate claims; journal
+links reuse the existing governed amount-proof workflow. Rebuild the host-served bundle from
+`dashboard/` after integration. See [the operator workflow](../../docs/operators/posted-balance-explanations.md)
+and the dashboard README for validation and source boundaries.
+
+Posted trial-balance detail distinguishes selected-period movement from the comparison's cumulative
+closing balance. Debit/credit labels follow the account's normal side without changing ledger amounts.
 
 The Data workspace links a low-completeness observation to retained stream intervals for the selected symbol and UTC day. The host-served browser bundle consumes the shared quality API. See the [operator runbook](../../docs/operators/operator-runbook.md).
 
@@ -391,6 +411,7 @@ See `DIA-BROWSER-WORKSTATION` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-UI -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W3-CONT-001` | Research to paper continuity |

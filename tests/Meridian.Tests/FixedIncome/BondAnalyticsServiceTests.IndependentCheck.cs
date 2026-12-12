@@ -41,7 +41,7 @@ public sealed partial class BondAnalyticsServiceTests
         checkedResult.IndependentCheck.Comparisons.Single(static c => c.Measure == "YieldFromDirtyPrice")
             .Independent.Should().BeApproximately(0.065m, 0.0000001m);
         // The check is additive: every Meridian figure is identical with and without it.
-        (checkedResult with { IndependentCheck = null }).Should().BeEquivalentTo(plain);
+        (checkedResult with { IndependentCheck = null, IndependentScheduleCheck = null }).Should().BeEquivalentTo(plain);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed partial class BondAnalyticsServiceTests
 
         result.IndependentCheck!.Status.Should().Be(BondPricingIndependentCheckStatus.Unavailable);
         result.IndependentCheck.Reason.Should().Contain("worker crashed");
-        (result with { IndependentCheck = null }).Should().BeEquivalentTo(plain);
+        (result with { IndependentCheck = null, IndependentScheduleCheck = null }).Should().BeEquivalentTo(plain);
     }
 
     [Fact]

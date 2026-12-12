@@ -24,6 +24,10 @@ import { withoutOpaqueIdentifiers } from "@/lib/identifiers";
 import { cn } from "@/lib/utils";
 import { WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
 import { DENSE_VIRTUALIZATION_THRESHOLD } from "@/lib/dense-table-virtualization";
+import {
+  clearPostedExplanationSelection, readPostedExplanationReturn,
+  POSTED_EXPLANATION_ACCOUNT_PARAM, POSTED_EXPLANATION_POPULATION_PARAM
+} from "@/lib/posted-explanation-navigation";
 import { buildAccountingLedgerJournalEvidenceViewState } from "@/screens/accounting-screen.view-model";
 import {
   collectPostedLedgerRelatedSecurities,
@@ -34,6 +38,7 @@ import type { AccountingLedgerJournalEvidenceViewState } from "@/screens/account
 import { formatMoney, VALUE_STATE_LABELS } from "@/lib/format";
 
 type TrialBalanceViewMode = "table" | "hierarchy";
+type ExplicitScopeChange = "book" | "period" | "basis";
 
 /**
  * Reads only the governed posted journal. It takes no aggregate accounting-workspace payload:
@@ -50,6 +55,13 @@ export function TrialBalanceScreen() {
   // showed numbers that were never the fund's.
   // This screen renders the posted journal, so it is the consumer that asks for it.
   const [routeSearchParams, setRouteSearchParams] = useSearchParams();
+  const [pendingScopeChange, setPendingScopeChange] = useState<ExplicitScopeChange | null>(null);
+  const scopeCleanupPending = pendingScopeChange !== null && (["accountRow", "accountBasis", "accountBook", "accountPeriod",
+    POSTED_EXPLANATION_ACCOUNT_PARAM, POSTED_EXPLANATION_POPULATION_PARAM, "accountingBasis"].some(key => routeSearchParams.has(key))
+    || (pendingScopeChange !== "basis" && routeSearchParams.has("baselinePeriodId")));
+  useEffect(() => {
+    if (pendingScopeChange && !scopeCleanupPending) setPendingScopeChange(null);
+  }, [pendingScopeChange, scopeCleanupPending]);
   const requestedAccountRow = routeSearchParams.get("accountRow");
   const requestedBasis = routeSearchParams.get("accountBasis");
   const linkedBook = routeSearchParams.get("accountBook");
@@ -64,30 +76,53 @@ export function TrialBalanceScreen() {
 
   // The book and period this surface shows travel in the URL, through the one binding both
   // ledger tabs share.
-  usePostedLedgerRouteScope(postedLedger);
+  // Router navigation and hook selection can settle in different renders. Pause write-back
+  // while clearing a retained investigation so the outgoing URL cannot restore its old pins.
+  usePostedLedgerRouteScope(postedLedger, pendingScopeChange === null);
 
   const trialBalance = postedLedger.view.trialBalance;
   const { selectBasis, selectTrialBalanceRow } = postedLedger;
+  // Journal drill-through unmounts this screen. Restore a complete, validated investigation
+  // scope before comparing; otherwise the hook's default basis rejects the pinned response.
+  const explanationReturn = pendingScopeChange ? null : readPostedExplanationReturn(
+    `/accounting/ledger?${routeSearchParams}`, postedLedger.selectedBook?.ledgerBookId ?? null);
+  const returnedBasis = explanationReturn
+    ? trialBalance.basisOptions.find(option => option.id.toLowerCase() === routeSearchParams.get("accountingBasis")?.toLowerCase())?.id
+    : undefined;
+  const returnedPeriodMatches = routeSearchParams.get("periodId")?.toLowerCase() === selectedPeriodId?.toLowerCase();
+  const restoringReturnedBasis = Boolean(returnedBasis && (!returnedPeriodMatches || returnedBasis !== trialBalance.selectedBasis));
+  useEffect(() => {
+    // The report load resolves its own default basis. Apply the retained selection after that
+    // load, even if React batches the report's reset with our first attempted restoration.
+    if (returnedBasis && returnedPeriodMatches && trialBalance.state !== "loading"
+      && returnedBasis !== trialBalance.selectedBasis) selectBasis(returnedBasis);
+  }, [returnedBasis, returnedPeriodMatches, selectBasis, trialBalance.selectedBasis, trialBalance.state]);
+
   const linkedBasis = trialBalance.basisOptions.find((option) => option.id === requestedBasis)?.id;
   const accountScopeMatches = linkedBook === postedLedger.selectedBook?.ledgerBookId && linkedPeriod === postedLedger.selectedPeriod?.periodId;
   const requestedRowExists = accountScopeMatches && trialBalance.rows.some((row) => row.rowId === requestedAccountRow);
   useEffect(() => {
-    if (!requestedAccountRow || !accountScopeMatches) return;
+    if (!requestedAccountRow || !accountScopeMatches || returnedBasis || pendingScopeChange) return;
     if (linkedBasis && linkedBasis !== trialBalance.selectedBasis) {
       selectBasis(linkedBasis);
     } else if (requestedRowExists) {
       selectTrialBalanceRow(requestedAccountRow);
     }
-  }, [accountScopeMatches, linkedBasis, requestedAccountRow, requestedRowExists, selectBasis, selectTrialBalanceRow, trialBalance.selectedBasis]);
+  }, [accountScopeMatches, linkedBasis, pendingScopeChange, requestedAccountRow, requestedRowExists, returnedBasis, selectBasis, selectTrialBalanceRow, trialBalance.selectedBasis]);
 
-  const clearLinkedAccount = () => {
-    if (!requestedAccountRow) return;
+  const clearLinkedAccount = (scopeChange?: ExplicitScopeChange) => {
+    if (!requestedAccountRow && !scopeChange) return;
+    if (scopeChange) setPendingScopeChange(scopeChange);
     setRouteSearchParams((current) => {
-      const next = new URLSearchParams(current);
+      const next = scopeChange ? clearPostedExplanationSelection(current) : new URLSearchParams(current);
       next.delete("accountRow");
       next.delete("accountBasis");
       next.delete("accountBook");
       next.delete("accountPeriod");
+      // An explicit selection starts a new investigation. A prior book/period's baseline is
+      // not a valid default in the newly selected scope; keep the observation cutoff and filters.
+      if (scopeChange) next.delete("accountingBasis");
+      if (scopeChange === "book" || scopeChange === "period") next.delete("baselinePeriodId");
       return next;
     }, { replace: true });
   };
@@ -162,7 +197,10 @@ export function TrialBalanceScreen() {
         value: option.id,
         label: `${option.label} · ${option.baseCurrency}`
       }))}
-      onChange={(id) => { clearLinkedAccount(); postedLedger.selectBook(id); }}
+      onChange={(id) => {
+        if (id === postedLedger.selectedBook?.ledgerBookId) return;
+        clearLinkedAccount("book"); postedLedger.selectBook(id);
+      }}
       placeholder="Search ledger books…"
       emptyText="No ledger books available"
       disabled={postedLedger.view.bookOptions.length === 0}
@@ -179,7 +217,10 @@ export function TrialBalanceScreen() {
         value: option.id,
         label: `${option.label} · ${option.statusLabel}`
       }))}
-      onChange={(id) => { clearLinkedAccount(); postedLedger.selectPeriod(id); }}
+      onChange={(id) => {
+        if (id === selectedPeriodId) return;
+        clearLinkedAccount("period"); postedLedger.selectPeriod(id);
+      }}
       placeholder={postedLedger.view.periodSelector.loading ? "Loading periods…" : "Search periods…"}
       emptyText="No periods available for this book"
       disabled={periodOptions.length === 0}
@@ -306,7 +347,7 @@ export function TrialBalanceScreen() {
       {requestedAccountRow && !selectedAccountDetail && !requestedRowExists && trialBalance.state === "ready" ? (
         <StatusBanner tone="warning" title="Linked trial-balance account unavailable" detail="Select an account in the current book and period." />
       ) : null}
-      <AccountingPeriodComparison bookId={postedLedger.selectedBook?.ledgerBookId} periodId={selectedPeriodId} expectedBasis={postedLedger.view.trialBalance.selectedBasis} enabled={postedLedger.periodsSettled} periodOptions={periodOptions} />
+      <AccountingPeriodComparison bookId={postedLedger.selectedBook?.ledgerBookId} periodId={selectedPeriodId} expectedBasis={postedLedger.view.trialBalance.selectedBasis} enabled={postedLedger.periodsSettled && !restoringReturnedBasis && !pendingScopeChange} periodOptions={periodOptions} />
       {/* Cumulative closing balances against the prior close. This is not the same population as the
           trial balance on this screen, which reports the selected period's posted activity; the movement
           comparison ("Vs prior period") matches that. The server accumulates every posting in the
@@ -316,7 +357,7 @@ export function TrialBalanceScreen() {
         bookId={postedLedger.selectedBook?.ledgerBookId}
         periodId={selectedPeriodId}
         expectedBasis={postedLedger.view.trialBalance.selectedBasis}
-        enabled={postedLedger.periodsSettled}
+        enabled={postedLedger.periodsSettled && !restoringReturnedBasis && !pendingScopeChange}
         periodOptions={periodOptions}
       />
       <OperationalTrustSummary
@@ -397,7 +438,10 @@ export function TrialBalanceScreen() {
                 variant={option.isSelected ? "default" : "outline"}
                 aria-pressed={option.isSelected}
                 aria-label={`${option.label} basis, ${option.rowCountLabel}. ${option.description}`}
-                onClick={() => { clearLinkedAccount(); selectBasis(option.id); }}
+                onClick={() => {
+                  if (option.id === trialBalance.selectedBasis) return;
+                  clearLinkedAccount("basis"); selectBasis(option.id);
+                }}
               >
                 <span>{option.label}</span>
                 <span className="ml-2 font-mono text-xs opacity-75">{option.rowCount}</span>

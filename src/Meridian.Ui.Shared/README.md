@@ -6,19 +6,38 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-05
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui.Shared
 
-The options chain and quote endpoint mappers preserve nullable quote prices/sizes and
-`OptionObservationProvenance`, including separate delayed-underlying and quote source times.
-`CoveredCallChainProviderFactory` excludes contracts with an absent bid or ask before producing
-strategy candidates; it never substitutes zero. The options service retains its existing routing
-and failure fallback. Typed adapter failures do not change the existing endpoint's unavailable/null
-contract, and cache coverage/identity changes remain separate work.
+The research-lineage read on a retained Security Master impact preview requires both
+Security Master and Strategy access in the receipt's tenant and company. It returns matched
+backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
+eligible receipt against the caller's scope before returning a revision.
+
+The existing posted-period comparison endpoint accepts `explainAccountKey` and
+`expectedPopulationHash` together to explain a selected account over the same stable journal
+population. It preserves authenticated ownership, basis, currency, dimensions and knowledge
+cutoff and refuses stale source fingerprints. Explanation admission checks projected dimensions
+against the existing canonical retained-line resolver, including legacy metadata precedence.
+Financial Operations owns the explanation
+calculation; this host adapter cannot grant posting or verification authority. Journal lines
+retain canonical security identity through the shared projection. See
+[the operator workflow](../../docs/operators/posted-balance-explanations.md).
+
+The explanation driver and entry tables register saved views under the same read permissions as
+the posted-period comparison endpoint. Personal saved views remain tenant- and actor-scoped;
+financial reads retain their separate tenant/company and ledger-book ownership checks. Saved
+display preferences do not grant posting, evidence-verification or execution authority.
 
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
+
+Options chain and quote responses forward optional provider observation evidence through refresh
+and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
+from receipt time, so a delayed underlying cannot appear current because the option quote is current.
+Older records without this evidence keep their existing JSON shape. `OptionsRefreshContractTests`
+covers this read projection with deterministic observations.
 
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before
 interpreting a caller-supplied proof subject. Malformed subjects never load the journal population.
@@ -4693,3 +4712,5 @@ summing placeholder zeros into a total that reads as complete.
   the entity master and a canonical security resolver. The service lives in
   `Meridian.Application.EntityMaster`, not here, under the Ui.Shared decomposition ratchet.
 - **Composition:** the accounting source adapter receives the valid-time reader when one is registered.
+
+The asset `market-valuation` workflow also supports an explicit bond settlement and retained price receipt. Shared retention endpoints revalidate the preview identity and call the existing `IEvidenceArtifactStore` typed retain/list/reopen operations. Its file implementation owns the original explanation's idempotent intake and reuses the vault's verified document reader; calculation identity remains Application-owned. A durable pending intent precedes publication; reads require its completed internal receipt plus original content integrity. Generic intake refuses the reserved calculation origin. Browser and WPF consume the same scope-checked result. See [bond position valuation](../../docs/operators/bond-position-valuation.md).

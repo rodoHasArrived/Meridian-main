@@ -410,6 +410,7 @@ public static partial class LedgerEndpoints
             line.Description,
             dimensions)
         {
+            SecurityId = line.Account.SecurityId,
             Memo = line.Memo,
             ChartAccount = line.ChartAccount is { } chart ? new(chart.NodeId, chart.Revision, chart.AccountCode) : null,
             Currency = line.Currency is { } currency

@@ -433,6 +433,10 @@ public sealed record OrderState
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? JournalAttemptId { get; init; }
 
+    /// <summary>The paper session bound to this in-process order instance.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? PaperSessionId { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OrderSessionIntent? SessionIntent { get; init; }
     public required string OrderId { get; init; }
@@ -491,6 +495,14 @@ public sealed record OrderState
     /// a hundredth of what 100 contracts will actually execute.
     /// </summary>
     public decimal ContractMultiplier { get; init; } = 1m;
+
+    // Newly submitted orders historically booked multipliers below one at 1x. Restored
+    // orders used the retained multiplier. Keep that distinction without changing the wire format.
+    internal bool UseLegacyNewOrderMultiplierFloor { get; init; }
+
+    // A locally refused or withdrawn request is visible in the order table for audit,
+    // but its requested account and sizing were never admitted for fill booking.
+    internal bool IsUnadmittedOrder { get; init; }
 
     /// <summary>
     /// Security Master identity resolved at order admission. Retained with the order so fills that

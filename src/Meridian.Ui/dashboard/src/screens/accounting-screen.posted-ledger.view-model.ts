@@ -26,10 +26,12 @@ import {
 import { accountingBasisDisplayName } from "./accounting-screen.basis-bridge.view-model";
 import {
   buildAccountingTrialBalanceViewState,
+  type AccountingTrialBalanceRowViewModel,
   type AccountingTrialBalanceViewState
 } from "./accounting-screen.view-model";
 import type { AccountingWorkstream } from "./accounting-screen.task-mode-view-model";
-import { formatCount, formatCurrency, formatUnknownCurrencyAmount } from "@/lib/format";
+import { formatCount, formatCurrency, formatUnknownCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
+import { parseExactDecimal } from "@/lib/exact-financial-value";
 
 /**
  * View model for the Accounting workstream's posted-journal ledger panel.
@@ -529,6 +531,20 @@ export function buildPostedLedgerPnlViewState({
   };
 }
 
+/** Describe the supplied normal-side amount; never infer an asset or payable from its sign. */
+function postedMovementLabel(row: AccountingTrialBalanceRowViewModel | undefined): string {
+  if (!row) return VALUE_STATE_LABELS.unavailable;
+  const amount = parseExactDecimal(row.balanceExact ?? row.balance);
+  if (!amount) return VALUE_STATE_LABELS.unavailable;
+  if (amount.coefficient === 0n) return "No net movement";
+  // The same normal sides used by TrialBalanceTable for the canonical ledger account types.
+  const accountType = row.accountType.toLowerCase();
+  const debitNormal = accountType === "asset" || accountType === "expense";
+  const creditNormal = accountType === "liability" || accountType === "equity" || accountType === "revenue";
+  if (!debitNormal && !creditNormal) return "Selected-period movement";
+  return (amount.coefficient < 0n ? creditNormal : debitNormal) ? "Net debit movement" : "Net credit movement";
+}
+
 export function buildAccountingPostedLedgerViewState({
   periods,
   periodsLoading,
@@ -603,6 +619,13 @@ export function buildAccountingPostedLedgerViewState({
     // on the ledger workstream without colliding aria ids or test queries).
     detailPanelId: POSTED_LEDGER_DETAIL_PANEL_ID,
     rows: base.rows.map((row) => ({ ...row, detailPanelId: POSTED_LEDGER_DETAIL_PANEL_ID })),
+    selectedDetail: base.selectedDetail ? {
+      ...base.selectedDetail,
+      description: `${base.selectedDetail.description} Selected-period movement excludes opening balances. Use Closing balances vs prior close for cumulative balances.`,
+      statusLabel: postedMovementLabel(base.rows.find((row) => row.rowId === base.selectedRowId)),
+      fields: base.selectedDetail.fields.map((field) => field.label === "Balance"
+        ? { ...field, label: "Selected-period movement" } : field)
+    } : null,
     emptyTitle: "No posted trial balance lines",
     accountFilterLabel: "Filter posted-journal GL accounts",
     detailEmptyAriaLabel: "No posted-journal trial-balance account selected"

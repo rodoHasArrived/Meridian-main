@@ -1,43 +1,40 @@
 ---
 name: meridian-test-writer
 description: >
-  Write or expand Meridian tests grounded in real-world market scenarios that exercise complete
-  code paths end-to-end, rather than arbitrarily calling individual methods. Use when the user
-  asks for tests, coverage, missing unit tests, regression tests, integration tests, validation
-  for Meridian providers, storage, pipelines, services, browser dashboard view models/components,
-  WPF desktop view models, UI services, execution code, F# interop, or when they describe a market event (e.g. "flash crash", "session open",
-  "feed interruption") and want to know how the system handles it.
+  Write or expand Meridian unit, regression, integration, provider, accounting, valuation,
+  replay, and workstation tests with scenario-first inputs and independent expected outcomes.
+  Use for missing coverage, financial invariants, wire-format failures, persistence/recovery,
+  browser or WPF behavior, and requests to prove how Meridian handles a specific event.
 ---
 
 # Meridian Test Writer
 
-Write tests that simulate what the system will actually experience in production. Every test must
-be grounded in a named, real-world market scenario and must exercise at least the full relevant
-code path — not just a single method in isolation.
+Write scenario-first regression tests with independently stated expected outcomes. Name the
+market, accounting, operational, or user scenario; choose the smallest real code path that can
+expose the defect. Use focused unit tests for pure calculations and multi-layer tests when the
+failure crosses a boundary. A named market scenario does not require a full host or live account.
 
-Read `../_shared/project-context.md` and `../_shared/codex-execution-contract.md` before choosing
-the test project. Read
-`references/test-patterns.md` for the component-to-test-project mapping and the Market Scenario
-Catalog.
-
----
+Read `../_shared/project-context.md` before choosing the correct test project.
+Read `../_shared/codex-execution-contract.md` for execution and validation rules.
+Read `references/test-patterns.md` for project routing, independent financial examples, and
+provider admission cases. Inspect existing source and test helpers before copying scaffolding.
 
 ## Use When
 
-Use this skill when the user asks for tests, coverage, regression protection, validation scenarios,
-or market-event handling in Meridian.
+Use this skill to add or repair unit, regression, integration, provider, financial, or workstation
+tests for Meridian. Follow xUnit + FluentAssertions and NSubstitute in .NET projects, and existing
+Vitest/Testing Library patterns for the browser dashboard.
 
 Trigger examples:
 
 - "Write regression tests for the paper-session replay bug."
-- "Add coverage for this provider failure path."
-- "How would the system handle a feed interruption? Test it."
+- "Prove a missing quote cannot become a zero valuation."
+- "Add tests for a pure accrued-interest calculation."
 
 ## Do Not Use When
 
-Use `meridian-code-review` to identify missing tests without writing them, `meridian-blueprint` for
-test strategy in a design document, and `meridian-implementation-assurance` for final certification
-after implementation.
+Use `meridian-code-review` to identify gaps without editing, `meridian-blueprint` for a future test
+strategy, and `meridian-implementation-assurance` for broader implementation acceptance.
 
 Non-trigger examples:
 
@@ -45,115 +42,88 @@ Non-trigger examples:
 - "Design the testing approach for a future feature."
 - "Certify this completed implementation."
 
----
-
-## Core Philosophy: Scenario-First Testing
-
-**Wrong:** "I need to cover `TradeDataCollector.OnTrade`. I will call it with valid inputs,
-invalid inputs, and a cancelled token."
-
-**Right:** "During a session open, a burst of sequential trades arrives. Let me feed that scenario
-through the real collector, pipeline, and storage — and assert on what an operator would see."
-
-Before writing any code, answer: *"Which named market scenario does this test simulate?"*
-Use the Scenario Catalog in `references/test-patterns.md` to find a match. If none fits,
-name the new scenario before proceeding.
-
----
-
 ## Workflow
 
-1. Identify the **named market scenario** from the Scenario Catalog.
-2. **For provider tests:** study the provider's wire format using the Provider Wire-Format Catalog in
-   `references/test-patterns.md` and any existing recorded-session fixtures under
-   `tests/Meridian.Tests/Infrastructure/Providers/Fixtures/` before constructing test inputs.
-3. Trace the **full code path** from the scenario trigger to the observable outcome.
-4. Choose the correct test project and subdirectory.
-5. Use `MarketScenarioBuilder` to build realistic event sequences (never magic-constant prices).
-6. Cover happy path, error path, cancellation path, and disposal or cleanup where relevant.
-7. Use NSubstitute for test doubles; it is the only mocking library (Moq was removed, ci-health-021).
-8. Run the narrowest relevant `dotnet test` command and report it.
+1. Record the inspected revision, defect or acceptance criterion, and relevant existing coverage.
+   Confirm the issue still exists and check active PR overlap before duplicating tests.
+2. State the scenario, inputs, expected result, and reason for that expectation before coding.
+   Derive financial expected values independently of the implementation under test.
+3. Trace the full code path to the business-observable outcome, then select its smallest relevant
+   test boundary. For a parser defect, exercise real parsing; for persistence/replay, include the
+   actual store/reconstruction; for a UI mapping defect, include the real read-model/UI boundary.
+4. Select the owning test project from current project references and neighboring tests. The
+   reference map is a starting point, not an instruction to put every backend test in Meridian.Tests.
+5. Choose deterministic synthetic inputs. Use `MarketScenarioBuilder` for trade/quote sequences
+   when it fits; explicit prices, dates, and balances are preferred for independently calculable
+   financial cases. State their units and economic meaning.
+6. Cover the happy path, relevant error path, boundary cases, cancellation path, and cleanup.
+   For regressions, demonstrate failure on the old behavior when practical; never weaken correct
+   assertions to match the current implementation.
+7. Run the narrowest test command after the appropriate build. Report counts and prerequisites,
+   including skipped, failed, blocked, and not-run checks separately.
 
-## Handoffs
+## Independent Financial Expectations
 
-- Hand off from `meridian-code-review` when missing tests are the actionable finding.
-- Hand off to `meridian-provider-builder` when tests expose missing provider implementation work.
-- Hand off to `meridian-implementation-assurance` when tests are part of a broader implementation proof.
+- Calculate the oracle from declared contractual terms, accounting identities, a hand-worked small
+  example, or a genuinely independent trusted method. Do not call the same pricing or mapping
+  helper to generate both expected and actual values.
+- State currency, units, dates, day-count/calendar, price basis, precision, and tolerance when they
+  affect the result. A tolerance must follow rounding/numerical behavior, not conceal a mismatch.
+- Test missing versus zero, unsupported versus empty, stale versus current, and incomplete versus
+  complete observations as distinct cases. Include both value and provenance assertions.
+- For ledger changes, assert journal accounts and amounts, balance per currency, no duplicate
+  posting on retry, immutable posted entries, period locks, and reversal/replay outcomes as relevant.
+- For schedules and as-of behavior, use fixed dates with a boundary immediately before and after
+  the event. Expected dates must not be produced by the scheduling function under test.
+- Assert absence of writes, orders, or activation when a rejected request must have no side effects.
+
+## Provider Tests
+
+Inspect official docs and recorded fixtures for the exact endpoint/feed before constructing wire
+payloads. Verify required identity, nested contract terms, timestamp units, completeness markers,
+and raw/adjusted basis. Preserve parser coverage; returning a preconstructed domain object from a
+mock cannot prove wire-format behavior. Use a stub HTTP handler and capture actual requests.
+
+Include later-page failure, repeated/unsafe cursors, wrong instrument, absent required fields,
+missing prices, delayed feeds, and caller cancellation where applicable. Reuse the owning
+provider's existing unavailable/incomplete contract; never assert empty success for arbitrary errors.
+
+## Async And Resource Rules
+
+- Use `async Task`, never `async void`; synchronous pure tests may return `void`.
+- Use a timeout-backed `CancellationTokenSource` where the API accepts cancellation, plus a bounded
+  wait when needed to stop a test hanging if the SUT ignores the token. A timeout token alone does
+  not bound a noncooperative operation.
+- Use `await using` for `IAsyncDisposable` and deterministic cleanup for files, servers, and tasks.
+- Prefer a controllable clock, completion signal, or barrier over `Task.Delay` synchronization.
+- Use NSubstitute for substitutable interfaces; do not introduce Moq or mock the logic under test.
+- Avoid shared mutable static state. Keep temporary stores isolated per test.
+- Name unit tests `MethodUnderTest_Scenario_ExpectedBehavior` and multi-layer tests
+  `Scenario_MarketCondition_SystemBehavior`; document the protected failure mode for scenario classes.
 
 ## Validation
 
-- Run the narrowest test command for the touched project and filter where practical.
-- Use dashboard-local Vitest/build commands for `src/Meridian.Ui/dashboard/` tests.
-- If tests cannot run, report the exact blocker and residual risk.
+- Build and run the affected test project/filter; use package-local browser commands for Vitest.
+- Use the existing PostgreSQL gates/isolated integration environment for persistence changes.
+  Inspect whether database-gated tests actually ran; a green run with those tests skipped does
+  not verify persistence. Never replace the required store with an in-memory fake to claim parity.
+- On non-Windows hosts, distinguish WPF source inspection or cross-compilation from Windows runtime tests.
+- Report exact commands, revision/configuration, executed counts, failures, skips and their reasons,
+  and remaining untested behavior. Expand only for a concrete risk or repository-required gate.
+- Skill text checks and deterministic example controls assess guidance only, not test quality in
+  practice. A separate scenario run is needed to evaluate instruction behavior.
 
----
+## Handoffs
 
-## Universal Rules
-
-- Use `async Task`, never `async void`.
-- Use a timeout-backed `CancellationTokenSource` for async tests.
-- Use `await using` with `IAsyncDisposable`.
-- Do not use `Task.Delay` for synchronization unless there is no realistic alternative and the reason is stated.
-- Name scenario tests `Scenario_MarketCondition_SystemBehavior`; name unit tests `MethodUnderTest_Scenario_ExpectedBehavior`.
-- Avoid shared mutable static test state.
-- Clean up temp files and directories deterministically.
-- Add an XML `<summary>` doc comment to each scenario class naming the market failure mode it guards against.
-
----
-
-## Coverage Expectations
-
-- Happy path
-- Error or exception path
-- Cancellation path
-- Boundary inputs
-- Disposal and persistence semantics when the component owns resources
-- **[Scenario tests]** Full code path (≥2 architectural layers)
-- **[Scenario tests]** Assertion captures a business-observable outcome, not just "no exception"
-
----
-
-## Meridian-Specific Guidance
-
-- **Provider evidence label:** when tests cover a provider adapter, label the evidence `synthetic-verified`, `live-verified`, `live-untested`, or `unsupported`. Recorded fixtures, vendor docs, and mock-server tests are `synthetic-verified` at most; only an authorized run against the real provider is `live-verified`.
-- Providers belong in the infrastructure/provider-oriented test areas.
-- **For streaming providers (Pattern B):** study the provider's official API docs and use the exact
-  wire-format field names/types when constructing test inputs. See the Provider Wire-Format Catalog
-  in `references/test-patterns.md`. Never invent plausible-looking JSON — field names, timestamp
-  formats, and condition-code types differ significantly between providers (e.g., Alpaca uses
-  nanosecond ISO 8601 and string exchange codes; Polygon uses millisecond epoch integers).
-- **For historical providers (Pattern A):** check the recorded-session fixtures in
-  `tests/Meridian.Tests/Infrastructure/Providers/Fixtures/` and the official provider docs in the
-  Provider Wire-Format Catalog before constructing mock HTTP responses.
-- Storage, WAL, and pipeline code need stronger cleanup and flush assertions.
-- Browser workstation tests should use the existing Vitest and Testing Library patterns under `src/Meridian.Ui/dashboard/`.
-- WPF desktop and shared UI services should respect the existing test project's mocking style.
-- F# interop tests should focus on the boundary contract, not re-implementing the F# logic in C#.
-- Multi-layer scenario tests belong in `tests/Meridian.Tests/Integration/`.
-- Use `MarketScenarioBuilder` from `tests/Meridian.Tests/TestHelpers/MarketScenarioBuilder.cs`
-  instead of hand-crafting events with arbitrary prices.
-
----
-
-## Pattern Quick Reference
-
-| Component | Pattern | Key Concerns |
-|-----------|---------|-------------|
-| `IHistoricalDataProvider` | A | HTTP errors, rate limit, cancellation, empty |
-| `IMarketDataClient` | B | Connect/disconnect, reconnect, dispose |
-| `IStorageSink` / WAL | C | Temp dir, FlushAsync, DisposeAsync, line count |
-| `EventPipeline` | D | FlushAsync before assert, DisposeAsync flushes |
-| Application service (pure) | E | `[Theory]` for multiple inputs, `[InlineData]` |
-| Browser dashboard | F1 | Vitest, view-model state, accessible labels, keyboard paths |
-| WPF / Ui.Services | F | API mock, null on error |
-| F# modules | G | F# test module style, `Result` type assertions |
-| Endpoint integration | H | `WebApplicationFactory`, JSON contract snapshots |
-| **Market scenario (multi-layer)** | **I** | **Named scenario, ≥2 layers, `MarketScenarioBuilder`** |
-
-Full scaffolding for all patterns and the Market Scenario Catalog are in `references/test-patterns.md`.
+- Take actionable regression findings from `meridian-code-review`.
+- Use `meridian-provider-builder` when provider implementation must change to satisfy the contract.
+- Give `meridian-implementation-assurance` the assertions, actual run evidence, and explicit gaps.
 
 ## Output Standards
 
-- Name the market or operator scenario each test protects.
-- State the full code path exercised and the business-observable outcome asserted.
-- Summarize tests added or changed, exact validation commands, and any remaining untested risk.
+- Name each protected scenario, actual boundary exercised, and business-observable outcome.
+- Explain how expected financial results were derived independently and what was not exercised.
+- Report exact validation results; do not count scaffolds, discovered tests, or skips as passed tests.
+- For provider coverage, identify `synthetic-verified`, `live-verified`, `live-untested`, or
+  `unsupported` evidence per stated capability/run. Synthetic success does not prove live compatibility;
+  live credentials are not a prerequisite for ordinary regression work.

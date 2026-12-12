@@ -1,5 +1,79 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerCodes["FiscalYearCloseBlockerCodes"] {
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto["FiscalYearCloseBlockerDto"] {
+        +string Code
+        +string Message
+        +Guid? PeriodId
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto["FiscalYearCloseBookEvidenceDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +DateTimeOffset BookUpdatedAt
+        +string FunctionalCurrency
+        +Guid OwningEntityId
+    }
+    class Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto["FiscalYearClosePeriodEvidenceDto"] {
+        +DateOnly EndDate
+        +string Label
+        +Guid PeriodId
+        +int PeriodNo
+        +long PeriodVersion
+        +string? SnapshotHashSha256
+        +long? SnapshotVersion
+        +DateOnly StartDate
+        +string Status
+    }
+    class Meridian_Contracts_Ledger_FiscalYearClosePlanDto["FiscalYearClosePlanDto"] {
+        +IReadOnlyList~FiscalYearCloseBlockerDto~ Blockers
+        +FiscalYearCloseBookEvidenceDto? Book
+        +bool CanFinalizeFiscalYearClose
+        +int FiscalYear
+        +DateOnly? FiscalYearEnd
+        +DateOnly? FiscalYearStart
+        +bool IsReady
+        +Guid LedgerBookId
+        +IReadOnlyList~FiscalYearCloseBalanceDto~ NextYearOpeningBalances
+        +decimal OpeningEquity
+        +IReadOnlyList~FiscalYearClosePeriodEvidenceDto~ Periods
+        +string? PlanHashSha256
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto["FiscalYearCloseReceiptDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string AuthorizedBy
+        +IReadOnlyList~Guid~ ClosingJournalEntryIds
+        +string ControllerRole
+        +string FunctionalCurrency
+        +FiscalYearClosePlanDto Plan
+        +string Reason
+        +Guid ReceiptId
+        +DateTimeOffset RecordedAt
+        +Guid? SupersedesReceiptId
+    }
+    class Meridian_Contracts_Ledger_GeneratePrivateCapitalNoticeRequest["GeneratePrivateCapitalNoticeRequest"] {
+        +string? CommitmentId
+        +Guid OperationId
+    }
+    class Meridian_Contracts_Ledger_GeneratedPostingLineDto["GeneratedPostingLineDto"] {
+        +string AccountPath
+        +decimal Amount
+        +string AmountFormulaId
+        +string Currency
+        +string? Description
+        +LedgerDimensionSetDto? Dimensions
+        +string LineId
+        +AccountingTemplateLineSideDto Side
+    }
+    class Meridian_Contracts_Ledger_IAccountingActionAuditStore["IAccountingActionAuditStore"] {
+    }
+    class Meridian_Contracts_Ledger_IAccountingAuditChainVerifier["IAccountingAuditChainVerifier"] {
+    }
+    class Meridian_Contracts_Ledger_IAccountingAuditPendingMarkerStore["IAccountingAuditPendingMarkerStore"] {
+    }
     class Meridian_Contracts_Ledger_IAccountingAutomaticPostingPolicyValidator["IAccountingAutomaticPostingPolicyValidator"] {
     }
     class Meridian_Contracts_Ledger_IAccountingConfigurationRevisionService["IAccountingConfigurationRevisionService"] {
@@ -335,79 +409,10 @@ classDiagram
         +Guid? ConfirmationId
         +string Message
     }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationJsonContext["IntercompanyBalanceConfirmationJsonContext"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto["IntercompanyBalanceConfirmationPartyDto"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationSideDto["IntercompanyBalanceConfirmationSideDto"] {
-        +Guid EntityId
-        +string FunctionalCurrency
-        +decimal FunctionalSignedBalance
-        +IReadOnlyList~Guid~ JournalEntryIds
-        +Guid LedgerBookId
-        +string ScheduleContentHash
-        +string TransactionCurrency
-        +decimal TransactionSignedBalance
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationStatusDto["IntercompanyBalanceConfirmationStatusDto"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationSummaryDto["IntercompanyBalanceConfirmationSummaryDto"] {
-        +DateOnly AsOf
-        +IReadOnlyList~IntercompanyBalanceConfirmationDto~ Confirmations
-        +IReadOnlyList~IntercompanyBalanceConfirmationFindingDto~ Findings
-        +Guid LedgerBookId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceScheduleDto["IntercompanyBalanceScheduleDto"] {
-        +DateOnly AsOf
-        +bool Available
-        +string? CompanyId
-        +string ContentHash
-        +string? FundProfileId
-        +IReadOnlyList~IntercompanyBalanceScheduleIssueDto~ Issues
-        +Guid? LedgerBookId
-        +IReadOnlyList~Guid~ LegacyAttributionIds
-        +IReadOnlyList~IntercompanyBalanceScheduleRowDto~ Rows
-        +string TenantId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceScheduleIssueDto["IntercompanyBalanceScheduleIssueDto"] {
-        +bool BlocksMapping
-        +string Code
-        +Guid? JournalEntryId
-        +Guid? LedgerBookId
-        +string Message
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceScheduleJsonContext["IntercompanyBalanceScheduleJsonContext"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBalanceScheduleRowDto["IntercompanyBalanceScheduleRowDto"] {
-        +Guid? AccountingArrangementId
-        +Guid? AccountingArrangementRevisionId
-        +string? AccountingTemplateKind
-        +IReadOnlyList~string~ BindingRevisionIds
-        +string? ChartAccountNodeId
-        +Guid? CounterpartyEntityId
-        +Guid EntityId
-        +string FunctionalCurrency
-        +decimal FunctionalSignedBalance
-        +Guid? IntercompanyAgreementId
-        +string? IntercompanyAgreementPayloadHash
-        +int? IntercompanyAgreementVersion
-    }
-    class Meridian_Contracts_Ledger_IntercompanyBreakDto["IntercompanyBreakDto"] {
-        +Guid AccountingArrangementId
-        +int AgeDays
-        +DateOnly AgeFrom
-        +string AgingBasis
-        +string Classification
-        +string Detail
-        +Guid IntercompanyAgreementId
-        +string IntercompanyAgreementPayloadHash
-        +int IntercompanyAgreementVersion
-        +Guid ProposalId
-        +Guid SourceJournalId
-        +Guid? TargetJournalId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyConfirmationClosePolicyActionDto["IntercompanyConfirmationClosePolicyActionDto"] {
-    }
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto
+    Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto --> Meridian_Contracts_Ledger_FiscalYearClosePlanDto
     Meridian_Contracts_Ledger_IntercompanyAccountBindingDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
     Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
@@ -431,14 +436,5 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueUpdateRequestDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationSideDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationStatusDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationSummaryDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationSummaryDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationFindingDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceScheduleDto --> Meridian_Contracts_Ledger_IntercompanyBalanceScheduleIssueDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceScheduleDto --> Meridian_Contracts_Ledger_IntercompanyBalanceScheduleRowDto
-    Meridian_Contracts_Ledger_IntercompanyBalanceScheduleRowDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto

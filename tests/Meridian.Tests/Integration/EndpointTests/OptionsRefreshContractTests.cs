@@ -5,6 +5,7 @@ using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Operations;
 using Meridian.Domain.Collectors;
 using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Core;
@@ -55,11 +56,61 @@ public sealed class OptionsRefreshContractTests
         refreshed.Calls.Should().OnlyContain(static c => c.Right == "Call");
         refreshed.Puts.Should().OnlyContain(static c => c.Right == "Put");
         refreshed.TotalContracts.Should().Be(4);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("observation",
+            "older providers without retained observation evidence keep their existing JSON shape");
 
         // The refreshed chain is now served from cache by the read route with the same shape.
         var cached = await client.GetFromJsonAsync<OptionsChainResponse>(
             "/api/options/chains/XYZ?expiration=2027-01-15", Json);
         cached!.Calls.Select(static c => c.Symbol).Should().Equal(refreshed.Calls.Select(static c => c.Symbol));
+    }
+
+    [Fact]
+    public async Task OptionsRoutes_PreserveIndependentFeedFreshnessAndSourceObservationTimes()
+    {
+        var timestamp = new DateTimeOffset(2026, 12, 9, 17, 0, 0, TimeSpan.Zero);
+        var quoteNanoseconds = (timestamp.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100 + 17;
+        var underlyingNanoseconds = quoteNanoseconds - 900_000_000_000;
+        var receipt = timestamp.AddSeconds(1);
+        var provenance = new ProviderProvenanceSource("polygon", null, "Unknown",
+            "Quote: REAL-TIME; Underlying: DELAYED", "Entitlement not reported",
+            "Source-timestamped options observations; collection is not atomic",
+            StaleResponses: 1, StaleResponsesAccepted: 1);
+        var quote = new OptionQuote(timestamp, "O:XYZ270115C00100000",
+            new OptionContractSpec("XYZ", 100m, Expiry, OptionRight.Call),
+            2.5m, 50, 2.6m, 60, 100m, Source: "polygon")
+        {
+            Observation = new(receipt, provenance,
+                new(timestamp, quoteNanoseconds, "REAL-TIME"),
+                new(timestamp.AddMinutes(-15), underlyingNanoseconds, "DELAYED"))
+        };
+        var chain = new OptionChainSnapshot(timestamp, "XYZ", 100m, Expiry, [100m], [quote], [], Source: "polygon")
+        {
+            Observation = new(receipt, provenance, 2, 3)
+        };
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.ProviderId.Returns("polygon");
+        provider.GetChainSnapshotAsync("XYZ", Expiry, null, Arg.Any<CancellationToken>()).Returns(chain);
+        await using var app = await CreateAppAsync(provider);
+        using var client = app.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/options/refresh", new OptionsRefreshRequest("XYZ", "2027-01-15"));
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var refreshed = await response.Content.ReadFromJsonAsync<OptionsChainResponse>(Json);
+        refreshed!.Observation.Should().BeEquivalentTo(chain.Observation);
+        refreshed.Calls.Single().Observation.Should().BeEquivalentTo(quote.Observation);
+        refreshed.Calls.Single().Observation!.Underlying.Timeframe.Should().Be("DELAYED");
+        refreshed.Calls.Single().Observation!.Quote.TimestampNanoseconds.Should().Be(quoteNanoseconds);
+
+        var cached = await client.GetFromJsonAsync<OptionsChainResponse>(
+            "/api/options/chains/XYZ?expiration=2027-01-15", Json);
+        cached!.Observation.Should().BeEquivalentTo(chain.Observation);
+        cached.Calls.Single().Observation.Should().BeEquivalentTo(quote.Observation);
+
+        app.Services.GetRequiredService<OptionDataCollector>().OnOptionQuote(quote);
+        var quotes = await client.GetFromJsonAsync<List<OptionQuoteDto>>("/api/options/quotes/XYZ", Json);
+        quotes.Should().ContainSingle().Which.Observation.Should().BeEquivalentTo(quote.Observation);
     }
 
     [Fact]

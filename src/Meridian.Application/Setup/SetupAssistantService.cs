@@ -248,7 +248,7 @@ public sealed class SetupAssistantService
         timeout.CancelAfter(_readinessTimeout);
         try
         {
-            var providers = await _providers(timeout.Token).ConfigureAwait(false);
+            var providers = await _providers(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
             return providers
                 .Select(provider => provider with { ProviderId = ProviderCredentialCatalog.NormalizeProviderId(provider.ProviderId) })
                 .ToArray();
@@ -277,7 +277,7 @@ public sealed class SetupAssistantService
         timeout.CancelAfter(_readinessTimeout);
         try
         {
-            var snapshot = await readiness.EvaluateAsync(timeout.Token).ConfigureAwait(false);
+            var snapshot = await readiness.EvaluateAsync(timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
             var checks = snapshot.Checks
                 .GroupBy(check => check.Id, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(

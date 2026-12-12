@@ -80,6 +80,7 @@ Every blueprint task follows this 4-step workflow:
 - Read `references/blueprint-patterns.md` for Meridian-specific patterns and ADR contract reference
 - Run `python3 build/scripts/ai-repo-updater.py known-errors` to check for recurring patterns
 - Read any relevant existing interfaces or base classes in the codebase to ground the design
+- Record the inspected commit and relevant current PR overlap; distinguish existing, extended, and proposed types and disclose missing source access
 
 ### 2 — ANALYZE & PLAN (Agents)
 - Confirm scope: what's in, what's out, what's assumed
@@ -88,14 +89,14 @@ Every blueprint task follows this 4-step workflow:
 - Identify blueprint surfaces: WPF/MVVM, REST API, storage, pipeline, config
 
 ### 3 — EXECUTE (Skills + Manual)
-- Emit `⚠️ Breaking Change` block if any existing public interface must change
+- Emit a **Breaking Change** block if any existing public interface must change
 - Produce each section in order (Steps 1–9)
 - Name every interface, class, method, and namespace before discussing internals
 - Call out Open Questions explicitly
 
 ### 4 — COMPLETE (MCP)
 - If `--json` requested, produce `blueprint.json` summary
-- Optionally open GitHub issue with blueprint summary and implementation checklist
+- Create an issue only when the user request or existing session authorizes publishing; otherwise provide issue-ready next steps
 - Link blueprint to Roadmap phase it implements
 
 ---
@@ -125,8 +126,9 @@ Before designing, state what this blueprint covers and what it does **not** cove
 **Depth Mode:** full | spike | interface-only
 ```
 
-If the idea decomposes into multiple separable features, flag it and ask the user to confirm
-scope before proceeding.
+If the idea decomposes into separable features, select a coherent boundary from the user's objective
+and explain the sequencing. Ask only when an unresolved choice materially changes economics,
+authority, or the intended outcome and cannot be resolved from the request or repository evidence.
 
 ---
 
@@ -140,7 +142,7 @@ document each significant design decision:
 
 ### Context Diagram
 
-[ASCII or Mermaid diagram showing the new component in context]
+[A compact Mermaid diagram when topology helps; otherwise describe the relationships]
 
 ### Design Decisions
 
@@ -174,7 +176,7 @@ public interface IXxxService
 ### Modified Interfaces (if any)
 
 // Document changes + migration path.
-// ⚠️ Breaking Change block if a public interface changes.
+// Breaking Change block if a public interface changes.
 
 ### F# Domain Types (if applicable)
 
@@ -278,37 +280,33 @@ M+2. [Error handling — status update, retry, or surface to UI]
 
 ---
 
-### Step 6: XAML & UI Design (UI-facing features only)
+### Step 6: Workstation UI Design (UI-facing features only)
 
-Provide key XAML structures — correct layout and bindings, not pixel-perfect markup. If no UI
-surface, note "N/A — backend feature only."
+Use the requested browser or WPF surface over shared contracts. For browser work, name the route,
+component/view-model seams, keyboard behavior, accessible status, and existing design tokens. For
+WPF work, show key XAML bindings and command state where they clarify implementation. Keep visible
+navigation within Trading, Portfolio, Accounting, Reporting, Strategy, Data, and Settings.
 
-```markdown
-## XAML Design
-
-### [ViewName].xaml
-
-**Layout:** StackPanel (vertical)
-  ├── Header row: [description and bindings]
-  ├── Action row: [inputs and commands]
-  └── Content: DataGrid / ListView
-        Columns:
-        - [Name] (type, bind [Property])
-
-**Status Color Triggers:**
-- Active → #2ECC71 (green)
-- Connecting → #F39C12 (amber, pulse animation)
-- Faulted → #E74C3C (red)
-
-**Key Binding Notes:**
-- [Important binding annotations — ObservableCollection, command CanExecute, etc.]
-```
+Specify loading, empty, error, stale, partial, and unsupported states, plus the next useful operator
+action. Trace the action through its real service and read model; rendering a screen does not prove
+the underlying workflow. Do not impose XAML, new status colors, or another platform on a browser task.
 
 ---
 
 ### Step 7: Test Plan
 
 Define the tests that must exist for this feature to be considered shippable.
+
+For financially consequential work, define identity, units/currency, price/accounting basis,
+effective/observation time, precision/rounding, and provenance where applicable. Keep zero, missing,
+stale, partial, unavailable, and unsupported outcomes distinct. Identify the invariant owner and
+separate calculation/projection, draft, approval, posting, and live execution authority.
+
+Include a small synthetic acceptance table: setup, action, independently derived expected outcome,
+and failure behavior. For example, USD 100 and EUR 50 remain native-currency subtotals unless an
+explicit FX source/date supports consolidation. Add concurrency, replay/idempotency, cancellation,
+restart/recovery, and migration scenarios where the design crosses those boundaries. Proposed
+validation commands are not executed-test evidence.
 
 ```markdown
 ## Test Plan
@@ -348,7 +346,7 @@ in a sprint; specific enough that no intermediate step is ambiguous.
 ## Implementation Checklist
 
 **Estimated effort:** Low / Medium / High / XL [day/week estimate]
-**Suggested branch name:** `feature/[kebab-idea-name]`
+**Suggested branch name:** `codex/[kebab-idea-name]` or `claude/[kebab-idea-name]`
 **Suggested PR sequence:** [if feature warrants multiple PRs]
 
 ### Phase 1: Foundation
@@ -365,7 +363,7 @@ in a sprint; specific enough that no intermediate step is ambiguous.
 
 ### Phase 5: Tests
 - [ ] Write all unit tests ([N] tests)
-- [ ] All tests green; coverage ≥ 80% on new code
+- [ ] Applicable acceptance scenarios and repository gates pass; report skipped or blocked checks explicitly
 
 ### Phase 6: Wrap-up
 - [ ] Update `appsettings.json` / `appsettings.Development.json` with new section defaults
@@ -408,7 +406,7 @@ in a sprint; specific enough that no intermediate step is ambiguous.
 - **Respect sprint constraints.** If `target_sprint` was provided, the checklist must fit that
   sprint. Defer what doesn't fit explicitly — don't silently drop tasks.
 - **Flag breaking changes loudly.** If this blueprint requires changing an existing public
-  interface, use a `⚠️ Breaking Change` block before Step 1. List every known consumer and what
+  interface, use a **Breaking Change** block before Step 1. List every known consumer and what
   migration they require.
 - **Spike depth is for discovery, not excuses.** A `depth=spike` blueprint still answers "what
   do we build and how?" for the riskiest parts. It doesn't cover the well-understood parts.
@@ -475,7 +473,7 @@ If `--json` is requested, also produce a `blueprint.json` summary:
 - **No code review** — that is `meridian-code-review`; blueprint produces new designs, not feedback
 - **No provider scaffolding** — that is `meridian-provider-builder`; if blueprint concludes a new provider is needed, hand off to provider-builder
 - **No test writing** — that is `meridian-test-writer`; blueprint defines the test plan, not the code
-- **No implementation** — the developer codes from the blueprint
+- **Design-only output when requested** — when the task already authorizes implementation, continue through `meridian-implementation-assurance` after the design instead of stopping for another approval
 
 For pipeline-stage diagrams and handoff details, read [`references/pipeline-position.md`](references/pipeline-position.md) on demand.
 For project stats, provider inventory, and canonical file paths, read `../_shared/project-context.md` on demand.

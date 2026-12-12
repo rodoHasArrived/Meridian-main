@@ -10,18 +10,18 @@ description: >
   Meridian namespaces, BindableBase, EventPipeline, IMarketDataClient, IStorageSink,
   WriteAheadLog, AtomicFileWriter, or ProviderSdk types.
 license: See repository LICENSE
-last_updated: 2026-10-31
+last_updated: 2026-12-09
 compatibility: >
   Portable Agent Skill package for Agent Skills-compatible hosts. Reads repository files, optional
   reference bundles, and Python helper scripts for evals, packaging, and deterministic validation.
 metadata:
   owner: meridian-ai
-  version: "1.1"
+  version: "1.2"
   spec: open-agent-skills-v1
 ---
 # Meridian Code Review
 
-**Last Updated:** 2026-10-31
+**Last Updated:** 2026-12-09
 
 > **GitHub Copilot / Actions equivalent:** [`.github/agents/code-review-agent.md`](../../../.github/agents/code-review-agent.md) — same lens framework as a GitHub agent definition.
 > **Navigation index:** [`docs/ai/skills/README.md`](../../../docs/ai/skills/README.md)
@@ -31,20 +31,21 @@ metadata:
 
 Every code review task follows this 4-step workflow:
 
-### 1 — GATHER CONTEXT (MCP)
-- Fetch the GitHub issue or PR to understand what changed and why
-- Read the relevant `.cs` / `.fs` / `.xaml` files that are in scope
+### 1 — GATHER CONTEXT
+- Record the inspected commit, PR base/head when applicable, and relevant local changes; read the actual diff and recheck the head before finalizing if it may have moved
+- Read the current issue or PR when accessible; treat old reviews as leads and report unavailable evidence
+- Read the relevant source, contracts, consumers, and tests, including browser TypeScript/React when in scope
 - Check `docs/ai/ai-known-errors.md` for recurring agent mistakes that apply
 
 ### 2 — ANALYZE & PLAN (Agents)
 - Identify which of the 7 lenses apply to the files under review
 - For multi-file reviews, map cross-file relationships before running any lens
-- Plan the findings structure: which files get refactored vs. review-only output
+- Keep review-only tasks read-only; edit only when the user request or existing session authorizes fixes
 
 ### 3 — EXECUTE (Skills + Manual)
 - Run applicable lenses and produce the review output (refactored code or categorized findings)
-- Embed inline `[Mx]`/`[Px]`/`[Sx]` justification comments for every significant change
-- For CRITICAL findings, include diff snippets showing before/after
+- For each material finding, state the triggering input/state, expected versus actual behavior, downstream consequence, and a focused regression scenario
+- Distinguish reproduced failures, static tracing, and unresolved hypotheses; use fix snippets only when useful and supported by inspected contracts
 
 ### 4 — COMPLETE (MCP)
 - Commit the refactored files (if in refactor mode)
@@ -84,7 +85,7 @@ meridian-code-review/
 
 **When to read [`references/schemas.md`](references/schemas.md)**: JSON schemas for `evals.json`, `grading.json`, and `benchmark.json`.
 
-**When to read `../_shared/project-context.md`**: Current project statistics (file counts, test counts), key abstraction interfaces with file paths, provider inventory, storage organization modes, and naming conventions. This is the authoritative, always-up-to-date snapshot.
+**When to read `../_shared/project-context.md`**: Platform framing, abstraction paths, and validation routing. Verify changing facts against the inspected revision; a context snapshot is not automatically current.
 
 ---
 
@@ -94,13 +95,12 @@ A unified code review skill that catches architecture violations, performance an
 
 Meridian is a .NET 10 fund-management and trading-platform system with F# domain models, provider-backed market data, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. The browser workstation under `src/Meridian.Ui/dashboard/` and the reactivated WPF desktop workstation under `src/Meridian.Wpf/` are two active co-equal operator UI lanes; WPF's current focus is web-UI parity over shared contracts. Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`.
 
-**Key facts for reviewers (authoritative counts in `../_shared/project-context.md`):**
-- **779 source files**: 769 C#, 14 F#, 266 test files, ~4,135 test methods across 4 test projects
-- **WPF is the primary desktop target.** UWP was fully removed — flag ANY `using Windows.*` or `using Meridian.Uwp.*` as CRITICAL.
-- The project has strong backend patterns — bounded channels, Write-Ahead Logging, batched flushing, backpressure signals. Primary improvement area: WPF desktop layer where business logic accumulates in XAML code-behind.
+**Review anchors (verify against current source and applicable ADRs):**
+- WPF is the Windows desktop lane; browser and WPF workstations consume shared contracts. Check platform dependencies at their actual project boundary.
+- Inspect bounded channels, Write-Ahead Logging, batched flushing, and backpressure where the changed workflow uses them. Select review depth from the changed behavior, not a historical assessment of one UI lane.
 - `Meridian.ProviderSdk` defines clean interfaces for provider implementations.
 - F# domain models in `Meridian.FSharp` require care at C#/F# interop boundaries.
-- Storage writes MUST go through `AtomicFileWriter` — never direct `FileStream`/`File.WriteAllText`.
+- Preserve the owning storage contract: use `AtomicFileWriter` for atomic replacement where required, and inspect the existing WAL/append/flush protocol before classifying direct I/O as unsafe.
 
 ---
 
@@ -123,6 +123,11 @@ When the user shares **2 or more files** together, activate multi-file review mo
 ## Review Framework: 7 Lenses
 
 Apply relevant lenses based on what the code does. Not every lens applies to every file — use judgment.
+
+The severity labels below are triage prompts, not automatic findings. Confirm a reachable failure
+and its consequence before assigning severity. A pattern match, an untested hypothesis, or a style
+preference is not proof of data loss or a critical defect. Verify exceptions and supported contracts
+in current source; distinguish introduced defects from pre-existing issues.
 
 ### Lens 1: MVVM Architecture Compliance
 *Apply to: `.xaml.cs` files, `ViewModels/`, `Views/`*
@@ -199,7 +204,7 @@ Apply relevant lenses based on what the code does. Not every lens applies to eve
 ### Lens 7: Storage & Pipeline Integrity *(new)*
 *Apply to: `IStorageSink` implementations, `WriteAheadLog`, storage services, pipeline flush code*
 
-- **CRITICAL**: Writing directly to `FileStream`/`File.WriteAllText` in a sink — must use `AtomicFileWriter` (ADR-007); direct writes produce partial JSONL records on crash
+- **CRITICAL**: Bypassing the sink's required atomic replacement or WAL/append/flush protocol so a reachable crash loses or corrupts accepted records; establish the failure path before recommending `AtomicFileWriter`
 - **CRITICAL**: `WriteAheadLog.FlushAsync()` not called before `DisposeAsync()` — WAL entries lost on crash
 - **CRITICAL**: `IStorageSink.FlushAsync()` not called after write loop — in-flight events lost on graceful shutdown
 - **CRITICAL**: `JsonSerializer.Serialize/Deserialize` without source-generated context in a storage path (ADR-014)
@@ -226,102 +231,29 @@ This review is AI critique from a separate agent, not independent human review; 
 
 ## Review Output Format
 
-### Always produce both outputs
+Lead with findings in severity order. For each material finding include the inspected revision,
+source path and symbol (line references when available), triggering state, expected versus actual
+behavior, downstream consequence, and a focused regression scenario. Identify whether it was
+reproduced or established by static tracing. Keep a proposed fix proportional to the evidence.
 
-**For all requests** (refactor or review-only), produce:
-1. The primary output (refactored code OR markdown findings)
-2. An inline justification for each significant change (diff snippets in review-only mode; inline comments in refactor mode)
+For review-only requests, return findings without editing or publishing. For authorized fixes,
+make targeted changes and explain them in the review or PR; do not require permanent `[Mx]`/`[Px]`
+review annotations in production code. Preserve independent human-review requirements where the
+task or repository requires them; an AI review is not approval.
 
----
+If no material findings are found, say so for the inspected scope. Report exact validation outcomes,
+including skipped, blocked, or not-run checks. A green CI run is evidence for its covered checks,
+not proof that every financial scenario is correct.
 
-**For refactoring requests**, produce a complete, compilable C# file with inline finding comments:
+### Optional fix illustration
 
-```csharp
-// =============================================================================
-// REVIEW SUMMARY
-// =============================================================================
-// File: DashboardViewModel.cs (extracted from DashboardPage.xaml.cs)
-//
-// MVVM Findings:
-//   [M1] Extracted business logic from code-behind to ViewModel
-//   [M2] Replaced direct UI manipulation with bindable properties
-//   [M3] Converted click handlers to ICommand (RelayCommand)
-//   [M4] Moved timer management to ViewModel with PeriodicTimer
-//
-// Performance Findings:
-//   [P1] Cached FindResource() brush lookups as static fields
-//   [P2] Replaced Dispatcher.Invoke with InvokeAsync where possible
-//   [P3] Added CancellationToken propagation to async methods
-//
-// Error Handling Findings:
-//   [E1] Replaced bare Exception with ProviderException
-//   [E2] Added reconnection logic with exponential backoff
-//
-// Storage & Pipeline Findings:
-//   [S1] Routed file write through AtomicFileWriter — prevents partial JSONL on crash
-//   [S2] Added FlushAsync call after write loop — prevents in-flight event loss
-//
-// Test Findings:
-//   [T1] Renamed test methods to follow naming convention
-//   [T2] Added CancellationToken timeout to async tests
-//
-// Provider/Backfill Findings:
-//   [B1] Added rate limit tracking via ProviderRateLimitTracker
-//   [B2] Switched from IOptions<T> to IOptionsMonitor<T> for hot reload
-//
-// Conventions:
-//   [C1] Fixed string interpolation in log calls (semantic params)
-//   [C2] Added [ImplementsAdr] attribute
-//
-// Breaking Changes: None — existing XAML bindings need updating to match
-// new property names (see binding migration notes below).
-// =============================================================================
+Use a short diff only when it clarifies a verified finding. Inspect the actual API before showing
+a code change; label a conceptual sketch rather than calling uncompiled code complete.
 
-namespace Meridian.Wpf.ViewModels;
+Severity: reserve **CRITICAL** for consequential, reachable correctness/security failures; use
+**WARNING** for material lower-impact defects or demonstrated architectural risk, and keep **INFO**
+maintainability suggestions separate from blocking findings.
 
-public sealed class DashboardViewModel : BindableBase  // [M1] extracted from code-behind
-{
-    // ... refactored code with inline [Mx]/[Px]/[Sx] comments on changed lines
-}
-```
-
----
-
-**For review-only requests**, produce categorized markdown findings. For each CRITICAL or WARNING finding, include a **diff snippet** showing the fix:
-
-````markdown
-## MVVM Compliance
-- **[M1] CRITICAL**: Business logic in code-behind (line 42-67) — rate calculation belongs in ViewModel
-
-  ```diff
-  - private async void RefreshTimer_Tick(object? sender, EventArgs e)
-  - {
-  -     var rate = (status.Published - _previousPublished) / 2.0;
-  -     PublishedCount.Text = FormatNumber(status.Published);
-  + // In DashboardViewModel.cs:
-  + public void UpdateStatus(CollectorStatus status, double elapsedSeconds)
-  + {
-  +     var rate = (status.Published - _previousPublished) / elapsedSeconds;
-  +     PublishedCount = FormatNumber(status.Published);  // bindable property
-  ```
-
-## Storage & Pipeline Integrity
-- **[S1] CRITICAL**: Writing directly to FileStream in JsonlStorageSink (line 89) — use AtomicFileWriter
-
-  ```diff
-  - await using var fs = File.OpenWrite(path);
-  - await JsonSerializer.SerializeAsync(fs, evt, ctx);
-  + await _atomicWriter.WriteAsync(path, stream =>
-  +     JsonSerializer.SerializeAsync(stream, evt, MarketDataJsonContext.Default.MarketEvent));
-  ```
-````
-
----
-
-Severity levels:
-- **CRITICAL**: Will cause bugs, data loss, crash-safety violations, or significant performance degradation
-- **WARNING**: Architectural violation or performance concern that should be addressed
-- **INFO**: Style/convention deviation, minor improvement opportunity
 
 ---
 
@@ -331,7 +263,7 @@ See `../_shared/project-context.md` § "Naming & Coding Conventions" for the ful
 
 - **Naming:** Async suffix, `ct`/`cancellationToken`, `_` prefix for fields, `I` prefix for interfaces
 - **Logging:** Structured logging with semantic params — never string interpolation in log calls
-- **Architecture:** `EventPipelinePolicy.*.CreateChannel<T>()` for channels; `AtomicFileWriter` for all sink writes
+- **Architecture:** Reuse the owning channel policy and storage durability contract; verify when `EventPipelinePolicy.*.CreateChannel<T>()` and `AtomicFileWriter` apply
 - **Serialization (ADR-014):** Source-generated `MarketDataJsonContext` — never reflection-based serialization
 - **Hot config:** `IOptionsMonitor<T>` for runtime-changeable settings; `IOptions<T>` only for startup-static config
 - **Desktop:** WPF only — UWP fully removed; `Ui.Shared` and `Ui.Services` must stay platform-neutral

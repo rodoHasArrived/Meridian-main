@@ -93,6 +93,66 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task EarlierPaymentInCouponBucket_RetainsTheDatedBreachAfterLiquidityRecovers()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        // The bond pays 40 on January 1. A prior 40 payment falls in the same annual
+        // bucket as the receipt when the selected settlement date is shifted to February.
+        var context = f.Context with { SettlementDate = new DateOnly(2026, 2, 1) };
+        var due = new DateOnly(2026, 12, 30);
+        var profile = new AlmLiabilityProfileDto("early", "Synthetic payment", "v1", "fixture", [],
+            [new("payment", due, "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var request = new AssetLiabilityAnalysisRequest(context, profile, [new("USD", 0m, "synthetic statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2027, 1, 31), AlmBucketFrequency.Annual);
+        var result = await service.AnalyzeAsync(f.Scope, request);
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability", result.RunId, new AssetLiabilityAnalysisSnapshotDto(request, result));
+
+        var retained = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", result.RunId);
+        var ladder = retained!.Result.Ladders.Single();
+        ladder.FirstShortfallDate.Should().Be(due);
+        ladder.LargestShortfall.Should().Be(40m);
+        ladder.ClosingLiquidity.Should().Be(0m);
+        ladder.Buckets.Single().BelowMinimum.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("missing snapshot")]
+    [InlineData("excluded holding")]
+    [InlineData("conflicting face")]
+    [InlineData("conflicting currency")]
+    public async Task UnresolvedAssetPopulationOrTerms_CannotEstablishFundingOrOptionality(string problem)
+    {
+        var f = Fixture.Create();
+        var account = Guid.Parse(f.Scope.AccountId);
+        var start = f.Context.SettlementDate!.Value;
+        var accepted = (await f.Holdings.GetHoldingsAsync(account, start, f.Context.KnownAt))!;
+        var row = accepted.Positions.Single();
+        AccountBondHoldingsSnapshotDto? snapshot = problem switch
+        {
+            "missing snapshot" => null,
+            "excluded holding" => accepted with { Positions = [row with { SecurityId = null }] },
+            "conflicting face" => accepted with { Positions = [row with { Bond = row.Bond! with { CurrentFace = 750m } }] },
+            "conflicting currency" => accepted with { Positions = [row with { Currency = "EUR" }] },
+            _ => throw new ArgumentOutOfRangeException(nameof(problem))
+        };
+        f.Holdings.GetHoldingsAsync(account, start, f.Context.KnownAt, Arg.Any<CancellationToken>()).Returns(snapshot);
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var day = start.AddDays(1);
+        var profile = new AlmLiabilityProfileDto("p", "Synthetic", "v1", "fixture", [],
+            [new("due", day, "USD", 10m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var result = await service.AnalyzeAsync(f.Scope, new AssetLiabilityAnalysisRequest(f.Context, profile,
+            [new("USD", 100m, "statement")], null, day));
+
+        var ladder = result.Ladders.Single(l => l.Currency == "USD");
+        ladder.IsComplete.Should().BeFalse();
+        ladder.ClosingLiquidity.Should().BeNull();
+        result.Immunization.Single(c => c.Condition == "Every interim payment funded").Status.Should().Be(AlmCheckStatus.Unavailable);
+        result.Immunization.Single(c => c.Condition == "No embedded asset optionality").Status.Should().Be(AlmCheckStatus.Unavailable);
+    }
+
+    [Fact]
     public async Task CurveRecordedAfterTheKnowledgeCutoff_IsRefusedRatherThanUsed()
     {
         var f = Fixture.Create(curveRecordedLater: true);

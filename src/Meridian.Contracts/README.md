@@ -6,20 +6,32 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Contracts
 
-`OptionQuote` retains missing bid/ask prices and sizes as null, separately from source-supplied
-zero. Spread, midpoint and per-contract premium notional remain unavailable when required prices
-are absent. `OptionObservationProvenance` carries acquisition time and independent quote, trade,
-underlying and daily observations; absent reporting sessions remain unknown. Original nanoseconds
-serialize as exact decimal strings to avoid JavaScript integer rounding. `OptionQuoteDto` and
-`OptionsChainResponse` carry the same optional observation evidence. Existing numeric construction
-remains source-compatible; consumers must handle nullable quote-side fields. Days to expiration
-use known acquisition time rather than stale component time; put/call ratios require every included
-contract's corresponding volume or open-interest observation.
+`FixedIncome/BondPortfolioWorkflowDtos.cs` adds opt-in combined rate/spread stress and optional
+native-currency comparison/attribution evidence. `IncludeCombinedRateSpread=false` is omitted
+from JSON, and absent `ScenarioAnalysis`/`RateSpreadAttribution` remain absent for old snapshots.
+Known baseline and shocked totals share the same covered population; unsupported source holdings
+are identified separately. These are hypothetical analytical contracts with no transaction authority.
+See [bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and `W10-STRESS-001` in the roadmap registry.
+
+`Ledger/PostedBalanceExplanationDtos.cs` adds a selected-account explanation to the existing
+posted-period comparison. Exact decimal operands, recorded driver labels, journal/line identity,
+retained source references, canonical `SecurityId`, source fingerprints and unresolved counts
+remain separate from independent evidence verification. Nullable unavailable operands never
+become zero. Existing comparison/journal constructors remain compatible through additive
+properties. See [posted balance explanation](../../docs/domain/posted-balance-explanation.md).
+
+Option quotes and chains optionally carry `OptionObservationMetadata` and
+`OptionChainObservationMetadata`, reusing `ProviderProvenanceSource`. They retain receipt time,
+independent source timestamps/feed timeframes, response posture, pagination counts and the selected
+underlying observation even after strike filtering. Nanosecond values serialize as exact strings;
+missing legacy metadata is omitted. The options API DTOs forward this evidence without changing
+existing constructor signatures or legacy JSON when metadata is absent.
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
@@ -2482,6 +2494,7 @@ optionality and undated index rates remain refused. See
 <!-- source-roadmap-traceability:begin module=SRC-CONTRACTS -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `W1-DATA-001` | Provider trust gate and data confidence baseline |
@@ -2870,3 +2883,5 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
   `SupersededByStreamVersion` (omitted when null).
 - `EntityMaster`: `IssuerConcentrationDto` and `IssuerConcentrationReport`.
 - `EdgarIngestResult.IssuersLinked`.
+
+`AssetPositionBondValuationDto` adds exact-string clean/accrued/dirty and posted carrying components to the existing position read, with completeness, calculation identity, quotation and raw input/accounting evidence. `IBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens an exact scoped prepared artifact without manufacturing posting authority. See [bond position valuation](../../docs/operators/bond-position-valuation.md).

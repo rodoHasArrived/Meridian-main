@@ -6,15 +6,44 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui/dashboard
 
-The options API type mirror preserves nullable bid/ask prices, sizes and spread. Its optional
-observation metadata keeps quote/trade/underlying feed labels and times distinct from acquisition;
-raw nanosecond epochs are strings. Existing missing-value rendering remains applicable. This
-contract update does not add an observation-detail UI or change chain cache coverage behavior.
+`AccountBondTools` authors the opt-in combined rate/spread scenario through the existing account
+risk API. `AccountBondRiskResult` displays executed assumptions, native-currency covered totals,
+rate/spread/interaction effects and unmodeled holdings directly from the server. Legacy results
+without analysis metadata remain inspectable. Account/book/date changes cancel and discard the
+previous request; the browser does not calculate monetary scenario results. See
+[bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
+
+In Data → Storage assurance, Quality Watch shows declarative connector health from retained
+acquisition receipts. Operators with provider configuration access can inspect the receipt and
+revision associated with a signal. These reads do not consume vendor quota.
+
+Accounting's existing posted-period comparison includes **Explain change** for a selected account.
+The panel presents server-calculated drivers, exact source entries, unclassified amounts,
+arithmetic residual and separate evidence limitations. Source changes invalidate the explanation;
+scope changes discard pending reads. Journal links lead to existing amount proof, and JSON export
+retains the selected scope, source fingerprint and calculation. The journal investigation retains
+a scoped return target with the resolved baseline, cutoff, account and expected population;
+returning requires explicit refresh if that population changed. Current amount-proof evaluation
+remains distinct from the comparison's historical cutoff. No financial calculation or action
+authority moves into the browser. See [posted balance explanations](../../../docs/operators/posted-balance-explanations.md).
+
+The adjacent posted trial-balance detail explicitly labels **Selected-period movement**, excluding
+opening balances. Its debit/credit movement label respects the account's normal side; it does not
+infer an asset or payable from the amount's sign. Cumulative closing amounts remain in the existing
+closing-balance comparison. Missing explanation metadata uses the shared value-state vocabulary.
+
+The synthetic rendered acceptance command is `node scripts/e2e-posted-balance-explanation.mjs`
+from this directory. It launches the real Vite app, mocks only the HTTP edge and exercises the
+comparison, source inspection, complete export, journal amount proof, pinned return, stale recovery and keyboard
+focus at 1440×900 and 1366×768. Set `MERIDIAN_CHROMIUM_PATH` when using a separately installed
+Chromium. Server financial/authority expectations are covered independently by
+`PostedBalanceExplanationEndpointTests`; browser fixtures do not establish a connected deployment.
 
 In Data → Storage assurance, a low-completeness row opens a read-only drawer with the selected score snapshot and separately loaded detector intervals. The drawer retains symbol and UTC date through retries. A valid empty result reports the limits of currently retained evidence.
 
@@ -150,6 +179,29 @@ tax-cost, or total-return P/L. Unit/share positions without a multiplier can use
 prices; original-face DCF market values retain their dirty-value basis and withhold the comparison
 when carrying accrual basis is unknown. Unsupported or stale evidence does not supply amounts.
 
+For a supported positive same-currency fixed-rate bullet bond, the same panel now requires an
+explicit **Valuation settlement date** and displays the shared clean, accrued and dirty market
+values beside principal carrying, compatible accrued carrying, comparable carrying and the
+market-over-book difference. A dirty value is never compared with principal alone as comparable
+P/L. Missing measures remain unavailable; zero remains a measured value. Each position retains
+its native currency with no nominal combined total. Calculation evidence includes quotation and
+settlement basis, the selected receipt and observation revision, accrual dates/day count, declared
+rounding and actual accounting contributions. **Retain calculation** pins the preview's selection
+receipt and expected calculation identity. **Load retained valuations** and **Reopen** read the
+original retained result; later price corrections cannot replace its displayed inputs or amounts.
+Scope changes cancel reads, and historical reopening does not substitute the current economic state.
+Bond financial-account scope comes from one unambiguous retained Account owner node or account
+dimension. Missing, invalid or conflicting ownership withholds valuation. `PrimaryAccountId` is
+displayed separately as the carrying GL mapping and never supplies bond financial ownership.
+Focused coverage lives in `asset-market-valuation.test.tsx` and `asset-market-valuation.api.test.ts`.
+`node scripts/e2e-bond-position-valuation.mjs` drives the real security-detail screen and HTTP
+adapters in Chromium using a deterministic synthetic HTTP edge. It exercises the seven USD
+acceptance amounts, explicit settlement, receipt-pinned retention, corrected-current versus
+original-retained results, missing carrying evidence and responsive layout. Use
+`--screenshot-dir <directory>` to retain visual evidence, and `MERIDIAN_CHROMIUM_PATH` when
+supplying an installed Chromium executable. This browser check complements the server's
+arithmetic, PostgreSQL and restart tests; it does not replace them.
+
 Canonical instrument terms load from `/api/security-master/{securityId}/instrument-terms` in the
 overview and Reference data. Complete raw common/asset-specific JSON and schema-guided nested
 fields remain inspectable, including schedules and unknown retained fields. Numeric lexemes stay
@@ -227,7 +279,7 @@ comparison panels use distinct per-run keys so form updates retain stable review
 Data → Backfills previews the historical adapter's quota, observed budget, and expected cost.
 The same dialog queues, schedules, or previews a provider administrator-approved equivalent.
 Workstation backfill receipts show the submission estimate, waiting states, observed providers,
-and execution variance from the shared API. See [provider backfill operations](../../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts).
+and execution variance from the shared API. Inspect sessions shows the retained dates for the selected revision. Intraday receipts separately report whether every expected regular-session interval was observed. See [provider backfill operations](../../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts).
 Native intercompany agreement editors capture structured terms without calculating charges.
 Externally reviewed attestations retain the operator and external reviewer separately. The entity
 workspace presents advisory obligation monitoring and reviewed legacy coverage corrections or
@@ -455,7 +507,11 @@ calculations. Purchase/comparison economics use an explicit UTC date and time, c
 the input for repeatable retries; retained quote selection leaves economic and knowledge
 cutoffs unchanged. Settlement and reference screening retain their date-only meaning.
 Combined bond screening uses bounded server pages and agency-specific ratings;
-reference knowledge-time limitations remain visible. Retained market observations can be
+reference knowledge-time limitations remain visible. The Security Master overview opens the
+screen without a preselected bond, can restore browser-local filters and passes a fixed selection
+of canonical IDs and exact cutoffs into bond comparison. Account retention stores the selected
+request and researcher-supplied criteria. See [bond workflows](../../../docs/operators/bond-workflows.md).
+Retained market observations can be
 inspected or imported with source evidence, and capability checks separate configuration,
 entitlement and verification evidence.
 Portfolio Cash Ladder adds account/book/date income planning, separate native-currency ladders,
@@ -3134,6 +3190,22 @@ navigation nor the command palette offers it while the screen still renders a pe
 not-connected state. It stays mounted, so existing deep links and bookmarks resolve rather than
 404. Restore it to both seams — which still read their labels from the route-catalog/view-model
 seams, so discovery labels remain centralized — when the family-office endpoints are wired.
+### Trace a Security Master correction into retained research
+
+Open the instrument's Passport and inspect published corrections, or open a governed revision's impact
+preview. Select its retained receipt, then **Inspect retained research**. For each match the application
+shows the exact definition revision and evidence ID, the field and instrument alias used by the
+backtest, the stored decimal value and the numeric input supplied to the strategy engine. Open the
+record to inspect the research window and outcome fingerprint. Continue to the next page when offered.
+Published history lists accessible reviewed receipts in pages of 20, newest first.
+
+Coverage includes retained Strategy Builder backtests that evaluated a versioned preferred dividend
+rate, redemption price, convertible conversion ratio or conversion price. A matching ticker, a field
+overridden by the strategy or an unevaluated operand cannot establish use. Older research can lack
+input receipts. Unknown coverage and scan continuations are displayed separately. A match identifies
+use of the pre-correction input. Determining the effect on returns requires a separate research run.
+Opening a match does not rerun research or change the governance state of either record.
+
 Strategy workspace navigation uses canonical Strategy labels for subroutes, including the retained
 `/strategy/lab` route, so browser discovery does not expose `Research` as a visible root or
 lane name while compatibility routes continue to resolve.
@@ -3802,8 +3874,10 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Data sources study.** `strategy-builder-source-study.tsx` adds a "Data sources" tab to the
   studies (`/provider-sensitivity`): the backtest rerun on each stored source's bars alone, a row
   per source, and for each pair of sources the disputed closes and the trades only one run made.
-  The headline states the worst disagreement found; one stored source reads "Nothing to compare",
-  never as agreement.
+  The headline states the worst disagreement found. One source reads "Nothing to compare".
+  Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
+  the effect of commissions. **Inspect paths** in retained research reopens these findings on
+  the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are
@@ -3915,6 +3989,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |

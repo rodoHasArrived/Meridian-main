@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
+    <AssemblyName>Meridian.Benchmarks</AssemblyName>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Optimize>true</Optimize>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+    <ProjectReference Include="../../src/Meridian.Ledger/Meridian.Ledger.csproj" />
+    <Compile Include="../../benchmarks/Meridian.Benchmarks/LedgerTaxLotBasisBenchmarks.cs" />
+    <Compile Include="../../benchmarks/Meridian.Benchmarks/LedgerTaxLotBasisWorkload.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

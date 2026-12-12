@@ -11,6 +11,12 @@ last_reviewed: 2026-09-28
 
 # src/Meridian.ProviderSdk
 
+`OptionsDataUnavailableException` gives options adapters explicit `Unavailable` and `Incomplete`
+outcomes with fixed reason codes and page counts. It distinguishes failed acquisition from a
+successful empty listing while preserving existing `IOptionsChainProvider` signatures and fallback
+routing. Caller cancellation remains cancellation; exception messages must not contain credentials,
+request URLs or raw provider bodies.
+
 `ProviderRateLimitDiagnosticSnapshot.QuotaUnit` identifies weighted credits versus requests.
 Optional daily usage, maximum, reset time and reset-policy fields preserve vendor account semantics
 alongside compatibility counters. Numeric request-named counters must be labeled with `QuotaUnit`.

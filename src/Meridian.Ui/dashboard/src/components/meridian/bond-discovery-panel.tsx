@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
-import { discoverProviderBonds, stageBondDiscoveryCandidate, type BondDiscoveryCandidate, type BondDiscoveryResult } from "@/lib/api/bond-discovery.api";
+import { bondDiscoveryListingKey, discoverProviderBonds, stageBondDiscoveryCandidate, type BondDiscoveryCandidate, type BondDiscoveryResult } from "@/lib/api/bond-discovery.api";
 import type { DataUploadPreviewResult } from "@/types";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 
@@ -92,8 +92,8 @@ export function BondDiscoveryPanel({ api = {} }: BondDiscoveryPanelProps) {
       {result.candidates.length ? <DenseDataTable
         rows={result.candidates}
         columns={columns}
-        getRowId={candidate => `${candidate.source}:${candidate.symbol}`}
-        selectedRowId={selected ? `${selected.source}:${selected.symbol}` : null}
+        getRowId={bondDiscoveryListingKey}
+        selectedRowId={selected ? bondDiscoveryListingKey(selected) : null}
         ariaLabel="Provider bond candidates"
         caption={null}
         emptyText="No provider bond candidates returned."

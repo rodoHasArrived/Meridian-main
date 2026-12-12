@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 333,
-    "warning": 333
+    "total": 334,
+    "warning": 334
   },
   "failed": false,
   "findings": [
@@ -924,6 +924,16 @@
       },
       "message": "Business table ledger.ledger_book_controls does not have a table comment.",
       "object": "ledger.ledger_book_controls",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "ledger",
+        "table": "ledger_book_identity_revisions"
+      },
+      "message": "Business table ledger.ledger_book_identity_revisions does not have a table comment.",
+      "object": "ledger.ledger_book_identity_revisions",
       "rule_id": "business-table-must-have-comment",
       "severity": "warning"
     },
@@ -3706,5 +3716,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "58e4e2288a3dab2e47ba7425d30fce9d3ba5e8e6600113204e211741a29397b5"
+  "fingerprint": "7b3396eee71679bd50642c5bd9913ef17ec5426af9e20fed491c596c6785c815"
 }

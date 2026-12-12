@@ -122,49 +122,6 @@ currently enabled.
   accumulated result. Vendor error bodies distinguish credential/entitlement and quota failures
   from supported no-data or unknown-symbol responses; an HTTP 200 alone does not establish success.
 
-### Polygon options observation admission
-
-Batch L uses the current [contract reference](https://massive.com/docs/rest/options/contracts/all-contracts.md)
-and [chain snapshot](https://massive.com/docs/rest/options/snapshots/option-chain-snapshot.md) schemas.
-The named client disables automatic redirects. Discovery traverses at most 100 pages of 250 contracts; a single-expiration snapshot traverses at
-most 40 pages of 250 observations. A ceiling, repeated cursor, failed page, mismatched native
-identity or difference between reference and snapshot coverage prevents publication of a partial
-chain. Strike-range selection happens only after complete admission.
-
-Contract economics must be explicitly verified by the reference payload: standard type, equity or
-index classification from `underlying_type` or a checked six-character CFI, recognized
-American/European exercise, positive strike and a supported
-100-unit deliverable with no additional underlyings. Missing classification is unavailable, never
-inferred from a multiplier or ticker. The CFI fallback follows the [OCC ENCORE DDS Guide v5.7,
-August 2026, pages 3–4](https://www.theocc.com/getcontentasset/7be16cf4-f02d-4513-ad9a-ce6a363a3e58/dfc3d011-8f63-43f6-9ed8-4b444333a1d0/encore_dds_guide_proprietary_transmissions.pdf):
-it checks right, exercise, equity/index classification and standard physical-equity/cash-index
-settlement, and rejects disagreement with explicit fields. The vendor notes that older records
-may omit `type`; CFI alone does not prove a vanilla payoff, so these contracts remain unavailable
-until authoritative classification is supplied. Binary, Bermudan, mini and adjusted
-contracts are withheld from this bounded vanilla read model. Security Master can retain richer
-terms, but its governed terms and the downstream adjusted-contract projection are not expanded by
-this batch. [Adjusted-contract guidance](https://massive.com/knowledge-base/article/how-does-massive-handle-adjusted-options-contracts)
-explains why 100 shares alone cannot establish the full deliverable.
-
-Each quote preserves independent source timestamps and feed labels for quotes, last trades and
-underlying prices, plus daily-close evidence and retrieval time. Missing sides/sizes remain null;
-a reported zero remains zero. A daily close or previous close never becomes `LastPrice`. A missing
-positive underlying prevents admission. The chain timestamp is the oldest included option
-observation; chain-level underlying metadata identifies the actual selected underlying observation.
-Days to expiration use acquisition time when available, so stale quotes do not extend maturity.
-Put/call volume and open-interest ratios remain unavailable if any included contract lacks the
-required observation. The API supplies no dated open-interest reporting session, so that session
-remains unknown.
-
-`ProviderSearchException.Failure` distinguishes unavailable credentials/data, malformed payloads,
-incomplete retrievals, transport failures and throttling. The shared service continues existing
-fallback and unavailable/null behavior; this does not claim new HTTP failure classifications.
-Provider routing, historical price basis and options cache identity are unchanged.
-
-Evidence: `PolygonOptionsChainProviderTests`, `OptionObservationContractTests`,
-`CoveredCallMissingQuoteSideTests` and `OptionsObservationEndpointTests` use deterministic synthetic
-HTTP fixtures. Live-provider status is **live-untested**, with no production-conformance claim.
-
 ### Interfaces outside the six shared contracts
 
 These implemented paths explain why a family can have useful behavior beside a **—** cell:
@@ -237,6 +194,17 @@ Use [IB API Compatibility](interactive-brokers-api-compatibility.md) for the sup
 release-evidence contract, and the [IB onboarding runbook](../operators/provider-onboarding-interactive-brokers.md)
 for session and entitlement validation.
 
+### Polygon options observation admission
+
+The provider verifies the native contract identity and terms before publishing an option.
+An incomplete page walk or a quote missing a required side, size or timestamp prevents
+publication. A measured zero is distinct from an absent observation. The quote retains
+its own source times, feed labels, acquisition time and the provider request ID of its
+snapshot page when supplied in a supported format. Daily close and previous close remain
+separate from the last trade. No daily close supplies a missing trade price.
+
+The Polygon options tests use synthetic responses. Live conformance remains unverified.
+
 ## Live execution manual override routes
 
 This is the canonical route reference for the retired
@@ -279,3 +247,14 @@ this reference for contract or interpretation changes. Retain implementation rea
 validation, and operator acceptance as separate claims. Provider quotas, licensing, and commercial
 entitlements must be checked against current provider terms and the configured account before use;
 repository pacing defaults do not establish those allowances.
+
+### Inspect a fixed-income input from the CLI
+
+Run `Meridian --provider-capabilities --fixed-income-task Terms` to compare each
+provider's adapter declaration and its supporting explanation. Use `--json` for
+automation. Passing the option without a value lists the task names. This query
+uses the same declarations as the Data workspace and includes unsupported rows,
+including financial inputs for which every provider reports unsupported.
+Account configuration, entitlement, connectivity and observation freshness are
+unchecked by this offline command. The tenant-scoped matrix supplies connection
+evidence when available.

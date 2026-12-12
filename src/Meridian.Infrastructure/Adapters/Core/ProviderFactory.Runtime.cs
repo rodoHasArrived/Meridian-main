@@ -228,7 +228,8 @@ public sealed partial class ProviderFactory
         var credentials = CreateCredentialContext<PolygonMarketDataClient>(
             ("POLYGON_API_KEY", FirstNonBlank(_config.Polygon?.ApiKey, _config.Backfill?.Providers?.Polygon?.ApiKey)));
         return ProviderRuntimeProvenance.Attach(new PolygonOptionsChainProvider(Services.GetRequiredService<IHttpClientFactory>(),
-            credentials.Get("POLYGON_API_KEY") ?? string.Empty, log: _log), credentials);
+            credentials.Get("POLYGON_API_KEY") ?? string.Empty, log: _log,
+            securityMaster: Services.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>()), credentials);
     }
 
     internal IOptionsChainProvider CreateRobinhoodOptionsProvider()

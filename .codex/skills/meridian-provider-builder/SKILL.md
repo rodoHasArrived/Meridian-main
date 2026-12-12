@@ -1,95 +1,114 @@
 ---
 name: meridian-provider-builder
-description: Build or extend Meridian market data providers. Use when the user asks to add a provider, scaffold a new adapter, extend a streaming client, add a historical provider, add symbol search support, or make a ProviderSdk-compliant integration for a broker, exchange, or data vendor in Meridian.
+description: Build, extend, or repair Meridian provider adapters and ProviderSdk-compliant integrations. Use for streaming, historical data, options chains, symbol search, pagination, observation integrity, provider-module registration, or existing brokerage/account-sync capabilities.
 ---
 
 # Meridian Provider Builder
 
-Build provider code that fits Meridian's provider contracts, rate-limiting rules, serialization patterns, and DI structure on the first pass.
+Build and repair ProviderSdk-compliant integrations using current contracts and explicit acquisition outcomes.
 
-Read `../_shared/project-context.md` and `../_shared/codex-execution-contract.md` before starting.
-Read `references/provider-patterns.md` when you need skeletons, file layout, or compliance
-reminders.
+Read `../_shared/project-context.md` before starting.
+Read `../_shared/codex-execution-contract.md` for execution and validation rules.
+Read `references/provider-patterns.md` for current source anchors and adversarial admission cases.
 
 ## Use When
 
-Use this skill when the task is to add, scaffold, or extend a Meridian provider adapter or provider
-support surface.
+Use this skill for a new provider capability or a correction to an existing adapter, including
+streaming, historical data, options chains, symbol search, and provider-module wiring. Route
+brokerage, account-sync, banking, or accounting-system requests to their existing capability
+contracts before choosing an adapter; a market-data interface does not grant execution authority.
 
 Trigger examples:
 
-- "Add a new historical provider for FRED."
-- "Extend the Alpaca streaming adapter with reconnect handling."
-- "Build symbol search support for this data vendor."
+- "Fix incomplete Polygon options-chain pagination."
+- "Add a historical provider and preserve its price basis."
+- "Extend an existing provider's account-sync capability."
 
 ## Do Not Use When
 
-Use `meridian-blueprint` for provider architecture planning, `meridian-code-review` for auditing an
-existing provider, and `meridian-test-writer` when the only requested work is test coverage.
+Use `meridian-blueprint` for architecture design, `meridian-code-review` for a read-only audit,
+and `meridian-test-writer` when only regression tests are requested.
 
 Non-trigger examples:
 
 - "Design a provider selection architecture."
-- "Review this provider for bugs."
+- "Review this provider without modifying it."
 - "Write tests for the existing provider only."
-
-## Choose the Provider Type First
-
-- Streaming provider: implement `IMarketDataClient`
-- Historical provider: implement `IHistoricalDataProvider`
-- Symbol search provider: follow the existing symbol-search patterns in `src/Meridian.Infrastructure/Adapters/`
-
-Start from the closest template or existing provider in `src/Meridian.Infrastructure/Adapters/`, not a blank design.
 
 ## Workflow
 
-1. Identify the provider type and the closest Meridian template.
-2. Inspect existing providers for naming, DI module, options, and models.
-3. Create the minimum file set: implementation, options, DTO/models if needed, registration/module changes, and tests.
-4. Wire cancellation, logging, serialization, rate limiting, and reconnect behavior before polishing anything else.
-5. Run targeted tests for the new provider or scaffold if the full provider cannot be validated yet.
+1. Record the inspected branch/commit, requested capability, affected consumers, and relevant
+   open-PR overlap. Verify remembered defects against current source before changing anything.
+2. Read the contract and nearest source README. Select the closest working implementation and
+   applicable template; check their signatures against current source before copying code.
+3. Trace request -> transport -> envelope admission -> mapping -> consumer. Write the expected
+   outcomes for complete, complete-empty, unavailable, incomplete, and cancelled acquisition
+   using the owning contract's existing statuses or exceptions. Identify any contract gap.
+4. Verify the provider's official docs and existing recorded fixtures for this exact endpoint,
+   feed, API version, identity fields, timestamp units, and continuation rules. Keep synthetic
+   fixtures faithful to that shape; record unresolved vendor semantics instead of inventing them.
+5. Implement the smallest coherent change in options, DTOs, adapter, DI/module wiring, consumers,
+   and tests. Reuse existing rate limiting, pagination, resilience, provenance, and Security
+   Master terms. A compilable scaffold is unfinished when behavior was requested.
+6. Add deterministic regression cases from the admission matrix in the reference. Include the
+   downstream consumer when its fallback, caching, valuation, or UI semantics could erase the
+   corrected outcome. Run focused checks and report their actual scope.
 
-## Handoffs
+## Admission And Financial Meaning
 
-- Hand off to `meridian-blueprint` when provider scope affects shared contracts or multi-provider architecture.
-- Hand off to `meridian-test-writer` for broader scenario coverage after the provider scaffold exists.
-- Hand off to `meridian-implementation-assurance` for final provider rollout evidence, docs sync, and AI catalog updates.
-
-## Validation
-
-- Run provider-focused build or tests in the relevant project before broadening.
-- For wire-format behavior, verify against official docs or recorded fixtures before creating mock payloads.
-- For AI/tooling provider skill changes, run Codex skill and inventory checks.
+- Validate the requested instrument, dataset, expiration, and native contract identity against the
+  response. Preserve exercise style, multiplier, instrument classification, currency, and units;
+  never infer unsupported contractual defaults from ticker shape alone.
+- Require evidence of exhausted pagination before claiming completeness. Bound pages and rows,
+  reject repeated cursors and untrusted continuation destinations, and preserve partial-response
+  failure after earlier pages succeeded. Missing fields do not automatically mean empty results.
+- Preserve source observation time separately from receipt time, feed delay, and freshness.
+  Do not replace a missing source timestamp with the local clock or a missing price with zero.
+- Preserve explicit raw/adjusted/unknown price basis and each complete OHLC set. Optional adjusted
+  prices do not prove raw availability; retain coverage/feed identity through fallback and resume.
+- Propagate caller cancellation through rate-limit waits, HTTP, parsing, pagination, and retry.
+  Distinguish provider timeout from caller cancellation; neither is successful empty data.
+- Do not log credential-bearing URLs, request bodies, or raw exceptions containing secrets.
+  Reuse redaction and trusted-origin helpers before adding credentials to continuation requests.
 
 ## Provider Rules
 
-- Use `IOptionsMonitor<T>` for provider settings.
-- Use source-generated JSON contexts for serialization.
-- Forward the real `CancellationToken`.
-- Use the repository's rate-limiting infrastructure for historical providers.
-- Use the existing WebSocket resilience and reconnection patterns for streaming providers.
-- Keep provider discovery attributes and ADR attributes aligned with existing implementations.
-- Register the provider through the repository's DI/module pattern, not ad hoc host-only wiring.
+- Use `IOptionsMonitor<T>` where the owning provider configuration pattern requires hot reload.
+- Use source-generated JSON contexts for typed DTOs; locate the owning context rather than
+  putting adapter DTOs into a lower-layer project that cannot reference them.
+- Forward the real `CancellationToken`. Use bounded shutdown and await owned receive loops;
+  shutdown must not trigger reconnect or leak subscriptions.
+- Use existing rate limiting and WebSocket reconnect/resubscribe infrastructure. Verify what the
+  base class actually supplies; do not assume inheritance implements retries or completeness.
+- Keep discovery and ADR attributes aligned with the implemented capability and current peers.
+- Register through the existing DI/module pattern. Verify concrete factory/lifetime and interface
+  forwarding semantics against `IProviderModule`; exercise discovery as well as construction.
+- Advertise only implemented capabilities. Preserve disabled, unsupported, credential-unavailable,
+  and simulated states; registration is not proof that a provider works.
 
-## Deliverables
+## Handoffs
 
-A solid provider task usually includes:
+- Use `meridian-blueprint` when shared contract design is required before implementation.
+- Use `meridian-test-writer` for independent expected outcomes and broader regression coverage.
+- Use `meridian-implementation-assurance` for final acceptance evidence and documentation sync.
 
-- implementation class
-- options/config model
-- response models or DTOs
-- DI/module registration
-- tests or at least a compilable test scaffold in the correct project
+## Validation
 
-## Quality Bar
-
-- Match the file and namespace conventions of neighboring providers.
-- Avoid custom one-off infrastructure when a shared provider helper already exists.
-- If the API shape is uncertain, build a thin, testable adapter seam rather than spreading vendor-specific logic everywhere.
+- Run the narrowest relevant build and provider tests, expanding only for consumer or contract risk.
+- Verify malformed JSON/CSV, missing versus zero, wrong identity, pagination limits, later-page
+  failure, delayed feeds, adjusted contracts, cancellation, and safe diagnostic output as applicable.
+- Keep synthetic tests independent of live credentials. Report passed, failed, skipped, blocked,
+  and not-run checks separately; do not count a test scaffold or skipped test as verification.
+- For skill changes, run package/inventory checks and owning deterministic evals. Text and example
+  checks verify guidance only; they do not prove provider implementation or live compatibility.
+- Run `scripts/provider_example_check.py --json` to check provider/test examples and
+  `scripts/provider_example_check.py --self-test --json` for its positive and negative controls.
 
 ## Output Standards
 
-- State provider type, contracts implemented, and closest existing pattern used.
-- Summarize implementation, configuration, DI, resilience, serialization, and tests.
-- Name any vendor-doc uncertainty or live-credential limitation without asking for secrets in chat.
-- Label provider evidence as exactly one of `synthetic-verified`, `live-verified`, `live-untested`, or `unsupported` in the PR/summary. Recorded fixtures, vendor docs, and mock-server tests are `synthetic-verified` at most; only an authorized run against the real provider is `live-verified`.
+- State the baseline, capability contract, reused implementation/helper, and consumer behavior.
+- Summarize acquisition outcomes, provenance, configuration, DI, tests, and material limitations.
+- Label provider evidence as `synthetic-verified`, `live-verified`, `live-untested`, or `unsupported`
+  for each stated capability/run. Mock-server tests and recorded fixtures are synthetic evidence;
+  a missing live credential does not block ordinary development. Only a separately authorized,
+  dated real-provider run supports `live-verified`; do not request secrets in chat.

@@ -1,387 +1,352 @@
 # Meridian Design System — Getting Started
 
-Meridian is a design-system package for operator workstations. This guide covers
-setup, consumption, and common patterns. The declared release channel and current
-source census are generated in [Metrics](METRICS.md); current export verification
-and dependency boundaries are documented in [Export handoff](EXPORT_4_3_0.md).
+**Status:** active contributor guide · **Reviewed:** 2026-12-10
 
-## 30-second overview
+Start by choosing the surface you are working on. The exported design-system
+package, its Design Component examples, and Meridian's native browser workstation
+have different loading and integration paths.
 
-Meridian implements **Programmed Institutionalism**: an institutional workstation
-with a paper/plate/well hierarchy, fine borders, a terracotta brand/scenario
-signal, independent blue interaction roles, and restrained semantic colors.
-Use `_ds_manifest.json` and the generated [Metrics](METRICS.md) for current
-component, template, token, theme, and maturity counts.
+| Your task | Start here | What it demonstrates |
+| --- | --- | --- |
+| Inspect the package's components and visual references | [Local package preview](#local-package-preview) | The exported browser bundle, synthetic specimens, and design references |
+| Copy a reference composition into a prototype | [Design Component templates](#design-component-templates) | Host-dependent examples with fixture state and shared helpers |
+| Change a real Meridian browser screen | [Native Meridian workstation](#native-meridian-workstation) | The application's TypeScript adapters, routing, contracts, and maintained integration checks |
+| Build another React consumer | [Use the browser bundle](#use-the-browser-bundle) | Components exposed through the documented namespace using one React instance |
 
-- **Light canvas** `#F2F0EB` with panels in gray-white
-- **Tight geometry** (tokenized 2/4/6/8px radii, fine rules, no card shadows)
-- **One signal** terracotta `#C56343` for brand/scenario moments; graphite `#29323A` for primary actions
-- **Mono data** (IBM Plex Mono) for all prices, IDs, counts, timestamps
-- **Motion** uses the tokenized 80/120/180/240/280ms ramp; respect reduced motion
-- **Keyboard-first** (Ctrl-K command palette, arrow navigation, focus rings)
+The package implements **Programmed Institutionalism**: paper, plate, and well
+surfaces; fine rules; graphite primary actions; a terracotta brand/scenario
+signal; separate blue focus and selection; IBM Plex Sans and IBM Plex Mono.
+Use the [visual foundations](../guidelines/VISUAL_FOUNDATIONS.md) and
+[token reference](../guidelines/TOKEN_REFERENCE.md) for the detailed rules.
 
----
+## Release identity and current inventory
 
-## Installation & setup
+[`release.json`](../release.json) owns the declared version and channel.
+[`METRICS.md`](METRICS.md) and the generated sections of the
+[package README](../README.md) report the current source census. Use
+[`_ds_manifest.json`](../_ds_manifest.json) for public exports, specimen cards,
+and supported template entry points, and [`api/families.json`](../api/families.json)
+for per-export maturity.
 
-### Step 1: Copy a template to your project
+The declared stable release and its historical QA do not certify every later
+working-tree change or a consuming application. Read [Upgrading](UPGRADING.md),
+[local patches](LOCAL_PATCHES.md), and the [export handoff](EXPORT_4_3_0.md) before
+replacing an existing package. A `4_4` guide filename does not declare a new release.
 
-The fastest way to get started is to copy a template. **If you're new, start with `dashboard-workstation`** — it's a complete operator overview that exercises most components in one screen.
+## Local package preview
+
+From the repository root, use the Node version selected by `.nvmrc` (which also
+satisfies this package's `engines.node` requirement), npm, and Python 3:
 
 ```bash
-# Copy the template folder to your consuming project
-cp -r templates/dashboard-workstation/ ../my-project/meridian-dashboard/
+cd "Meridian Design System"
+npm ci
+npm run build:check
+python3 -m http.server 8010 --bind 127.0.0.1
 ```
 
-### Step 2: Open the template and edit
+For a standalone archive, start in its extracted package directory and use the
+Node requirement in its `package.json`; the enclosing repository and `.nvmrc`
+are not part of that export.
 
-These `.dc.html` templates require the Design Component host and its JSX runtime.
-Opening one as ordinary HTML is not sufficient. For a standard browser check,
-use the ordinary HTML smoke entry included in the export; it exercises the
-component bundle without claiming full template-host compatibility. Keep shared
-helpers and the design-system asset tree available when copying a template.
+Open these paths on the local server:
 
-1. Navigate to the template folder: `cd ../my-project/meridian-dashboard/`
-2. Open `DashboardWorkstation.dc.html` in your browser
-3. Edit the markup directly — the file is a **Design Component** (streamable, editable HTML)
-4. Adjust `ds-base.js` if the design system is at a different depth:
+| URL | Purpose |
+| --- | --- |
+| `http://127.0.0.1:8010/tests/smoke.html` | Ordinary HTML smoke page using the checked-in preview runtime and component bundle |
+| `http://127.0.0.1:8010/tests/gallery.html` | Search and filter the manifest-backed specimen catalogue, then open a selected preview |
+| `http://127.0.0.1:8010/preview/index.html` | Visual reference pages and workbench examples |
 
-```javascript
-// ds-base.js — configure the path to the design system
-(() => {
-  const base = '../..'; // ← change this path if your copy sits at a different depth
-  // (rest of the script loads styles.css and _ds_bundle.js from that base)
-})();
-```
+Serve over HTTP so relative imports and fetches resolve consistently. The smoke
+page's React, ReactDOM, JSX compiler, and component bundle are local assets. Its
+automatic mounts use broad synthetic props and include explicit skips; opening
+it is not a full component, interaction, or accessibility test. Some gallery
+specimens retain external peer-script or Design Component host requirements.
+A loaded preview is not a passing conformance result.
 
-### Step 3: Reference the design system
+`build:check` verifies the generated runtime against its recorded inputs; it does
+not update it. After an intentional source change, follow
+[Contributing](../CONTRIBUTING.md) and rebuild with `npm run build`. Do not edit
+`_ds_bundle.js` or build provenance by hand. Verification commands and evidence
+scopes are listed in [tests/README.md](../tests/README.md).
 
-Once the bundle loads, all components are available on `window.MeridianDesignSystem_205d17`:
+## Use the browser bundle
+
+This is a private source/browser-export package, not a documented npm-registry
+installation. The public runtime is `window.MeridianDesignSystem_205d17`; a
+component's source file existing on disk does not make it a public export.
+
+For a standalone example, save an HTML file at the package root and serve it as
+above. This example uses the package's **preview** React runtime and has no
+backend or persisted state:
 
 ```html
-<script src="../../_ds_bundle.js"></script>
-<script>
-  const { Button, DataGrid, Dialog } = window.MeridianDesignSystem_205d17;
-</script>
-```
-
----
-
-## What's in a template?
-
-Each template is a self-contained folder with:
-
-| File | Purpose |
-|------|---------|
-| `<TemplateName>.dc.html` | Editable entry point (Design Component) |
-| `ds-base.js` | Loads the design system bundle + styles |
-| `.thumbnail` | Preview thumbnail for the system browser |
-| (optional) `data.json`, `logic.js` | Supporting data and business logic |
-
-Templates are **directly editable in the browser** — click any text or element to edit it inline. For larger changes, edit the source and reload.
-
----
-
-## Core templates
-
-| Template | Use when | Components highlighted |
-|----------|----------|------------------------|
-| **dashboard-workstation** | Building an operator overview (portfolio, equity curve, positions) — the 4.0 reference: declared regions, one grid, enveloped P&L | `ScreenComposition`, `DataGrid`, `ValueEnvelope`, `MetricCard`, `WorkstationTopbar`, `NavRail`, `StatusBar` |
-| **security-master-registry** | Building a symbol/identifier registry with search and detail panes | `DataGrid`, `Drawer`, `EntitySummary`, `TreeView` |
-| **charting-workstation** | Building a charting terminal (candlesticks, studies, crosshair readout) | `CandleChart`, `CommandPalette`, `ContextMenu`, `TimeframeSwitcher` |
-| **accounting-workstation** | Building a books workstation (GL, trial balance, reconciliation, FX reval, period close) — journal posting is its compose mode (`view=gl&compose=1`) | `LedgerTable`, `StatementTable`, `AccountTree`, `ReconciliationPanel`, `JournalEntryForm` |
-| **basket-builder** | Building a basket/portfolio construction workflow (constituents, concentration risk) | `DataGrid`, `CorrelationHeatmap`, `SegmentedControl`, `BulkActionBar` |
-| **report-library** | Building a report catalog with search/filter and a set-parameters-and-run flow | `DataGrid`, `Dialog`, `SeverityBadge` |
-| **strategy-formation** (+ `field-formula`, `strategy-runs`, `strategy-governance`) | Building a cell-based research/strategy workflow end to end — formation stages + builder worksheet, run ledger with backtest/compare/lab views, governance; one shared store and nav rail | `WorksheetGrid`, `GateRail`, `Stepper`, `EquityCurve`, `Histogram` |
-
-**Tip:** For a blank canvas with just the shell, copy **`blank-workstation`** — one `WorkstationShell` with topbar, nav rail, status bar and an empty content canvas.
-
----
-
-## Component reference
-
-Start with `docs/COMPONENT_API_REFERENCE.card.html` and each component's `.d.ts`,
-`.prompt.md`, and specimen card for props, states, and keyboard behavior. Use
-`api/families.json` for current family membership and per-export stability; the
-reference card is a discovery aid, not a separate authoritative export count.
-
-Quick reference by category:
-
-### **Core UI (51 modules)**
-Buttons, inputs, selects, checkboxes, toggles, badges, spinners, sliders, dialogs, drawers, tooltips, context menus, command palette, form helpers, layout primitives (Grid, Flex, Stack).
-
-**Most common:** `Button`, `Input`, `Select`, `Dialog`, `Drawer`, `DataGrid`, `Grid`, `Flex`.
-
-### **Data & tables (21 modules)**
-Dense data grids, virtualized lists, pagination, bulk actions, entity summaries, metric cards, skeletons.
-
-**Most common:** `DataGrid`, `MetricCard`, `KeyValueGrid`.
-
-### **Accounting (17 modules)**
-Ledger tables, GL trees, statements, journal entry forms, tax lots, reconciliation panels, the investment-event lifecycle set, and the shared `Money` arithmetic.
-
-**Most common:** `LedgerTable`, `JournalEntryForm`, `AccountTree`.
-
-### **Charts (23 modules)**
-Candlestick, equity curve, drawdown, histogram, depth profile, correlation heatmap, scatter, sparkline, treemap, waterfall, yield curve, ownership graph, plus the v2.1 visualization-grammar set (TraceChart, ComparisonPlate, IntervalBar, LineageGraph).
-
-**Most common:** `CandleChart`, `EquityCurve`, `ChartCard`.
-
-### **Shell (5 modules)**
-`WorkstationShell` (the frame: chrome slots around a crash-isolated main + optional evidence rail), topbar, nav rail, status bar, session controls.
-
-### **Operations (17 modules)**
-The operator readiness/severity layer (`SeverityBadge`, `ReadinessPanel`, `GateRail`, `ValidationIssueList`, `EvidenceLink`, `TrustStrip`, `WorkspaceSection`, `DiffView`, `LogTail`, `EventTimeline`, `CaseQueue`, `SlaChip`, `ProvenanceChip`) plus the v2.1 evidence layer (`ClaimHeader`, `DataCondition`, `EvidenceInspector`, `ConnectionState`).
-
-**Most common:** `SeverityBadge`, `ReadinessPanel`, `GateRail`.
-
-### **Trading (6 modules)**
-`OrderTicket` (live confirm gate), `Blotter`, `FillsFeed`, `DepthLadder`, `OptionChainTable`, `TimeAndSalesTape`.
-
-### **Feedback**
-`Toast` + `ToastProvider` (in `core/`) — transient action confirmations, `aria-live` announced.
-
----
-
-## Styling & tokens
-
-### Global CSS entry point
-
-Link Meridian's stylesheet in your HTML `<head>`:
-
-```html
-<link rel="stylesheet" href="../../Meridian/styles.css" />
-```
-
-This imports **all 632 design tokens** (colors, spacing, typography, elevation) and **component stylesheets**.
-
-### Token categories
-
-| Category | Examples | Used for |
-|----------|----------|----------|
-| **Colors** | `--accent`, `--border`, `--text-primary`, `--bg-light`, `--red`, `--green` | Backgrounds, text, borders, accents |
-| **Typography** | `--font-body`, `--font-mono`, `--text-sm`, `--text-lg` | Font families and sizing |
-| **Spacing** | `--space-xs` (3px), `--space-md` (12px), `--space-lg` (16px), `--space-xl` (24px), `--space-2xl` (32px) | Margins, padding, gaps |
-| **Elevation** | `--shadow-card`, `--shadow-menu`, `--focus-ring` | Shadows, outlines, focus states |
-
-### Inline styles example
-
-```html
-<div style="background: var(--bg-light); border: 1px solid var(--border); padding: var(--space-lg);">
-  <p style="color: var(--text-primary); font-family: var(--font-body);">Content here</p>
-</div>
-```
-
-### Dark mode & themes
-
-Meridian supports three modes:
-
-1. **Auto (default):** Respects OS `prefers-color-scheme`
-2. **Manual:** Set `data-theme="dark"` or `data-theme="light"` on `<html>`
-3. **Density:** Set `data-theme-density="compact"` or `"spacious"` on `<body>` (adjusts spacing throughout)
-
-```html
-<!-- Force dark mode -->
-<html data-theme="dark">
-  ...
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meridian component example</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main id="example"></main>
+    <script src="./_preview_runtime.js"></script>
+    <script src="./_ds_bundle.js"></script>
+    <script>
+      const { Button } = window.MeridianDesignSystem_205d17;
+      const root = ReactDOM.createRoot(document.getElementById("example"));
+      function Example() {
+        const [count, setCount] = React.useState(0);
+        return React.createElement(
+          Button,
+          { onClick: () => setCount((value) => value + 1) },
+          `Local example: ${count}`,
+        );
+      }
+      root.render(React.createElement(Example));
+    </script>
+  </body>
 </html>
-
-<!-- Force compact density -->
-<body data-theme-density="compact">
-  ...
-</body>
 ```
 
-### White-label theming
+An existing React application supplies its own React instance. Expose that
+instance as `window.React` **before** loading `_ds_bundle.js`, then mount the
+exported components with the application's renderer. Do not also load
+`_preview_runtime.js`; a second React instance can break hooks and context.
+An application build must arrange that loading order explicitly; importing a
+component name from an assumed `@meridian/...` package path does not establish it.
 
-To customize colors for your brand, override tokens in a `<style>` block **after** importing `styles.css`:
+Keep `styles.css`, its imported token stylesheets, and referenced fonts together.
+`styles.css` loads the token/reset/theme/print layer. Component implementations
+inject their own scoped CSS when used; there is no separate global component
+stylesheet import to add. The package fonts are local TTF files with OFL notices
+under `assets/fonts/`.
 
-```html
-<link rel="stylesheet" href="Meridian/styles.css" />
-<style>
-  :root {
-    --accent: #2563eb;        /* Your primary blue */
-    --accent-hover: #1d4ed8;
-    --accent-dim: #1e40af;
-  }
-</style>
+## Design Component templates
+
+Use [templates/README.md](../templates/README.md) for anatomy and
+[the domain-example index](../templates/PRODUCTION_SCREENS.md) for the closest
+composition. `dashboard-workstation` is a useful operator overview;
+`blank-workstation` supplies a minimal shell; `analytical-workbench` illustrates
+analysis and evidence; `books-loop` demonstrates a scoped synthetic accounting
+journey.
+
+The `.dc.html` entries use `x-dc`/`x-import` and require the **Design Component host
+and its JSX runtime**. Open and edit those entries in that host. Opening the same
+file in an ordinary browser does not supply its editing or execution environment.
+Use the ordinary HTML preview path above when that host is unavailable.
+
+When extracting a template:
+
+1. Select a supported entry from `_ds_manifest.json` and copy its folder.
+2. Preserve its imports and shared helper dependencies. A folder is not necessarily
+   self-contained: templates share `templates/_scaffold/`, and the strategy examples
+   also use `templates/_strategy-executor/`.
+3. Preserve the generated `ds-base.js` and `support.js` relationship with those
+   helpers. In this repository, change the owning scaffold and run its maintained
+   synchronizer instead of patching individual generated copies.
+4. Adapt the reference composition to your consumer and verify loading, keyboard
+   interaction, state transitions, and scope continuity in that environment.
+
+The examples' transports, books, operators, strategy stores, and receipts are
+fixture implementations. A working example does not establish authentication,
+durable posting, provider connectivity, or execution authority in Meridian.
+
+## Native Meridian workstation
+
+For production browser work, start in
+[`src/Meridian.Ui/dashboard`](../../src/Meridian.Ui/dashboard/README.md#design-system-development).
+The native app uses its own TypeScript components, state, and shared API contracts.
+It adapts package references rather than importing the package's JSX files,
+preview React runtime, or runtime-injected component CSS.
+
+The maintained bridge is documented in the dashboard's
+[design-system integration section](../../src/Meridian.Ui/dashboard/README.md#meridian-design-system-430-integration):
+
+- `src/components/ui/` and `src/design-system/` own native adapters and shared patterns.
+- `scripts/sync-design-system-assets.mjs` projects brand assets, icons, fonts, and
+  notices; `src/design-system/assets.ts` is the typed asset entry point.
+- `src/styles/index.css` and design-system contract tests preserve the native token
+  mapping. Some Tailwind tokens hold HSL channels, so package CSS examples are not
+  automatically interchangeable with native CSS.
+
+From the repository root, install the documented dependencies and run:
+
+```bash
+npm ci
+npm --prefix "Meridian Design System" ci
+npm --prefix src/Meridian.Ui/dashboard ci
+npm run check:design-system
+npm run dev:fixtures
 ```
 
----
+Open `http://127.0.0.1:5173/workstation/__design-system` for the native component
+workbench. It is exposed only in fixture-only Vite development, uses synthetic
+records, and makes no backend requests. Production and backend-connected
+development do not expose that route. Its URL carries appearance, density, and
+example states without writing operator preferences.
 
-## Common patterns
+Run `npm run check:design-system:browser` from the repository root for the
+maintained browser smoke profile; consult its `--help` for URL/server and evidence
+options. `check:design-system` itself does not start a browser. Follow the
+[browser development guide](../../docs/engineering/web-development.md) for the
+backend-connected workflow.
 
-### Build a simple form
+WPF is a separate, active application lane with native resources and Windows
+validation. Neither a package check nor a browser check proves WPF parity.
 
-```html
-<FormField label="Account" required>
-  <Combobox options={accounts} value={account} onChange={setAccount} />
-</FormField>
+## Choose components from their contracts
 
-<FormField label="Amount" error={errors.amount}>
-  <NumberInput value={amount} onChange={setAmount} />
-</FormField>
+Use the [API reference card](COMPONENT_API_REFERENCE.card.html) for discovery,
+then inspect the relevant `.d.ts`, `.prompt.md`, and specimen. Counts belong in
+the generated census, not in copied category lists.
 
-<Button variant="primary" onClick={submit}>Post</Button>
-```
+| Need | Starting point |
+| --- | --- |
+| Inputs, dialogs, layout, civil dates, formatting | `components/core/` |
+| Row-record tables, selection, loading/empty/error surfaces | `components/data/`; prefer `DataGrid` for new row tables |
+| Amounts, journals, tie-outs, period and account evidence | `components/accounting/` |
+| Analytical figures, series, charts, and data alternatives | `components/charts/` |
+| Orders, fills, market depth, option-chain presentation | `components/trading/` |
+| Conditions, provenance, actions, readiness, attestation | `components/operations/` |
+| Evidence and consequence composition | `components/decision/` |
+| Workspace context, shell, navigation, return paths | `components/shell/` |
 
-**See:** `core/form-controls.card.html` for full examples.
-
-### Display a data table with sorting
-
-```html
-<DataGrid
-  columns={[
-    { key: "symbol", label: "Symbol" },
-    { key: "price", label: "Price", align: "right" },
-    { key: "change", label: "Change %", align: "right", sortable: true },
-  ]}
-  rows={rows}
-  sortKey={sortKey}
-  sortDir={sortDir}
-  onSort={(key) => { /* ... */ }}
-/>
-```
-
-**See:** `data/data.card.html` for sorting, filtering, pagination, and selection.
-
-### Show a dialog with a form
-
-```html
-<DialogForm open={open} onClose={close} title="New account"
-  size="lg" submitLabel="Create account" onSubmit={submit}>
-  <FormField label="Code" required>
-    <Input value={code} onChange={setCode} />
-  </FormField>
-</DialogForm>
-```
-
-For a confirm, use `Dialog size="sm"` with your own `DialogBody` / `DialogFooter`.
-
-**See:** `core/dialog.card.html` for all overlay patterns.
-
-### Display a metric card with a bounded ratio
-
-```html
-<MetricCard
-  label="Net liquidation"
-  value="$2,431,442.59"
-  delta="+$14,221"
-  tone="success"
-/>
-
-<PanelSurface>
-  <Eyebrow>Fill rate · 30d</Eyebrow>
-  <ProgressBar value={78} target={95} showValue />
-</PanelSurface>
-```
-
-**See:** `data/data-extras.card.html` for metric and summary layouts.
-
-### Wire live data updates
-
-Meridian numbers update **silently** (no animation) to support streaming data. Use `FreshnessIndicator` to signal staleness:
-
-```html
-<FreshnessIndicator
-  status={isStale ? "stale" : "live"}
-  source="Polygon"
-  lastSeen={timestamp}
-/>
-```
-
-**See:** `core/live-status.card.html` for the full pattern.
-
----
-
-## Keyboard navigation
-
-All interactive components follow these conventions:
-
-| Component | Key | Behavior |
-|-----------|-----|----------|
-| Dialog / Drawer | `Escape` | Close |
-| Select / Combobox | `Arrow Down/Up` | Cycle options |
-| TreeView | `Arrow Right` | Expand; Left collapses |
-| Table | `Click` to select row; `Ctrl+Click` for multi-select |
-| CommandPalette | `Ctrl+K` (or `Cmd+K` on Mac) | Open command search |
-| All focusable | `Tab` / `Shift+Tab` | Navigate focus |
-
-Every control shows a `--focus-ring` outline (2px solid, 2px offset) on keyboard focus.
-
----
-
-## Consuming in React
-
-If you're building with React, import the bundle and use components as you would any React library:
+The following are JSX snippets for a consumer that already has React and the
+named namespace exports available. JSX requires the consumer's compiler; it is
+not executable inside an ordinary uncompiled HTML `<script>`.
 
 ```jsx
-import React, { useState } from 'react';
+const { Input, Combobox, DataGrid } = window.MeridianDesignSystem_205d17;
+```
 
-// Load the design system bundle
-const { Button, Dialog, Input } = window.MeridianDesignSystem_205d17;
+### Forms: match the callback contract
 
-export function MyComponent() {
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState('');
+`Input` forwards a native change event. `Combobox` calls back with the selected
+value, or `undefined` when cleared:
 
+```jsx
+function FilterExample() {
+  const [query, setQuery] = React.useState("");
+  const [account, setAccount] = React.useState(undefined);
   return (
     <>
-      <Button onClick={() => setOpen(true)}>Open</Button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Edit">
-        <Input value={value} onChange={(e) => setValue(e.target.value)} />
-      </Dialog>
+      <Input label="Search records" value={query}
+        onChange={(event) => setQuery(event.target.value)} />
+      <Combobox label="Account" options={[
+        { value: "cash", label: "Cash — synthetic example" },
+        { value: "income", label: "Income — synthetic example" },
+      ]} value={account} onChange={setAccount} clearable />
     </>
   );
 }
 ```
 
----
+Use each field's supported label/error props so the control receives the correct
+accessible name and error relationship. Posting and approval examples require
+their owning application services; a form button does not supply that authority.
 
-## Troubleshooting
+### Tables: choose one owner for sorting
 
-### Components don't load
-- Check that `_ds_bundle.js` is loading (open browser DevTools → Network tab)
-- Verify `ds-base.js` path points to the correct design system folder
-- Check console for errors: DevTools → Console
+For grid-owned sorting, pass `sortable` and a stable row key:
 
-### Styles don't apply
-- Ensure `styles.css` is linked in `<head>`
-- Check that you're using token variables (`var(--accent)`) not hardcoded colors
-- Verify dark mode is not forcing a light theme (`data-theme="light"`)
+```jsx
+<DataGrid
+  label="Synthetic instrument list"
+  caption="Example records; no live market observations"
+  rowKey="id"
+  columns={[
+    { key: "symbol", label: "Symbol" },
+    { key: "description", label: "Description" },
+  ]}
+  rows={[
+    { id: "example-a", symbol: "EX-A", description: "Synthetic instrument A" },
+    { id: "example-b", symbol: "EX-B", description: "Synthetic instrument B" },
+  ]}
+  sortable
+/>
+```
 
-### Dark mode not working
-- Check `data-theme` attribute on `<html>` (manual override)
-- Verify `@media (prefers-color-scheme: dark)` is enabled in OS settings
-- Clear browser cache if tokens don't update
+For screen-owned sorting, use `sortKey`, `sortDir`, and `onSort` **and pass rows
+already ordered**. In that mode the grid renders indicators and callbacks; it
+does not reorder the records. `DataGrid` is a row-record table; `WorksheetGrid`
+has a separate cell-addressable editing contract. See
+[the tabular contract](../guidelines/TABULAR_CONTRACT.md).
 
-### Text is too small
-- For a 1920×1080 workstation, body text should never be smaller than 13px
-- Use `--text-sm` (12px) only for secondary labels
-- Use `--text-lg` (16px) or larger for titles
+### State, financial values, and source time
 
-### Focus ring is hidden
-- Check if element has `overflow: hidden` (clips outline)
-- Set `outline-offset: -2px` if internal padding occludes the ring
-- Ensure button/input is not using `appearance: none` without a custom focus style
+`DataStateSwitch` accepts `loading`, `empty`, `error`, and `ready`. Use
+`DataCondition`, `ValueEnvelope`, and continuity patterns for field-level
+missing, stale, restricted, estimated, and other evidence conditions; these are
+not additional `DataStateSwitch` enum values.
 
----
+Preserve unit, currency, basis, scope, and the source's observation time. A null
+amount is not a measured zero. `AmountCell` owns package amount presentation;
+`ValueEnvelope` carries condition, authority, evidence, and clocks. Keep
+authoritative financial calculations and permissions in the consuming service.
 
-## Next steps
+For feed presentation, `FreshnessIndicator` accepts the declared `status`,
+`source`, and `lastSeen` (`Date`, epoch milliseconds, or ISO string). The caller
+must supply the appropriate observation timestamp and determine freshness;
+receiving a response now does not make its underlying observation current.
 
-1. **Copy a template** — start with `dashboard-workstation`
-2. **Explore components** — open `components/core/core.card.html` in your browser
-3. **Read guidelines/PATTERNS.md** — decision trees for choosing the right component
-4. **Customize tokens** — override `--accent` and other tokens for your brand
-5. **Build** — start from `WorkstationShell` (it owns the chrome and the `<main>` landmark) and compose with core components
+See [value envelopes](../guidelines/VALUE_ENVELOPE.md),
+[time semantics](../guidelines/TIME_SEMANTICS.md), and
+[action semantics](../guidelines/ACTION_SEMANTICS.md) before adding financial or
+consequential workflows.
 
----
+## Styling, tokens, and density
 
-## Questions?
+Consume semantic tokens such as `--bg-light`, `--text-primary`, and `--border`.
+Use `--font-body` for prose and `--font-data`/`--font-mono` for figures and identifiers.
+Base spacing tokens include `--space-xs: 4px`, `--space-md: 12px`, and
+`--space-lg: 16px`; density-adjusted layout uses the corresponding theme and panel
+roles. See [the token files](../tokens/README.md) for their owners.
 
-- **Component API:** Open any `<Name>.card.html` in your browser for live props and examples
-- **Patterns & architecture:** See `guidelines/PATTERNS.md`
-- **Visual foundations:** See `guidelines/VISUAL_FOUNDATIONS.md`
-- **Icons & brand:** See `guidelines/ICONOGRAPHY.md`
+```html
+<section style="background: var(--bg-light); border: 1px solid var(--border); padding: var(--pad-panel);">
+  <h2 style="color: var(--text-primary); font-family: var(--font-body);">Record details</h2>
+</section>
+```
 
-**Happy building!**
+Appearance and density are independent controls:
+
+| Concern | Package control | Meaning |
+| --- | --- | --- |
+| Appearance | No `data-theme` on `<html>` | Follow the OS color-scheme preference |
+| Appearance | `<html data-theme="light">` or `"dark"` | Explicit light or dark mode |
+| Density | `<body data-theme-density="terminal">` | Terminal, 26px base rows |
+| Density | `<body data-theme-density="compact">` | Dense, 28px base rows |
+| Density | Omit `data-theme-density` | Standard, 36px base rows |
+| Density | `<body data-theme-density="spacious">` | Review, 44px base rows |
+
+These DOM values differ from the explicit `DataGrid` prop values:
+`density="terminal" | "dense" | "standard" | "review"`. Omit the prop to inherit
+the theme row-height token. `DensityToggle` uses `terminal`, `compact`, `default`,
+and `spacious`; its default target is `document.body`.
+
+For white-label appearance, use the supported `data-brand` presets or override
+the documented Tier 1 `--theme-*` inputs, including both light and dark accent
+families. Do not redefine focus, financial status, and brand to mean the same
+thing. Check light, dark, forced-light, keyboard focus, and contrast after a
+theme change; see [the token reference](../guidelines/TOKEN_REFERENCE.md).
+
+## Troubleshooting and next steps
+
+| Symptom | Check |
+| --- | --- |
+| Namespace or components are missing | React loads before `_ds_bundle.js`; requested names are in `_ds_manifest.json`; the HTTP paths return JavaScript |
+| Invalid hook call or mismatched context | The consumer and bundle use the same React instance; no preview runtime was added to an existing app |
+| `.dc.html` renders incomplete markup | The Design Component host/runtime is present; otherwise use the standard HTML preview path |
+| Missing styles or fonts | Preserve the full `styles.css` import closure and font paths; inspect failed network requests |
+| Density does not change | Put the package density attribute on `<body>`; remove an explicit grid density if inheritance is intended |
+| Sorting indicators change but rows do not | In controlled sorting, reorder rows in the screen before passing them back |
+| A specimen loads but a workflow is unproven | Run the appropriate component/browser/consumer checks and report their actual scope |
+
+Continue with [Contributing](../CONTRIBUTING.md), [Architecture](ARCHITECTURE.md),
+[component patterns](../guidelines/PATTERNS.md), and
+[accessibility guidance](../guidelines/ACCESSIBILITY.md). Test the affected
+keyboard, focus, failure, and recovery paths at workstation and smaller-laptop
+sizes. Existing historical QA remains evidence for its named revision and
+environment, not a new validation result.

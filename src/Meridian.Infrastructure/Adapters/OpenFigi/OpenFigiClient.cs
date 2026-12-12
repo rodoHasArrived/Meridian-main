@@ -323,9 +323,10 @@ public sealed class OpenFigiClient : IDisposable
         return resultList.Select(r =>
         {
             var exchangeCode = NormalizeOpenFigiExchangeCode(r.Exchange) ?? string.Empty;
-            if (figiMappings.TryGetValue((r.Symbol.ToUpperInvariant(), exchangeCode), out var mappings) && mappings.Count > 0)
+            if (string.IsNullOrWhiteSpace(r.Figi) &&
+                figiMappings.TryGetValue((r.Symbol.ToUpperInvariant(), exchangeCode), out var mappings) &&
+                UniqueListing(mappings, NormalizeOpenFigiExchangeCode(r.Exchange), r.AssetType) is { } best)
             {
-                var best = ChooseBestMapping(mappings, exchangeCode);
                 return r with
                 {
                     Figi = best.Figi,
@@ -335,6 +336,37 @@ public sealed class OpenFigiClient : IDisposable
             return r;
         }).ToList();
     }
+
+    public async Task<FigiMapping?> ResolveUniqueListingAsync(
+        string ticker, string? exchange, string? assetType, CancellationToken ct = default)
+    {
+        var exchangeCode = NormalizeOpenFigiExchangeCode(exchange);
+        var mappings = await LookupByTickerAsync(ticker, exchangeCode, marketSector: null, ct: ct)
+            .ConfigureAwait(false);
+        return UniqueListing(mappings, exchangeCode, assetType);
+    }
+
+    private static FigiMapping? UniqueListing(
+        IEnumerable<FigiMapping> mappings, string? exchangeCode, string? assetType)
+    {
+        var asset = NormalizeSecurityType(assetType);
+        var matches = mappings
+            .Where(mapping => !string.IsNullOrWhiteSpace(mapping.Figi) &&
+                (exchangeCode is null || NormalizeOpenFigiExchangeCode(mapping.ExchangeCode) == exchangeCode) &&
+                (asset is null || NormalizeSecurityType(mapping.SecurityType) == asset))
+            .DistinctBy(mapping => mapping.Figi, StringComparer.OrdinalIgnoreCase)
+            .Take(2)
+            .ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    private static string? NormalizeSecurityType(string? assetType)
+        => assetType?.Trim().ToUpperInvariant() switch
+        {
+            "STOCK" or "COMMON STOCK" or "EQUITY" or "CS" => "STOCK",
+            "" => null,
+            var normalized => normalized
+        };
 
     private async Task<IReadOnlyList<IReadOnlyList<FigiMapping>>> MappingRequestAsync(
         IReadOnlyList<OpenFigiMappingRequest> requests,
@@ -418,9 +450,6 @@ public sealed class OpenFigiClient : IDisposable
             SecurityDescription: item.SecurityDescription
         );
     }
-
-    private static FigiMapping ChooseBestMapping(IReadOnlyList<FigiMapping> mappings, string? preferredExchangeCode)
-        => OrderMappingsForPreference(mappings, preferredExchangeCode).First();
 
     private static List<FigiMapping> OrderMappingsForPreference(
         IEnumerable<FigiMapping> mappings,

@@ -51,40 +51,49 @@ public sealed class FirstRunExperienceService(
 
         var dataChoice = NormalizeDataChoice(request.DataChoice);
         var useSample = request.UseSampleData || dataChoice == "sample";
-        var now = DateTimeOffset.UtcNow;
-
-        // Load the demo tenant into the real, desk-read stores before persisting state so the status
-        // reflects what actually loaded. Provisioning is best-effort and must never block the user
-        // from completing onboarding.
-        DemoTenantProvisioningReport? provisioning = null;
-        if (useSample && demoTenantProvisioner is not null)
+        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            provisioning = await demoTenantProvisioner.ProvisionAsync(ct).ConfigureAwait(false);
-        }
+            var previous = await ReadAsync(username, ct).ConfigureAwait(false);
+            var now = DateTimeOffset.UtcNow;
+            var provisioning = useSample && demoTenantProvisioner is not null
+                ? await demoTenantProvisioner.ProvisionAsync(ct).ConfigureAwait(false)
+                : null;
 
-        var state = new FirstRunState(
-            true,
-            string.IsNullOrWhiteSpace(request.Goal) ? kit.Goal : request.Goal.Trim(),
-            kit.Id,
-            dataChoice,
-            useSample,
-            useSample ? "sample" : "primary",
-            new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase)
+            var outcomes = new Dictionary<string, DateTimeOffset>(previous.CompletedOutcomes, StringComparer.OrdinalIgnoreCase);
+            outcomes.TryAdd("workspace-opened", now);
+            if (provisioning is { ReconciliationLoaded: true } or { StrategyRunLoaded: true }
+                or { FundAccountLoaded: true } or { PortfolioPositionsLoaded: true }
+                or { JournalDraftsSeeded: > 0 } or { ReportPackLoaded: true }
+                or { ReconciliationBreaksSeeded: > 0 })
             {
-                ["workspace-opened"] = now,
-                ["data-imported"] = useSample ? now : default
-            }.Where(pair => pair.Value != default).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase),
-            now,
-            ReconciliationLoaded: provisioning?.ReconciliationLoaded ?? true,
-            StrategyLoaded: provisioning?.StrategyRunLoaded ?? true);
+                outcomes.TryAdd("data-imported", now);
+            }
 
-        await WriteAsync(username, state, ct).ConfigureAwait(false);
-        if (useSample)
-        {
-            await ProvisionSamplePackAsync(username, provisioning, ct).ConfigureAwait(false);
+            var state = new FirstRunState(
+                true,
+                string.IsNullOrWhiteSpace(request.Goal) ? kit.Goal : request.Goal.Trim(),
+                kit.Id,
+                dataChoice,
+                useSample,
+                useSample ? "sample" : "primary",
+                outcomes,
+                previous.CompletedAtUtc ?? now,
+                ReconciliationLoaded: provisioning?.ReconciliationLoaded == true,
+                StrategyLoaded: provisioning?.StrategyRunLoaded == true,
+                HasProvisioningEvidence: true);
+
+            if (useSample)
+            {
+                await ProvisionSamplePackAsync(username, provisioning, ct).ConfigureAwait(false);
+            }
+            await WriteAsync(username, state, ct).ConfigureAwait(false);
+            return ToDto(state);
         }
-
-        return ToDto(state);
+        finally
+        {
+            _writeGate.Release();
+        }
     }
 
     public async Task<FirstRunStatusDto> CompleteOutcomeAsync(string username, string key, CancellationToken ct = default)
@@ -94,14 +103,22 @@ public sealed class FirstRunExperienceService(
             throw new ArgumentException("Unknown activation outcome.", nameof(key));
         }
 
-        var state = await ReadAsync(username, ct).ConfigureAwait(false);
-        var outcomes = new Dictionary<string, DateTimeOffset>(state.CompletedOutcomes, StringComparer.OrdinalIgnoreCase)
+        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            [key.Trim()] = DateTimeOffset.UtcNow
-        };
-        state = state with { CompletedOutcomes = outcomes };
-        await WriteAsync(username, state, ct).ConfigureAwait(false);
-        return ToDto(state);
+            var state = await ReadAsync(username, ct).ConfigureAwait(false);
+            var outcomes = new Dictionary<string, DateTimeOffset>(state.CompletedOutcomes, StringComparer.OrdinalIgnoreCase);
+            if (outcomes.TryAdd(key.ToLowerInvariant(), DateTimeOffset.UtcNow))
+            {
+                state = state with { CompletedOutcomes = outcomes };
+                await WriteAsync(username, state, ct).ConfigureAwait(false);
+            }
+            return ToDto(state);
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
     }
 
     private FirstRunStatusDto ToDto(FirstRunState state)
@@ -122,7 +139,9 @@ public sealed class FirstRunExperienceService(
         var kit = StarterKits.FirstOrDefault(item => item.Id == state.StarterKitId);
         var recommendations = BuildRecommendations(state.DataChoice, kit?.DefaultRoute ?? "/portfolio", sample);
         var sampleWorkspace = sample
-            ? DemoTenantBlueprint.BuildSampleWorkspace(state.ReconciliationLoaded ?? true, state.StrategyLoaded ?? true)
+            ? DemoTenantBlueprint.BuildSampleWorkspace(
+                state.HasProvisioningEvidence && state.ReconciliationLoaded == true,
+                state.HasProvisioningEvidence && state.StrategyLoaded == true)
             : null;
         return new FirstRunStatusDto(state.IsComplete, state.Goal, state.StarterKitId, state.DataChoice, workspace, StarterKits, outcomes, recommendations, sampleWorkspace);
     }
@@ -175,23 +194,19 @@ public sealed class FirstRunExperienceService(
         try
         {
             await using var stream = File.OpenRead(path);
-            return await JsonSerializer.DeserializeAsync<FirstRunState>(stream, _json, ct).ConfigureAwait(false) ?? FirstRunState.Empty;
+            var state = await JsonSerializer.DeserializeAsync<FirstRunState>(stream, _json, ct).ConfigureAwait(false);
+            if (state?.CompletedOutcomes is null)
+                throw new JsonException();
+            return state;
         }
         catch (JsonException)
         {
-            return FirstRunState.Empty;
+            throw new FirstRunProgressUnavailableException();
         }
     }
 
-    private async Task WriteAsync(string username, FirstRunState state, CancellationToken ct)
-    {
-        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await AtomicFileWriter.WriteAsync(StatePath(username), JsonSerializer.Serialize(state, _json), ct).ConfigureAwait(false);
-        }
-        finally { _writeGate.Release(); }
-    }
+    private Task WriteAsync(string username, FirstRunState state, CancellationToken ct) =>
+        AtomicFileWriter.WriteAsync(StatePath(username), JsonSerializer.Serialize(state, _json), ct);
 
     private Task ProvisionSamplePackAsync(string username, DemoTenantProvisioningReport? provisioning, CancellationToken ct)
     {
@@ -204,8 +219,8 @@ public sealed class FirstRunExperienceService(
             label = "Sample · Paper",
             generatedAtUtc = DateTimeOffset.UtcNow,
             workspace = DemoTenantBlueprint.BuildSampleWorkspace(
-                provisioning?.ReconciliationLoaded ?? true,
-                provisioning?.StrategyRunLoaded ?? true),
+                provisioning?.ReconciliationLoaded == true,
+                provisioning?.StrategyRunLoaded == true),
             provisioning
         };
         return AtomicFileWriter.WriteAsync(SamplePath(username), JsonSerializer.Serialize(pack, _json), ct);
@@ -233,10 +248,16 @@ public sealed class FirstRunExperienceService(
         string WorkspaceId,
         IReadOnlyDictionary<string, DateTimeOffset> CompletedOutcomes,
         DateTimeOffset? CompletedAtUtc,
-        // Null on state written before provisioning-outcome tracking existed; treated as loaded.
         bool? ReconciliationLoaded = null,
-        bool? StrategyLoaded = null)
+        bool? StrategyLoaded = null,
+        // Older writers asserted success even when no provisioner was registered.
+        bool HasProvisioningEvidence = false)
     {
         public static FirstRunState Empty { get; } = new(false, null, null, null, false, "primary", new Dictionary<string, DateTimeOffset>(), null);
     }
+}
+
+internal sealed class FirstRunProgressUnavailableException() : Exception(
+    "Saved setup progress could not be read. Ask the host administrator to recover the operator’s first-run.json file before retrying.")
+{
 }

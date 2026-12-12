@@ -14,10 +14,9 @@ using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Instruments.AssetOperations;
 using Meridian.Reporting;
-using Meridian.Storage;
+using Meridian.Storage.Ledger;
 using Meridian.Storage.Operations;
 using Meridian.Storage.SecurityMaster;
-using Meridian.Storage.Services;
 using Meridian.Storage.Store;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Services;
@@ -63,22 +62,6 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<WpfServices.NavigationService>()));
         services.AddTransient<CashFlowViewModel>();
         services.AddSingleton<WpfServices.BacktestDataAvailabilityService>();
-        services.TryAddSingleton<Func<BacktestRequest, BacktestEngine>>(sp =>
-        {
-            BacktestEngine CreateEngine(BacktestRequest request)
-            {
-                var storageOptions = new StorageOptions { RootPath = request.DataRoot };
-                var catalogService = new StorageCatalogService(request.DataRoot, storageOptions);
-                return new BacktestEngine(
-                    sp.GetRequiredService<ILogger<BacktestEngine>>(),
-                    catalogService,
-                    sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
-                    sp.GetService<Meridian.Backtesting.ICorporateActionAdjustmentService>(),
-                    sp.GetService<IBacktestPreflightService>());
-            }
-
-            return CreateEngine;
-        });
         services.AddTransient<IBatchBacktestService>(sp => new BatchBacktestService(
             sp.GetRequiredService<ILogger<BatchBacktestService>>(),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
@@ -177,15 +160,11 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
 
         services.AddSecurityMasterContractAdapters();
         services.AddSingleton<ISecurityReferenceLookup, SecurityMasterSecurityReferenceLookup>();
-        services.AddSingleton<IBacktestPreflightService, BacktestPreflightService>();
-        services.AddSingleton(sp =>
-        {
-            var svc = WpfServices.BacktestService.Instance;
-            svc.SecurityMasterQueryService = sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>();
-            svc.CorporateActionAdjustmentService = sp.GetService<Meridian.Backtesting.ICorporateActionAdjustmentService>();
-            svc.BacktestPreflightService = sp.GetService<IBacktestPreflightService>();
-            return svc;
-        });
+        services.AddMeridianBacktesting();
+        services.TryAddSingleton<WpfServices.BacktestService>();
+        services.TryAddSingleton<ILedgerJournalLogFactory>(sp => new FileLedgerJournalLogFactory(
+            FileLedgerJournalLogFactory.DefaultRoot(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot),
+            sp.GetService<Meridian.Ledger.IChartOfAccounts>()));
         services.TryAddSingleton<IOperationalCaseHistoryStore>(sp =>
         {
             var configService = sp.GetRequiredService<WpfServices.ConfigService>();

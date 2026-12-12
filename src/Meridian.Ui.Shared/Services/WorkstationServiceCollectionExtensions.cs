@@ -261,8 +261,16 @@ public static partial class WorkstationServiceCollectionExtensions
                 var firstRun = sp.GetService<FirstRunExperienceService>();
                 if (firstRun is null)
                     return null;
-                var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
-                return status.IsComplete ? status.StarterKitId : null;
+                try
+                {
+                    var status = await firstRun.GetAsync(username, ct).ConfigureAwait(false);
+                    return status.IsComplete ? status.StarterKitId : null;
+                }
+                catch (FirstRunProgressUnavailableException)
+                {
+                    // A damaged personal starter choice cannot establish a profile or block host diagnostics.
+                    return null;
+                }
             },
             providers: async ct =>
             {

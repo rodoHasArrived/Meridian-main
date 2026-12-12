@@ -75,12 +75,29 @@ public sealed class OptimizationEngine
         tolerances ??= OptimizationTolerances.Default;
         var stopwatch = Stopwatch.StartNew();
 
-        var issues = problem.Validate();
-        if (issues.Count > 0)
-            return Result(problem, tolerances, OptimizationStatus.InvalidProblem, null, issues, stopwatch);
-
         if (cancellationToken.IsCancellationRequested)
             return Result(problem, tolerances, OptimizationStatus.Cancelled, null, ["Cancelled before the solver was invoked."], stopwatch);
+
+        var toleranceIssues = tolerances.Validate();
+        if (toleranceIssues.Count > 0)
+            return Result(problem, tolerances, OptimizationStatus.InvalidProblem, null, toleranceIssues, stopwatch);
+
+        var issues = problem.Validate(out var matrixAnalysis);
+        if (issues.Count > 0)
+            return Result(problem, tolerances,
+                matrixAnalysis?.Status switch
+                {
+                    QuadraticMatrixStatus.EngineUnavailable => OptimizationStatus.SolverUnavailable,
+                    QuadraticMatrixStatus.NumericalFailure => OptimizationStatus.SolverFailed,
+                    _ => OptimizationStatus.InvalidProblem,
+                },
+                null, issues, stopwatch) with
+            { MatrixAnalysis = matrixAnalysis };
+
+        if (cancellationToken.IsCancellationRequested)
+            return Result(problem, tolerances, OptimizationStatus.Cancelled, null,
+                ["Cancelled during numerical admission; the solver was not invoked."], stopwatch) with
+            { MatrixAnalysis = matrixAnalysis };
 
         SolverIdentity identity;
         BackendRun run;
@@ -91,39 +108,45 @@ public sealed class OptimizationEngine
         }
         catch (Exception ex) when (IsRuntimeLoadFailure(ex))
         {
-            return Result(problem, tolerances, OptimizationStatus.SolverUnavailable, null, [Describe(ex)], stopwatch);
+            return Result(problem, tolerances, OptimizationStatus.SolverUnavailable, null, [Describe(ex)], stopwatch) with { MatrixAnalysis = matrixAnalysis };
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
             return Result(problem, tolerances, OptimizationStatus.SolverFailed, null,
-                [$"Solver backend raised {ex.GetType().Name}: {ex.Message}"], stopwatch);
+                [$"Solver backend raised {ex.GetType().Name}: {ex.Message}"], stopwatch) with
+            { MatrixAnalysis = matrixAnalysis };
         }
 
         // The native solve is not interruptible through the reviewed wrapper; it is bounded by
         // TimeLimit instead, and a cancellation that arrives during the solve discards the result.
         if (cancellationToken.IsCancellationRequested)
             return Result(problem, tolerances, OptimizationStatus.Cancelled, identity,
-                ["Cancelled while the solver was running; the result was discarded."], stopwatch, run);
+                ["Cancelled while the solver was running; the result was discarded."], stopwatch, run) with
+            { MatrixAnalysis = matrixAnalysis };
 
         switch (run.Termination)
         {
             case BackendTermination.Infeasible:
                 return Result(problem, tolerances, OptimizationStatus.Infeasible, identity,
-                    ["The constraints admit no feasible solution; no recommendation is produced."], stopwatch, run);
+                    ["The constraints admit no feasible solution; no recommendation is produced."], stopwatch, run) with
+                { MatrixAnalysis = matrixAnalysis };
             case BackendTermination.Unbounded:
             case BackendTermination.InfeasibleOrUnbounded:
                 return Result(problem, tolerances, OptimizationStatus.Unbounded, identity,
-                    [$"Solver reported {run.NativeStatus}; the objective is not bounded by the constraints as written."], stopwatch, run);
+                    [$"Solver reported {run.NativeStatus}; the objective is not bounded by the constraints as written."], stopwatch, run) with
+                { MatrixAnalysis = matrixAnalysis };
             case BackendTermination.Optimal:
                 break;
             default:
                 return Result(problem, tolerances, OptimizationStatus.SolverFailed, identity,
-                    [$"Solver stopped without a proven optimum ({run.NativeStatus})."], stopwatch, run);
+                    [$"Solver stopped without a proven optimum ({run.NativeStatus})."], stopwatch, run) with
+                { MatrixAnalysis = matrixAnalysis };
         }
 
         if (run.Values is null)
             return Result(problem, tolerances, OptimizationStatus.SolverFailed, identity,
-                ["Solver reported optimal but returned no solution vector."], stopwatch, run);
+                ["Solver reported optimal but returned no solution vector."], stopwatch, run) with
+            { MatrixAnalysis = matrixAnalysis };
 
         var verification = SolutionVerifier.Verify(problem, run.Values, run.Objective, tolerances);
         if (!verification.Passed)
@@ -131,11 +154,13 @@ public sealed class OptimizationEngine
             return new OptimizationResult(problem.Name, OptimizationStatus.VerificationFailed, null, null,
                 run.Values, run.NativeStatus, identity, verification, tolerances,
                 ["Solver claimed optimality but independent verification rejected the candidate.", .. verification.Issues],
-                run.Iterations, stopwatch.Elapsed);
+                run.Iterations, stopwatch.Elapsed)
+            { MatrixAnalysis = matrixAnalysis };
         }
 
         return new OptimizationResult(problem.Name, OptimizationStatus.Optimal, run.Values, verification.RecomputedObjective,
-            null, run.NativeStatus, identity, verification, tolerances, [], run.Iterations, stopwatch.Elapsed);
+            null, run.NativeStatus, identity, verification, tolerances, [], run.Iterations, stopwatch.Elapsed)
+        { MatrixAnalysis = matrixAnalysis };
     }
 
     private static OptimizationResult Result(

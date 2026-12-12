@@ -1,10 +1,12 @@
 using Meridian.Contracts.FundStructure;
+using Meridian.PortfolioRecords.FundAccounts;
 
 namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class FundOperationsWorkspaceReadService
 {
-    private async Task<AccountReconciliationReadCut> ReadAccountReconciliationCutAsync(
+    private static async Task<AccountReconciliationReadCut> ReadAccountReconciliationCutAsync(
+        IFundAccountService fundAccountService,
         IReadOnlyList<AccountSummaryDto> accounts, CancellationToken ct)
     {
         var ids = accounts.Select(account => account.AccountId).Distinct().ToArray();
@@ -12,7 +14,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         {
             ct.ThrowIfCancellationRequested();
             var before = await ReadRunsAsync().ConfigureAwait(false);
-            var results = await _fundAccountService.GetReconciliationResultsForAccountsAsync(ids, ct: ct)
+            var results = await fundAccountService.GetReconciliationResultsForAccountsAsync(ids, ct: ct)
                 .ConfigureAwait(false);
             var after = await ReadRunsAsync().ConfigureAwait(false);
             // Run history is immutable and append-only. Stores publish a run and its results
@@ -35,7 +37,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             foreach (var id in ids)
             {
                 ct.ThrowIfCancellationRequested();
-                runs[id] = (await _fundAccountService.GetReconciliationRunsAsync(id, ct).ConfigureAwait(false))
+                runs[id] = (await fundAccountService.GetReconciliationRunsAsync(id, ct).ConfigureAwait(false))
                     .OrderBy(run => run.ReconciliationRunId).ToArray();
             }
             return runs;

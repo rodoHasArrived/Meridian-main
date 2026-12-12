@@ -11,21 +11,19 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Infrastructure
 
-`PolygonOptionsChainProvider` admits complete reference and snapshot walks before publishing an
-options chain. Both walks use trusted-origin/path validation, credential-independent cursor identity,
-page ceilings and cancellation; missing or malformed pages raise typed `ProviderSearchException`
-outcomes instead of returning accumulated rows. Snapshot `details.ticker` joins to the reference
-identity, expiration, right, style, multiplier and underlying classification. Unverified economics,
-binary contracts, unsupported exercise styles and adjusted deliverables are unavailable; a 100-share
-multiplier alone does not establish standard economics. This batch does not promote provider terms
-into governed Security Master terms or support adjusted-contract projection.
+Yahoo Finance daily history distinguishes an explicitly empty chart from a vendor error,
+an incomplete HTTP response or unusable quote evidence, so a composite can try the next source.
+Its direct minute and hourly bars declare regular-session alignment for intraday backfill coverage.
+Synthesized four-hour bars have unknown interval coverage.
 
-Quote sides and sizes preserve null independently of zero. A positive sourced underlying is required;
-last trade, daily close and previous close remain distinct. Component timestamps, original nanoseconds,
-feed labels and acquisition time survive the shared options API. Chain time is the oldest admitted
-option observation, not retrieval time. Source sessions not supplied by the vendor remain unknown.
-The regression evidence is synthetic; live compatibility is `live-untested`. See the bounded
-[Polygon options admission profile](../../docs/reference/provider-capability-matrix.md#polygon-options-observation-admission).
+`PolygonOptionsChainProvider` traverses bounded reference and snapshot pages through
+`PolygonPagination`, rejects malformed/incomplete populations, and validates nested native identity
+against reference and optional current Security Master terms. Missing underlying price, payoff type,
+exercise style, multiplier or classification never receives a contractual default. Source quote,
+trade, underlying and session-bar timestamps/timeframes remain separate; exact nanoseconds survive
+JSON. Adjusted deliverables and unsupported terms refuse explicitly. The named HTTP client refuses
+redirects and suppresses query-bearing request logging. Evidence is synthetic-verified; live provider
+compatibility remains live-untested. See [Polygon option observations](../../docs/development/provider-implementation.md#polygon-option-observation-integrity).
 
 Historical adapters expose an optional `GetRawAccountingCloseAsync` capability whose default is
 unavailable. Alpaca implements it with a separate `adjustment=raw` request while retaining its

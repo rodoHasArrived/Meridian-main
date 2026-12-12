@@ -42,6 +42,7 @@ Non-trigger examples:
 ## Handoffs
 
 - Hand off to `meridian-code-review` when cleanup uncovers a likely behavioral bug.
+- Hand off to `meridian-docs` when source cleanup is finished and documentation ownership or generated-doc routing remains the main task.
 - Hand off to `meridian-implementation-assurance` when the cleanup changes AI tooling, docs contracts, or a shared workflow and needs formal evidence.
 
 ## Validation

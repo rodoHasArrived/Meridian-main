@@ -1,5 +1,6 @@
 using Meridian.Contracts.Integrity;
 using Meridian.Core.IO;
+using Meridian.Execution;
 using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
@@ -158,6 +159,79 @@ public sealed class PaperSessionDurableJournalTests : IDisposable
 
         await using var restarted = OpenService(OpenStore());
         Assert.Equal(defaultId, await restarted.ReserveNativeOrderAsync(request, authority, null, "third", CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellationRefusalDuringNativeSessionBindingDoesNotStrandTheOrder(bool canBind)
+    {
+        const string orderId = "awaiting-paper-session";
+        var accountId = Guid.NewGuid();
+        var resolvingCurrency = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var currency = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var sessions = new PaperSessionPersistenceService(
+            NullLogger<PaperSessionPersistenceService>.Instance, OpenStore(),
+            resolveAccountCurrency: (_, ct) =>
+            {
+                resolvingCurrency.TrySetResult();
+                return currency.Task.WaitAsync(ct);
+            });
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            portfolioState: new PaperTradingPortfolio(1_000m), sessionPersistence: sessions)
+        {
+            BindNativePaperSessions = true
+        };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await oms.StartAsync(timeout.Token);
+        var grant = new ExecutionAccountGrant(accountId, "operator", ExecutionAccountGrantSources.HttpPrincipal, DateTimeOffset.UtcNow);
+        var authority = OrderSubmissionAuthority.ForOperatorTicket("operator", grant, "paper-binding-race");
+        var command = new OrderSubmitCommand(new OrderRequest
+        {
+            ClientOrderId = orderId,
+            FundAccountId = accountId,
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 1m
+        }, authority);
+
+        var submission = oms.SubmitAsync(command, timeout.Token);
+        try
+        {
+            await resolvingCurrency.Task.WaitAsync(timeout.Token);
+            var initial = Assert.IsType<OrderState>(oms.GetOrder(orderId));
+            Assert.Equal(OrderStatus.PendingNew, initial.Status);
+
+            var refusal = await oms.CancelOrderAsync(orderId, timeout.Token);
+            Assert.False(refusal.Success);
+            var revised = Assert.IsType<OrderState>(oms.GetOrder(orderId));
+            Assert.Equal(OrderStatus.PendingNew, revised.Status);
+            Assert.NotEqual(initial.LastUpdatedAt, revised.LastUpdatedAt);
+
+            currency.TrySetResult(canBind ? "USD" : "EUR");
+            var result = await submission.WaitAsync(timeout.Token);
+            Assert.Equal(canBind, result.Success);
+            if (canBind)
+            {
+                Assert.Equal(OrderStatus.Accepted, oms.GetOrder(orderId)!.Status);
+                var session = Assert.Single(sessions.GetSessions());
+                var history = await OpenStore().LoadOrderHistoryAsync(session.SessionId, timeout.Token);
+                Assert.Contains(history, order => order.OrderId == orderId && order.Status == OrderStatus.Accepted);
+            }
+            else
+            {
+                Assert.Equal(OrderStatus.Rejected, oms.GetOrder(orderId)!.Status);
+                Assert.Empty(oms.GetOpenOrders());
+                Assert.Empty(sessions.GetSessions());
+            }
+        }
+        finally
+        {
+            currency.TrySetCanceled();
+        }
     }
 
     [Fact]

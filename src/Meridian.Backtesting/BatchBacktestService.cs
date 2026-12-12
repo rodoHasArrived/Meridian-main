@@ -220,7 +220,10 @@ public sealed class BatchBacktestService : IBatchBacktestService
                     result = await BacktestDependencyRunner.RunAsync(
                             () =>
                             {
-                                var runRequest = ApplyParameters(request.BaseRequest, paramSet);
+                                var runRequest = ApplyParameters(request.BaseRequest, paramSet) with
+                                {
+                                    LedgerJournalScopeId = ChildJournalScope(request.BaseRequest.LedgerJournalScopeId, "batch", index)
+                                };
                                 var engine = _engineFactory(runRequest);
                                 var strategy = request.StrategyFactory(paramSet);
                                 return _runExecutor(engine, runRequest, strategy, ct);
@@ -272,6 +275,11 @@ public sealed class BatchBacktestService : IBatchBacktestService
             .Select(static kvp => $"{kvp.Key}={FormatParameterValue(kvp.Value)}");
         return string.Join(", ", parts);
     }
+
+    internal static string? ChildJournalScope(string? parentScope, string phase, int index)
+        => string.IsNullOrWhiteSpace(parentScope)
+            ? parentScope
+            : string.Create(CultureInfo.InvariantCulture, $"{parentScope}/{phase}/{index}");
 
     private static string FormatParameterValue(object? value)
         => value switch

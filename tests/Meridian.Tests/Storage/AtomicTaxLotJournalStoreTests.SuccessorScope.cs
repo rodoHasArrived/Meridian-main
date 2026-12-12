@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -25,7 +26,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertSuccessorForeignScopeRefusedAsync(string changedScope)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var reviewed = command.CorporateAction!;
         var target = reviewed.Successors.Single();

@@ -84,17 +84,28 @@ def _resolve_task_text(args: argparse.Namespace) -> str:
 
 
 def _normalize_rel_path(path: str) -> str:
-    return path.replace("\\", "/").lstrip("./")
+    normalized = path.strip().replace("\\", "/")
+    if normalized.startswith("//") or "\0" in normalized:
+        return ""
+
+    parts = [part for part in normalized.split("/") if part not in ("", ".")]
+    if not parts or ".." in parts or re.match(r"^[A-Za-z]:", parts[0]):
+        return ""
+    return "/".join(parts)
+
+
+def _normalized_paths(paths: list[str]) -> list[str]:
+    return sorted({path for raw in paths if (path := _normalize_rel_path(raw))})
 
 
 def _load_target_files(args: argparse.Namespace) -> list[str]:
-    targets = [_normalize_rel_path(path) for path in args.target_file]
+    targets = list(args.target_file)
     if args.target_files_json:
         loaded = json.loads(args.target_files_json.read_text(encoding="utf-8"))
         if not isinstance(loaded, list):
             raise ValueError("--target-files-json must contain a JSON list.")
-        targets.extend(_normalize_rel_path(str(path)) for path in loaded)
-    return sorted(dict.fromkeys(path for path in targets if path))
+        targets.extend(path for path in loaded if isinstance(path, str))
+    return targets
 
 
 def _count_keyword_hits(text_lower: str, keywords: list[str]) -> int:
@@ -106,6 +117,14 @@ def _count_keyword_hits(text_lower: str, keywords: list[str]) -> int:
         if token in text_lower:
             score += 1
     return score
+
+
+def _navigation_keyword_hits(text_lower: str, keywords: list[str]) -> int:
+    tokens = {keyword.strip().lower() for keyword in keywords}
+    return sum(
+        re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", text_lower) is not None
+        for token in tokens if token
+    )
 
 
 def _find_task_type(task: str, override: str | None) -> str:
@@ -125,6 +144,7 @@ def _find_task_type(task: str, override: str | None) -> str:
 
 def _score_subsystems(navigation: dict[str, Any], task: str, target_files: list[str]) -> tuple[str | None, str | None, dict[str, int]]:
     task_lower = task.lower()
+    targets = _normalized_paths(target_files)
     scores: dict[str, int] = {}
     titles: dict[str, str] = {}
 
@@ -138,19 +158,15 @@ def _score_subsystems(navigation: dict[str, Any], task: str, target_files: list[
         score = 0
 
         keywords = [str(item) for item in subsystem.get("keywords", []) if isinstance(item, str)]
-        score += _count_keyword_hits(task_lower, keywords) * 3
+        score += _navigation_keyword_hits(task_lower, keywords) * 3
 
         project_paths = [str(path) for path in subsystem.get("projectPaths", []) if isinstance(path, str)]
         contracts = [str(path) for path in subsystem.get("keyContracts", []) if isinstance(path, str)]
         entrypoints = [str(path) for path in subsystem.get("entrypoints", []) if isinstance(path, str)]
-        path_prefixes = project_paths + contracts + entrypoints
-
-        for target in target_files:
-            for prefix in path_prefixes:
-                normalized = _normalize_rel_path(prefix)
-                if target == normalized or target.startswith(f"{normalized}/"):
-                    score += 15
-                    break
+        path_prefixes = _normalized_paths(project_paths + contracts + entrypoints)
+        for target in targets:
+            if any(target == prefix or target.startswith(f"{prefix}/") for prefix in path_prefixes):
+                score += 15
 
         if score > 0:
             scores[subsystem_id] = score
@@ -172,7 +188,8 @@ def _score_routes(navigation: dict[str, Any], task: str, subsystem_id: str | Non
         route_id = route.get("id")
         if not isinstance(route_id, str):
             continue
-        score = _count_keyword_hits(task_lower, [str(item) for item in route.get("keywords", [])]) * 4
+        keywords = [item for item in route.get("keywords", []) if isinstance(item, str)]
+        score = _navigation_keyword_hits(task_lower, keywords) * 4
         if subsystem_id and subsystem_id in route.get("subsystems", []):
             score += 3
         if score > best_score:
@@ -221,14 +238,15 @@ def classify_task(
     model_class, model_route_id, max_context_tokens = _model_budget_for_task_type(policy, task_type)
 
     touched_subsystems = set()
+    targets = _normalized_paths(target_files)
     for subsystem in navigation.get("subsystems", []):
         sid = subsystem.get("id")
         if not isinstance(sid, str):
             continue
-        for target in target_files:
+        for target in targets:
             for project_path in subsystem.get("projectPaths", []):
                 project = _normalize_rel_path(str(project_path))
-                if target == project or target.startswith(f"{project}/"):
+                if project and (target == project or target.startswith(f"{project}/")):
                     touched_subsystems.add(sid)
                     break
 
@@ -326,9 +344,21 @@ def _slice_code(lines: list[str], terms: list[str]) -> tuple[int, int]:
 _EXPANSION_EXCLUDED_DIRS = frozenset({"node_modules"})
 
 
+def _contained_candidate(root: Path, path: Path) -> Path | None:
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError):
+        return None
+    return resolved if resolved.is_relative_to(root) else None
+
+
 def _expand_candidate_path(root: Path, relative_path: str, *, limit: int = 2) -> list[str]:
     normalized = _normalize_rel_path(relative_path)
+    if not normalized:
+        return []
     absolute = root / normalized
+    if _contained_candidate(root, absolute) is None:
+        return []
     if absolute.is_file():
         return [normalized]
     if not absolute.is_dir():
@@ -338,7 +368,7 @@ def _expand_candidate_path(root: Path, relative_path: str, *, limit: int = 2) ->
     collected: list[Path] = []
     for name in preferred:
         candidate = absolute / name
-        if candidate.is_file():
+        if _contained_candidate(root, candidate) is not None and candidate.is_file():
             collected.append(candidate)
 
     suffixes = {".cs", ".fs", ".py", ".md", ".json", ".xaml", ".ts", ".tsx"}
@@ -348,7 +378,9 @@ def _expand_candidate_path(root: Path, relative_path: str, *, limit: int = 2) ->
         directories[:] = [name for name in directories if name not in _EXPANSION_EXCLUDED_DIRS]
         discovered.extend(current / name for name in names)
     for file_path in sorted(discovered):
-        if not file_path.is_file() or file_path.suffix.lower() not in suffixes:
+        if file_path.suffix.lower() not in suffixes:
+            continue
+        if _contained_candidate(root, file_path) is None or not file_path.is_file():
             continue
         collected.append(file_path)
         if len(collected) >= max(1, limit) + len(preferred):
@@ -419,14 +451,16 @@ def _build_candidate_entries(
             if expanded in seen_paths:
                 continue
 
-            absolute = root / expanded
+            absolute = _contained_candidate(root, root / expanded)
+            if absolute is None:
+                continue
             try:
                 content = absolute.read_text(encoding="utf-8")
             except (FileNotFoundError, IsADirectoryError, UnicodeDecodeError):
                 continue
 
             lines = content.splitlines()
-            if absolute.suffix.lower() == ".md":
+            if Path(expanded).suffix.lower() == ".md":
                 line_start, line_end = _slice_markdown(lines, terms)
             else:
                 line_start, line_end = _slice_code(lines, terms)
@@ -457,7 +491,9 @@ def _truncate_entry(root: Path, entry: CandidateEntry, remaining_tokens: int) ->
     if entry.token_estimate <= remaining_tokens:
         return entry
 
-    absolute = root / entry.path
+    absolute = _contained_candidate(root, root / entry.path)
+    if absolute is None:
+        return None
     try:
         lines = absolute.read_text(encoding="utf-8").splitlines()
     except (FileNotFoundError, UnicodeDecodeError):
@@ -496,6 +532,8 @@ def generate_context_pack(
     task_type_override: str | None = None,
     max_files: int = 12,
 ) -> dict[str, Any]:
+    root = root.resolve()
+    target_files = _normalized_paths(target_files)
     classification = classify_task(
         navigation=navigation,
         policy=policy,

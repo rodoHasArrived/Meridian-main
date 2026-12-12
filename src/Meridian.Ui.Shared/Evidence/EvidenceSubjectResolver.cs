@@ -1,5 +1,6 @@
 using Meridian.Contracts.Workstation;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
@@ -29,7 +30,7 @@ public sealed class EvidenceSubjectResolver
     public const string ReportPackDeliveryKind = "report-pack-delivery";
     public const string EvidenceVaultKind = "evidence-vault";
     public const string JournalEntryKind = "journal-entry";
-    public const string LedgerAmountKind = "ledger-amount";
+    public const string LedgerAmountKind = PostedLedgerEvidenceScope.AmountSubjectType;
 
     private static readonly HashSet<string> SupportedKinds = new(StringComparer.OrdinalIgnoreCase)
     {
