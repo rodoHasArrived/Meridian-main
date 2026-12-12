@@ -93,7 +93,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 
         if (normalizedRequest.IncludeXbrl)
         {
-            var factResult = await FetchAndStoreFactsAsync(normalizedRequest, selectedCiks, errors, ct)
+            var factResult = await FetchAndStoreFactsAsync(normalizedRequest, selectedCiks, filers, errors, ct)
                 .ConfigureAwait(false);
             factsStored = factResult.StoredPartitions;
             factSnapshots = factResult.Snapshots;
@@ -236,6 +236,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     private async Task<FactStoreResult> FetchAndStoreFactsAsync(
         EdgarIngestRequest request,
         IReadOnlySet<string> selectedCiks,
+        IReadOnlyList<EdgarFilerRecord> filers,
         List<string> errors,
         CancellationToken ct)
     {
@@ -266,14 +267,19 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                 snapshots[group.Key] = snapshot;
                 if (!request.DryRun)
                 {
-                    await _store.SaveFactsAsync(
-                            new EdgarFactsRecord(
-                                Cik: group.Key,
-                                Facts: factList,
-                                Snapshot: snapshot,
-                                RetrievedAtUtc: DateTimeOffset.UtcNow),
-                            ct)
-                        .ConfigureAwait(false);
+                    var record = new EdgarFactsRecord(
+                        Cik: group.Key,
+                        Facts: factList,
+                        Snapshot: snapshot,
+                        RetrievedAtUtc: DateTimeOffset.UtcNow);
+                    var filer = filers.SingleOrDefault(f => f.Cik == group.Key);
+                    if (filer?.HistoricalFilesComplete == true)
+                    {
+                        var datasetId = await _store.SaveResearchDatasetAsync(filer, record, ct).ConfigureAwait(false);
+                        record = record with { ResearchDatasetId = datasetId };
+                    }
+
+                    await _store.SaveFactsAsync(record, ct).ConfigureAwait(false);
                 }
 
                 storedPartitions++;
@@ -360,7 +366,9 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             .Where(candidate => !existing.Identifiers.Any(existingId => SameIdentifier(existingId, candidate)))
             .ToArray();
 
-        var commonTerms = BuildCommonTerms(association, filer, snapshot, existing);
+        // Issuer-level XBRL and ticker observations are evidence, not authority to overwrite
+        // governed contractual terms (or silently drop fields unknown to the EDGAR adapter).
+        var commonTerms = existing.CommonTerms;
         if (dryRun)
             return (identifiersToAdd.Length > 0 ? SecurityWriteResult.Amended : SecurityWriteResult.Skipped, null);
 
@@ -724,6 +732,11 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     private static EdgarIngestRequest NormalizeRequest(EdgarIngestRequest request)
     {
         var normalizedCik = NormalizeCik(request.Cik);
+        if (request.Cik is not null && normalizedCik.Length == 0)
+            throw new ArgumentException("Invalid SEC CIK; refusing to widen the acquisition scope.", nameof(request));
+        if (request.MaxFilers is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "MaxFilers must be positive.");
+
         return request with
         {
             Scope = string.IsNullOrWhiteSpace(request.Scope) ? "all-filers" : request.Scope,
@@ -787,18 +800,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     }
 
     internal static string NormalizeCik(string? cik)
-    {
-        if (string.IsNullOrWhiteSpace(cik))
-            return string.Empty;
-
-        var digits = new string(cik.Where(char.IsDigit).ToArray());
-        if (digits.Length == 0)
-            return string.Empty;
-
-        return digits.Length >= 10
-            ? digits[^10..]
-            : digits.PadLeft(10, '0');
-    }
+        => EdgarIdentity.NormalizeCik(cik);
 
     private static string? GetString(JsonElement? json, string propertyName)
     {
