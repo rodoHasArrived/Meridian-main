@@ -495,7 +495,11 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
                     new("ALPHA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m),
                     new("BETA", StrategyBuilderProviderRunStatus.Ran, -625m, -0.00625m, 1, 1, -625m)
                 ],
-                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)],
+                [new("ALPHA", "BETA", StrategyBuilderProviderAgreement.Identical, 1, 0, 0, 0, 0m, 0m, false, false, 30, 0, 0, 0, 0m)
+                {
+                    Impact = new(30, 0, 0, 0, 0, null, null, new(new DateOnly(2021, 4, 9), 99375m, 99375m),
+                        0.00625m, 0.00625m, 2, 2, 0, null, 0m, 0m)
+                }],
                 ["ALPHA", "BETA"]),
             options => options.WithStrictOrdering());
         file.UnreadableRecords.Should().Be(0);

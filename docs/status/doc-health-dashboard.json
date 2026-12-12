@@ -1,11 +1,11 @@
 {
-  "total_files": 1137,
+  "total_files": 1138,
   "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:3a7f2781d7fd63b7b5904831a8bdfacc4baf341eec67c7bb6f1cc6e7f449504a",
+  "signal_digest": "sha256:523544943ed35bf609bd360f65842499f565a2bfc341cf3f6731e414f512545b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4351,6 +4351,13 @@
     },
     {
       "path": "docs/product/reviews/strategy-oms-governance-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/strategy-source-risk-2026-12-12.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

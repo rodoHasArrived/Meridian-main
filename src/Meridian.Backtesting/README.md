@@ -48,6 +48,13 @@ Reducing an OCO sibling after the other leg fills keeps the sibling's own filled
 total `Quantity`, so a partly filled bracket exit keeps working the full remaining position instead
 of losing the already-filled amount a second time.
 
+## Source-sensitive research
+
+`StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
+replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
+agreement. Both the response and revision-bound advisory review use those measurements.
+See the [study methodology and upgrade notes](../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
+
 ## Purpose
 
 Multi-symbol replay compares full UTC ticks and preserves requested-symbol order for equal instants,
