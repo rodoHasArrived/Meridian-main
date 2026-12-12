@@ -47,6 +47,14 @@ implementation or passing deterministic test does not establish account entitlem
 connectivity, data completeness, permission to trade, or production certification. Historical
 validation packets apply to their recorded scope and run, not automatically to the reviewed commit.
 
+Alpaca options observations (Batch M) require complete native metadata/snapshot agreement, verified
+underlying class and representable simple-share deliverables. Feed selection is explicit; indicative
+quotes, delayed trades, OPRA and entitlement failures remain distinguishable. Optional observations
+stay unknown, source clocks remain separate, and incomplete populations cannot appear as empty.
+Adjusted/complex deliverables and index chains remain unsupported by this adapter. See
+[Alpaca option observations](../development/provider-implementation.md#alpaca-option-observation-integrity).
+Evidence: synthetic fixtures; live compatibility untested.
+
 ## Shared Contract Capability Matrix
 
 **Yes** means a compatible implementation is declared in the catalog for that contract.
