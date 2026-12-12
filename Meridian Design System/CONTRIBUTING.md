@@ -41,6 +41,8 @@ assembly is a separate [handoff workflow](docs/EXPORT_4_3_0.md#how-the-workflow-
 
 ## Choose the owning surface
 
+Start with the [canonical component registry](api/README.md#find-a-canonical-component) and the [ownership and lifecycle rules](docs/COMPONENT_GOVERNANCE.md). Native mappings are reviewed in `api/component-contracts.json`. Record capability differences and migration steps there, then run `python3 scripts/generate_families.py --write`.
+
 | Change | Edit here |
 | --- | --- |
 | Package components and contracts | `components/`, including `.jsx`/`.js`, `.d.ts`, `.prompt.md`, and specimens |
