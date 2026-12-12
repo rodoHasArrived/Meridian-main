@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Accounting.Lots;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Services;

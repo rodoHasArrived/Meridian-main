@@ -1,5 +1,6 @@
 #if WINDOWS
 using FluentAssertions;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
