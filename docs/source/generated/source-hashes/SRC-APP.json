@@ -2,6 +2,6 @@
   "id": "SRC-APP",
   "path": "src/Meridian.Application",
   "readme": "src/Meridian.Application/README.md",
-  "readme_hash": "36d6345f1056ff4575f8f2de16e59c198e08f86bf01ec939541e5b6d084cd1b6",
-  "source_hash": "aa146c8577711b65aee7b29ec00ea213d5f7a718638921ed0280cd6877ab5632"
+  "readme_hash": "ea3aea7ac0833d2e13bb2a0220fadc03bc16cfd094e9c2f6f5db0af43a0503db",
+  "source_hash": "c893bcdb0eae8903b4b5e17c64c7542c3acfd70c2850a01802901ff245866eea"
 }

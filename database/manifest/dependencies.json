@@ -8074,6 +8074,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRateSpreadAttribution"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskBucket"
     },
     {
@@ -8104,7 +8110,25 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioAnalysis"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioValue"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioUnmodeledHolding"
     },
     {
       "kind": "contract-set-member",
@@ -47272,6 +47296,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskPosition",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRateSpreadAttribution"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskPosition",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioValue"
     },
     {
@@ -47319,6 +47349,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioAnalysis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskSnapshotDto",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskRequest"
     },
@@ -47327,6 +47363,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskSnapshotDto",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioAnalysis",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioAnalysis",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioUnmodeledHolding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioSummary",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRateSpreadAttribution"
     },
     {
       "kind": "contract-reference",
@@ -80332,7 +80386,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "4e9acabb62bcbf6e493f946522355287549763570a30ebba5afe3bdb64a9de7d",
+  "fingerprint": "2fe53f46fff10cb6f7f44c9d1f87504c1180898b69dcf46299ebdea11c9815b4",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88457,6 +88511,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRateSpreadAttribution",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPortfolioRateSpreadAttribution"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.FixedIncome.BondPortfolioRiskBucket",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.BondPortfolioRiskBucket"
@@ -88487,9 +88547,27 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioAnalysis",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPortfolioScenarioAnalysis"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPortfolioScenarioSummary"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioValue",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.BondPortfolioScenarioValue"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPortfolioUnmodeledHolding",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPortfolioUnmodeledHolding"
     },
     {
       "classification": "record",
@@ -118119,11 +118197,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4927,
-    "contract_set_memberships": 6572,
-    "edges": 13348,
+    "contract_references": 4932,
+    "contract_set_memberships": 6576,
+    "edges": 13357,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6560
+    "nodes": 6564
   }
 }

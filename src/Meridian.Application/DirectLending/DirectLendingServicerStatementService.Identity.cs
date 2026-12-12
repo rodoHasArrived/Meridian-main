@@ -11,6 +11,31 @@ public sealed partial class DirectLendingServicerStatementService
     private static ServicerStatementApplyMode Mode(ServicerStatementRowDto row) =>
         row.SuggestedApplyMode ?? InferApplyMode(row);
 
+    internal static bool AmountsMatchOperation(ServicerStatementRowDto row)
+    {
+        if (row.GrossAmount is not decimal gross || gross <= 0m)
+            return false;
+
+        var principal = row.PrincipalAmount ?? 0m;
+        var interest = row.InterestAmount ?? 0m;
+        var fee = row.FeeAmount ?? 0m;
+        var penalty = row.PenaltyAmount ?? 0m;
+        // Subtract only after checking each component, including for untrusted legacy rows.
+        if (principal < 0m || principal > gross || interest < 0m || interest > gross - principal ||
+            fee < 0m || fee > gross - principal - interest || penalty < 0m || penalty > gross - principal - interest - fee)
+            return false;
+
+        return Mode(row) switch
+        {
+            ServicerStatementApplyMode.ApplyPrincipalPayment =>
+                (row.PrincipalAmount ?? gross) == gross && interest == 0m && fee == 0m && penalty == 0m,
+            ServicerStatementApplyMode.AssessFee =>
+                (row.FeeAmount ?? gross) == gross && principal == 0m && interest == 0m && penalty == 0m,
+            ServicerStatementApplyMode.ApplyMixedPayment => gross - principal - interest - fee == penalty,
+            _ => true
+        };
+    }
+
     private static bool SameOperation(ServicerStatementRowDto left, ServicerStatementRowDto right) =>
         Mode(left) == Mode(right) && left.ExternalRef == right.ExternalRef &&
         (left.EffectiveDate ?? left.StatementDate) == (right.EffectiveDate ?? right.StatementDate);

@@ -64,6 +64,8 @@ public sealed partial class DirectLendingServicerStatementService
             return Blocked("Only a ready row on the current authorized revision may be applied.");
 
         var mode = Mode(row);
+        if (!AmountsMatchOperation(row))
+            return Blocked("The payment components do not match the gross receipt.");
         if (requested != null && requested != mode)
             return Blocked("The requested operation differs from the accepted receipt.");
         if (mode == ServicerStatementApplyMode.CreateCashOnly || !Enum.IsDefined(mode))

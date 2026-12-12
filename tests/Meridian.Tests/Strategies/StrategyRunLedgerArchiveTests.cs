@@ -173,6 +173,44 @@ public sealed class StrategyRunLedgerArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task ResearchRetention_RestartReconstructsMissingPositionLotsButPreservesExplicitEmpty()
+    {
+        var archive = Archive();
+        var store = new StrategyRunStore(new FileOperationalCaseHistoryStore(_root), archive);
+        var recorder = new StrategyRunResearchRecorder(store, NullLogger<StrategyRunResearchRecorder>.Instance, archive);
+        var positions = new Dictionary<string, Position>
+        {
+            ["AAA"] = new("AAA", 2, 50m, 0m, 0m),
+            ["BBB"] = new("BBB", 2, 50m, 0m, 0m, []),
+            ["CCC"] = new("CCC", 2, 50m, 0m, 0m)
+        };
+        var lots = positions.Keys.Select(symbol => new OpenLot(Guid.NewGuid(), symbol, 2m, 50m, Timestamp,
+            Guid.NewGuid(), "primary")
+        { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m, FunctionalCurrency = "USD" }).ToArray();
+        var account = new FinancialAccountSnapshot("primary", "Primary", FinancialAccountKind.Brokerage, null,
+            100m, 0m, 300m, 0m, 400m, positions, new FinancialAccountRules(), lots)
+        { FunctionalCurrency = "USD" };
+        var snapshot = new PortfolioSnapshot(Timestamp, new DateOnly(2026, 1, 1), 100m, 0m, 300m, 0m, 400m,
+            0m, positions, new Dictionary<string, FinancialAccountSnapshot> { ["primary"] = account }, []);
+        var result = new LiveRunMetricsTracker(100m, Timestamp).Build("MeridianNative", positions.Keys.ToHashSet(),
+            400m, Ledger(), Timestamp.AddHours(1)) with
+        { Snapshots = [snapshot] };
+
+        var runId = await recorder.RecordAsync(new ResearchRunDescriptor("research", "Research"), result);
+        runId.Should().NotBeNull();
+        var restarted = new StrategyRunStore(new FileOperationalCaseHistoryStore(_root), Archive());
+        var reader = new StrategyRunReadService(restarted, new PortfolioReadService(), new LedgerReadService());
+        var detail = await reader.GetRunDetailAsync(runId!);
+
+        var portfolio = detail!.Portfolio!;
+        portfolio.HasRetainedAccountingPositionPopulation.Should().BeFalse();
+        portfolio.AccountingPositions.Select(row => row.MonetaryBasis).Should().Equal(100m, null, 100m);
+        portfolio.AccountingPositions[0].EvidenceReferences.Should().Equal($"simulation-lot:{lots[0].LotId:D}");
+        portfolio.AccountingPositions[1].EvidenceReferences.Should().BeEmpty();
+        portfolio.AccountingPositions[2].EvidenceReferences.Should().Equal($"simulation-lot:{lots[2].LotId:D}");
+    }
+
+    [Fact]
     public async Task ConcurrentWriters_PreserveExactlyOneRunIdentity()
     {
         var sameLedger = Ledger();

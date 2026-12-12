@@ -149,7 +149,7 @@ public sealed partial class DirectLendingServicerStatementService
             return [InvalidInput(request, "CSV requires a header and at least one statement row.")];
         }
 
-        var headers = SplitCsvLine(lines[0]).Select(h => h.Trim()).ToArray();
+        var headers = SplitCsvLine(lines[0].TrimStart('\uFEFF')).Select(h => h.Trim()).ToArray();
         if (headers.Any(string.IsNullOrWhiteSpace))
         {
             return [InvalidInput(request, "Every CSV column must have a name.")];

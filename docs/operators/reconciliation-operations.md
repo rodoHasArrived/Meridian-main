@@ -396,6 +396,8 @@ the caller does not own are never read or returned.
 
 ## Servicer Statements: Imported Once, Applied Once
 
+A statement row can identify a loan by its Security Master `securityId`. When several contracts share that ID, supply another matching loan reference. An unknown security ID, conflicting references, or a malformed or repeated CSV identifier column blocks the import. For a raw JSON statement, supply each loan or security ID property only once per row, including case variants. Correct the source row and preview the batch again.
+
 ### Configure the collection source
 
 Set `MERIDIAN_DIRECT_LENDING_SERVICER_SOURCES` on the host to a JSON array. Replace all example

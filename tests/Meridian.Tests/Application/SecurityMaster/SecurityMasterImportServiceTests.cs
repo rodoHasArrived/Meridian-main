@@ -197,6 +197,102 @@ public sealed class SecurityMasterImportServiceTests
                 && identifier.NormalizedProvider == null);
     }
 
+    [Fact]
+    public async Task MixedCsv_ProcessedCountIncludesRejectedSourceLinesAndProgressMatchesResult()
+    {
+        const string file = """
+            Ticker,Name,AssetClass,Currency
+            JP,Japan,Equity,JPY
+
+            BLANK,Unknown currency,Equity,
+            US,US issuer,Equity,USD
+            NONAME,,Equity,USD
+            """;
+        var writes = new RecordingSecurityMasterService();
+        var service = CreateImportService(writes);
+        var progress = Substitute.For<IProgress<SecurityMasterImportProgress>>();
+
+        var result = await service.ImportAsync(file, " .CSV ", "operator", progress);
+
+        result.HasFailures.Should().BeTrue();
+        result.FileError.Should().BeNull();
+        result.Errors.Should().Equal("Row 4: Missing required field 'Currency'", "Row 6: Missing required field 'Name'");
+        result.Imported.Should().Be(2);
+        result.Skipped.Should().Be(0);
+        result.Failed.Should().Be(2);
+        writes.Requests.Select(request => request.CommonTerms.GetProperty("currency").GetString())
+            .Should().Equal("JPY", "USD");
+        service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 4, Processed = 4, Imported = 2, Failed = 2 });
+        progress.Received().Report(new SecurityMasterImportProgress(4, 4, 2, 2));
+    }
+
+    [Theory]
+    [InlineData("[", "json")]
+    [InlineData("null", "json")]
+    [InlineData("anything", "xml")]
+    public async Task FileRefusal_CountsNoRowsAndReachesCompletedSnapshot(string content, string extension)
+    {
+        var writes = new RecordingSecurityMasterService();
+        var service = CreateImportService(writes);
+
+        var result = await service.ImportAsync(content, extension, "operator");
+
+        result.HasFailures.Should().BeTrue();
+        result.FileError.Should().NotBeNullOrWhiteSpace();
+        result.Errors.Should().Equal(result.FileError);
+        result.Failed.Should().Be(0);
+        writes.Requests.Should().BeEmpty();
+        service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 0, Processed = 0, FileError = "Import file refused. See the import result for details." });
+    }
+
+    [Fact]
+    public async Task UnconfiguredImport_ReportsFileRefusalInResultAndStatusWithoutCountingARow()
+    {
+        var service = new NullSecurityMasterImportService();
+        var result = await service.ImportAsync("[]", ".json", "operator");
+
+        result.HasFailures.Should().BeTrue();
+        result.FileError.Should().Contain("not configured");
+        result.Failed.Should().Be(0);
+        service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 0, Processed = 0, FileError = "Import file refused. See the import result for details." });
+    }
+
+    [Fact]
+    public async Task CancelAfterFirstWrite_LeavesPreviousCompletedStatusAndClearsActiveProgress()
+    {
+        using var cts = new CancellationTokenSource();
+        var secondRowReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var committedTickers = new List<string>();
+        var writes = Substitute.For<ISecurityMasterService>();
+        writes.CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var request = call.Arg<CreateSecurityRequest>();
+                var ticker = request.Identifiers.Single().Value;
+                if (ticker == "SECOND")
+                {
+                    secondRowReached.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>());
+                }
+                committedTickers.Add(ticker);
+                return CreateSecurityDetail(request.SecurityId);
+            });
+        var service = CreateImportService(writes);
+        var empty = await service.ImportAsync("[]", "json", "operator");
+        empty.HasFailures.Should().BeFalse();
+        var prior = service.GetSnapshot().LastCompleted;
+        const string file = "Ticker,Name,AssetClass,Currency\nFIRST,First,Equity,JPY\nSECOND,Second,Equity,USD\nTHIRD,Third,Equity,GBP";
+        var importing = service.ImportAsync(file, "csv", "operator", ct: cts.Token);
+        await secondRowReached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        service.GetSnapshot().ActiveImport.Should().BeEquivalentTo(new { Total = 3, Processed = 1, Imported = 1 });
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => importing);
+        committedTickers.Should().Equal("FIRST");
+        service.GetSnapshot().ActiveImport.Should().BeNull();
+        service.GetSnapshot().LastCompleted.Should().Be(prior);
+    }
+
     private static SecurityMasterImportService CreateImportService(ISecurityMasterService service)
         => new(
             service,

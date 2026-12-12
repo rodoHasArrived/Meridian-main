@@ -14,6 +14,24 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
     private const string Borrower = "Acme Borrower LLC";
     private static readonly DateOnly StatementDate = new(2026, 4, 30);
 
+    [Theory]
+    [InlineData("1000", "0", "ApplyPrincipalPayment")]
+    [InlineData("90", "0", "ApplyPrincipalPayment")]
+    [InlineData("100", "1", "ApplyMixedPayment")]
+    [InlineData("90", "5", "ApplyMixedPayment")]
+    public async Task ImportAsync_InconsistentReceiptCannotBeAdmitted(string principal, string interest, string mode)
+    {
+        var (directLending, termLoan, revolver) = await CreateTwoFundedLoansAsync();
+        var service = ServicerTestSource.Create(directLending, [termLoan, revolver]);
+        var result = await service.ImportAsync(Remittance(
+            "loanId,rowId,sourceEventId,kind,statementDate,effectiveDate,grossAmount,principalAmount,interestAmount,currency,applyMode\n" +
+            $"{termLoan:D},REM-1,R1001,Remittance,2026-04-30,2026-04-30,100,{principal},{interest},USD,{mode}"));
+
+        result.Status.Should().Be("Rejected");
+        result.Preview.Issues.Should().Contain(issue => issue.IssueCode == "servicer-statement.amount-mismatch");
+        (await service.ListBatchesAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ImportAsync_BorrowerWithTwoLoans_BorrowerOnlyRowIsRefusedAndNeitherLoanChanges()
     {
@@ -183,6 +201,25 @@ public sealed class DirectLendingServicerStatementLoanResolutionTests
         applied.AppliedRowCount.Should().Be(1);
         (await directLending.GetServicingStateAsync(revolver, ct))!.Balances.PrincipalOutstanding.Should().Be(35_000m);
         (await directLending.GetServicingStateAsync(termLoan, ct))!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+    }
+
+    [Fact]
+    public async Task ImportAsync_BomBeforeLoanId_RejectsContradictorySecurityId()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var (directLending, termLoan, revolver) = await CreateTwoFundedLoansAsync();
+        var contract = await directLending.GetLoanAsync(revolver, ct);
+        var securityId = contract!.CurrentTerms.SecurityMasterReference!.SecurityId;
+        var service = ServicerTestSource.Create(directLending, [termLoan, revolver]);
+
+        var result = await service.ImportAsync(Remittance(
+            "\uFEFFloanId,securityId,rowId,sourceEventId,kind,statementDate,effectiveDate,grossAmount,principalAmount,currency\n" +
+            $"{termLoan:D},{securityId:D},REM-BAD,R1001,Remittance,2026-04-30,2026-04-30,5000.00,5000.00,USD"), ct: ct);
+
+        result.Status.Should().Be("Rejected");
+        result.Preview.Issues.Should().ContainSingle(issue => issue.IssueCode == "servicer-statement.loan-reference-conflict");
+        (await service.ListBatchesAsync(ct)).Should().BeEmpty();
     }
 
     [Theory]

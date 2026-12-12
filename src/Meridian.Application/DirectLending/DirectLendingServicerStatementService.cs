@@ -176,6 +176,12 @@ public sealed partial class DirectLendingServicerStatementService : IDirectLendi
                     status = ServicerStatementRowStatus.Rejected;
                     rowIssues.Add(Issue("servicer-statement.amount-missing", "Error", "Remittance rows require a positive gross amount.", row.RowId, "grossAmount"));
                 }
+                else if (!AmountsMatchOperation(row))
+                {
+                    status = ServicerStatementRowStatus.Rejected;
+                    rowIssues.Add(Issue("servicer-statement.amount-mismatch", "Error",
+                        "The payment components must match the gross receipt and its operation.", row.RowId, "grossAmount"));
+                }
                 else if (status == ServicerStatementRowStatus.Mapped && rowIssues.All(static issue => !IsHardIssue(issue)))
                 {
                     status = ServicerStatementRowStatus.ReadyToApply;
