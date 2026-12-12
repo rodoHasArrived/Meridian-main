@@ -14,6 +14,32 @@ namespace Meridian.Tests.Ui;
 public sealed partial class ExecutionWriteEndpointsTests
 {
     [Fact]
+    public async Task SessionTca_OverHttp_PreservesExplicitZeroAndMissingCommissionCoverage()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SessionTca_OverHttp_PreservesExplicitZeroAndMissingCommissionCoverage));
+        await using var app = await CreateAppAsync(
+            services => RegisterSessionServices(services, artifacts.RootPath),
+            currentUserPermissions: UserPermission.ViewTrades);
+        var persistence = app.Services.GetRequiredService<PaperSessionPersistenceService>();
+        var session = await persistence.CreateSessionAsync(new("cost-study", "Fee coverage", 10_000m, ["FREE", "UNKNOWN"]));
+        await persistence.RecordFillAsync(session.SessionId, CreateFill("FREE", 2m, 50m) with { Commission = 0m });
+        await persistence.RecordFillAsync(session.SessionId, CreateFill("UNKNOWN", 5m, 100m));
+
+        using var response = await app.GetTestClient().GetAsync($"/api/execution/sessions/{session.SessionId}/tca");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var costs = document.RootElement.GetProperty("costSummary");
+        costs.GetProperty("totalFills").GetInt32().Should().Be(2);
+        var coverage = costs.GetProperty("commissionCoverage");
+        coverage.GetProperty("reportedFills").GetInt32().Should().Be(1);
+        coverage.GetProperty("reportedNotional").GetDecimal().Should().Be(100m);
+        var bySymbol = document.RootElement.GetProperty("symbolSummaries").EnumerateArray()
+            .ToDictionary(symbol => symbol.GetProperty("symbol").GetString()!, symbol => symbol.GetProperty("commissionCoverage"));
+        bySymbol["FREE"].GetProperty("reportedRateBps").GetDecimal().Should().Be(0m);
+        bySymbol["UNKNOWN"].GetProperty("reportedRateBps").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task PaperReconciliation_RequiresLocalAdminAndReturnsExactScopeUsingDurableJournal()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(PaperReconciliation_RequiresLocalAdminAndReturnsExactScopeUsingDurableJournal));
