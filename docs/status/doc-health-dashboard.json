@@ -1,11 +1,11 @@
 {
-  "total_files": 1143,
+  "total_files": 1144,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:332a21b3f75d1cc97b6347f83eeb325e77b322e15c21628d552265cea1ea60d3",
+  "signal_digest": "sha256:b112fec0f692640c8f4e1178aba298302316e9ea14c3e2c9103058e505fb397c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4352,6 +4352,13 @@
     },
     {
       "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-12.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

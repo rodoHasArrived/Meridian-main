@@ -3,7 +3,7 @@
 // to rerun, and freeze a shortlist as a research population to backtest with the definition in
 // the editor. Research only: nothing here places, stages or authorises an order.
 import { useId, useMemo, useState } from "react";
-import { Briefcase, Compass, Layers, Play, Save, Snowflake, Trash2 } from "lucide-react";
+import { Bell, BellOff, Briefcase, CheckCheck, Compass, Layers, Play, Save, Snowflake, Trash2 } from "lucide-react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -22,12 +22,14 @@ import type {
   StrategyBuilderDiscoveryPortfolioRow,
   StrategyBuilderDiscoveryResponse,
   StrategyBuilderDiscoveryRow,
-  StrategyBuilderDiscoveryStabilityRow
+  StrategyBuilderDiscoveryStabilityRow,
+  StrategyBuilderResearchPopulation
 } from "@/types";
 import type { StrategyBuilderDiscoveryState } from "@/screens/strategy-builder-discovery.state";
 import {
   buildGrowthChart,
   comparable,
+  describeRun,
   DISCOVERY_METRICS,
   formatMetricValue,
   formatShare,
@@ -35,6 +37,7 @@ import {
   MAX_COMPARED,
   metricLabel,
   metricOption,
+  runsAwaitingReview,
   STABILITY_LABELS,
   STATUS_LABELS
 } from "@/screens/strategy-builder-discovery.view-model";
@@ -144,7 +147,13 @@ export function StrategyBuilderDiscoveryPanel({ discovery }: { discovery: Strate
                 disabledReason={(result.shortlist?.length ?? 0) === 0 ? "The screen shortlists nothing." : null} onClick={() => discovery.freeze(name)}>
                 <Snowflake className="h-4 w-4" aria-hidden="true" /><span className="ml-1.5">Freeze shortlist as a research population</span>
               </Button>
+              <Checkbox label="Cross-check each source when freezing" checked={discovery.crossCheckOnFreeze} onCheckedChange={discovery.setCrossCheckOnFreeze} />
             </div>
+            {discovery.crossCheckOnFreeze ? (
+              <p className="text-xs text-muted-foreground">
+                The shortlist is also screened once per stored source{discovery.selectedSources.length >= 2 ? ` (${discovery.selectedSources.join(", ")})` : ""}, and each member's standing is kept with the population. Freezing is refused when there is only one source or a candidate cannot be read under some source. No source is chosen for you.
+              </p>
+            ) : null}
           </>
         ) : null}
 
@@ -430,22 +439,62 @@ function Changes({ title, changes }: { title: string; changes: StrategyBuilderDi
 function SavedScreens({ discovery }: { discovery: StrategyBuilderDiscoveryState }) {
   const { savedScreens, savedRun, activity } = discovery;
   return (
-    <section aria-label="Saved screens" className="min-w-0 space-y-2" data-testid="discovery-saved-screens">
+    <section id="discovery-saved-screens" aria-label="Saved screens" className="min-w-0 space-y-2" data-testid="discovery-saved-screens">
       <h3 className="text-sm font-semibold text-foreground">Saved screens</h3>
-      <p className="text-xs text-muted-foreground">A rerun screens as of the date above and explains every candidate that joined or left the shortlist since the last run.</p>
+      <p className="text-xs text-muted-foreground">
+        A rerun screens as of the date above and explains every candidate that joined or left the shortlist since the last run.
+        A monitored screen is also rerun once a day as of the previous day; changes and failed runs wait for review here and in the operator inbox. Monitoring never places or stages an order.
+      </p>
       {discovery.listError ? <p role="alert" className="text-sm text-danger">{discovery.listError}</p> : null}
       {savedScreens && savedScreens.length === 0 ? <p className="text-sm text-muted-foreground">No saved screens yet.</p> : null}
-      <ul className="space-y-1">
-        {(savedScreens ?? []).map((saved) => (
-          <li key={saved.screenId} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold">{saved.name}</span>
-            <span className="text-xs text-muted-foreground">{saved.screen.criteria?.length ?? 0} criteria · last run {saved.lastRun ? `as of ${saved.lastRun.asOf}` : "never"}</span>
-            <Button type="button" size="sm" variant="outline" disabled={activity !== null} onClick={() => discovery.runSaved(saved.screenId)}>Rerun</Button>
-            <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${saved.name}`} disabled={activity !== null} onClick={() => discovery.removeSaved(saved.screenId)}>
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          </li>
-        ))}
+      <ul className="space-y-2">
+        {(savedScreens ?? []).map((saved) => {
+          const awaiting = runsAwaitingReview(saved);
+          const recent = (saved.history ?? []).slice(0, 5);
+          return (
+            <li key={saved.screenId} className="space-y-1 text-sm" data-testid={`discovery-saved-screen-${saved.screenId}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{saved.name}</span>
+                <span className="text-xs text-muted-foreground">{saved.screen.criteria?.length ?? 0} criteria · last run {saved.lastRun ? `as of ${saved.lastRun.asOf}` : "never"}</span>
+                {saved.monitor ? <span className="rounded-full border border-border/70 px-2 text-xs">Monitored daily</span> : null}
+                {awaiting.length > 0 ? <span className="rounded-full border border-warning/60 px-2 text-xs text-warning">{awaiting.length} run{awaiting.length === 1 ? "" : "s"} to review</span> : null}
+                <Button type="button" size="sm" variant="outline" disabled={activity !== null} onClick={() => discovery.runSaved(saved.screenId)}>Rerun</Button>
+                <Button type="button" size="sm" variant="outline" busy={activity === "monitoring"} busyLabel="Saving" disabled={activity !== null}
+                  onClick={() => discovery.setMonitored(saved.screenId, !saved.monitor)}>
+                  {saved.monitor ? <BellOff className="h-4 w-4" aria-hidden="true" /> : <Bell className="h-4 w-4" aria-hidden="true" />}
+                  <span className="ml-1.5">{saved.monitor ? "Stop daily monitoring" : "Monitor daily"}</span>
+                </Button>
+                <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${saved.name}`} disabled={activity !== null} onClick={() => discovery.removeSaved(saved.screenId)}>
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
+              {awaiting.length > 0 ? (
+                <div className="space-y-1 rounded-[var(--radius-card)] border border-warning/50 p-2" data-testid="discovery-awaiting-review">
+                  {awaiting.map((entry) => (
+                    <div key={entry.ranAt}>
+                      <p className="text-xs font-semibold">{describeRun(entry)}</p>
+                      {!entry.firstRun ? <Changes title="Joined the shortlist" changes={entry.entered} /> : null}
+                      <Changes title="Left the shortlist" changes={entry.left} />
+                      <Changes title="Could not be evaluated (standing kept)" changes={entry.unresolved} />
+                    </div>
+                  ))}
+                  <Button type="button" size="sm" variant="outline" busy={activity === "reviewing"} busyLabel="Saving" disabled={activity !== null}
+                    onClick={() => discovery.markReviewed(saved.screenId, awaiting[0].ranAt)}>
+                    <CheckCheck className="h-4 w-4" aria-hidden="true" /><span className="ml-1.5">Mark reviewed</span>
+                  </Button>
+                </div>
+              ) : null}
+              {recent.length > 0 ? (
+                <details className="text-xs text-muted-foreground">
+                  <summary>Recent runs</summary>
+                  <ul className="pl-4">
+                    {recent.map((entry) => <li key={entry.ranAt}>{describeRun(entry)}</li>)}
+                  </ul>
+                </details>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       {savedRun ? (
         <div className="space-y-1 rounded-[var(--radius-card)] border border-border/70 p-3" data-testid="discovery-saved-run">
@@ -484,7 +533,10 @@ function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => discovery.sendToUniverseScan(population)}>Use in universe scan</Button>
             </div>
-            <p className="font-mono text-xs text-muted-foreground">Content hash {population.contentHash}</p>
+            {population.sourceCheck ? <PopulationSourceCheck population={population} /> : (
+              <p className="text-xs text-muted-foreground">Not cross-checked against other sources when frozen.</p>
+            )}
+            <p className="break-all font-mono text-xs text-muted-foreground">Content hash {population.contentHash}</p>
           </li>
         ))}
       </ul>
@@ -501,6 +553,29 @@ function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }
         </div>
       ) : null}
     </section>
+  );
+}
+
+function PopulationSourceCheck({ population }: { population: StrategyBuilderResearchPopulation }) {
+  const check = population.sourceCheck!;
+  const dependent = check.members.filter((member) => member.stability === "DependsOnSource");
+  const unchecked = check.members.filter((member) => member.stability === "OneSourceOnly" || member.stability === "NotCovered");
+  return (
+    <div className="text-xs" data-testid="discovery-population-source-check">
+      <p>
+        Cross-checked when frozen against {check.sources.join(", ")}: {check.members.length - dependent.length - unchecked.length} of {check.members.length} members
+        shortlisted under every source{dependent.length > 0 ? `, ${dependent.length} ${dependent.length === 1 ? "depends" : "depend"} on the source` : ""}{unchecked.length > 0 ? `, ${unchecked.length} not cross-checked` : ""}.
+      </p>
+      {dependent.length > 0 || unchecked.length > 0 ? (
+        <ul className="list-disc pl-5">
+          {[...dependent, ...unchecked].map((member) => (
+            <li key={member.identityKey} className={member.stability === "DependsOnSource" ? "text-warning" : undefined}>
+              <span className="font-mono">{member.symbol}</span>: {STABILITY_LABELS[member.stability]}{member.differences.length > 0 ? ` — ${member.differences.join(" ")}` : ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
