@@ -1,6 +1,6 @@
 # Shared Workstation Components
 
-This guide describes how Codex should identify and grow shared desktop workstation components.
+Use the [component registry](../../Meridian%20Design%20System/api/README.md#reviewed-native-implementations) to find a canonical component and its Windows projection. The [component architecture guide](../../Meridian%20Design%20System/docs/COMPONENT_GOVERNANCE.md) documents ownership, dependency direction, and lifecycle. Use the desktop inventory commands below to inspect additional native controls.
 
 ## Inventory First
 

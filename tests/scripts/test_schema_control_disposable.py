@@ -158,13 +158,14 @@ def cancel(signum, frame):
 
 signal.signal(signal.SIGINT, cancel)
 signal.signal(signal.SIGTERM, cancel)
-with (backend / 'events.jsonl').open('a', encoding='utf-8') as stream:
-    stream.write(json.dumps(event) + '\n')
 (candidate / 'started.json').write_text(json.dumps(event))
 print('synthetic verification output', flush=True)
 if os.environ.get('FAKE_LOG_PASSWORD'):
     (backend / 'ephemeral-password').write_text(os.environ['PGPASSWORD'])
     print(os.environ['PGPASSWORD'], flush=True)
+# The parent may cancel as soon as it reads this event. Flush startup evidence first.
+with (backend / 'events.jsonl').open('a', encoding='utf-8') as stream:
+    stream.write(json.dumps(event) + '\n')
 if os.environ.get('FAKE_VERIFIER_WAIT'):
     while True:
         time.sleep(0.01)
@@ -620,9 +621,10 @@ class SchemaControlDisposableTests(unittest.TestCase):
                 started = len(self.verifier_events())
                 process = self.launch(FAKE_VERIFIER_WAIT='1')
                 verifier = self.wait_for_verifiers(started + 1)[-1]
+                candidate = Path(verifier['candidate'])
+                output_at_readiness = (candidate.parent / 'verification.log').read_text()
                 self.cancel(process, signum)
                 self.finish(process, 128 + signum)
-                candidate = Path(verifier['candidate'])
                 removal = next(event for event in self.events()
                                if event['kind'] == 'docker'
                                and event['args'][0] == 'rm'
@@ -639,6 +641,7 @@ class SchemaControlDisposableTests(unittest.TestCase):
                         os.kill(verifier['pid'], 0)
                 self.assert_diagnostics(candidate.parent)
                 self.assertFalse(list(self.backend.glob('resource-*.json')))
+                self.assertIn('synthetic verification output', output_at_readiness)
         self.assert_logs_precede_removal()
 
     def test_cleanup_refuses_a_resource_with_changed_ownership_labels(self) -> None:

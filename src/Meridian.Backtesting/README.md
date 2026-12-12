@@ -6,9 +6,7 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-11-23
-
-last_reviewed: 2026-11-24
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Backtesting
@@ -47,6 +45,13 @@ to zero or below.
 Reducing an OCO sibling after the other leg fills keeps the sibling's own filled shares in its
 total `Quantity`, so a partly filled bracket exit keeps working the full remaining position instead
 of losing the already-filled amount a second time.
+
+## Source-sensitive research
+
+`StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
+replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
+agreement. Both the response and revision-bound advisory review use those measurements.
+See the [study methodology and upgrade notes](../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 
 ## Purpose
 
@@ -460,6 +465,14 @@ trade.
   - A **thesis** (`PUT …/research/thesis`): why the strategy should earn a return, where the
     return should come from, and the result that would mean the idea is wrong. Rewriting it adds
     a version; earlier ones are kept.
+  - A retained single-backtest record carries `backtest.securityTermInputs` for four direct
+    Security Master fields the primary strategy evaluated: preferred dividend rate and redemption
+    price, and convertible conversion ratio and price. Each receipt keeps the security ID, source
+    projection version, field path, exact decimal text and numeric operand used by the engine.
+    An empty list means the run evaluated none of the supported recorded fields. Null or omitted
+    means coverage is unknown. A definition override or a short-circuited expression does not
+    count as a read. The projection was read for this research run and can postdate its simulated
+    period. These facts establish input use without attributing a trade or return to the field.
   - **Evidence** (`POST …/research/evidence`): the service loads the saved definition, refuses
     (409) unless it is the revision the request names, runs a backtest, walk-forward study, cost
     study, sweep or source comparison on it (`kind`: `Backtest`, `WalkForward`,
