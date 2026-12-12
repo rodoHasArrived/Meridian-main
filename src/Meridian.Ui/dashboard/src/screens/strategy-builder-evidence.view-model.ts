@@ -234,6 +234,7 @@ function sourceEvidenceHeadline(study: StrategyBuilderSourceEvidence): string {
     parts.push(study.comparisons.length === 1
       ? `${only.disputedDays} of ${pluralizeCount(only.sharedDays, "day")} disputed`
       : `up to ${pluralizeCount(Math.max(...study.comparisons.map((pair) => pair.disputedDays)), "day")} disputed in a pair`);
+    if (study.comparisons.some((pair) => pair.impact?.needsReview)) parts.push("inspect equity and fills");
     if (study.comparisons.some((pair) => pair.netPnlSignDiffers)) parts.push("result changes sign");
     else if (study.comparisons.some((pair) => pair.ruleContributionSignDiffers)) parts.push("rules' contribution changes sign");
   }

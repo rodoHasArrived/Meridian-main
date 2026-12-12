@@ -1,6 +1,7 @@
 // The source comparison study: the backtest rerun on each stored data source's bars alone, and
 // each pair of runs set against each other. It answers whether the result depends on which
 // provider's history was read. Like the other studies it records nothing.
+import { SourceImpact, DatasetScope } from "@/screens/strategy-builder-source-impact";
 import { useId, useMemo } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
@@ -91,6 +92,7 @@ export function SourceComparisonResults({ result, stale }: { result: StrategyBui
           ) : null}
           <DenseDataTable ariaLabel="Result by data source" columns={runColumns} rows={runs} getRowId={(row) => row.source}
             emptyText="The stored bars carry no record of their source." />
+          {comparisons.length > 0 ? <DatasetScope identity={result.datasetIdentity} /> : null}
           {comparisons.map((comparison) => (
             <ComparisonSection key={`${comparison.first}|${comparison.second}`} comparison={comparison} tolerance={result.priceToleranceBasisPoints} />
           ))}
@@ -135,6 +137,7 @@ function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuil
         <Badge variant={summary.tone}>{summary.label}</Badge>
       </div>
       <p className="text-sm leading-6 text-foreground">{summary.detail}</p>
+      <SourceImpact pair={comparison} />
       <DenseDataTable ariaLabel={`Closes compared, ${first} against ${second}, at a tolerance of ${formatBasisPoints(tolerance)}`}
         columns={priceColumns} rows={comparison.prices} getRowId={(row) => row.alias} emptyText="No instrument to compare." />
       {oneSided > 0 ? (

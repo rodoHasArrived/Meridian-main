@@ -2,9 +2,10 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-12
 
-Reviewed source baseline `85e7388ee` (`origin/main`). Evidence scope is synthetic: stored
+The original review covered `85e7388ee`. The source comparison update builds on `8bd80e52`.
+The evidence uses synthetic stored
 daily bars imported by tests, no brokerage account and no live provider. This page covers what
 the Strategy Builder keeps from research, how the readiness review reads it, and where the
 strategy lifecycle stands after this change. The contracts and storage are described in the
@@ -62,7 +63,7 @@ The review is computed on each read from the retained records. It stores nothing
 | Variants tried | No | A sweep is retained, the saved parameters are the ones it selected, and the trials-adjusted probability is at least 0.95 | Missing or review; not applicable without parameters |
 | Data findings | No | The latest backtest's data-quality report listed no findings; the run's other warnings stay with the record | Review |
 | Assumptions | No | The latest backtest charged slippage or commission, capped orders by a share of volume, and credited no cash events supplied with the request | Review, naming each assumption |
-| Data sources | No | A source comparison of the saved revision is retained, within the age limit; at least two sources ran and none was left out or failed; every stored source was compared; every pair made the same trades (`Identical` or `SameTradesDifferentResult`), on at least one day both hold and at least one trade, and neither the net result nor what the rules added changes sign or is unknown | Missing; stale when an agreeing comparison is too old; review when fewer than two sources ran, a stored source was not compared, a source lacked an instrument or its run failed, a pair made different trades, a sign differs or the rules' sign is unknown, or the pair shares no day or made no trade. A comparison that needs review still needs it when it is old |
+| Data sources | No | A source comparison of the saved revision is retained, within the age limit; at least two sources ran and none was left out or failed; every stored source was compared; the new equity and fill comparison has no finding when available, every pair made the same trade decisions (`Identical` or `SameTradesDifferentResult`), on at least one day both hold and at least one trade, and neither the net result nor what the rules added changes sign or is unknown | Missing; stale when an agreeing comparison is too old; review when fewer than two sources ran, a stored source was not compared, a source lacked an instrument or its run failed, a pair made different trades, a sign differs or the rules' sign is unknown, or the pair shares no day or made no trade. A comparison that needs review still needs it when it is old |
 | Reproduction | No | The last completed re-run of the latest backtest gave the same result | Missing, review when no re-run has completed, stale when the last completed one diverged. An attempt that could not run never clears a divergence. |
 
 Outcome: `EvidenceIncomplete` when a mandatory line is missing or stale; `FindingsToReview`
@@ -82,9 +83,67 @@ to four pairs are described, those with a finding first; the rest are counted.
 
 The record keeps the list of every stored source beside the ones compared. A request that names
 a subset is kept, and the line then names the stored sources left out and asks for review, so a
-comparison cannot be made quiet by leaving out the source that disagrees. The size of a
-difference in net result between sources that made the same trades is given and not judged:
-two vendors rarely agree to the cent, and what difference matters is the reviewer's call.
+comparison cannot be made quiet by leaving out the source that disagrees.
+
+### Investigating identical exits with different risk
+
+In **Strategy Builder → Studies → Data sources**, set the same cash, dates, costs, corporate
+action treatment and rules, then choose **Compare sources**. Open a pair to inspect equity and
+simulated fills. To keep a finding, save the definition and choose **Record source comparison**
+in **Retained research**. Recording runs a fresh study on that revision. Choose **Inspect paths**
+on its evidence row to reopen the recorded values, dates, applicability and dataset scope.
+This last action reads the existing record without launching another run. The
+[decision review](../product/reviews/strategy-source-risk-2026-12-12.md) traces the study
+through portfolio planning, order controls and accounting boundaries.
+
+Suppose both runs buy 625 shares at 100 with starting cash of 100,000 and no fees. At closes of
+99 and 80 the portfolios are worth 99,375 and 87,500. The signed gap is −11,875. Selling at 99
+on both sources realizes the same loss of 625. Simulated maximum drawdown still differs,
+0.625% versus 12.5% if neither path has a deeper fall. Examine both bars and check for
+differences in coverage, basis, event timing or volume before relying on either result.
+
+**How to read the comparison**
+
+- The existing `agreement` value tests entry rule and date, exit date and reason, and an absolute
+  terminal P&L difference below 0.01. Even `Identical` can coexist with different simulated fills
+  or equity. Read `impact` alongside it. An absent impact means the comparison was never measured.
+- The paired observations use the dates of the strategy journal. Each side needs a close for
+  every instrument and a unique equity snapshot. Calendar-only snapshots, including weekends
+  without prints, cannot add observations. One-sided dates are counted separately. Incomplete
+  instruments or ambiguous snapshots are excluded and counted once per date. There is no
+  interpolation. Days absent on both sides cannot be inferred. Inspect coverage separately.
+- First and widest refer to nonzero differences at full decimal precision. The earliest date
+  wins absolute ties. Last shared can precede either terminal date. The engine supplies each
+  maximum drawdown as a fraction over the full run including starting capital. The close-price
+  tolerance in basis points only controls the disputed-close counts.
+- All monetary differences are second source less first, in simulated account units. There is
+  no FX conversion or cross-account aggregation. The before-commission difference equals the
+  net difference plus the change in commissions already charged. Other frictions remain embedded.
+  This arithmetic cannot prove which observation caused a change.
+- A fill match requires identical date, symbol, quantity, price and commission with the same
+  multiplicity. Sequence within a day is ignored. Missing lists or a count beyond the 5,000
+  listed fills leave the number of differing dates unknown. Repeated bars in either restricted
+  run can affect execution and which close wins. Their results remain descriptive and flagged.
+- The advisory line asks for review for incomplete coverage, different observed equity, drawdown,
+  simulated fills or commissions. An exact difference is a reason to inspect, not a materiality
+  threshold. A human determines materiality. Existing required checks, operator permissions,
+  order admission, risk limits, ledger and promotion authority are unchanged.
+
+**Storage and rollback**
+
+`POST /api/workstation/strategy/builder/provider-sensitivity` and retained `SourceAgreement`
+share the bounded pair result. At most six sources produce fifteen pairs. Each pair keeps counts,
+up to three equity observations and summary measurements. No extra full series or fill store is
+created. A sealed working set supplies `datasetIdentity` from the verified manifest. Successful
+runs must agree on that identity. Unsealed data can change between reads. Identity alone cannot
+guarantee identical providers, economically compatible inputs, or point-in-time availability of
+all external terms. Recording preserves the study assumptions and definition snapshot.
+
+Earlier files stay readable with their original advisory behavior. They have no path details
+and the browser says so. Older binaries reject unknown JSON fields and can count new files as
+unreadable. Upgrade readers together. Before rollback, preserve the research directory and use
+a compatible reader for the new records. Never strip evidence fields or rewrite historical files.
+No database migration is required.
 
 **Which evidence counts.** A record counts toward the saved revision when it was run on that
 revision, or on one with the same economic fingerprint: the revision hash computed with the

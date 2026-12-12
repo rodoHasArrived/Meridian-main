@@ -102,13 +102,19 @@ public sealed partial class StrategyBuilderResearchService
                     trades.Count(trade => trade.Status == ComposedTradeStatus.Closed));
             }).ConfigureAwait(false);
 
+        ct.ThrowIfCancellationRequested();
+        var dataset = asStored.WorkingSet?.DatasetIdentity;
+        if ((!string.IsNullOrWhiteSpace(backtest.WorkingSetId) && string.IsNullOrWhiteSpace(dataset))
+            || responses.Any(run => run is not null && !string.Equals(run.WorkingSet?.DatasetIdentity, dataset, StringComparison.Ordinal)))
+            return new(validation, tolerance, Error: "The source runs did not verify the same sealed dataset. Repeat the study on one working set.");
+
         var comparisons = new List<StrategyBuilderProviderComparison>();
         for (var first = 0; first < sources.Length; first++)
         {
             for (var second = first + 1; second < sources.Length; second++)
             {
                 if (responses[first] is { } a && responses[second] is { } b)
-                    comparisons.Add(Compare(sources[first], a, sources[second], b, backtest.Definition!, tolerance));
+                    comparisons.Add(Compare(sources[first], a, sources[second], b, backtest.Definition!, tolerance, ct));
             }
         }
 
@@ -141,7 +147,7 @@ public sealed partial class StrategyBuilderResearchService
         if (signPairs.Any(comparison => comparison.Prices.Any(price => price.DisputedDays > 0)))
             warnings.Add("The run makes money on one source and loses it on another. Settle which source is right for the disputed days before drawing a conclusion from either.");
         else if (signPairs.Length > 0)
-            warnings.Add("The run makes money on one source and loses it on another, although no close the two share is disputed. The difference comes from days only one source holds, or from a day's open, high, low or volume.");
+            warnings.Add("The run makes money on one source and loses it on another, although no close the two share is disputed. Check one-sided dates, differences within tolerance and each day's open, high, low and volume.");
         else if (comparisons.Any(comparison => comparison.RuleContributionSignDiffers == true))
             warnings.Add("The trade rules add value on one source and cost it on another, so whether the rules have an edge depends on the source.");
         if (comparisons.Count > 0)
@@ -162,7 +168,8 @@ public sealed partial class StrategyBuilderResearchService
         }
 
         AddRunWarnings(warnings, [], storedDividends);
-        return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary, runs, comparisons, warnings, StoredSources: found);
+        return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary, runs, comparisons, warnings, StoredSources: found)
+        { DatasetIdentity = dataset };
     }
 
     private static IEnumerable<string> BacktestWarningsAboutSources(StrategyBuilderBacktestResponse asStored) =>
@@ -178,7 +185,8 @@ public sealed partial class StrategyBuilderResearchService
         string second,
         StrategyBuilderBacktestResponse b,
         StrategyDefinition definition,
-        decimal toleranceBasisPoints)
+        decimal toleranceBasisPoints,
+        CancellationToken ct = default)
     {
         var prices = new List<StrategyBuilderProviderPriceDifference>();
         var disputed = new HashSet<DateOnly>();
@@ -282,7 +290,10 @@ public sealed partial class StrategyBuilderResearchService
                     .ThenBy(difference => difference.Rule, StringComparer.Ordinal)
                     .ThenBy(difference => difference.TakenBy, StringComparer.Ordinal)
                     .Take(MaxListedEntryDifferences)
-            ]);
+            ])
+        {
+            Impact = StrategyBuilderProviderImpact.Measure(a, b, ct)
+        };
     }
 
     private static Dictionary<(string Rule, DateOnly EntryDate), ComposedTrade> ByEntry(IReadOnlyList<ComposedTrade>? trades) =>
