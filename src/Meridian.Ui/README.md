@@ -21,6 +21,10 @@ service; it does not recalculate them. Legacy packets remain inspectable without
 metadata. See [the operator workflow](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`; new WPF authoring remains sequenced under `W8-WPF-PARITY-001`.
 
+In Strategy, the position diff lets the operator inspect the base and target snapshot for a
+selected row. Its browser presentation consumes the scoped comparison response. The
+[dashboard README](dashboard/README.md) covers the interaction.
+
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,
 arithmetic reconciliation and independent evidence verification remain separate claims; journal

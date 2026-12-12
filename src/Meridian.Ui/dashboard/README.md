@@ -3206,6 +3206,15 @@ input receipts. Unknown coverage and scan continuations are displayed separately
 use of the pre-correction input. Determining the effect on returns requires a separate research run.
 Opening a match does not rerun research or change the governance state of either record.
 
+In Strategy, select a base and target run and load the run diff. Inspect a position to see
+the retained quantity, average cost basis, realized P&L and unrealized P&L for each run.
+Offsetting changes in realized and unrealized P&L can leave total P&L unchanged.
+Use the changed fields to identify which observations differ. Attributing those changes to
+particular trades requires supporting transaction evidence. An absent position, a recorded zero,
+and an unavailable portfolio snapshot have distinct meanings. When matching is unresolved,
+review the retained observations before drawing conclusions. Ledger currency describes the
+ledger context and does not establish the denomination of every position field.
+
 Strategy workspace navigation uses canonical Strategy labels for subroutes, including the retained
 `/strategy/lab` route, so browser discovery does not expose `Research` as a visible root or
 lane name while compatibility routes continue to resolve.

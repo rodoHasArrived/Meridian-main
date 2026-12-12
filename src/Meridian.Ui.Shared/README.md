@@ -16,6 +16,10 @@ Security Master and Strategy access in the receipt's tenant and company. It retu
 backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
 eligible receipt against the caller's scope before returning a revision.
 
+The strategy run diff compares retained position quantities, average cost bases and the
+realized and unrealized components of P&L. Ambiguous matches carry the original observations
+and a reason. The comparison uses the run-read scope for both inputs.
+
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal
 population. It preserves authenticated ownership, basis, currency, dimensions and knowledge
