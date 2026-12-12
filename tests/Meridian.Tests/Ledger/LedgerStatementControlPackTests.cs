@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
+using NSubstitute;
 
 namespace Meridian.Tests.Ledger;
 
@@ -97,6 +98,35 @@ public sealed class LedgerStatementControlPackTests
         var build = () => LedgerReportPackBuilder.Build(ledger, request);
 
         build.Should().Throw<LedgerValidationException>().WithMessage("*does not reconcile*");
+    }
+
+    [Fact]
+    public void ControlledPackReadsAsOfJournalsAndEachAccountsScopedSupportOnce()
+    {
+        var book = new Meridian.Ledger.Ledger();
+        var revenue = new LedgerAccount("Revenue:Fees", LedgerAccountType.Revenue);
+        book.PostLines(Start.AddTicks(-1), "previous", [(LedgerAccounts.Cash, 7m, 0m), (revenue, 0m, 7m)]);
+        book.PostLines(Start, "activity", [(LedgerAccounts.Cash, 3m, 0m), (revenue, 0m, 3m)]);
+        book.PostLines(End, "close", [(revenue, 10m, 0m), (LedgerAccounts.RetainedEarnings, 0m, 10m)]);
+        var ledger = Substitute.For<IReadOnlyLedger>();
+        ledger.Journal.Returns(book.Journal);
+        ledger.Accounts.Returns(book.Accounts);
+        ledger.TrialBalanceAsOf(Arg.Any<DateTimeOffset>()).Returns(call => book.TrialBalanceAsOf(call.Arg<DateTimeOffset>()));
+        ledger.GetJournalEntries(to: End).Returns(book.GetJournalEntries(to: End));
+        ledger.GetEntries(Arg.Any<LedgerAccount>(), null, End).Returns(call => book.GetEntries(call.Arg<LedgerAccount>(), null, End));
+
+        var pack = LedgerReportPackBuilder.Build(ledger, Request() with { StatementControl = Definition() });
+
+        ledger.Received(1).GetJournalEntries(to: End);
+        foreach (var account in book.Accounts)
+            ledger.Received(1).GetEntries(account, null, End);
+        var trial = pack.LineProvenance.Single(row => row.ArtifactName == "trial-balance.csv" && row.RowKey == "Revenue");
+        var income = pack.LineProvenance.Single(row => row.ArtifactName == "income-statement.csv" && row.RowKey == "Revenue");
+        trial.LedgerJournalEntryIds.Should().Equal(book.Journal.Select(entry => entry.JournalEntryId));
+        income.LedgerJournalEntryIds.Should().Equal(book.Journal[1].JournalEntryId);
+        income.Value.Should().Be(3m);
+        pack.Artifacts.Single(artifact => artifact.Name == "gl-detail.csv").Content.Should().Contain(book.Journal[2].JournalEntryId.ToString("D"));
+        pack.Artifacts.Single(artifact => artifact.Name == "pnl-by-strategy-symbol.csv").Content.Should().Contain(",,3,0,3");
     }
 
     [Fact]

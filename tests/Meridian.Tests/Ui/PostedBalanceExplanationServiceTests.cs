@@ -86,6 +86,23 @@ public sealed class PostedBalanceExplanationServiceTests
             new[] { nameof(ILedgerJournalStore.GetPeriodAsync), nameof(ILedgerJournalStore.ListPeriodsAsync), nameof(ILedgerJournalStore.QueryAsync) }));
     }
 
+    [Fact]
+    public async Task ProjectionCannotSubstituteRuleEvidenceUnderTheVerifiedFingerprint()
+    {
+        var fixture = new Fixture([Record(100m), Record(50m, prior: true)]);
+        var comparison = await fixture.Compare();
+
+        var result = await fixture.Compare(AccountKey(comparison), comparison.PopulationHash, projection: rows =>
+        {
+            if (rows is IList<LedgerJournalEntryRecord> list)
+                Assert.Throws<NotSupportedException>(() => list[0] = rows[0] with { RuleVersion = "substituted" });
+            return Project(rows);
+        });
+
+        Assert.Equal("Ready", result.Explanation!.Status);
+        Assert.Equal("1", Assert.Single(result.Explanation.Entries).RuleVersion);
+    }
+
     [Theory]
     [InlineData("classification")]
     [InlineData("evidence")]

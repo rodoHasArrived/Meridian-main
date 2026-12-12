@@ -106,8 +106,10 @@ public sealed class PostedPeriodComparisonService(
         var baselineBasisRecords = observed.Baseline.Where(record => record.AccountingBasis == selectedBasis).ToArray();
         if (selectedBasis != book.AccountingBasis && (currentBasisRecords.Length == 0 || baselineBasisRecords.Length == 0))
             return Result("Unavailable", "Retained postings do not establish this non-book accounting basis in both comparison intervals.", baselineWindow);
-        var currentProjected = project(currentBasisRecords);
-        var baselineProjected = project(baselineBasisRecords);
+        // Explanations use the same records as the verified fingerprint. The projection may
+        // select and map them, but cannot replace a source record under that fingerprint.
+        var currentProjected = project(Array.AsReadOnly(currentBasisRecords));
+        var baselineProjected = project(Array.AsReadOnly(baselineBasisRecords));
         if (currentProjected.Concat(baselineProjected).Any(entry => entry.AccountingBasis != selectedBasis))
             throw new InvalidDataException("The projected comparison does not preserve its selected accounting basis.");
         var selectedJournalIds = currentProjected.Concat(baselineProjected).Select(entry => entry.JournalEntryId).ToHashSet();
