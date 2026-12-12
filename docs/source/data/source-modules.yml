@@ -10,7 +10,7 @@ modules:
     layer: Host
     status: active
     owner_lane: Runtime Host
-    purpose: Application host, CLI entrypoint, and runtime composition root.
+    purpose: Application host, CLI entrypoint including offline decision studies, and runtime composition root.
     readme: src/Meridian/README.md
     roadmap_items:
       - W1-DATA-001
@@ -354,7 +354,7 @@ modules:
     layer: Strategies
     status: active
     owner_lane: Strategy Analytics
-    purpose: Strategy lifecycle, run storage, promotion records, strategy read services, and reconciliation governance exception classification.
+    purpose: Strategy lifecycle, run storage, promotion records, strategy read services, offline decision studies, and reconciliation governance exception classification.
     readme: src/Meridian.Strategies/README.md
     roadmap_items:
       - W2-PROMO-001

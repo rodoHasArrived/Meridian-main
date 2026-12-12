@@ -11,6 +11,10 @@ last_reviewed: 2026-08-03
 
 # src/Meridian.Strategies
 
+[DecisionStudyCalculator](DecisionAnalysis/DecisionStudy.cs) evaluates standalone or combined
+data, portfolio, carry, loan and institutional scenarios. The [example](../../docs/examples/decision-studies/README.md)
+describes caller-supplied inputs and the limits of the advisory results.
+
 SLA calculation anchors to OccurrenceFirstObservedAt, resolves named business and holiday calendars, retains fractional hours and resolves timezone boundaries separately for each date. Unknown names, missing coverage and ambiguous/nonexistent shift boundaries are refused. Source clearing leaves casework SLA and approval obligations intact.
 
 

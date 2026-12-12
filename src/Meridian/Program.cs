@@ -3,11 +3,16 @@ using Meridian.Application.Composition.Startup;
 namespace Meridian;
 
 /// <summary>
-/// Dispatches host startup and demo-workspace commands through the shared application bootstrapper.
+/// Runs offline decision studies before starting a workspace or the application host.
 /// </summary>
 public partial class Program
 {
     public static Task<int> Main(string[] args)
+        => args is ["--decision-study", ..]
+            ? DecisionStudyCli.RunAsync(args, Console.Out, Console.Error)
+            : StartHostAsync(args);
+
+    private static Task<int> StartHostAsync(string[] args)
         => DemoWorkspaceCli.Handles(args)
             ? DemoWorkspaceCli.RunAsync(args, DashboardServerBridge.Create)
             : SharedStartupBootstrapper.RunAsync(args, DashboardServerBridge.Create);

@@ -10,7 +10,7 @@
       "path": "src/Meridian.Application",
       "readme": "src/Meridian.Application/README.md",
       "readme_hash": "aed71460e0c0368934ba3335cffc04a6b5b86350db339481492844761fa29ce4",
-      "source_hash": "ec06221cccc413fa12ae937864e428e9bb073e92d98a65e69225dc711623a3f0"
+      "source_hash": "3415188f5c3256b7a844223f3e789842ed0e710fcd55d77fa22934dd52f0e4d5"
     },
     {
       "id": "SRC-BACKTESTING",
@@ -177,8 +177,8 @@
       "id": "SRC-HOST",
       "path": "src/Meridian",
       "readme": "src/Meridian/README.md",
-      "readme_hash": "5cdecbc6294deed322ca1ad047e947ffa21bcbc6d0f892275d9544cdb681a586",
-      "source_hash": "0b434407af722bb3bc3cb7532a82e998757a157590fd9f2a718e61e4d58edbbe"
+      "readme_hash": "00cd204c14db8b14935edb35037a5ec20ac3d83a4443f4f06dee636c5a4160a1",
+      "source_hash": "3d79ece9f8bd9ec6d82e60f534b004c05341d6d49336ce4604636c924f610c73"
     },
     {
       "id": "SRC-IBAPI-SMOKESTUB",
@@ -254,8 +254,8 @@
       "id": "SRC-STRATEGIES",
       "path": "src/Meridian.Strategies",
       "readme": "src/Meridian.Strategies/README.md",
-      "readme_hash": "56985001f40dce3c92956b8513de430fe2dcd401ce94c7aba4b605ed9af777ff",
-      "source_hash": "ea431e2598ad14a18fb3490e48e269b36e938ef8aac98b1aebf537b5f1522460"
+      "readme_hash": "4ccd5ae8c73112050a5805fd7bb2542a6ac2dfa9ed4f31b6e256717d8640b553",
+      "source_hash": "a01786902d73ddcdb058887123a44a26a9cd97ecc63f51e156d3873ba06a55bb"
     },
     {
       "id": "SRC-UI",

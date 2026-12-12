@@ -11,6 +11,10 @@ last_reviewed: 2026-07-27
 
 # src/Meridian
 
+Use [offline decision studies](../../docs/examples/decision-studies/README.md) to run
+`--decision-study <file.json>` without starting a workspace. The host validates JSON and
+delegates the calculations to Meridian.Strategies.
+
 The browser host can compose the Alpaca brokerage execution portfolio. `BrokeragePortfolioState`
 projects broker observations for the existing portfolio and position-tracker consumers; mandatory
 account synchronization and readiness gates reject missing, stale or inconsistent authority.
