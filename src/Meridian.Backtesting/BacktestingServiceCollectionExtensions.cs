@@ -158,4 +158,17 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetService<TimeProvider>()));
         return services;
     }
+
+    /// <summary>
+    /// Runs monitored discovery screens daily on the host's clock (see
+    /// <see cref="StrategyBuilder.StrategyBuilderDiscoveryMonitorHostedService"/>). Only the
+    /// workstation host calls this; it needs <c>AddMeridianStrategyBuilder</c> first.
+    /// </summary>
+    public static IServiceCollection AddMeridianStrategyBuilderDiscoveryMonitor(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddHostedService<StrategyBuilder.StrategyBuilderDiscoveryMonitorHostedService>();
+        return services;
+    }
 }
