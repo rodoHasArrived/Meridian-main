@@ -2,7 +2,7 @@
 
 # `direct-lending-contracts` data objects - page 2 of 2
 
-Objects 81-140 of 140. References crossing pages remain available in the dependency manifest.
+Objects 81-144 of 144. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -224,6 +224,20 @@ classDiagram
         +DateOnly EffectiveDate
         +string ExternalRef
     }
+    class Meridian_Contracts_DirectLending_RemittanceFence["RemittanceFence"] {
+        +long AggregateVersion
+        +Guid AttemptId
+        +Guid CommandId
+        +string EventType
+        +string IntentHash
+        +Guid? LedgerBookId
+        +Guid LoanId
+        +long MappingGeneration
+        +Guid OwnerId
+        +string? RequestHash
+        +long Revision
+        +string TermsHash
+    }
     class Meridian_Contracts_DirectLending_RemoveCollateralRequest["RemoveCollateralRequest"] {
         +Guid CollateralId
         +string Reason
@@ -289,6 +303,41 @@ classDiagram
         +decimal? PrincipalOutstanding
         +string RawPayloadJson
     }
+    class Meridian_Contracts_DirectLending_ServicerRemittanceIdentityDto["ServicerRemittanceIdentityDto"] {
+        +Guid? AttemptId
+        +string AttributionHash
+        +IReadOnlyList~string~? Differences
+        +string Disposition
+        +string? EventKey
+        +long ExpectedVersion
+        +string? NextAction
+        +Guid? OwnerId
+        +string? PriorEvidenceRoute
+        +string ReportedHash
+        +Guid? ReviewId
+        +long Revision
+    }
+    class Meridian_Contracts_DirectLending_ServicerRemittanceReviewDto["ServicerRemittanceReviewDto"] {
+        +string? Actor
+        +DateTimeOffset? DecidedAt
+        +string? Decision
+        +string? Evidence
+        +long ExpectedVersion
+        +Guid? LinkedOwnerId
+        +string? Note
+        +ServicerStatementRowDto? Prior
+        +ServicerStatementRowDto Proposed
+        +Guid ReviewId
+        +string? SourceAccountId
+        +string? SourceBindingId
+    }
+    class Meridian_Contracts_DirectLending_ServicerRemittanceReviewRequestDto["ServicerRemittanceReviewRequestDto"] {
+        +string Decision
+        +string Evidence
+        +long ExpectedVersion
+        +Guid? LinkOwnerId
+        +string Note
+    }
     class Meridian_Contracts_DirectLending_ServicerReportBatchDto["ServicerReportBatchDto"] {
         +string? FileHash
         +string? FileName
@@ -306,6 +355,9 @@ classDiagram
     class Meridian_Contracts_DirectLending_ServicerStatementApplyMode["ServicerStatementApplyMode"] {
     }
     class Meridian_Contracts_DirectLending_ServicerStatementApplyOutcomeRequestDto["ServicerStatementApplyOutcomeRequestDto"] {
+        +Guid? AttemptId
+        +string? Evidence
+        +long? ExpectedVersion
         +string Note
         +bool WasApplied
     }
@@ -328,20 +380,22 @@ classDiagram
         +string? CashAccountId
         +string? FundAccountId
         +string? ImportedBy
+        +Guid? ImportOperationId
         +ServicerStatementKind Kind
         +string? Notes
         +string? RawPayload
         +IReadOnlyList~ServicerStatementRowDto~? Rows
         +string ServicerName
+        +string? SourceAccountId
+        +string? SourceBindingId
         +string? SourceFileName
-        +string SourceFormat
-        +DateOnly StatementDate
-        +string? StatementRunId
     }
     class Meridian_Contracts_DirectLending_ServicerStatementImportResultDto["ServicerStatementImportResultDto"] {
         +Guid BatchId
         +string EvidenceRoute
+        +long? ExpectedVersion
         +ServicerStatementPreviewDto Preview
+        +Guid? ReviewId
         +string Status
     }
     class Meridian_Contracts_DirectLending_ServicerStatementKind["ServicerStatementKind"] {
@@ -364,6 +418,7 @@ classDiagram
         +string? BorrowerReference
         +string? CashAccountId
         +decimal? CommitmentAvailable
+        +string? CorrectsSourceEventId
         +CurrencyCode? Currency
         +DateOnly? EffectiveDate
         +string? EvidenceRoute
@@ -372,7 +427,6 @@ classDiagram
         +decimal? FeeAmount
         +decimal? FeesAccruedUnpaid
         +string? FundAccountId
-        +decimal? GrossAmount
     }
     class Meridian_Contracts_DirectLending_ServicerStatementRowStatus["ServicerStatementRowStatus"] {
     }
@@ -409,8 +463,8 @@ classDiagram
         +decimal? PenaltyAmount
         +decimal? PrincipalAmount
         +string RawPayloadJson
+        +string? ServicerTransactionId
         +DateOnly? SettlementDate
-        +DateOnly? TransactionDate
     }
     class Meridian_Contracts_DirectLending_ServicingRevisionDto["ServicingRevisionDto"] {
         +DateTimeOffset CreatedAt
@@ -443,6 +497,7 @@ classDiagram
     Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcomeDto --> Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcome
     Meridian_Contracts_DirectLending_RecordPublishedIndexFixingsResultDto --> Meridian_Contracts_DirectLending_RecordPublishedIndexFixingOutcomeDto
     Meridian_Contracts_DirectLending_RestructureLoanRequest --> Meridian_Contracts_DirectLending_RestructuringType
+    Meridian_Contracts_DirectLending_ServicerRemittanceReviewDto --> Meridian_Contracts_DirectLending_ServicerStatementRowDto
     Meridian_Contracts_DirectLending_ServicerStatementApplyRequestDto --> Meridian_Contracts_DirectLending_ServicerStatementApplyMode
     Meridian_Contracts_DirectLending_ServicerStatementApplyResultDto --> Meridian_Contracts_DirectLending_ServicerStatementRowDto
     Meridian_Contracts_DirectLending_ServicerStatementApplyResultDto --> Meridian_Contracts_DirectLending_ServicerStatementValidationIssueDto
@@ -452,6 +507,7 @@ classDiagram
     Meridian_Contracts_DirectLending_ServicerStatementPreviewDto --> Meridian_Contracts_DirectLending_ServicerStatementKind
     Meridian_Contracts_DirectLending_ServicerStatementPreviewDto --> Meridian_Contracts_DirectLending_ServicerStatementRowDto
     Meridian_Contracts_DirectLending_ServicerStatementPreviewDto --> Meridian_Contracts_DirectLending_ServicerStatementValidationIssueDto
+    Meridian_Contracts_DirectLending_ServicerStatementRowDto --> Meridian_Contracts_DirectLending_ServicerRemittanceIdentityDto
     Meridian_Contracts_DirectLending_ServicerStatementRowDto --> Meridian_Contracts_DirectLending_ServicerStatementApplyMode
     Meridian_Contracts_DirectLending_ServicerStatementRowDto --> Meridian_Contracts_DirectLending_ServicerStatementKind
     Meridian_Contracts_DirectLending_ServicerStatementRowDto --> Meridian_Contracts_DirectLending_ServicerStatementRowStatus

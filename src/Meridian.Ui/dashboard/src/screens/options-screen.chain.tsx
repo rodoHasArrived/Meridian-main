@@ -11,10 +11,29 @@ import {
 } from "@/lib/api/options-chain.api";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import type { OptionQuoteDto, OptionsChainResponse, OptionsDecimal, OptionsSummaryResponse } from "@/types/options-chain.types";
+import { OptionObservationDetails, optionComponentTime } from "./options-screen.chain-observation";
 
 /** Values are shown exactly as the provider snapshot reported them; missing values stay explicit. */
 export function chainValue(value: OptionsDecimal | null | undefined): string {
   return value === null || value === undefined ? VALUE_STATE_LABELS.unavailable : String(value);
+}
+
+/** A generic 404 does not establish that provider acquisition completed successfully. */
+function isCompletedEmptyChain(failure: unknown, symbol: string, expiration: string, strikeRange: number): boolean {
+  if (!isApiError(failure) || failure.status !== 404 || !failure.responseBody) return false;
+  try {
+    const body: unknown = JSON.parse(failure.responseBody);
+    if (body === null || typeof body !== "object" || !("type" in body)
+      || body.type !== "https://meridian.io/errors/options-acquisition" || !("extensions" in body)) return false;
+    const extensions = body.extensions;
+    if (extensions === null || typeof extensions !== "object") return false;
+    const receipt = extensions as Record<string, unknown>;
+    return receipt.outcome === "Empty" && typeof receipt.underlyingSymbol === "string"
+      && receipt.underlyingSymbol.toUpperCase() === symbol.toUpperCase()
+      && receipt.expiration === expiration && receipt.strikeRange === strikeRange;
+  } catch {
+    return false;
+  }
 }
 
 const chainColumns: DenseDataTableColumn<OptionQuoteDto>[] = [
@@ -28,7 +47,7 @@ const chainColumns: DenseDataTableColumn<OptionQuoteDto>[] = [
   { id: "theta", label: "Theta", render: row => chainValue(row.theta), align: "right" },
   { id: "vega", label: "Vega", render: row => chainValue(row.vega), align: "right" },
   { id: "oi", label: "OI / Volume", render: row => `${chainValue(row.openInterest)} / ${chainValue(row.volume)}`, align: "right" },
-  { id: "source", label: "Source", render: row => row.source }
+  { id: "source", label: "Source / evidence", render: row => <div className="grid gap-1"><span>{row.source}</span><OptionObservationDetails quote={row} /></div> }
 ];
 
 type SummaryState = { status: "loading" } | { status: "ready"; summary: OptionsSummaryResponse; underlyings: string[] } | { status: "unavailable"; detail: string };
@@ -50,6 +69,7 @@ export function OptionsChainPanel({ symbol: initialSymbol, expiration: initialEx
   const [strikeRange, setStrikeRange] = useState(10);
   const [chain, setChain] = useState<OptionsChainResponse | null>(null);
   const [chainOrigin, setChainOrigin] = useState<"cache-or-provider" | "provider-refresh" | null>(null);
+  const [emptyChain, setEmptyChain] = useState<{ symbol: string; expiration: string; strikeRange: number } | null>(null);
   const [pending, setPending] = useState<"expirations" | "chain" | "refresh" | null>(null);
   const [error, setError] = useState<{ title: string; detail: string } | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -65,7 +85,7 @@ export function OptionsChainPanel({ symbol: initialSymbol, expiration: initialEx
   function begin(kind: "expirations" | "chain" | "refresh") {
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
-    setPending(kind); setError(null);
+    setPending(kind); setError(null); setEmptyChain(null);
     return abort;
   }
 
@@ -103,11 +123,15 @@ export function OptionsChainPanel({ symbol: initialSymbol, expiration: initialEx
       setChain(response); setChainOrigin(kind === "refresh" ? "provider-refresh" : "cache-or-provider");
     } catch (failure) {
       if (abort.signal.aborted) return;
+      if (isCompletedEmptyChain(failure, symbol, expiration, strikeRange)) {
+        setChain(null); setChainOrigin(null); setEmptyChain({ symbol, expiration, strikeRange });
+        return;
+      }
       const notFound = isApiError(failure) && failure.status === 404;
       setError({
         title: kind === "refresh" ? "Refresh failed" : "Chain unavailable",
         detail: notFound
-          ? `The options provider returned no chain for ${symbol} expiring ${expiration}. This can also mean the provider has no credentials or coverage for this underlying.`
+          ? `No chain is available for ${symbol} expiring ${expiration}. No completed provider result was reported.`
           : describeApiError(failure, "The option chain could not be loaded.").summary
       });
     } finally { if (!abort.signal.aborted) setPending(null); }
@@ -130,10 +154,10 @@ export function OptionsChainPanel({ symbol: initialSymbol, expiration: initialEx
         <datalist id="options-tracked-underlyings">{summary.status === "ready" ? summary.underlyings.map(item => <option key={item} value={item} />) : null}</datalist>
         <Button type="submit" variant="outline" className="w-fit self-end" disabled={disabled} aria-busy={pending === "expirations"}>{pending === "expirations" ? "Loading expirations…" : "Load expirations"}</Button>
       </form>
-      {expirations && expirations.length === 0 ? <StatusBanner tone="warning" title="No expirations reported" detail={`The provider returned no expirations for ${symbol}. An empty answer does not prove the underlying has no listed options; provider credentials or coverage may be missing.`} /> : null}
+      {expirations && expirations.length === 0 ? <StatusBanner tone="info" title="No expirations reported" detail={`The provider completed the expiration listing for ${symbol} and returned no expirations. This describes the provider's returned population and does not prove the underlying has no listed options.`} /> : null}
       {expirations && expirations.length > 0 ? <div className="grid gap-3 md:grid-cols-4">
         <label className="grid gap-1 text-xs">Expiration
-          <Select aria-label="Expiration" value={expiration} onChange={event => { setExpiration(event.target.value); setChain(null); setChainOrigin(null); onSelectionChange({ symbol, expiration: event.target.value }); }}>
+          <Select aria-label="Expiration" value={expiration} onChange={event => { setExpiration(event.target.value); setChain(null); setChainOrigin(null); setEmptyChain(null); onSelectionChange({ symbol, expiration: event.target.value }); }}>
             {expirations.map(item => <option key={item} value={item}>{item}</option>)}
           </Select>
         </label>
@@ -144,7 +168,8 @@ export function OptionsChainPanel({ symbol: initialSymbol, expiration: initialEx
         <Button variant="outline" className="w-fit self-end" disabled={disabled || !expiration || !providerReady} aria-busy={pending === "refresh"} onClick={() => void loadChain("refresh")}
           title={providerReady ? "Request a new provider snapshot" : "No options provider is configured"}>{pending === "refresh" ? "Refreshing…" : "Refresh from provider"}</Button>
       </div> : null}
-      <p role="status" className="text-xs">{pending ? "Waiting for the options service…" : chain ? `${chain.totalContracts} contracts loaded for ${chain.underlyingSymbol} ${chain.expiration}.` : "Choose an underlying and load its expirations. No chain is loaded automatically."}</p>
+      <p role="status" className="text-xs">{pending ? "Waiting for the options service…" : chain ? `${chain.totalContracts} contracts loaded for ${chain.underlyingSymbol} ${chain.expiration}.` : emptyChain ? `Completed acquisition returned no contracts for ${emptyChain.symbol} ${emptyChain.expiration}.` : "Choose an underlying and load its expirations. No chain is loaded automatically."}</p>
+      {emptyChain ? <StatusBanner tone="info" title="No contracts returned" detail={`The provider completed the requested chain acquisition for ${emptyChain.symbol} expiring ${emptyChain.expiration}, with ${emptyChain.strikeRange} strikes each side of ATM requested. This describes the provider's returned population.`} /> : null}
       {error ? <StatusBanner role="alert" tone="danger" title={error.title} detail={error.detail} /> : null}
       {chain ? <ChainResult chain={chain} origin={chainOrigin} onScreen={() => onScreenUnderlying(chain.underlyingSymbol, strikeRange)} /> : null}
     </CardContent>
@@ -171,12 +196,20 @@ function ChainResult({ chain, origin, onScreen }: { chain: OptionsChainResponse;
         "Expiration / DTE": `${chain.expiration} / ${chain.daysToExpiration}`,
         "At-the-money strike": chainValue(chain.atTheMoneyStrike),
         "Put/call ratio (volume / OI)": `${chainValue(chain.putCallVolumeRatio)} / ${chainValue(chain.putCallOpenInterestRatio)}`,
-        "Snapshot observed": chain.timestamp,
+        ...(chain.observation ? { "Earliest quote observed": chain.timestamp }
+          : { "Reported timestamp (source time unverified)": chain.timestamp }),
+        "Collection received": chain.observation?.receiptTimestamp ?? VALUE_STATE_LABELS.unavailable,
+        "Underlying observed": optionComponentTime(chain.observation?.underlying),
+        "Feed": chain.observation?.provenance.feedLabel ?? "Not reported",
+        "Entitlement": chain.observation?.provenance.entitlementLabel ?? "Not reported",
+        "Requested strike range": chain.observation?.requestedStrikeRange === undefined
+          ? VALUE_STATE_LABELS.unavailable : chain.observation.requestedStrikeRange === null ? "All available strikes" : String(chain.observation.requestedStrikeRange),
         "Retrieved by": origin === "provider-refresh" ? "Provider refresh" : "Chain cache, or provider when not cached",
         "Quote sources": sources.join(", ") || VALUE_STATE_LABELS.unavailable,
         "Instrument type": chain.instrumentType
       }).map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-mono">{value}</dd></div>)}
     </dl>
+    <p className="text-xs text-muted-foreground">The chain contains independently timed observations. Collection receipt time does not establish current quotes, trades, underlying prices or open interest.</p>
     <Button variant="outline" className="w-fit" onClick={onScreen}>Screen {chain.underlyingSymbol} contracts</Button>
     <DenseDataTable rows={chain.calls} columns={chainColumns} getRowId={row => row.symbol} ariaLabel={`${chain.underlyingSymbol} ${chain.expiration} calls`} caption="Calls" emptyText="The snapshot contained no calls in this strike range." />
     <DenseDataTable rows={chain.puts} columns={chainColumns} getRowId={row => row.symbol} ariaLabel={`${chain.underlyingSymbol} ${chain.expiration} puts`} caption="Puts" emptyText="The snapshot contained no puts in this strike range." />

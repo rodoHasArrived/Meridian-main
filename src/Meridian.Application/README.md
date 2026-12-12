@@ -523,6 +523,15 @@ paths supply the same ledger/tenancy authority to this reader.
 
 `ContractualCashFlowPreviewService` resolves retained Security Master/direct-lending facts and pinned curves for the shared calculation engine. Swap leg conventions are decoded only at or above their declared terms version, preserving inert residue on earlier rows. Currency and convention lookup follow the shared resolver's source and alias ordering; malformed leg rows block calculation before raw and typed rows are paired. Invalid retained economic schedules produce a structured `ContractInputsUnavailable` blocker before calculation or run persistence; unrelated storage and runtime failures still propagate. `FileContractualCashFlowRunStore` publishes write-once, verifiable replay packets under the data root; replay uses the packet's normalized contract without rerunning current source mapping. Missing historical balance/notice evidence and assigned provider schedules block rather than falling back. See [contractual projection](../../docs/domain/contractual-cash-flow-projection.md).
 
+`FinancialArrangementWorkbenchService.ExportEvidenceAsync` uses the same arrangement preview and
+curve-resolution rules before returning a complete user-held calculation packet. `ReplayEvidence`
+uses only retained dependencies and never contacts the installed curve store or calendar registry.
+Cancellation is checked before resolution/calculation and after replay. The shared service creates
+no security, loan, server draft, cash movement or journal. Complete fees remain in the arrangement
+packet rather than being lost in an engine-only override. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md); HTTP/file/restart and
+comparison coverage lives in `FinancialArrangementEvidenceEndpointTests`.
+
 New Security calculation runs may carry a server-stamped W14 draft-check context when the separate
 default-off draft feature is enabled. The store preserves that tenant/company/preparer/origin binding
 and refuses a retry that would reassign it. Older packets omit the nullable context and remain
@@ -1294,6 +1303,14 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Servicer rows can resolve through the Security Master ID on current loan terms. Unknown IDs,
   conflicting matches, malformed or repeated CSV identifier columns, and repeated identifier
   properties in raw JSON statement rows block batch import.
+
+  `DirectLendingServicerStatementService` intersects loan, security and other facility
+  references before classifying remittances. A verified source event has one owner across
+  aliases and revisions. A correction suspends the previous ready row until an authorized
+  decision. Review never posts. Apply claims each event separately, charges contractual
+  penalties before principal changes, and blocks unresolved attempts across restarts.
+  PostgreSQL stores the report and identity together. The single-writer file store reserves
+  the report before dispatch. See the [operator procedure](../../docs/operators/reconciliation-operations.md).
 - Operations Continuity workflow DTO projection also derives the shared accounting-record summary
   from server-owned workflow state. The summary covers retained source records, normalized
   activity, reconciliation history, ledger evidence, approvals, report-pack lineage, export

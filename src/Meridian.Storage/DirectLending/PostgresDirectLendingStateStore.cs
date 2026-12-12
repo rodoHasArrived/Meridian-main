@@ -295,11 +295,18 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
 
+        var claim = metadata.Remittance;
+        if (claim is not null && (claim.CommandId != metadata.CommandId || claim.LoanId != loanId || claim.EventType != eventType))
+            throw RemittanceConflict();
+
         if (metadata.CommandId is Guid commandId)
         {
             var duplicateStatus = await GetDuplicateCommandStatusAsync(connection, transaction, loanId, commandId, eventType, payload, ct).ConfigureAwait(false);
             if (duplicateStatus is DuplicateCommandStatus.Matching)
             {
+                if (claim is not null)
+                    await RequireRemittanceReplayAsync(connection, transaction, claim, ct).ConfigureAwait(false);
+
                 await transaction.CommitAsync(ct).ConfigureAwait(false);
                 return;
             }
@@ -311,6 +318,19 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                         DirectLendingErrorCode.Conflict,
                         $"Direct lending command id {commandId} was already used for a different mutation on loan {loanId}."));
             }
+        }
+
+        if (claim is not null)
+        {
+            if (metadata.ReplayFlag || ledgerJournalEntries is not { Count: > 0 } || persistenceBatch?.OutboxMessages is not { Count: > 0 })
+                throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation,
+                    "Remittance posting requires an originating journal and transactional outbox."));
+
+            if (ledgerJournalEntries.Any(entry => entry.AggregateId != loanId || entry.SourceEventId != eventId ||
+                claim.LedgerBookId is Guid book && (entry.LedgerBookId != book || entry.PostingCommand?.LedgerBookId != book)))
+                throw RemittanceConflict();
+
+            await ConsumeRemittanceClaimAsync(connection, transaction, claim, contract, expectedVersion, ct).ConfigureAwait(false);
         }
 
         var currentVersion = await LoadCurrentVersionAsync(connection, transaction, loanId, ct).ConfigureAwait(false);
@@ -328,9 +348,11 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         await UpsertStateAsync(connection, transaction, loanId, nextVersion, contract, servicing, ct).ConfigureAwait(false);
         await UpsertNormalizedProjectionAsync(connection, transaction, loanId, nextVersion, contract, servicing, ct).ConfigureAwait(false);
         await AppendEventAsync(connection, transaction, loanId, nextVersion, eventType, eventSchemaVersion, effectiveDate, payload, metadata, eventId, ct).ConfigureAwait(false);
-        await PersistBatchArtifactsAsync(connection, transaction, loanId, eventId, persistenceBatch, ct).ConfigureAwait(false);
+        await PersistBatchArtifactsAsync(connection, transaction, loanId, eventId, persistenceBatch, claim is not null, ct).ConfigureAwait(false);
         await AppendLedgerJournalEntriesAsync(connection, transaction, ledgerJournalEntries, ct).ConfigureAwait(false);
         await MaybeInsertSnapshotAsync(connection, transaction, loanId, nextVersion, contract, servicing, forceSnapshot: false, ct).ConfigureAwait(false);
+        if (claim is not null)
+            await RecordRemittanceReceiptAsync(connection, transaction, claim, eventId, ct).ConfigureAwait(false);
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
@@ -1017,6 +1039,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         Guid loanId,
         Guid sourceEventId,
         DirectLendingPersistenceBatch? batch,
+        bool requireNewArtifacts,
         CancellationToken ct)
     {
         if (batch is null)
@@ -1032,7 +1055,7 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                 insert.Transaction = transaction;
                 insert.CommandText =
                     $"""
-                    insert into {Qualified("cash_transaction")} (
+                    insert into {Qualified("servicer_remittance_cash")} (
                         cash_transaction_id,
                         loan_id,
                         transaction_type,
@@ -1071,7 +1094,11 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                 insert.Parameters.AddWithValue("counterparty", (object?)row.Counterparty ?? DBNull.Value);
                 insert.Parameters.AddWithValue("external_ref", (object?)row.ExternalRef ?? DBNull.Value);
                 insert.Parameters.AddWithValue("source_event_id", sourceEventId);
-                await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                // Existing cash uniqueness also covers a shared, non-null external reference.
+                // A fresh remittance must never post the loan without its own cash transaction.
+                if (await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1 && requireNewArtifacts)
+                    throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Conflict,
+                        "A conflicting cash transaction requires reconciliation before posting this remittance."));
             }
         }
 
@@ -1199,7 +1226,8 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                 insert.Parameters.AddWithValue("headers", row.HeadersJson ?? "null");
                 insert.Parameters.AddWithValue("occurred_at", row.OccurredAt.UtcDateTime);
                 insert.Parameters.AddWithValue("visible_after", (row.VisibleAfter ?? row.OccurredAt).UtcDateTime);
-                await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                if (await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false) != 1 && requireNewArtifacts)
+                    throw RemittanceConflict();
             }
         }
     }

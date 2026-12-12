@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountAssetLiabilityPanel } from "./account-asset-liability-panel";
 import type { AssetLiabilityAnalysisResult } from "@/types/asset-liability.types";
 
@@ -20,7 +20,34 @@ const result: AssetLiabilityAnalysisResult = {
   limitations: ["Economic values are modeled present values; they are not book values."], issues: ["No liability discount basis was selected."], isComplete: false, generatedAt: "2027-01-01T00:00:00Z"
 };
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe("AccountAssetLiabilityPanel", () => {
+  it("posts the exact borrower definition and displays the projected liability components", async () => {
+    const rawDefinition = '{"templateId":"fixed-rate-bullet","perspective":"Borrower","principal":100000.0000000000123456789}';
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(JSON.stringify({
+      ...result,
+      arrangementLiability: { definitionHash: "definition-hash", profile: {
+        ...profile, flows: [{ ...profile.flows[0], basis: "Projected", category: "Fee", amount: "1000" }]
+      } }
+    }), { headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" />);
+    fireEvent.change(screen.getByLabelText("Liability source"), { target: { value: "arrangement" } });
+    fireEvent.change(screen.getByLabelText("Arrangement definition JSON"), { target: { value: rawDefinition } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+
+    await screen.findByText("Projected borrower payments");
+    expect(fetch).toHaveBeenCalledWith("/api/ledger/books/book/accounts/account/asset-liability", expect.objectContaining({
+      body: expect.stringContaining(`"arrangementDefinition":${rawDefinition}`)
+    }));
+    expect(fetch.mock.calls[0][1]?.body).toContain('"liabilities":null');
+    expect(screen.getByText("Fee")).toBeTruthy();
+    expect(screen.getByText(/Definition definition-hash/)).toBeTruthy();
+  });
+
   it("sends the supplied profile with an explicit flat discount assumption and shows the interim shortfall", async () => {
     const analyze = vi.fn(async () => result);
     render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);

@@ -217,6 +217,8 @@
       ],
       "waitForTexts": [
         "Projected cash by bucket",
+        "Lowest daily cash",
+        "Additional funding required",
         "Contributing flows",
         "Scenario semantics",
         "Cash in transit between accounts"

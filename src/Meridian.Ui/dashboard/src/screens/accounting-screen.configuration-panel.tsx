@@ -573,6 +573,9 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
               <div className="mt-3 grid gap-3 xl:grid-cols-3">
                 <RulesStudioList title="Draft command" rows={[view.journalCandidatePreview.commandLabel, view.journalCandidatePreview.approvalLabel, view.journalCandidatePreview.evidenceLabel]} />
                 <RulesStudioList title="Candidate posting lines" rows={view.journalCandidatePreview.generatedLineRows} />
+                {view.journalCandidatePreview.resolvedAccountRows.length > 0 ? (
+                  <RulesStudioList title="Resolved ledger accounts" rows={view.journalCandidatePreview.resolvedAccountRows} />
+                ) : null}
                 <RulesStudioList
                   title="Candidate issues"
                   rows={view.journalCandidatePreview.issueRows.length > 0

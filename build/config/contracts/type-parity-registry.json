@@ -388,12 +388,6 @@
       "typescript_interface": "ParameterDiff"
     },
     {
-      "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
-      "csharp_record": "PositionDiffEntry",
-      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
-      "typescript_interface": "PositionDiffEntry"
-    },
-    {
       "csharp_file": "src/Meridian.Contracts/Workstation/ReconciliationDtos.cs",
       "csharp_record": "ReconciliationCaseComment",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
@@ -722,6 +716,17 @@
       "csharp_record": "PortfolioSummary",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
       "typescript_interface": "PortfolioSummary"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
+      "csharp_record": "PositionDiffEntry",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
+      "typescript_interface": "PositionDiffEntry",
+      "ignore_members": [
+        "baseObservation",
+        "targetObservation",
+        "changedFields"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",

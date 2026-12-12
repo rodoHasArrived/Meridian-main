@@ -20,9 +20,9 @@ public sealed class FinancialConnectivitySimulationTests
     private static readonly DateTimeOffset Clock = new(2026, 3, 2, 15, 30, 0, TimeSpan.Zero);
     private const string ItemId = "synthetic-bank-item";
     private const string Balances = """
-        {"accounts":[
-          {"account_id":"synthetic-usd","balances":{"current":100,"available":90,"iso_currency_code":"USD"}},
-          {"account_id":"synthetic-eur","balances":{"current":50,"available":50,"iso_currency_code":"EUR"}}
+        {"item":{"item_id":"synthetic-bank-item"},"accounts":[
+          {"account_id":"synthetic-usd","type":"depository","balances":{"current":100,"available":90,"iso_currency_code":"USD"}},
+          {"account_id":"synthetic-eur","type":"depository","balances":{"current":50,"available":50,"iso_currency_code":"EUR"}}
         ]}
         """;
     private const string DebitPage = """
@@ -39,7 +39,7 @@ public sealed class FinancialConnectivitySimulationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WireMock_MissingBankBalance_RefusesPopulationBeforeAnySnapshotIsRecorded(bool explicitZero)
+    public async Task WireMock_BankBalances_DistinguishMissingCurrentFromZero(bool explicitZero)
     {
         var balances = JsonNode.Parse(Balances)!;
         var euro = balances["accounts"]![1]!["balances"]!.AsObject();
@@ -60,9 +60,10 @@ public sealed class FinancialConnectivitySimulationTests
         }
         else
         {
-            await sync.Should().ThrowAsync<InvalidDataException>().WithMessage("*incomplete*");
-            (await fixture.Accounts.GetBalanceHistoryAsync(fixture.UsdAccount)).Should().BeEmpty(
-                "a later missing balance must not allow partial population writes");
+            var result = await sync();
+            result.BalanceSnapshotsRecorded.Should().Be(1);
+            result.BalanceOutcomes.Should().Contain(new PlaidBalanceOutcomeDto(fixture.EurAccount, PlaidBalanceOutcomeStatusDto.MissingCurrentBalance));
+            (await fixture.Accounts.GetBalanceHistoryAsync(fixture.UsdAccount)).Should().ContainSingle().Which.CashBalance.Should().Be(100m);
             (await fixture.Accounts.GetBalanceHistoryAsync(fixture.EurAccount)).Should().BeEmpty();
         }
         OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
@@ -114,7 +115,7 @@ public sealed class FinancialConnectivitySimulationTests
     [InlineData("duplicate-account")]
     [InlineData("currency-mismatch")]
     [InlineData("missing-currency")]
-    public async Task WireMock_BankBalancePopulationDefect_RejectsBeforeSnapshotWrites(string defect)
+    public async Task WireMock_BankBalancePopulationDefect_IsolatesInvalidAccountAcrossRestart(string defect)
     {
         var payload = JsonNode.Parse(Balances)!;
         var accounts = payload["accounts"]!.AsArray();
@@ -150,12 +151,32 @@ public sealed class FinancialConnectivitySimulationTests
         var sync = () => fixture.Service.SyncItemAsync(new PlaidSyncRequest(ItemId,
             SyncTransactions: false, SyncInvestments: false, SyncIdentity: false), deadline.Token);
 
-        await sync.Should().ThrowAsync<InvalidDataException>();
-        (await fixture.Accounts.GetBalanceHistoryAsync(fixture.UsdAccount)).Should().BeEmpty();
-        (await fixture.Accounts.GetBalanceHistoryAsync(fixture.EurAccount)).Should().BeEmpty();
+        var result = await sync();
+        var invalid = defect == "missing-currency" ? fixture.UsdAccount : fixture.EurAccount;
+        var valid = defect == "missing-currency" ? fixture.EurAccount : fixture.UsdAccount;
+        var expectedStatus = defect switch
+        {
+            "available-without-current" => PlaidBalanceOutcomeStatusDto.MissingCurrentBalance,
+            "omitted-account" => PlaidBalanceOutcomeStatusDto.NoObservation,
+            "duplicate-account" => PlaidBalanceOutcomeStatusDto.DuplicateObservation,
+            "currency-mismatch" => PlaidBalanceOutcomeStatusDto.CurrencyMismatch,
+            "missing-currency" => PlaidBalanceOutcomeStatusDto.MissingOrUnsupportedCurrency,
+            _ => throw new ArgumentOutOfRangeException(nameof(defect))
+        };
+        result.BalanceSnapshotsRecorded.Should().Be(1);
+        result.BalanceOutcomes.Should().BeEquivalentTo(new PlaidBalanceOutcomeDto[]
+        {
+            new(invalid, expectedStatus),
+            new(valid, PlaidBalanceOutcomeStatusDto.Recorded)
+        });
         var reopened = new InMemoryFundAccountService(fixture.AccountPath);
-        (await reopened.GetBalanceHistoryAsync(fixture.UsdAccount)).Should().BeEmpty();
-        (await reopened.GetBalanceHistoryAsync(fixture.EurAccount)).Should().BeEmpty();
+        foreach (var store in new[] { fixture.Accounts, reopened })
+        {
+            (await store.GetBalanceHistoryAsync(invalid)).Should().BeEmpty();
+            var retained = (await store.GetBalanceHistoryAsync(valid)).Should().ContainSingle().Subject;
+            retained.CashBalance.Should().Be(valid == fixture.UsdAccount ? 100m : 50m);
+            retained.Currency.Should().Be(valid == fixture.UsdAccount ? "USD" : "EUR");
+        }
         OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
     }
 

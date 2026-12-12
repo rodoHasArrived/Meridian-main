@@ -8,7 +8,7 @@ namespace Meridian.Tests.Ui;
 public sealed partial class PlaidWorkstationServiceTests
 {
     [Fact]
-    public async Task SyncItem_CaseCollidingRetainedAccountIds_RefusesBeforeWritingBalanceSnapshots()
+    public async Task SyncItem_CaseDistinctRetainedAccountIds_OnlyRecordsTheExactMatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var fixture = await PlaidFixture.CreateAsync();
@@ -31,15 +31,19 @@ public sealed partial class PlaidWorkstationServiceTests
             ], "operator"), timeout.Token);
         var retained = await fixture.Repository.ListAccountsAsync("item-1", timeout.Token);
         retained.Select(account => account.PlaidAccountId).Should().BeEquivalentTo("bank-A", "bank-a");
-        fixture.Client.NextBalances = [new PlaidBalanceDto("bank-A", 1200m, 1250.25m, "USD", asOf, true)];
+        fixture.Client.NextBalances = [new PlaidBalanceDto("bank-A", 1200m, 1250.25m, "USD", asOf, true) { AccountType = "depository" }];
         var request = new PlaidSyncRequest("item-1", SyncTransactions: false, SyncInvestments: false,
             SyncIdentity: false, RequestedBy: "operator");
 
-        var sync = () => fixture.Service.SyncItemAsync(request, timeout.Token);
-
-        await sync.Should().ThrowAsync<InvalidDataException>()
-            .WithMessage("Plaid account identities are ambiguous; no balance snapshots were retained.");
-        (await fixture.FundAccounts.GetBalanceHistoryAsync(firstAccount.AccountId, ct: timeout.Token)).Should().BeEmpty();
+        var sync = await fixture.Service.SyncItemAsync(request, timeout.Token);
+        sync.BalanceSnapshotsRecorded.Should().Be(1);
+        sync.BalanceOutcomes.Should().BeEquivalentTo(new PlaidBalanceOutcomeDto[]
+        {
+            new(firstAccount.AccountId, PlaidBalanceOutcomeStatusDto.Recorded),
+            new(secondAccount.AccountId, PlaidBalanceOutcomeStatusDto.NoObservation)
+        });
+        (await fixture.FundAccounts.GetBalanceHistoryAsync(firstAccount.AccountId, ct: timeout.Token)).Should().ContainSingle()
+            .Which.CashBalance.Should().Be(1250.25m);
         (await fixture.FundAccounts.GetBalanceHistoryAsync(secondAccount.AccountId, ct: timeout.Token)).Should().BeEmpty();
     }
 }

@@ -749,7 +749,10 @@ describe("StrategyScreen", () => {
       ],
       removedPositions: [],
       modifiedPositions: [
-        { symbol: "MSFT", baseQuantity: 25, targetQuantity: 40, basePnl: 120, targetPnl: 180, changeType: "Modified" }
+        { symbol: "MSFT", baseQuantity: 25, targetQuantity: 25, basePnl: 40, targetPnl: 40, changeType: "Modified",
+          baseObservation: { quantity: 25, averageCostBasis: 60, realizedPnl: 10, unrealizedPnl: 30 },
+          targetObservation: { quantity: 25, averageCostBasis: 60, realizedPnl: 25, unrealizedPnl: 15 },
+          changedFields: ["realizedPnl", "unrealizedPnl"] }
       ],
       parameterChanges: [
         { key: "lookback", baseValue: "20", targetValue: "30" },
@@ -829,13 +832,19 @@ describe("StrategyScreen", () => {
     expect(aaplRow).toHaveAttribute("aria-controls", "strategy-run-diff-selected-position-detail");
     expect(aaplRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Selected position diff detail for AAPL" }))
-      .toHaveTextContent("Base quantity");
-    expect(screen.getAllByText("Qty +100").length).toBeGreaterThan(0);
+      .toHaveTextContent("QuantityAbsent100");
+    expect(aaplRow).toHaveTextContent("Absent → 100");
 
-    await user.click(msftRow);
+    aaplRow.focus();
+    await user.keyboard("{ArrowDown}{Enter}");
     expect(msftRow).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("region", { name: "Selected position diff detail for MSFT" }))
-      .toHaveTextContent("Target quantity");
+    const positionDetail = screen.getByRole("region", { name: "Selected position diff detail for MSFT" });
+    await waitFor(() => expect(positionDetail).toHaveFocus());
+    expect(positionDetail).toHaveTextContent("Changed fieldsRealized P&L, Unrealized P&L");
+    expect(within(positionDetail).getByRole("row", { name: "Realized P&L 10 25" })).toBeVisible();
+    expect(within(positionDetail).getByRole("row", { name: "Unrealized P&L 30 15" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(msftRow).toHaveFocus();
 
     const lookbackRow = screen.getByRole("row", { name: "Inspect lookback parameter diff" });
     const thresholdRow = screen.getByRole("row", { name: "Inspect threshold parameter diff" });

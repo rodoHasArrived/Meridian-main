@@ -1,0 +1,21 @@
+{
+  "scope": "Independent execution of exact current C# raw-generated Python function body with synthetic PyArrow-written IPC fixtures. Native C# export interoperability remains parent probe validation.",
+  "source_sha256": "f36c7586f614613837a80994e2d206ded4115f00386a53118082232d204621b9",
+  "pyarrow": "23.0.0",
+  "pandas": "2.2.3",
+  "checks": [
+    "Exact C# raw body compiles as Python",
+    "Int64/null plus high-scale decimal promotes exactly to Decimal256",
+    "Decimal128 cross-file values require and use Decimal256 exactly",
+    "Nullable pandas ArrowDtype keeps integer beyond2^53 and null",
+    "All-null nonempty column stays null",
+    "Scaled signed zeros and null preserve numerical meaning",
+    "legacy numeric precision is unknown rejected",
+    "unsupported Arrow export schema rejected",
+    "missing Arrow component version rejected",
+    "component versions differ rejected",
+    "floating-point columns rejected",
+    "contain no records rejected"
+  ],
+  "passed": true
+}

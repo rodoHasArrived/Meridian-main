@@ -429,6 +429,17 @@ export interface StrategyRunArtifactCompleteness {
 
 // --- Run diff types ---
 
+export interface PositionDiffObservation {
+  totalPnl?: string | number;
+  asOf?: string | null;
+  quantityUnit?: string | null;
+  ledgerCurrency?: string | null;
+  quantity: string | number;
+  averageCostBasis: string | number;
+  realizedPnl: string | number;
+  unrealizedPnl: string | number;
+}
+
 export interface PositionDiffEntry {
   symbol: string;
   baseQuantity: number;
@@ -436,6 +447,9 @@ export interface PositionDiffEntry {
   basePnl: number;
   targetPnl: number;
   changeType: "Added" | "Removed" | "Modified";
+  baseObservation?: PositionDiffObservation | null;
+  targetObservation?: PositionDiffObservation | null;
+  changedFields?: string[] | null;
 }
 
 export interface ParameterDiff {
@@ -471,6 +485,12 @@ export interface RunDiff {
   addedPositions: PositionDiffEntry[];
   removedPositions: PositionDiffEntry[];
   modifiedPositions: PositionDiffEntry[];
+  unresolvedPositions?: Array<{
+    symbol: string;
+    reason: string;
+    baseObservations: PositionDiffObservation[];
+    targetObservations: PositionDiffObservation[];
+  }> | null;
   parameterChanges: ParameterDiff[];
   metrics: MetricsDiff;
   compatibilityWarnings?: string[] | null;
@@ -1640,7 +1660,25 @@ export interface PostingRuleJournalCandidateIssue {
   suggestedAction?: string | null;
 }
 
+export interface PostingLineAccountBinding {
+  lineId: string;
+  accountPath: string;
+  chartAccountNodeId: string;
+  accountName: string;
+  accountType: string;
+  symbol?: string | null;
+  financialAccountId?: string | null;
+  securityId?: string | null;
+  configuredSymbol?: string | null;
+  configuredFinancialAccountId?: string | null;
+  debit: string | number;
+  credit: string | number;
+  currency: string;
+  dimensions?: LedgerDimensionSet | null;
+}
+
 export interface PostingRuleJournalCandidateResult {
+  resolvedAccounts?: PostingLineAccountBinding[] | null;
   dryRunResult: RuleDryRunResult;
   selectedRuleId?: string | null;
   selectedRuleVersion?: string | null;

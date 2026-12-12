@@ -16,6 +16,24 @@ Security Master and Strategy access in the receipt's tenant and company. It retu
 backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
 eligible receipt against the caller's scope before returning a revision.
 
+The arrangement `evidence/export` and `evidence/replay` POST routes use the existing Security Master
+or Direct Lending view permission and calculation rate limits. Export returns complete package JSON
+bytes; replay accepts the unchanged file text and returns exact-decimal inspection results only
+after full reproduction. Both call the shared arrangement workbench service and create no financial
+record or authority. Invalid evidence returns typed diagnostics, cancellation propagates, and
+original file preservation belongs to the client. The browser consumer is in the Loan book; native
+WPF inspection remains sequenced under W8-WPF-PARITY-001. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md).
+
+Account asset-liability analysis accepts an authored arrangement or a manual liability profile.
+The existing tenant, company, book and account checks protect the retained request and complete
+derived scenario. Matching submissions reopen one retained result even when they overlap.
+See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
+The strategy run diff compares retained position quantities, average cost bases and the
+realized and unrealized components of P&L. Ambiguous matches carry the original observations
+and a reason. The comparison uses the run-read scope for both inputs.
+
 Plaid balance synchronization admits the linked population before recording snapshots: every linked
 account must have exactly one current balance, a retained account/entity match, and matching currency.
 Retained Plaid account IDs must also be unique under the balance lookup's case-insensitive matching.
@@ -44,13 +62,23 @@ the posted-period comparison endpoint. Personal saved views remain tenant- and a
 financial reads retain their separate tenant/company and ledger-book ownership checks. Saved
 display preferences do not grant posting, evidence-verification or execution authority.
 
+The capital-account currency roll-forward uses the same saved-view permissions as its
+workbench. Operators need either `AdminMaintenance` or `ManageDirectLending` to save or load
+a personal view. Ledger reporting permissions alone do not grant access.
+
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
 Options chain and quote responses forward optional provider observation evidence through refresh
 and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
 from receipt time, so a delayed underlying cannot appear current because the option quote is current.
-Older records without this evidence keep their existing JSON shape. `OptionsRefreshContractTests`
-covers this read projection with deterministic observations.
+Alpaca's date-only open interest, native timestamp precision, feed/entitlement and verified multiplier,
+currency and classification reach the same shared DTOs. Missing observation evidence remains absent.
+Chain cache reads require matching requested strike coverage; unavailable or incomplete acquisition
+returns an explicit 503 outcome instead of an empty/not-found claim. Returned-empty provider reads
+retain 404 compatibility with an explicit `Empty` receipt bound to symbol, expiration and strike
+range. Generic cache misses make no acquisition claim. Expiration and strike listing routes return 503 for failed acquisition and
+200 with an empty list for returned-empty populations. `OptionsRefreshContractTests` covers these projections with deterministic
+observations and failure cases.
 
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before
 interpreting a caller-supplied proof subject. Malformed subjects never load the journal population.
@@ -1412,6 +1440,12 @@ actor with `ManageProviders` and `ModifyConfig`. A relaxation requires a reason 
 confirmation. A reset removes the override. The profile and its before/after audit entry are
 saved together, and a stale requested revision returns a conflict before either can change.
 
+## Plaid balance evidence
+
+Plaid Item sync reports whether each mapped bank account received current balance evidence. The
+service checks Item/account scope, competing links, active bank-account mapping, currency and
+storage precision before writing through PortfolioRecords. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
+
 ## Provider connection templates
 
 The browser Data workspace and WPF Add Provider wizard use the same tenant-owned template library.
@@ -2379,10 +2413,13 @@ Data upload intake endpoints are registered under `/api/workstation/data/uploads
 route serves the contract-owned catalog, and the preview route accepts bounded CSV uploads,
 retains the source file under the resolved workstation upload root, and returns schema issues plus
 preview rows without mutating trades, transactions, Security Master assets, entity structure, or
-ledger/accounting records. Servicer position and servicer remittance CSV templates are now included
-for Direct Lending statement intake; preview stays in the Data upload lane, while retained import
-and optional apply actions are owned by `/api/loans/servicer-statements/*` and the shared Direct
-Lending service. Bank statement import is the fund-account evidence mutation in this
+ledger/accounting records. Servicer position and remittance templates appear in the upload
+lane. `/api/loans/servicer-statements/*` owns statement preview, import, review, apply and
+outcome reconciliation. Resolve the authenticated actor and authorized scope on each
+request. Configure source bindings and trusted submitters through
+`MERIDIAN_DIRECT_LENDING_SERVICER_SOURCES`. The direct report endpoint accepts
+positions only. Open remittance cases are visible through the shared operations model.
+Bank statement import is the fund-account evidence mutation in this
 endpoint family; keep it limited to `AdminMaintenance` or `ManageDirectLending` so Security Master
 maintainers cannot alter retained bank evidence or reconciliation lines.
 ledger/accounting records. Bank-statement CSV import uses
@@ -4645,7 +4682,7 @@ make a request type `internal` or wider if you want its endpoint generated.
 ## Related docs
 
 - `src/Meridian.Ui.Services/README.md`
-- `docs/status/contract-compatibility-matrix.md`
+- [Contract compatibility matrix](../../docs/reference/contract-compatibility-matrix.md)
 - `docs/source/generated/source-module-index.md`
 - `docs/reference/accounting-report-packs.md`
 - `docs/operators/governed-reporting-operations.md`

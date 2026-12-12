@@ -68,6 +68,10 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
 
     public string Schema { get; }
 
+    internal string CreateSchemaName(string prefix) => _server.CreateSchemaName(prefix);
+
+    internal static Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService SecurityMaster => _securityMasterQueryService;
+
     public DirectLendingOptions Options { get; }
 
     public PostgresDirectLendingStateStore Store { get; }

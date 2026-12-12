@@ -1,0 +1,108 @@
+{
+  "schema": "meridian.third-party-source-review.v1",
+  "reviewDate": "2026-12-11",
+  "repository": "https://github.com/apache/arrow-dotnet",
+  "tag": "v23.0.0",
+  "commit": "79e3844aca811abb3f9c463c0c27d407723e13be",
+  "packages": [
+    {
+      "id": "apache.arrow",
+      "version": "23.0.0",
+      "sha256": "365ec796b00bc554336378acd61fcdcd644bca8d508cf832ac9d7bd16a6f2233",
+      "sha512_base64": "wFn3TJnSL88qZIZrHt3X4bXnteWpZNi4LrOq4835o+w5yWojdwk4L9hL55mh3kbzyBlhnfFZ/O10jbl4rRxTCw==",
+      "signature_verification": "dotnet nuget verify --all passed; NuGet.org repository signature",
+      "selected_asset": "net8.0"
+    },
+    {
+      "id": "apache.arrow.scalars",
+      "version": "23.0.0",
+      "sha256": "d6c632f890bc6b7cb470da92b299abbcf8ba7654df2358f384e6c49f5a417922",
+      "sha512_base64": "kKq1c/dHHHLzwqgHgTzMEm/IwGtKAnNhgQA0W7Tze//qoZNZlTK3lufWlXDoh1kAEDZqZc83rikkfI61pxMgSg==",
+      "signature_verification": "dotnet nuget verify --all passed; NuGet.org repository signature",
+      "selected_asset": "net8.0"
+    }
+  ],
+  "sourceFilesInspected": [
+    {
+      "path": "Directory.Build.props",
+      "sha256": "e011cac0eaeed68784ee664504a70f5fdae23907f7b57ad13e322624004edcae"
+    },
+    {
+      "path": "LICENSE.txt",
+      "sha256": "101c5fa83feb1c6d8b0dfeb360e9cfc72e41520ac0eae65b064557edd8d0ff8b"
+    },
+    {
+      "path": "NOTICE.txt",
+      "sha256": "1b7225f5c5ba8f36b9615cea5623b339e540914fe151508c4cc32eaa9ec37fc0"
+    },
+    {
+      "path": "src/Apache.Arrow/Apache.Arrow.csproj",
+      "sha256": "ebb429970a65198ced8eb4d9f3772c51e5a1d8359ede897cdd88ece8b9c6dd2c"
+    },
+    {
+      "path": "src/Apache.Arrow/Arrays/Decimal128Array.cs",
+      "sha256": "9faf232dc4ef0f835c50d3f377c20b426ead459ee132cc37458bb5a8dc67f941"
+    },
+    {
+      "path": "src/Apache.Arrow/Arrays/Decimal256Array.cs",
+      "sha256": "97d4f51796900f926c5ad92516a389198fc1ac8f075108547b9d57b1c2142695"
+    },
+    {
+      "path": "src/Apache.Arrow/DecimalUtility.cs",
+      "sha256": "71c286b030e42a5f69a180f06f5392cee29b1660c7653645adcdf17de068f351"
+    },
+    {
+      "path": "src/Apache.Arrow/Ipc/ArrowFileReader.cs",
+      "sha256": "0b7117534918b7f9399d1b2e85d7074226d7475e98df0059d15548ac1a06f924"
+    },
+    {
+      "path": "src/Apache.Arrow/Ipc/ArrowFileWriter.cs",
+      "sha256": "a74bb95d15fa887306558098414090d1ca550f5529a1b87179dd09a24cd23ad2"
+    },
+    {
+      "path": "src/Apache.Arrow/Ipc/ArrowReaderImplementation.cs",
+      "sha256": "6252a343b2d339c03d71bd29132f44b26fcb6468e5317ce4f91b28ea6d69adf4"
+    },
+    {
+      "path": "src/Apache.Arrow/Ipc/ArrowStreamWriter.cs",
+      "sha256": "8707078ae285783a8d52dde11dbbb160d5c5589c59e85d51430e54448545d33c"
+    },
+    {
+      "path": "src/Apache.Arrow/Types/Decimal128Type.cs",
+      "sha256": "50bafafa4e19311938779767eec9923d669fd19000bed456ab02ebc697545334"
+    },
+    {
+      "path": "src/Apache.Arrow/Types/Decimal256Type.cs",
+      "sha256": "d04d641d0e72119fe24b4667b9354b97bd9109df5725ebf3cd7acedbadf4ffbb"
+    },
+    {
+      "path": "src/Apache.Arrow.Scalars/Apache.Arrow.Scalars.csproj",
+      "sha256": "7dc9d5b3af4fa6ac70e134214c8f605b3136215c0fcf2a6c6d0b855047620bce"
+    },
+    {
+      "path": "test/Apache.Arrow.Tests/ArrowFileReaderTests.cs",
+      "sha256": "b20f9c11097a7965170ccff7f2ec2fb8e4d1826d8d0687881448b8cbcddc13c3"
+    },
+    {
+      "path": "test/Apache.Arrow.Tests/ArrowFileWriterTests.cs",
+      "sha256": "943d58ef6543a19bfefda9bf9f336d0257179bfcc22f4a7f06f2e6bfd357a0a7"
+    },
+    {
+      "path": "test/Apache.Arrow.Tests/Decimal128ArrayTests.cs",
+      "sha256": "cd54798ef98cbc1aea5efc75c00de00ff7343e33d54cd1859bddeb8dc460f8c6"
+    },
+    {
+      "path": "test/Apache.Arrow.Tests/Decimal256ArrayTests.cs",
+      "sha256": "95a2c0c819a393d14b0af89c1bdf52b0cae8b14ecf8dcc2f128a5f54394d0229"
+    },
+    {
+      "path": "test/Apache.Arrow.Tests/DecimalUtilityTests.cs",
+      "sha256": "68b5682e973bc09795dc19792d8ab967157a0e99a9d0f61559ecc4dc41f7b25c"
+    }
+  ],
+  "limits": [
+    "No upstream test suite executed",
+    "No source-to-binary reproducible build",
+    "No whole-repository security certification"
+  ]
+}

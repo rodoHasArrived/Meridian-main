@@ -59,10 +59,10 @@ public sealed class AggregateProviderCertificationTests
         Add("bank-reversal-currency", connectivity.WireMock_BankTransferReversal_MultiPageFeedRetainsCurrencyAndDistinctFinancialEvents);
         Add("bank-incomplete-pages", () => connectivity.WireMock_BankLaterPageFailure_DoesNotAdvanceCursorOrPersistPartialTransactions(false));
         Add("bank-schema-drift", () => connectivity.WireMock_BankLaterPageFailure_DoesNotAdvanceCursorOrPersistPartialTransactions(true));
-        Add("bank-missing-balance", () => connectivity.WireMock_MissingBankBalance_RefusesPopulationBeforeAnySnapshotIsRecorded(false));
-        Add("bank-zero-balance", () => connectivity.WireMock_MissingBankBalance_RefusesPopulationBeforeAnySnapshotIsRecorded(true));
+        Add("bank-missing-balance", () => connectivity.WireMock_BankBalances_DistinguishMissingCurrentFromZero(false));
+        Add("bank-zero-balance", () => connectivity.WireMock_BankBalances_DistinguishMissingCurrentFromZero(true));
         foreach (var defect in new[] { "available-without-current", "omitted-account", "duplicate-account", "currency-mismatch", "missing-currency" })
-            Add("bank-balance-" + defect, () => connectivity.WireMock_BankBalancePopulationDefect_RejectsBeforeSnapshotWrites(defect));
+            Add("bank-balance-" + defect, () => connectivity.WireMock_BankBalancePopulationDefect_IsolatesInvalidAccountAcrossRestart(defect));
         Add("openfigi-bond-ambiguity", connectivity.WireMock_OpenFigiBondIdentity_KeepsCompetingCandidatesWithoutAnEquityDefault);
         Add("alpaca-options-discovery", alpacaOptions.WireMock_ContractDiscovery_StringStrikesAndPagesKeepRequestedExpiration);
         Add("alpaca-options-standard", alpacaOptions.WireMock_StandardOption_MapsContractPriceAndUnitsAcrossBothApis);
@@ -137,13 +137,13 @@ public sealed class AggregateProviderCertificationTests
 
         var knownDefects = await Run("edgar-admission-known-defects-v1", "EdgarReferenceDataProvider", "submissions-companyfacts-v1", "sec-submissions.companyfacts",
             ["edgar-issuer-identity", "edgar-schema-drift"], CertificationPurpose.NegativeControl);
-        knownDefects.Evidence.Should().OnlyContain(x => x.Outcome == CertificationOutcome.Failed,
-            "these retained negative controls demonstrate the current EDGAR admission defects; corrections belong to Batch O");
-        knownDefects.Outcome.Should().Be(CertificationOutcome.Failed);
+        knownDefects.Evidence.Should().OnlyContain(x => x.Outcome == CertificationOutcome.Passed,
+            "EDGAR must reject both wrong issuers and unknown schemas");
+        knownDefects.Outcome.Should().Be(CertificationOutcome.Passed);
         var optionDefects = await Run("alpaca-contract-known-defects-v1", "AlpacaOptionsChainProvider", "option-contracts-v2", "indicative-options.paper-contracts",
             ["alpaca-options-adjusted-multiplier", "alpaca-options-missing-multiplier", "alpaca-options-missing-style", "alpaca-options-wrong-native-expiration"], CertificationPurpose.NegativeControl, AlpacaOptionsSimulationTests.SimulationClock);
-        optionDefects.Evidence.Should().OnlyContain(x => x.Outcome == CertificationOutcome.Failed,
-            "unsupported contractual assumptions must remain explicit failures while Batch M owns the adapter correction");
+        optionDefects.Evidence.Should().OnlyContain(x => x.Outcome == CertificationOutcome.Passed,
+            "unsupported contractual assumptions must be explicitly rejected by the adapter");
         var transports = await Run("native-transports-v1", "ProviderSimulation", "not-integrated-v1", "not-integrated",
             ["native-fix"], CertificationPurpose.TransportAssessment);
         transports.Outcome.Should().Be(CertificationOutcome.Unsupported);

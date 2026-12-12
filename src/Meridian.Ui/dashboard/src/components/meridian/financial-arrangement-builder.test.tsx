@@ -51,7 +51,10 @@ describe("FinancialArrangementBuilder", () => {
     await screen.findByLabelText("Arrangement totals");
     const request = api.previewFinancialArrangement.mock.calls[0][0];
     expect(request.definition).toMatchObject({ templateId: "fixed-rate-bullet", rateUnit: "Percent", fixedRate: "6", principal: "100000", floating: null, repayment: { kind: "Bullet" } });
-    expect(screen.getByLabelText("Arrangement totals")).toHaveTextContent("total payments 112,000");
+    expect(screen.getByLabelText("Arrangement totals")).toHaveTextContent("net payments 112,000");
+    const download = screen.getByRole("link", { name: "Download arrangement definition" });
+    expect(download).toHaveAttribute("download", "financial-arrangement.json");
+    expect(JSON.parse(decodeURIComponent(download.getAttribute("href")!.split(",")[1]))).toEqual(request.definition);
     expect(screen.getByLabelText("Capability assessment")).toHaveTextContent("Unsupported Accounting");
     expect(screen.getByLabelText("Arrangement evidence")).toHaveTextContent("not postable");
     expect((await axe(document.body)).violations).toEqual([]);
@@ -96,6 +99,19 @@ describe("FinancialArrangementBuilder", () => {
     fireEvent.change(screen.getByLabelText("Template"), { target: { value: "fixed-rate-bullet" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
     expect(api.previewFinancialArrangement.mock.calls[1][0].definition.fees).toBeNull();
+  });
+
+  it("requires a new successful calculation before exporting edited terms", async () => {
+    api.listFinancialArrangementTemplates.mockResolvedValue(templates);
+    api.previewFinancialArrangement.mockResolvedValue(calculated("Hypothetical arrangement"));
+    await fillBullet();
+    expect(screen.getByRole("button", { name: "Download arrangement evidence" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+    await screen.findByLabelText("Arrangement totals");
+    expect(screen.getByRole("button", { name: "Download arrangement evidence" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Fixed rate"), { target: { value: "7" } });
+    expect(screen.getByRole("button", { name: "Download arrangement evidence" })).toBeDisabled();
+    expect(screen.queryByLabelText("Arrangement totals")).toBeNull();
   });
 
   it("compares two previewed alternatives with an optional analytical discount rate", async () => {
