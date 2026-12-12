@@ -23,7 +23,7 @@ class SchemaControlWorkflowTests(unittest.TestCase):
         checkout = assert_pinned_action(self, self.workflow, "schema-control", "actions/checkout")
         self.assertEqual(checkout.get("with", {}).get("persist-credentials"), "false")
         self.assertEqual(
-            checkout["with"]["fetch-depth"],
+            checkout.get("with", {}).get("fetch-depth"),
             "${{ github.event_name == 'pull_request' && 2 || 0 }}",
         )
         self.assertNotIn("ref", checkout["with"])
