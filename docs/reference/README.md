@@ -22,6 +22,7 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | Question | Reference |
 | --- | --- |
 | Which environment variable or JSON field does the host actually read? | [Environment Variables](environment-variables.md) and [Appsettings Schema](appsettings-schema.md); CLI validation and host readiness are separate checks. |
+| Which inputs does the offline decision study command accept? | [Decision study contracts](decision-studies.md) |
 | What does stored market data contain? | [Data Dictionary](data-dictionary.md#event-container) and [JSON serialization](data-dictionary.md#json-serialization); distinguish runtime events, compatibility DTOs, and endpoint-specific JSON options. |
 | How do I authenticate a script or handle a stale mutation? | [API Authentication](api-reference.md#authentication), [Conflict Contract](api-conflict-contract.md), and [Verified Operation Outcomes](verified-operation-outcomes.md). |
 | Is an adapter implemented, and is it approved for this use? | [Generated Adapter Readiness](../source/generated/adapter-readiness-matrix.md) for implementation; [Provider Validation](provider-validation-matrix.md) for evidence requirements. |
