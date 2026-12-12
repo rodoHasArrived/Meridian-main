@@ -149,7 +149,12 @@ differences in coverage, basis, event timing or volume before relying on either 
 share the bounded pair result. At most six sources produce fifteen pairs. Each pair keeps counts,
 up to three equity observations and summary measurements. No extra full series or fill store is
 created. A sealed working set supplies `datasetIdentity` from the verified manifest. Successful
-runs must agree on that identity. Unsealed data can change between reads. Identity alone cannot
+runs must agree on that identity. Within one sealed provider study, each source finishes
+before the next begins. This avoids checking a partition while another run in the same
+study holds its exclusive replay lease. Six sources may therefore take longer. Every run
+still verifies the full requested partition scope, including files for omitted providers.
+Concurrent independent requests can still encounter a busy partition. Inspect the run status
+and retry only after checking the dataset. Unsealed data can change between reads. Identity alone cannot
 guarantee identical providers, economically compatible inputs, or point-in-time availability of
 all external terms. Recording preserves the study assumptions and definition snapshot.
 

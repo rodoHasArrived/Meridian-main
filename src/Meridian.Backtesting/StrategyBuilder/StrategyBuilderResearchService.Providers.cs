@@ -71,9 +71,12 @@ public sealed partial class StrategyBuilderResearchService
         var runs = new StrategyBuilderProviderRun[sources.Length];
         var responses = new StrategyBuilderBacktestResponse?[sources.Length];
         var runWarnings = new IReadOnlyList<string>?[sources.Length];
+        // Each sealed replay verifies all partitions before JsonlReplayer takes an exclusive
+        // read lease. A sibling replay could otherwise make an intact partition look unreadable.
+        var concurrency = string.IsNullOrWhiteSpace(backtest.WorkingSetId) ? Concurrency : 1;
         await Parallel.ForEachAsync(
             Enumerable.Range(0, sources.Length),
-            new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
+            new ParallelOptions { MaxDegreeOfParallelism = concurrency, CancellationToken = ct },
             async (index, token) =>
             {
                 var source = sources[index];
