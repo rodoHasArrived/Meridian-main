@@ -214,18 +214,71 @@ public sealed class QlNetBondScheduleCheckTests
 
     // ---- Explicit unsupported outcomes. ----
 
+    [Theory]
+    [InlineData("Following", false, 0, "Level", "2027-02-01")]
+    [InlineData("ModifiedFollowing", false, 0, "DayCount", "2027-01-29")]
+    [InlineData("Following", true, 2, "Level", "2027-02-03")]
+    [InlineData("ModifiedFollowing", true, 2, "DayCount", "2027-02-02")]
+    [InlineData("Unadjusted", false, 2, "Level", "2027-02-02")]
+    public async Task GovernedPayments_RebuildDatesCouponsAndRisk(string convention, bool adjust, int lag,
+        string basis, string redemption)
+    {
+        var result = await Analyse(Bond(issue: "2026-01-31", maturity: "2027-01-31", frequency: "Quarterly",
+            basis: basis, adjustment: convention, adjusted: adjust, lag: lag), cleanPrice: 98m);
+        result.Blockers.Should().BeEmpty();
+        var check = result.IndependentScheduleCheck!;
+        check.Status.Should().Be(BondPricingIndependentCheckStatus.Agreed, Describe(check));
+        check.Comparisons.Should().HaveCount(8).And.OnlyContain(c => c.WithinTolerance);
+        check.CashFlows.Should().HaveCount(4).And.OnlyContain(c => c.Matches);
+        check.CashFlows[^1].IndependentPaymentDate.Should().Be(DateOnly.ParseExact(redemption, "yyyy-MM-dd"));
+        check.Method.Should().Contain(BusinessDayCalendars.WeekendsOnly.ContentHash);
+    }
+
+    [Theory]
+    [InlineData("Forward", BondYieldConvention.AnnualEffective)]
+    [InlineData("Backward", BondYieldConvention.NominalPeriodic)]
+    public async Task LaggedStub_ChecksTheIndependentReferencePeriod(string direction, BondYieldConvention yieldConvention)
+    {
+        var bond = Bond(maturity: "2031-03-10", direction: direction, dayCount: "ACT/365",
+            adjustment: "Unadjusted", lag: 2);
+        var result = (await Service(bond).CalculateAsync(new(SecurityId, new(AsOf), Yield: 0.05m,
+            YieldConvention: yieldConvention)
+        { IncludeIndependentCheck = true }))!;
+        result.Blockers.Should().BeEmpty();
+        var check = result.IndependentScheduleCheck!;
+        check.Status.Should().Be(BondPricingIndependentCheckStatus.Agreed, Describe(check));
+    }
+
     [Fact]
-    public async Task AdjustedSchedule_IsNotComparable()
+    public async Task LaggedZeroCoupon_RedeemsOnBusinessDay()
+    {
+        var bond = Bond(kind: "ZeroCoupon", coupon: null, frequency: "AtMaturity", maturity: "2028-01-15",
+            adjustment: "Unadjusted", lag: 2);
+        var result = (await Service(bond).CalculateAsync(new(SecurityId, new(AsOf), Yield: 0.05m,
+            YieldConvention: BondYieldConvention.Simple)
+        { IncludeIndependentCheck = true }))!;
+        result.Blockers.Should().BeEmpty();
+        var check = result.IndependentScheduleCheck!;
+        check.Status.Should().Be(BondPricingIndependentCheckStatus.Agreed, Describe(check));
+        check.CashFlows.Single().IndependentPaymentDate.Should().Be(new DateOnly(2028, 1, 18));
+    }
+
+    [Fact]
+    public async Task InjectedAdjustment_ShowsDatedDifferences_AndUnknownCoverageRefuses()
     {
         var input = await RealInput();
-        var result = _check.Check(input with
-        {
-            Spec = input.Spec with { PaymentAdjustment = BusinessDayAdjustment.Of(BusinessDayConvention.Following, BusinessDayCalendars.WeekendsOnly) }
-        });
-
+        var holiday = new HolidayBusinessDayCalendar("SYNTH", 2, [input.MeridianCashFlows[0].PaymentDate]);
+        var spec = input.Spec with { PaymentAdjustment = BusinessDayAdjustment.Of(BusinessDayConvention.Following, holiday) };
+        var result = _check.Check(input with { Spec = spec });
+        result.Status.Should().Be(BondPricingIndependentCheckStatus.Diverged);
+        result.CashFlows.Should().Contain(f => f.IndependentPaymentDate == new DateOnly(2026, 7, 16) && !f.Matches);
+        _check.Check(input with { Spec = spec, Compatibility = BondEconomicsCompatibility.AnalyticsV1 })
+            .Status.Should().Be(BondPricingIndependentCheckStatus.NotComparable);
+        var expired = new HolidayBusinessDayCalendar("SYNTH", 3, coverage: new(null, input.SettlementDate));
+        spec = spec with { PaymentAdjustment = BusinessDayAdjustment.Of(BusinessDayConvention.Following, expired) };
+        result = _check.Check(input with { Spec = spec });
         result.Status.Should().Be(BondPricingIndependentCheckStatus.NotComparable);
-        result.Reason.Should().Contain("Business-day adjusted");
-        result.Comparisons.Should().BeEmpty();
+        result.Reason.Should().Contain("coverage");
     }
 
     [Theory]
@@ -369,7 +422,7 @@ public sealed class QlNetBondScheduleCheckTests
 
     private static SecurityDetailDto Bond(string kind = "Fixed", decimal? coupon = 5m, string frequency = "SemiAnnual",
         string dayCount = "30/360", string basis = "Level", string issue = "2026-01-15", string maturity = "2036-01-15",
-        string? direction = null)
+        string? direction = null, string? adjustment = null, bool adjusted = false, int lag = 0)
     {
         var conventions = new Dictionary<string, object?>
         {
@@ -377,6 +430,13 @@ public sealed class QlNetBondScheduleCheckTests
             ["couponRateUnit"] = "Percent",
             ["couponCashBasis"] = basis
         };
+        if (adjustment is not null)
+        {
+            conventions["businessDayConvention"] = adjustment;
+            conventions["accrualAdjusted"] = adjusted;
+            conventions["paymentLagBusinessDays"] = lag;
+            conventions["paymentCalendars"] = new[] { "WEEKENDS" };
+        }
         if (direction is not null)
             conventions["direction"] = direction;
         var payload = new Dictionary<string, object?>

@@ -51,6 +51,10 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         Require(solver.setBoolOptionValue("output_flag", 0), "output_flag");
         Require(solver.setDoubleOptionValue("time_limit", Math.Max(0.001, tolerances.TimeLimit.TotalSeconds)), "time_limit");
         Require(solver.setDoubleOptionValue("primal_feasibility_tolerance", tolerances.SolverPrimalFeasibility), "primal_feasibility_tolerance");
+        // The default QP regularization can dominate small gradient components after scaling.
+        // Keep the solver perturbation below the verification budget and check the original Q.
+        if (problem.HasQuadraticTerm)
+            Require(solver.setDoubleOptionValue("qp_regularization_value", 1e-10), "qp_regularization_value");
         if (problem.HasIntegerVariables)
             Require(solver.setDoubleOptionValue("mip_rel_gap", tolerances.MipRelativeGap), "mip_rel_gap");
 
@@ -98,7 +102,15 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
 
         var solution = solver.getSolution();
         var objective = (solver.getObjectiveValue() - problem.ObjectiveOffset) * objectiveScale + problem.ObjectiveOffset;
-        return new BackendRun(termination, solution.colvalue, objective, nativeStatus, iterations);
+        // HiGHS minimises (c·x + ½ xᵀQx) / scale + offset. Both kinds of marginal
+        // value therefore need the same multiplier. Copy before disposing the native solver.
+        return new BackendRun(termination, solution.colvalue, objective, nativeStatus, iterations)
+        {
+            Duals = problem.HasIntegerVariables || solution.rowdual is null || solution.coldual is null
+                ? null : new ContinuousDuals(
+                    solution.rowdual.Select(d => d * objectiveScale).ToArray(),
+                    solution.coldual.Select(d => d * objectiveScale).ToArray())
+        };
     }
 
     /// <summary>Largest absolute linear or quadratic objective coefficient (1 when the objective is zero).</summary>

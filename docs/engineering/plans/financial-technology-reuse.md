@@ -1,7 +1,7 @@
 # Financial technology reuse plan
 
 **Status** — proposed delivery order, December 12, 2026
-**Baseline** — Meridian `8bd80e5217` plus the date tests described below
+**Baseline** — Meridian `8bd80e5217` with subsequent verification work described below
 
 Keep bond verification and continuous optimality first. Move generated accounting histories from eighth to third. They can expose duplicate postings and replay errors using tools already in the test suite. They also give the team a reliable ledger baseline before it uses lot balances or joins financial records.
 
@@ -13,8 +13,8 @@ Rank reflects the consequences of an undetected error, readiness of the existing
 
 | Rank (was) | Opportunity and value | Evidence from this checkout | Feasibility and effort |
 |---|---|---|---|
-| 1 (1) | Bond schedules and lags · Very high | `ScheduleSpecFactory` and `ScheduleGenerator` resolve and apply calendars. `QlNetBondScheduleCheck.TryMapContract` excludes adjusted and lagged pricing. | High for dates, medium for full valuation. OA03, 1–2 weeks |
-| 2 (2) | Continuous optimality · Very high | `Meridian.Optimization/SolutionVerifier.cs` recomputes primal feasibility and objective. A feasible point with its own correct objective can still be suboptimal. `HighsOptimizationBackend` scales the objective. | Medium. Verify dual extraction and units first. 1–2 weeks |
+| 1 (1) | Bond schedules and lags · Very high | `ScheduleSpecFactory` and `ScheduleGenerator` resolve and apply calendars. `QlNetBondScheduleCheck.TryMapContract` now checks supported adjusted and lagged pricing. | High for dates, medium for full valuation. OA03, 1–2 weeks |
+| 2 (2) | Continuous optimality · Very high | `Meridian.Optimization/SolutionVerifier.cs` recomputes primal feasibility and objective. The continuous verifier now checks the duals returned by `HighsOptimizationBackend` in original objective units. | Medium. Verify dual extraction and units first. 1–2 weeks |
 | 3 (8) | Posting and replay histories · Very high | `LedgerIntegrationTests` uses FsCheck for line permutations and duplicate IDs. Extend from single journals to histories spanning restarts. | High. REL-OP-01, 4–7 days |
 | 4 (3) | Tax-lot allocation · Very high | `LedgerTaxLot` and relief projectors supply lot evidence. HiGHS supports mixed-integer linear models. Meridian rejects mixed-integer quadratic models. | Medium. OA09, 2–4 weeks |
 | 5 (6) | Cross-domain views · Very high | `DuckDbQueryService` exposes a file catalog and restricts reads. `RetainedDataQueryStore` preserves results. Financial joins still need explicit grain and as-of rules. | High for a bounded view. REL-OP-15, 6–10 days |
@@ -28,8 +28,8 @@ Rank reflects the consequences of an undetected error, readiness of the existing
 ### 1. Establish correctness checks (ranks 1–3)
 
 1. **Bond dates.** The [new QLNet comparison](../../../tests/Meridian.Contracts.UnitTests/IndependentVerification/QLNetBondScheduleDifferentialTests.cs) runs eight declared quarterly bond cases through Security Master. An independent QLNet grid and bespoke calendar check raw boundaries, adjusted accruals, stub placement and payments. The fixtures cover weekend and holiday closures, zero through two business days of lag and short initial and final stubs. Only synthetic inputs are shared. Run `dotnet test tests/Meridian.Contracts.UnitTests --filter FullyQualifiedName~QLNetBondScheduleDifferentialTests`.
-   Next, retain calendar identity, version and coverage in the opt-in check. Inject a one-day shift and require a dated discrepancy. Keep unsupported mappings explicitly non-comparable. Require independent coupon, principal, accrued interest and discount timing checks before reporting a pricing match.
-2. **Optimality.** Capture row and bound duals from HiGHS. Reverse objective scaling and verify stationarity, primal and dual feasibility, complementary slackness and objective gap against the original LP or convex QP. Use scale-aware tolerances. Reject a feasible suboptimal fixture and corrupted duals. Report missing evidence explicitly. Never infer integer optimality from continuous conditions.
+   The [runtime suite](../../../tests/Meridian.Tests/FixedIncome/QlNetBondScheduleCheckTests.cs) checks adjusted boundaries, delayed coupon and principal dates, accrued interest, clean and dirty prices, yield and sensitivities. Calendar coverage failures and unsupported mappings return `NotComparable`. The check stays opt-in.
+2. **Optimality.** [Continuous optimization tests](../../../tests/Meridian.Optimization.Tests/ContinuousOptimalityTests.cs) cover original-unit row and bound duals, stationarity, primal and dual feasibility, complementary slackness and offset-free objective gap. Missing or inconsistent duals withhold the continuous solution. Integer optimality remains solver-reported.
 3. **Ledger histories.** Generate seeded posts, reversals, retries and interrupted writes. Compare uninterrupted and restarted balances by book and currency, enforce balanced entries and exactly-once effects, and retain minimal failing seeds. Exercise durable restart against PostgreSQL before claiming persistence coverage.
 
 ### 2. Deliver bounded analytical outputs (ranks 4–6)
