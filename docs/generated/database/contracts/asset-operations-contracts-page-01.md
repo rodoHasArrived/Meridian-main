@@ -2,7 +2,7 @@
 
 # `asset-operations-contracts` data objects - page 1 of 2
 
-Objects 1-80 of 154. References crossing pages remain available in the dependency manifest.
+Objects 1-80 of 158. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -396,6 +396,20 @@ classDiagram
         +DateTimeOffset ApprovedAt
         +string Rationale
     }
+    class Meridian_Contracts_AssetOperations_AssetPositionBondValuationDto["AssetPositionBondValuationDto"] {
+        +IReadOnlyList~AssetValuationAccountingContributionDto~ AccountingContributions
+        +JsonElement? AccountingEvidence
+        +DateOnly? AccrualEnd
+        +DateOnly? AccrualStart
+        +decimal? AccruedInterestCarryingAmount
+        +decimal? AccruedInterestPer100
+        +decimal? AnnualCouponRate
+        +DateOnly CarryingAsOfDate
+        +decimal? CleanMarketValue
+        +decimal? ComparableCarryingValue
+        +string Completeness
+        +string? CouponCashBasis
+    }
     class Meridian_Contracts_AssetOperations_AssetPositionMarketValuationBlockerDto["AssetPositionMarketValuationBlockerDto"] {
         +string Code
         +string Metric
@@ -405,15 +419,15 @@ classDiagram
         +string AccountId
         +string? AccountingBasis
         +IReadOnlyList~AssetPositionMarketValuationBlockerDto~ Blockers
+        +AssetPositionBondValuationDto? BondExplanation
         +string CalculationBasis
+        +string? CalculationId
         +decimal? CarryingAmount
         +string Currency
         +int? DaysStale
         +IReadOnlyList~string~ Diagnostics
         +Guid EconomicStateId
         +long EconomicStateVersion
-        +string FreshnessStatus
-        +string? FundProfileId
     }
     class Meridian_Contracts_AssetOperations_AssetPositionMarketValuationRequest["AssetPositionMarketValuationRequest"] {
         +string AccountId
@@ -423,6 +437,8 @@ classDiagram
         +Guid LedgerBookId
         +Guid PositionId
         +Guid SecurityId
+        +Guid? SelectionReceiptId
+        +DateOnly? SettlementDate
         +DateOnly ValuationDate
     }
     class Meridian_Contracts_AssetOperations_AssetProjectedCashFlowDto["AssetProjectedCashFlowDto"] {
@@ -519,6 +535,20 @@ classDiagram
         +string SourceDomain
         +string? SourceEntityId
         +string Status
+    }
+    class Meridian_Contracts_AssetOperations_AssetValuationAccountingContributionDto["AssetValuationAccountingContributionDto"] {
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string Component
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +DateOnly EffectiveDate
+        +Guid EntryId
+        +long GlobalSequence
+        +Guid JournalEntryId
+        +string LedgerAccountName
+        +Guid PeriodId
     }
     class Meridian_Contracts_AssetOperations_BookPositionDto["BookPositionDto"] {
         +AccountingBookContextDto BookContext
@@ -672,17 +702,6 @@ classDiagram
     }
     class Meridian_Contracts_AssetOperations_CorporateActionCashRecognitionDto["CorporateActionCashRecognitionDto"] {
     }
-    class Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto["CorporateActionEconomicOperationDto"] {
-        +decimal? Amount
-        +string? Description
-        +CorporateActionEconomicOperationKindDto Kind
-        +Guid? LinkedCaseId
-        +decimal? Quantity
-        +Guid? SecurityId
-        +CorporateActionSuccessorRoleDto? SuccessorRole
-    }
-    class Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto["CorporateActionEconomicOperationKindDto"] {
-    }
     Meridian_Contracts_AssetOperations_AccountCashFlowDto --> Meridian_Contracts_AssetOperations_AccountCashFlowStatus
     Meridian_Contracts_AssetOperations_AccountCashFlowDto --> Meridian_Contracts_AssetOperations_AccountCashProvenanceDto
     Meridian_Contracts_AssetOperations_AccountCashForecastRequestDto --> Meridian_Contracts_AssetOperations_AccountCashFlowDto
@@ -740,6 +759,8 @@ classDiagram
     Meridian_Contracts_AssetOperations_AssetOperationsProjectionDto --> Meridian_Contracts_AssetOperations_AssetTermsObligationsTimelineDto
     Meridian_Contracts_AssetOperations_AssetOperationsProjectionDto --> Meridian_Contracts_AssetOperations_AssetTermsVersionDto
     Meridian_Contracts_AssetOperations_AssetOperationsProjectionDto --> Meridian_Contracts_AssetOperations_BookPositionDto
+    Meridian_Contracts_AssetOperations_AssetPositionBondValuationDto --> Meridian_Contracts_AssetOperations_AssetValuationAccountingContributionDto
+    Meridian_Contracts_AssetOperations_AssetPositionMarketValuationDto --> Meridian_Contracts_AssetOperations_AssetPositionBondValuationDto
     Meridian_Contracts_AssetOperations_AssetPositionMarketValuationDto --> Meridian_Contracts_AssetOperations_AssetPositionMarketValuationBlockerDto
     Meridian_Contracts_AssetOperations_AssetTermsObligationsTimelineDto --> Meridian_Contracts_AssetOperations_AssetTermsObligationTimelineEventDto
     Meridian_Contracts_AssetOperations_AssetTermsObligationsTimelineDto --> Meridian_Contracts_AssetOperations_AssetTimelineVarianceDto
@@ -758,7 +779,5 @@ classDiagram
     Meridian_Contracts_AssetOperations_BookReceiptSourceSnapshotDto --> Meridian_Contracts_AssetOperations_BookReceiptExpectationDto
     Meridian_Contracts_AssetOperations_BookReceiptSourceSnapshotDto --> Meridian_Contracts_AssetOperations_BookReceiptPostingDto
     Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionScopeDto
-    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto
     Meridian_Contracts_AssetOperations_CorporateActionAssetAccountingEventProjectionDto --> Meridian_Contracts_AssetOperations_AssetLotMutationInstructionDto
-    Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto
 ```

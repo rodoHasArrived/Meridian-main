@@ -2,6 +2,10 @@ import type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTria
 export type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTrialBalanceQueryOptions } from "./ledger-query-options";
 import { UI_API_ROUTES } from "./ui-api-routes.generated";
 import { queryString } from "./endpoint-query-string";
+import { pathSegment, routeWithParam } from "./endpoint-route";
+export { pathSegment, routeWithParam } from "./endpoint-route";
+export { workstationAssetMarketValuationEndpoint, workstationRetainedAssetMarketValuationEndpoint } from "./workstation-endpoints.asset-valuation";
+export type { AssetMarketValuationQuery } from "./workstation-endpoints.asset-valuation";
 import { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
 export { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
 
@@ -1460,20 +1464,6 @@ export function securityInstrumentTermsEndpoint(securityId: string): string {
   return routeWithParam(UI_API_ROUTES.SecurityMasterInstrumentTerms, "securityId", securityId);
 }
 
-export interface AssetMarketValuationQuery {
-  positionId: string;
-  ledgerBookId: string;
-  accountId: string;
-  valuationDate: string;
-  economicStateId: string;
-  economicStateVersion: number;
-  knownAt?: string;
-}
-
-export function workstationAssetMarketValuationEndpoint(securityId: string, query: AssetMarketValuationQuery): string {
-  return `${routeWithParam(UI_API_ROUTES.WorkstationAssetMarketValuation, "securityId", securityId)}${queryString({ ...query })}`;
-}
-
 /**
  * One explorer-side filter to send with an explorer request, so the explorer answers for the same
  * subject the screen is showing. The ledger explorer reads `run`; without it it answers for
@@ -1971,23 +1961,4 @@ function reportingTemplateLifecycleEndpoint(
     templateName,
     "templateName"
   )}/versions/${version}/${action}`;
-}
-
-export function pathSegment(value: string, name: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    throw new Error(`Cannot build Meridian API endpoint: ${name} is required.`);
-  }
-
-  return encodeURIComponent(trimmed);
-}
-
-export function routeWithParam(route: string, paramName: string, value: string): string {
-  const encodedValue = pathSegment(value, paramName);
-  const simplePlaceholder = `{${paramName}}`;
-  if (route.includes(simplePlaceholder)) {
-    return route.replace(simplePlaceholder, encodedValue);
-  }
-
-  return route.replace(new RegExp(`\\{${paramName}:[^}]+\\}`, "g"), encodedValue);
 }

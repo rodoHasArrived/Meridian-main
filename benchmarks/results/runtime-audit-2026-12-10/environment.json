@@ -1,0 +1,68 @@
+{
+  "baselineCommit": "c9cad46c210f6d324387c26e2ce2b04bb81ffbb9",
+  "refreshedMain": "64896a6baeb43703394cfab61ba13e23850e05f2",
+  "date": "2026-12-10 America/Phoenix",
+  "sdk": "10.0.100",
+  "runtime": "10.0.0",
+  "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "Intel Xeon Platinum 8573C",
+  "availableCpuIds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "probeCpuAffinity": [
+    2
+  ],
+  "environment": {
+    "DOTNET_PROCESSOR_COUNT": "1",
+    "DOTNET_TieredCompilation": "0",
+    "DOTNET_CLI_TELEMETRY_OPTOUT": "1"
+  },
+  "configuration": "Release, optimized, source-linked real implementations",
+  "storage": "/tmp tmpfs; warm files; 144-byte source; 36299936-byte chain at100k and362936-byte chain at1000",
+  "repetitionsPerCase": 15,
+  "warmupsPerCase": 2,
+  "runOrder": "Exploratory baseline before source edits; initial candidate; final optimized via committed runner; recompiled baseline via same committed runner. Final table compares final optimized and recompiled baseline. Not randomized.",
+  "limits": [
+    "Shared host; timing variability prevents a reliable valid-chain speedup claim",
+    "All benchmark chain entries reference one source, independently rehashed each time",
+    "Process peak includes setup and warmup; neither operation-only peak nor whole-application memory",
+    "No database, real accounts, live providers, cold-storage, Windows execution or UI responsiveness measurements",
+    "Process CPU-time resolution can yield zero for very short operations"
+  ],
+  "baselineSourceSha256": {
+    "src/Meridian.Storage/Services/AuditChainService.cs": "78801d8d9a7088f2c17cb866fc3b4b2ba1aeb9cc55da63f6f7b51f938b5c7d91",
+    "src/Meridian.Storage/Services/StorageChecksumService.cs": "7f8ab5e282f533a8e01ea2ce9ad7d9c102041a72f56743e934a111a5c3ed93e4",
+    "src/Meridian.Storage/Archival/AtomicFileWriter.cs": "c389252b214c181f89a4df1196230e686ab7443bea55e0e718ca1f56172a90df",
+    "src/Meridian.Storage/Archival/AtomicFileWriter.Windows.cs": "e7fcdd87b5a19537bf43dee701c7934b0f754a6309e17ae64d1bab0d6893a1dd",
+    "src/Meridian.Contracts/Integrity/Sha256Digest.cs": "fdd61ac6d504c27d5c7e5c50d9d9f8a8ca28e3e11bdc426638c7059032604f55",
+    "src/Meridian.Core/Logging/LoggingSetup.cs": "87dd9f888236fcdbe528e3b3e754a4f3e474663353bac3ca2fdaf5b3b2cae42b",
+    "src/Meridian.Core/Logging/LoggingOptions.cs": "cb8a3efb4704494c79c33052a0111404f0423e5d6bfc20bb6b6ea9d03daaa9f1",
+    "src/Meridian.Core/Logging/ThreadIdEnricher.cs": "b83f4c0382c31c3582cd5e80c019688a2ec1bb213fb134f723072e947d405a80",
+    "src/Meridian.Core/Logging/ErrorLogTap.cs": "70a993a49e928faf55cdd4cc94887e5724d9f16c730f5e148feab2f69a81c4ed"
+  },
+  "optimizedSourceSha256": {
+    "src/Meridian.Storage/Services/AuditChainService.cs": "451b23f2ab8d8834c1883cc4e47ad7fdd7c8cdcd02358ab72f10e09690e976d9",
+    "src/Meridian.Storage/Services/StorageChecksumService.cs": "7f8ab5e282f533a8e01ea2ce9ad7d9c102041a72f56743e934a111a5c3ed93e4",
+    "src/Meridian.Storage/Archival/AtomicFileWriter.cs": "c389252b214c181f89a4df1196230e686ab7443bea55e0e718ca1f56172a90df",
+    "src/Meridian.Storage/Archival/AtomicFileWriter.Windows.cs": "e7fcdd87b5a19537bf43dee701c7934b0f754a6309e17ae64d1bab0d6893a1dd",
+    "src/Meridian.Contracts/Integrity/Sha256Digest.cs": "fdd61ac6d504c27d5c7e5c50d9d9f8a8ca28e3e11bdc426638c7059032604f55",
+    "src/Meridian.Core/Logging/LoggingSetup.cs": "87dd9f888236fcdbe528e3b3e754a4f3e474663353bac3ca2fdaf5b3b2cae42b",
+    "src/Meridian.Core/Logging/LoggingOptions.cs": "cb8a3efb4704494c79c33052a0111404f0423e5d6bfc20bb6b6ea9d03daaa9f1",
+    "src/Meridian.Core/Logging/ThreadIdEnricher.cs": "b83f4c0382c31c3582cd5e80c019688a2ec1bb213fb134f723072e947d405a80",
+    "src/Meridian.Core/Logging/ErrorLogTap.cs": "70a993a49e928faf55cdd4cc94887e5724d9f16c730f5e148feab2f69a81c4ed",
+    "src/Meridian.Storage/Archival/CapturedReadStream.cs": "e6ba9d44dea89970d2b0603bb55279232bf071e84185a98f1a6910290464a3d9"
+  },
+  "probeSha256": {
+    "benchmarks/run-audit-verification-probe.py": "5a7e2123d51ba82a063f1240cef0b04b4d7f15e0889e26b83a6d9acc18b52e9e",
+    "benchmarks/Meridian.Benchmarks/AuditChainVerificationProbe.cs": "cc67d47cf74676ca65a95d9f070319287286891a65f8bcaecf7eefdac9bf8078",
+    "benchmarks/Meridian.Benchmarks/AuditChainVerificationWorkload.cs": "c2fa8829703fd91f3f658bd0d7535e6bb18a1d220fde71ce7523367ae1729755"
+  }
+}

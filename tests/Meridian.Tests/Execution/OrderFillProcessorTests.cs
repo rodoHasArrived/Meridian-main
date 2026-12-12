@@ -548,6 +548,61 @@ public sealed partial class OrderFillProcessorTests
         Assert.Equal(10_200m, portfolio.Cash);
     }
 
+    [Theory]
+    [InlineData("912797AB1", true)]
+    [InlineData("", true)]
+    [InlineData("AAPL", false)]
+    public async Task ChildFill_InheritsBondPricingOnlyForTheParentsInstrument(string legSymbol, bool expectedPercentOfPar)
+    {
+        const string bond = "912797AB1";
+        var gateway = new FillGateway
+        {
+            ChildOrder = new BrokerOrder
+            {
+                OrderId = "exit-broker",
+                ClientOrderId = "exit",
+                Symbol = legSymbol,
+                Side = OrderSide.Sell,
+                Type = OrderType.Limit,
+                Quantity = 100_000m,
+                Status = OrderStatus.Accepted
+            }
+        };
+        var publisher = new RecordingPublisher();
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            tradeEventPublisher: publisher);
+        await oms.StartAsync();
+        var parent = await oms.PlaceOrderAsync(Request("entry", null) with
+        {
+            Symbol = bond,
+            Quantity = 100_000m,
+            LimitPrice = 101.25m,
+            Metadata = new Dictionary<string, string> { ["asset_class"] = "treasury" }
+        });
+        Assert.True(parent.Success, parent.ErrorMessage);
+
+        await gateway.PublishAsync(CreateReport("exit-broker") with
+        {
+            ClientOrderId = null,
+            Symbol = string.IsNullOrEmpty(legSymbol) ? bond : legSymbol,
+            Side = OrderSide.Sell,
+            OrderQuantity = 100_000m,
+            FilledQuantity = 100_000m,
+            FillPrice = 101.25m
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        ExecutionReport delivered;
+        do
+        {
+            delivered = await oms.ExecutionReports.ReadAsync(timeout.Token);
+        }
+        while (delivered.ClientOrderId != "exit");
+
+        var fill = Assert.Single(publisher.Events, e => e.OrderId == "exit");
+        Assert.Equal(expectedPercentOfPar, delivered.UsesFaceValuePercentageOfPar);
+        Assert.Equal(expectedPercentOfPar ? 101_250m : 10_125_000m, fill.GrossValue);
+    }
+
     private static OrderFillProcessor CreateProcessor(
         OrderState order,
         IPortfolioState? portfolio,
@@ -625,11 +680,12 @@ public sealed partial class OrderFillProcessorTests
         }
     }
 
-    private sealed class FillGateway : IExecutionGateway, IExecutionGatewayModeProvider
+    private sealed class FillGateway : IExecutionGateway, IExecutionGatewayModeProvider, IFaceValueOrderSizingGateway
     {
         private readonly Channel<ExecutionReport> _stream = Channel.CreateUnbounded<ExecutionReport>();
         public Dictionary<string, ExecutionReport> Reports { get; } = [];
         public BrokerOrder? ChildOrder { get; init; }
+        public bool UsesFaceValuePercentageOfPar(OrderRequest request) => request.Metadata?.GetValueOrDefault("asset_class") == "treasury";
         public string GatewayId => "fill-test";
         public bool IsConnected => true;
         public ExecutionMode ExecutionMode => ExecutionMode.Paper;

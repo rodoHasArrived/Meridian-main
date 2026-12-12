@@ -47,6 +47,18 @@ dotnet_channel_from_global_json() {
     printf '%s\n' "${channel:-10.0}"
 }
 
+# --install-dotnet is the historical explicit form of the default setup.
+for option in "$@"; do
+    case "$option" in
+        --install-dotnet) ;;
+        *)
+            err "Unknown option: $option"
+            printf 'Usage: %s [--install-dotnet]\n' "${0##*/}" >&2
+            exit 2
+            ;;
+    esac
+done
+
 ROOT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$ROOT_DIR"
 

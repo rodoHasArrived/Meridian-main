@@ -195,6 +195,38 @@ public sealed class PlaidWorkstationServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("1e-29")]
+    [InlineData("\"1,20\"")]
+    public async Task SyncItem_InvalidWireBalanceCannotBecomeFundCash(string current)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var fixture = await PlaidFixture.CreateAsync();
+        try
+        {
+            var target = await LinkBankAccountAsync(fixture);
+            var payload = $$$"""
+                {"accounts":[{"account_id":"plaid-account-1","type":"depository",
+                  "balances":{"current":{{{current}}},"iso_currency_code":"USD"}}],
+                 "item":{"item_id":"item-1" },"request_id":"balance-test"}
+                """;
+            using var vendorHttp = new HttpClient(new BalanceResponseHandler(payload));
+            var service = new PlaidWorkstationService(new PlaidHttpClient(vendorHttp), fixture.Repository, fixture.CredentialStore,
+                PlaidOptions.Default, NullLogger<PlaidWorkstationService>.Instance, fixture.FundAccounts);
+
+            var sync = () => service.SyncItemAsync(new PlaidSyncRequest("item-1", SyncTransactions: false,
+                SyncInvestments: false, SyncIdentity: false), timeout.Token);
+
+            await sync.Should().ThrowAsync<InvalidDataException>().WithMessage("*exact decimal*");
+            (await fixture.FundAccounts.GetBalanceHistoryAsync(target, ct: timeout.Token)).Should().BeEmpty();
+            (await fixture.Repository.GetItemAsync("item-1", timeout.Token))!.LastSyncedAt.Should().BeNull();
+        }
+        finally
+        {
+            Directory.Delete(fixture.Root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task SyncItem_SeveralBankAccounts_RecordsOnlyTheUnambiguousObservation()
     {
