@@ -25,11 +25,14 @@ const anomalyContext: AnomalyCellContext = {
   kind: "anomaly",
   symbol: "AMC",
   anomalyId: "anomaly-1",
+  timestamp: "2026-07-01T14:00:00Z",
+  provider: null,
   anomalyType: "PriceSpike"
 };
 
 const qualityGapContext: QualityGapCellContext = {
   kind: "quality-gap",
+  eventType: "Quote",
   symbol: "TSLA",
   gapId: "111111111111111111111111",
   dashboardVersion: "quality-v1",
@@ -255,7 +258,7 @@ describe("useCellActions", () => {
     await waitFor(() => expect(acknowledgeAnomaly).toHaveBeenCalledWith("anomaly-1"));
   });
 
-  it("delegates compare-across-providers to the capability-matrix navigator", async () => {
+  it("keeps the capability matrix available as a separate action", async () => {
     const user = userEvent.setup();
     const onOpenCapabilityMatrix = vi.fn();
 
@@ -264,7 +267,7 @@ describe("useCellActions", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Open actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: /Compare across providers/ }));
+    await user.click(await screen.findByRole("menuitem", { name: /Open provider capability matrix/ }));
 
     expect(onOpenCapabilityMatrix).toHaveBeenCalledWith("AMC");
   });

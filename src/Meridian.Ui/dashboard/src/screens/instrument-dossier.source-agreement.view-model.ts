@@ -14,7 +14,18 @@ export function utcToday(now: Date = new Date()): string {
 }
 
 export function readSourceAgreementDate(value: string | null, now: Date = new Date()): string {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ? value : utcToday(now);
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) && isUtcDay(value) ? value : utcToday(now);
+}
+
+function isUtcDay(value: string): boolean {
+  const time = Date.parse(value + "T00:00:00Z");
+  return Number.isFinite(time) && utcToday(new Date(time)) === value;
+}
+
+function boundary(value: string): number {
+  // Security Master supplies instants. Date-only records denote UTC midnight.
+  if (isUtcDay(value)) return Date.parse(value);
+  return /(Z|[+-]\d\d:\d\d)$/i.test(value) ? Date.parse(value) : NaN;
 }
 
 export interface MarketDataTicker {
@@ -28,12 +39,15 @@ export interface MarketDataTicker {
  */
 export function marketDataTickers(identity: SecurityIdentityDrillIn | null, entry: SecurityMasterEntry, asOf: Date = new Date()): MarketDataTicker[] {
   const tickers = new Map<string, MarketDataTicker>();
-  const day = asOf.toISOString().slice(0, 10);
+  const start = Date.parse(utcToday(asOf));
+  const end = start + 86_400_000;
+  // A daily answer cannot be attributed safely across a mid-session rename.
+  // ValidTo is exclusive, as in SecurityMasterIdentifierChange.
+
   for (const identifier of identity?.identifiers ?? []) {
     if (identifier.kind !== "Ticker" || !identifier.value?.trim()) continue;
-    const from = identifier.validFrom?.slice(0, 10);
-    const to = identifier.validTo?.slice(0, 10);
-    if ((from && from > day) || (to && to < day)) continue;
+    if (!(boundary(identifier.validFrom) <= start)) continue;
+    if (identifier.validTo != null && !(boundary(identifier.validTo) >= end)) continue;
     const value = identifier.value.trim().toUpperCase();
     if (!tickers.has(value)) {
       tickers.set(value, { value, provenance: `Security Master ticker${identifier.isPrimary ? " (primary)" : ""}${identifier.provider ? ` · ${identifier.provider}` : ""}` });
@@ -41,8 +55,9 @@ export function marketDataTickers(identity: SecurityIdentityDrillIn | null, entr
   }
   const primaryKind = entry.classification.primaryIdentifierKind;
   const primaryValue = entry.classification.primaryIdentifierValue?.trim().toUpperCase();
-  if (tickers.size === 0 && primaryKind === "Ticker" && primaryValue) {
-    tickers.set(primaryValue, { value: primaryValue, provenance: "Security Master primary identifier (ticker)" });
+  if (utcToday(asOf) === utcToday() && identity && !identity.identifiers.some(id => id.kind === "Ticker")
+    && primaryKind === "Ticker" && primaryValue) {
+    tickers.set(primaryValue, { value: primaryValue, provenance: "Current primary ticker only · validity window unavailable" });
   }
   return [...tickers.values()];
 }
@@ -58,7 +73,7 @@ const STATUS_PRESENTATION: Record<SourceAgreementStatus, SourceAgreementStatusPr
   "no-observations": { label: "No observations", badge: "outline", meaning: "Nothing was recorded to compare." },
   "single-source": { label: "Single source", badge: "outline", meaning: "One source cannot corroborate itself." },
   "no-concurrent-observations": { label: "Not compared", badge: "warning", meaning: "No pair of observations was compared, so agreement is unknown." },
-  "within-tolerance": { label: "Within tolerance", badge: "success", meaning: "Sources agreed whenever they were compared. Agreement is not proof of correctness." },
+  "within-tolerance": { label: "Within tolerance", badge: "success", meaning: "No alert was recorded for the fields checked. Agreement is not proof of correctness." },
   "disagreement-recorded": { label: "Disagreement recorded", badge: "danger", meaning: "Sources differed by more than tolerance. Values from this period need review before use." }
 };
 

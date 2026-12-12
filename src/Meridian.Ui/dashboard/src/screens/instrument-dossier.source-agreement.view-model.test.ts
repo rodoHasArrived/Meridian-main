@@ -20,9 +20,22 @@ describe("source agreement view model", () => {
     expect(tickers[0].provenance).toBe("Security Master ticker (primary)");
   });
 
-  it("falls back to a ticker primary identifier but never to a non-ticker identifier", () => {
-    expect(marketDataTickers(null, entry("Ticker", "msft"), asOf)).toEqual([{ value: "MSFT", provenance: "Security Master primary identifier (ticker)" }]);
-    expect(marketDataTickers(null, entry("Cusip", "594918104"), asOf)).toEqual([]);
+  it("never substitutes an undated primary for missing or expired history", () => {
+    const primary = entry("Ticker", "MSFT");
+    expect(marketDataTickers(null, primary, asOf)).toEqual([]);
+    const expired = identity([identifier("Ticker", "MSFT", "2020-01-01", "2026-12-07")]);
+    expect(marketDataTickers(expired, primary, asOf)).toEqual([]);
+    expect(marketDataTickers(identity([]), primary, new Date("2000-01-01"))).toEqual([]);
+    expect(marketDataTickers(identity([]), primary)[0].provenance).toContain("validity window unavailable");
+  });
+
+  it("requires coverage of the UTC day with an exclusive end, including offset boundaries", () => {
+    const ids = identity([
+      identifier("Ticker", "END", "2026-12-06T19:00:00-05:00", "2026-12-07T19:00:00-05:00"),
+      identifier("Ticker", "PART", "2026-12-07T01:00:00Z", null),
+      identifier("Ticker", "OLD", "2020-01-01", "2026-12-07T23:59:59Z")
+    ]);
+    expect(marketDataTickers(ids, entry("Ticker", "OLD"), asOf).map(t => t.value)).toEqual(["END"]);
   });
 
   it("defaults malformed link parameters instead of sending them to the host", () => {

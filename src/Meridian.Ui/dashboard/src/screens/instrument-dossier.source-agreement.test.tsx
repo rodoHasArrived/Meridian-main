@@ -103,6 +103,29 @@ describe("Instrument dossier source agreement", () => {
   it("discloses when only part of the recorded differences is listed", async () => {
     vi.mocked(getSourceAgreement).mockResolvedValue(agreement({ alertingDisagreementCount: 300, informationalDifferenceCount: 20, disagreementsReturned: 1 }));
     renderDossier("?tab=sources&sourceDate=2026-12-04");
-    expect(await screen.findByText("Showing 1 of 320 recorded differences, alerts first and newest first.")).toBeInTheDocument();
+    expect(await screen.findByText("Showing 1 of 320 recorded differences, alerts first and newest first. Export is unavailable for partial results.")).toBeInTheDocument();
+  });
+
+  it("keeps an expired link unresolved until the user chooses a dated ticker", async () => {
+    renderDossier("?tab=sources&sourceDate=2018-04-13&sourceSymbol=AAPL");
+    expect(await screen.findByText(/Ticker AAPL is unavailable/)).toBeInTheDocument();
+    expect(getSourceAgreement).not.toHaveBeenCalled();
+    await userEvent.selectOptions(screen.getByLabelText("Market-data ticker"), "APL-OLD");
+    await waitFor(() => expect(getSourceAgreement).toHaveBeenCalledWith("APL-OLD", "2018-04-13", "Trade", expect.anything()));
+    expect(screen.getByLabelText("Current location")).toHaveTextContent("sourceSymbol=APL-OLD");
+  });
+
+  it("rejects a different security identity and offers recovery", async () => {
+    vi.mocked(getSecurityIdentity).mockResolvedValueOnce({ ...identity, securityId: "other" });
+    renderDossier("?tab=sources&sourceDate=2026-12-04");
+    await userEvent.click(await screen.findByRole("button", { name: "Retry identifiers" }));
+    await screen.findByText("Disagreement recorded");
+    expect(getSourceAgreement).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["2026-02-30", "2999-01-01"])("blocks invalid date %s without substituting today", async date => {
+    renderDossier("?tab=sources&sourceDate=" + date);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a valid UTC date");
+    expect(getSourceAgreement).not.toHaveBeenCalled();
   });
 });

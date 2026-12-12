@@ -9,6 +9,7 @@ import {
 import {
   useCallback,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -56,6 +57,8 @@ export interface AnomalyCellContext {
   symbol: string;
   anomalyId: string;
   anomalyType: string;
+  timestamp: string;
+  provider: string | null;
 }
 
 /** A server-resolved open quality gap from the canonical composite dashboard. */
@@ -63,6 +66,7 @@ export interface QualityGapCellContext {
   kind: "quality-gap";
   symbol: string;
   gapId: string;
+  eventType: string;
   dashboardVersion: string;
   provider: string | null;
   from: string;
@@ -71,7 +75,8 @@ export interface QualityGapCellContext {
   disabledReason: string | null;
 }
 
-export type CellActionContext = CoverageGapCellContext | AnomalyCellContext | QualityGapCellContext;
+export type QualityException = AnomalyCellContext | QualityGapCellContext;
+export type CellActionContext = CoverageGapCellContext | QualityException;
 
 /** Stable identifiers for every contextual action, shared by the builder, hook, and tests. */
 export type CellActionId =
@@ -169,7 +174,7 @@ export interface UseCellActionsOptions {
   toast: ToastApi;
   /** Reuse the coverage-gaps draft flow for "Master this symbol". */
   onMasterSymbol?: (symbol: string) => void;
-  /** Navigate/scroll to the provider capability matrix, optionally focused on a symbol. */
+  onCompare?: (context: QualityException) => void;
   onOpenCapabilityMatrix?: (symbol: string) => void;
   /** Re-fetch the owning panel after a successful mutation. */
   onAfterMutation?: () => void;
@@ -206,11 +211,12 @@ export interface UseCellActionsResult {
  * endpoint layer, gates destructive actions behind a confirm dialog, and reports outcomes on toast.
  */
 export function useCellActions(options: UseCellActionsOptions): UseCellActionsResult {
-  const { toast, onMasterSymbol, onOpenCapabilityMatrix, onAfterMutation } = options;
+  const { toast, onMasterSymbol, onCompare, onOpenCapabilityMatrix, onAfterMutation } = options;
   const optionsApi = options.api;
   const api = useMemo<CellActionApi>(() => ({ ...defaultCellActionApi, ...optionsApi }), [optionsApi]);
   const activityLog = useActivityLog();
   const menu = useContextMenu();
+  const opener = useRef<HTMLElement | null>(null);
   const [context, setContext] = useState<CellActionContext | null>(null);
   const [running, setRunning] = useState(false);
   const [confirm, setConfirm] = useState<CellActionConfirmState | null>(null);
@@ -220,6 +226,8 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
       event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>,
       target: CellActionContext
     ) => {
+      opener.current = event.currentTarget.matches("button")
+        ? event.currentTarget : event.currentTarget.querySelector('button[aria-haspopup="menu"]');
       setContext(target);
       if ("clientX" in event && (event.clientX !== 0 || event.clientY !== 0)) {
         menu.onContextMenu(event as ReactMouseEvent<HTMLElement>);
@@ -308,6 +316,10 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
           }
           return;
         case "compare-providers":
+          // Give Dialog a persistent restore target before the menu unmounts.
+          opener.current?.focus();
+          if (target.kind !== "coverage-gap") onCompare?.(target);
+          return;
         case "open-capability-matrix":
           onOpenCapabilityMatrix?.(symbol);
           return;
@@ -335,7 +347,7 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
           return;
       }
     },
-    [api, runAction, onMasterSymbol, onOpenCapabilityMatrix]
+    [api, runAction, onMasterSymbol, onCompare, onOpenCapabilityMatrix]
   );
 
   const dispatch = useCallback(
