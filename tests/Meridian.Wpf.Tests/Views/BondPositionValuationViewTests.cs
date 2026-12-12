@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Services;
