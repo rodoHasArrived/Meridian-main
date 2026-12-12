@@ -830,10 +830,7 @@ internal sealed class LiveStrategyRunSession
             }
         }
 
-        if (report.OrderStatus is ExecutionSdk.OrderStatus.Filled
-            or ExecutionSdk.OrderStatus.Cancelled
-            or ExecutionSdk.OrderStatus.Rejected
-            or ExecutionSdk.OrderStatus.Expired)
+        if (ExecutionSdk.OrderStatusFacts.IsTerminal(report.OrderStatus))
         {
             // A strategy that blocks a symbol while its order works needs the terminal outcome to
             // unblock it; a fill already reaches it through OnOrderFill, so only the non-filling
