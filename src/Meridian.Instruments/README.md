@@ -6,10 +6,19 @@ module_id: SRC-DESIGN-INSTRUMENTS
 path: src/Meridian.Instruments
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-11-12
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Instruments
+
+`BondPortfolioRiskService` can opt into simultaneous parallel-rate and credit-spread shocks through
+the existing `BondWorkflowService`. `BondPortfolioScenarioAnalysisBuilder` composes currency-specific
+paired-population totals and rate/spread/interaction attribution, without introducing another pricing
+engine. Incompatible scenario dependencies and unavailable quote calibration remain explicit.
+Original four-scenario requests and saved results keep their existing shape. The browser consumes
+the shared analysis through the existing retained account risk routes. See
+[bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress),
+`BondPortfolioCombinedStressTests`, `BondPortfolioCombinedStressPricingTests` and `W10-STRESS-001`.
 
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
@@ -290,6 +299,7 @@ those elections were never populated and are retired from the Security Master te
 <!-- source-roadmap-traceability:begin module=SRC-DESIGN-INSTRUMENTS -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W10-LOT-002` | Security-identified open-lot convergence |
 | `W4-RECON-001` | Portfolio ledger reconciliation readiness |
 | `W5-MASSET-001` | Multi-asset operational coverage proof lane |

@@ -106,6 +106,7 @@ modules:
     purpose: Versioned contractual cash-flow calculation contracts and pure exercise/make-whole/prepayment kernels, canonical Security Master resolver, query slices and live-position adjustment contracts, shared DTOs, pipeline statistics DTOs, monitoring webhook sink contracts, backfill run-result and per-symbol completeness payloads, coordination lease/leadership/ownership contracts, acceptance evidence payloads, provider integration template catalog/manifest/raw-payload/quarantine/staging contracts, fund-structure service contracts, accounting configuration and private-capital ledger payloads, canonical reporting run parameters, readiness, governance/action-availability, restatement, schedule-handoff, artifact, grant, delivery, and provider-receipt contracts, report-writer contracts, ETL job-definition store and SFTP publisher contracts, operational scheduler contracts, event-pipeline metrics contracts, and cross-layer contracts used by host, services, dashboard, and WPF. Population-bound posted-balance explanation DTOs retain canonical account identity, exact financial contributions and explicit independent-verification status.
     readme: src/Meridian.Contracts/README.md
     roadmap_items:
+      - W10-STRESS-001
       - W14-ATTEST-001
       - W9-GOV-008
       - W1-DATA-001
@@ -827,6 +828,7 @@ modules:
     purpose: Physical bounded-context module project for instrument terms, contracts, obligations, classifications, option-chain query/failover, asset operations projections, money-market liquidity and sweep projections, and ledger-projection ownership conformance.
     readme: src/Meridian.Instruments/README.md
     roadmap_items:
+      - W10-STRESS-001
       - W10-LOT-002
       - W4-RECON-001
       - W5-MASSET-001
@@ -1063,6 +1065,7 @@ modules:
     purpose: Browser workstation source and built host-served workstation assets, including existing Accounting comparisons with population-bound posted-balance explanations, exact source inspection and reproducible receipts over shared authorized services.
     readme: src/Meridian.Ui/README.md
     roadmap_items:
+      - W10-STRESS-001
       - W14-ATTEST-001
       - W2-TRD-001
       - W3-CONT-001
@@ -1175,6 +1178,7 @@ modules:
     purpose: Active browser operator workstation for the canonical Trading, Portfolio, Accounting, Reporting, Strategy, Data, and Settings roots, including governed reporting parameters/readiness, immutable run evidence, action availability, restatements, release-gated schedules, transport capabilities, delivery receipts, and access-grant history over shared contracts, plus W1-W5 accounting, private-capital, and multi-asset operational-record workflows. Existing Accounting comparisons provide exact change explanations, source drilldown and reproducible JSON receipts with explicit classification and verification limits.
     readme: src/Meridian.Ui/dashboard/README.md
     roadmap_items:
+      - W10-STRESS-001
       - W14-ATTEST-001
       - W2-TRD-001
       - W2-PROMO-001

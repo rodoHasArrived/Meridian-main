@@ -6,10 +6,16 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Ui
+
+Account bond risk can opt into a combined rate/spread scenario. The dashboard displays native-
+currency paired totals, explicit interaction and retained assumptions from the shared financial
+service; it does not recalculate them. Legacy packets remain inspectable without invented
+metadata. See [the operator workflow](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and roadmap `W10-STRESS-001`; new WPF authoring remains sequenced under `W8-WPF-PARITY-001`.
 
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,
@@ -401,6 +407,7 @@ See `DIA-BROWSER-WORKSTATION` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-UI -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W3-CONT-001` | Research to paper continuity |

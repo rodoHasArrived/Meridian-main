@@ -66,6 +66,7 @@ Snapshot date: 2026-11-25
 | W10-CFSCEN-001 | Bounded contractual cash-flow scenarios with retained, comparable runs | in_progress | yellow | medium | Accounting and Ledger |
 | W10-DEBT-001 | God-file burn-down against the file-size ratchet | planned | green | medium | Workstation Shell and UX |
 | W10-MARK-001 | Fail-closed stale-mark policy and mark-age surfacing | in_progress | green | high | Accounting and Ledger |
+| W10-STRESS-001 | Bounded portfolio rate and credit stress with comparable retained evidence | in_progress | yellow | high | Accounting and Ledger |
 | W10-VERIFY-001 | Independent numerical verification of analytics kernels (QLNet and HiGHS) | in_progress | green | medium | Accounting and Ledger |
 | W10-RECON-001 | Durable break lineage identity and run-over-run break diff | in_progress | yellow | high | Accounting and Ledger |
 | W10-PROV-001 | Ledger-amount evidence subject and shared proof drawer | in_progress | green | high | Workstation Shell and UX |
