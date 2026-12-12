@@ -471,18 +471,32 @@ data from the provider.
    intervals. Estimated missed events depend on the expected event rate. An empty response means
    the running host retained no matching interval. A restart or retention limit can remove older evidence. A failed read leaves coverage unresolved.
    Inspecting or retrying the evidence read never schedules a backfill.
-3. Open the affected instrument's dossier (`/records/instrument/{securityId}?tab=sources`) and read
-   **Source agreement** for the UTC date and event type (trades or quotes) to establish whether the
-   fault is provider-specific. It lists each provider's observations and every recorded difference
-   with the relative difference and the tolerance it was judged against. The status separates
-   *No observations*, *Single source*, *Not compared* (providers recorded data but no observations
-   were compared), *Within tolerance* and *Disagreement recorded*; agreement between sources is not
-   proof that a value is correct, and no provider is ranked. The query stays in the link
-   (`sourceDate`, `sourceEvent`, `sourceSymbol`), the desktop Data quality page shows the same read
-   model, and scripts can call `GET /api/quality/source-agreement/{symbol}?date=yyyy-MM-dd&eventType=Trade|Quote`.
-   The evidence is held in memory by the running host for the comparison retention period and is
-   cleared on restart. The older `GET /api/quality/comparison/{symbol}` remains for compatibility;
-   its recommended provider, completeness score and zero latency are heuristics, not evidence.
+3. In **Data → Review data diagnostics → Data quality**, expand a symbol and use the gap's
+   actions menu → **Compare across providers**. For an unacknowledged anomaly use its menu and
+   choose trades or quotes. The capability matrix describes provider support separately.
+   Check the ticker and UTC day. The initial date comes from the gap start or anomaly timestamp.
+   For a gap crossing midnight inspect each day separately. Results include observations outside
+   the exception. Escape returns to the queue without changing it.
+
+   Alternatively open **Source agreement** at `/records/instrument/{securityId}?tab=sources`.
+   The link keeps `sourceDate`, `sourceEvent` and `sourceSymbol`. Historical choices require a
+   ticker covering the full UTC day. Resolve unavailable or ambiguous identifiers before proceeding.
+   Streams are keyed by ticker text. A ticker alone cannot prove instrument identity, venue,
+   currency, adjustment basis or economic equivalence.
+
+   Distinguish no observations, a single source, nonconcurrent observations and actual comparisons.
+   Review alerts separately from informational differences. Pair, field and alert filters narrow
+   the returned sample only. The host returns up to 250 differences, alerts first and newest first.
+   Personal difference-table views can save those filters. Applying one reuses the selected day's
+   data and never restores evidence. An unavailable saved pair yields no matches. Clear filters
+   to recover. Compare the recorded percentage with its recorded threshold, which may differ from
+   today's policy. Agreement cannot prove correctness or identify the cause of a gap.
+
+   Desktop Data quality and scripts use the same read model via
+   `GET /api/quality/source-agreement/{symbol}?date=yyyy-MM-dd&eventType=Trade|Quote`.
+   The running host retains evidence in memory for a limited period and clears it on restart.
+   The older `GET /api/quality/comparison/{symbol}` remains for compatibility. Its recommended
+   provider, completeness score and zero latency are heuristics.
 4. Trigger a gap-fill backfill if the cause was an outage.
 5. If the discrepancies are expected for the instrument (for example illiquid preferreds), widen
    that asset class's band under Data → data-quality watch → **Cross-provider tolerances** rather

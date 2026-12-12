@@ -11,6 +11,11 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.Ui/dashboard
 
+Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
+and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
+table view IDs. The host supplies the UTC-day outcome. Filters cover returned differences only.
+See the [operator runbook](../../../docs/operators/operator-runbook.md) for interpretation and recovery.
+
 In Data → Storage assurance, Quality Watch shows declarative connector health from retained
 acquisition receipts. Operators with provider configuration access can inspect the receipt and
 revision associated with a signal. These reads do not consume vendor quota.
