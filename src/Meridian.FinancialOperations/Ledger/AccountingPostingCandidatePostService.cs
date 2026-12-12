@@ -185,6 +185,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                         assetAuthority,
                         ct)
                     .ConfigureAwait(false);
+                replayWrite = VerifyReplayAccountBindings(existing, replayWrite, approvalId, request.ExpectedResolvedAccounts);
                 candidateForReplay = replayWrite.Candidate;
                 EnsureRetainedJournalIsThisPosting(existing, replayWrite, ledgerBookId, sourceEventId, approvalId, request);
                 candidateForReplay = candidateForReplay with
@@ -241,7 +242,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                 sourceEventId,
                 assetAuthority.Drafted.Projection.EventVersion,
                 assetAuthority.Drafted.Projection.SpineVersion);
-            ValidateRebuiltAssetCandidate(assetAuthority, candidateWrite);
+            candidateWrite = ValidateRebuiltAssetCandidate(assetAuthority, candidateWrite, existing);
         }
         var candidate = candidateWrite.Candidate;
         if (candidate.HasBlockingIssues)
@@ -260,6 +261,14 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
         }
 
         EnsureWriteLedgerBookScope(write, ledgerBookId);
+
+        if (assetAuthority is null)
+            RequireReviewedAccounts(request.ExpectedResolvedAccounts, candidateWrite);
+        if (existing is null)
+            RequireBookCurrency(candidateWrite, ledgerBook.BaseCurrency);
+        var bindingEvidence = existing is null && candidate.ResolvedAccounts is { } bindings
+            ? JsonSerializer.Serialize(bindings, CanonicalJsonOptions)
+            : existing?.Entry.Metadata.Tags?.GetValueOrDefault(ResolvedAccountsTag);
 
         var recordedAtUtc = DateTimeOffset.UtcNow;
         if (isAssetAccountingEvent && SpineAcquisitionLotCompletion.PostingApprovalEvidence(request).Any(evidence =>
@@ -290,7 +299,8 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                 actor,
                 request.ApprovalNotes,
                 recordedAtUtc,
-                isAssetAccountingEvent)
+                isAssetAccountingEvent,
+                bindingEvidence)
         };
         var approvedWrite = write with
         {
@@ -301,6 +311,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
             LedgerBookId = ledgerBookId,
             PostingCommand = approvedCommand
         };
+        approvedWrite = WithAccountBindingEvidence(approvedWrite, bindingEvidence);
         if (assetAuthority is not null)
         {
             approvedWrite = BindAssetPostingIntentToJournal(approvedWrite, assetAuthority);
@@ -814,12 +825,22 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
         }
     }
 
-    private static void ValidateRebuiltAssetCandidate(
+    private static AccountingPostingCandidateWriteResult ValidateRebuiltAssetCandidate(
         AssetPostingAuthoritySnapshot authority,
-        AccountingPostingCandidateWriteResult rebuilt)
+        AccountingPostingCandidateWriteResult rebuilt,
+        LedgerJournalEntryRecord? existing)
     {
         var retained = authority.Drafted.Projection.DraftedCandidateResult
             ?? throw new InvalidOperationException("The retained Drafted spine is missing its exact candidate result.");
+        if (existing is not null)
+            RequireAssetJournalAccountBindings(retained, existing);
+        if (existing is not null && retained.ResolvedAccounts is null)
+        {
+            // Replay the historical wire shape. A reconstruction cannot supply missing original evidence.
+            rebuilt = rebuilt with { Candidate = rebuilt.Candidate with { ResolvedAccounts = null } };
+        }
+        else
+            RequireReviewedAccounts(retained.ResolvedAccounts, rebuilt);
         RequireAssetAssertion(
             PayloadEquals(rebuilt.Candidate, retained),
             "Authoritative rule or journal reconstruction changed after the Drafted candidate was retained; posting is blocked.");
@@ -834,6 +855,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                               rebuilt.Write.PostingCommand is not null &&
                               PayloadEquals(rebuilt.Write.PostingCommand, retained.PostingCommand),
             "Rebuilt journal identity or posting command does not match the retained Drafted candidate.");
+        return rebuilt;
     }
 
     private static PostingRuleJournalCandidateResultDto BuildApprovedAssetCandidateResult(
@@ -926,6 +948,7 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
                               string.Equals(record.Entry.Metadata.IdempotencyKey, pending.IdempotencyKey, StringComparison.Ordinal),
             "Existing durable journal timestamp, description, effective date, or idempotency key does not match the retained Drafted candidate.");
         ValidateDurableLines(retained, record, ledgerBook.BaseCurrency);
+        RequireAssetJournalAccountBindings(retained, record);
         ValidateDurableApprovalEvidence(request.ApprovalEvidence, record.Entry.Metadata.EvidenceReferences);
     }
 
@@ -946,10 +969,11 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
             var expectedDebit = preview.Side == AccountingTemplateLineSideDto.Debit ? preview.Amount : 0m;
             var expectedCredit = preview.Side == AccountingTemplateLineSideDto.Credit ? preview.Amount : 0m;
             RequireAssetAssertion(
-                string.Equals(line.Account.Name, preview.AccountName, StringComparison.Ordinal) &&
-                line.Debit == expectedDebit && line.Credit == expectedCredit &&
+                string.Equals(line.Account.Name, retained.ResolvedAccounts?[index].AccountName ?? preview.AccountName, StringComparison.Ordinal) &&
+                RetainedPostingEquivalence.AccountingAmountsMatch(line.Debit, expectedDebit) &&
+                RetainedPostingEquivalence.AccountingAmountsMatch(line.Credit, expectedCredit) &&
                 string.Equals(preview.Currency, baseCurrency, StringComparison.OrdinalIgnoreCase) &&
-                LedgerDimensionsEqual(line.Dimensions, generatedLine.Dimensions),
+                LedgerDimensionsEqual(line.Dimensions, retained.ResolvedAccounts is { } resolved ? resolved[index].Dimensions : generatedLine.Dimensions),
                 $"Existing durable journal line {index} does not match the retained Drafted account, side, amount, currency, or dimensions.");
         }
     }
@@ -1782,7 +1806,8 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
         string actor,
         string? approvalNotes,
         DateTimeOffset recordedAtUtc,
-        bool isAssetAccountingEvent)
+        bool isAssetAccountingEvent,
+        string? bindingEvidence = null)
     {
         var evidence = new List<AccountingPostingEvidenceReferenceDto>(existing);
         if (isAssetAccountingEvent)
@@ -1825,7 +1850,9 @@ public sealed partial class AccountingPostingCandidatePostService : IAccountingP
             SourceSystem: "FinancialOperations",
             RetainedAtUtc: recordedAtUtc,
             RetainedBy: actor,
-            Description: NormalizeOptional(approvalNotes)));
+            ContentHash: bindingEvidence is null ? null : Sha256Digest.ComputeUtf8(bindingEvidence),
+            Description: NormalizeOptional(approvalNotes),
+            SubjectType: bindingEvidence is null ? null : "PostingAccountBinding"));
         return evidence
             .GroupBy(static item => item.EvidenceId, StringComparer.OrdinalIgnoreCase)
             .Select(static group => group.Last())
