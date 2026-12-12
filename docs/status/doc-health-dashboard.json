@@ -1,11 +1,11 @@
 {
-  "total_files": 1144,
-  "orphaned_count": 349,
+  "total_files": 1145,
+  "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:819d432fea7a6e00e758ca5390531947b77f216e750e9a0b4cd721e98df3db01",
+  "signal_digest": "sha256:cc41b2e698ea9610ad8753759ac75aa6e30d2fc70bbe54064983a6886bb75641",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -309,7 +309,6 @@
     "docs/engineering/accounting-opportunity-review.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
-    "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -4360,6 +4359,13 @@
     },
     {
       "path": "docs/product/reviews/lot-direction-product-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/provider-investigation-2026-12-12.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

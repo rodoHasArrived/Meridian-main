@@ -391,8 +391,10 @@ public sealed class SessionTcaReporterTests
         report.CostSummary.TotalBuyNotional.Should().Be(40m * 400m + 60m * 401m);
     }
 
-    [Fact]
-    public void Generate_CumulativePartialsOnWorkingOrder_AreNormalizedUsingOrderHistory()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Generate_CumulativePartialsOnWorkingOrder_AreNormalizedUsingOrderHistory(int snapshotSecond)
     {
         var start = DateTimeOffset.UtcNow;
         // In-progress IB-style order: cumulative partials 10 then 20 on a 100-share order.
@@ -407,7 +409,7 @@ public sealed class SessionTcaReporterTests
         };
         var orders = new[]
         {
-            MakeOrder("ib-w1", "SPY", OrderSide.Buy, 100m, createdAt: start) with { FilledQuantity = 20m, LastUpdatedAt = start.AddSeconds(2) }
+            MakeOrder("ib-w1", "SPY", OrderSide.Buy, 100m, createdAt: start) with { FilledQuantity = 20m, LastUpdatedAt = start.AddSeconds(snapshotSecond) }
         };
 
         var report = SessionTcaReporter.Generate("s", "strat", fills, orders);

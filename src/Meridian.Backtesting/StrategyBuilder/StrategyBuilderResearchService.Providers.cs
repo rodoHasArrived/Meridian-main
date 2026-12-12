@@ -55,7 +55,8 @@ public sealed partial class StrategyBuilderResearchService
             if (absent.Length > 0)
             {
                 return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary,
-                    Error: $"No stored bars of this definition's instruments came from {string.Join(", ", absent)}. Stored sources: {(found.Length > 0 ? string.Join(", ", found) : "none recorded")}.");
+                    Error: $"No stored bars of this definition's instruments came from {string.Join(", ", absent)}. Stored sources: {(found.Length > 0 ? string.Join(", ", found) : "none recorded")}.",
+                    StoredSources: found);
             }
         }
 
@@ -63,15 +64,19 @@ public sealed partial class StrategyBuilderResearchService
         if (sources.Length > MaxComparedSources)
         {
             return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, asStored.Summary,
-                Error: $"The stored bars came from {sources.Length} sources ({string.Join(", ", sources)}). Name at most {MaxComparedSources} of them to compare.");
+                Error: $"The stored bars came from {sources.Length} sources ({string.Join(", ", sources)}). Name at most {MaxComparedSources} of them to compare.",
+                StoredSources: found);
         }
 
         var runs = new StrategyBuilderProviderRun[sources.Length];
         var responses = new StrategyBuilderBacktestResponse?[sources.Length];
         var runWarnings = new IReadOnlyList<string>?[sources.Length];
+        // Each sealed replay verifies all partitions before JsonlReplayer takes an exclusive
+        // read lease. A sibling replay could otherwise make an intact partition look unreadable.
+        var concurrency = string.IsNullOrWhiteSpace(backtest.WorkingSetId) ? Concurrency : 1;
         await Parallel.ForEachAsync(
             Enumerable.Range(0, sources.Length),
-            new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
+            new ParallelOptions { MaxDegreeOfParallelism = concurrency, CancellationToken = ct },
             async (index, token) =>
             {
                 var source = sources[index];
@@ -126,7 +131,7 @@ public sealed partial class StrategyBuilderResearchService
                 ? $"Every stored bar of these instruments came from {sources[0]}. With one source there is nothing to compare; this says nothing about whether another source would agree."
                 : $"Only {sources[0]} was named, of {found.Length} stored sources ({string.Join(", ", found)}), so there is nothing to compare.");
         else if (ran < 2)
-            warnings.Add("Fewer than two sources hold bars for every instrument, so no two runs could be set against each other.");
+            warnings.Add("Fewer than two source runs completed. Check the status of each run before comparing results.");
 
         foreach (var run in runs.Where(run => run.Status == StrategyBuilderProviderRunStatus.IncompleteCoverage))
             warnings.Add($"{run.Source} holds no bars for {string.Join(", ", run.MissingSymbols)} in this window, so it was not run. Bars from another source were not substituted.");

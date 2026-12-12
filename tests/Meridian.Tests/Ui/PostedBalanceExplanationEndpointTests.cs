@@ -66,6 +66,10 @@ public sealed class PostedBalanceExplanationEndpointTests
         using var second = await fixture.ReadAsync(path);
         first.RootElement.GetProperty("explanation").GetRawText()
             .Should().Be(second.RootElement.GetProperty("explanation").GetRawText());
+        fixture.Records.Reverse();
+        using var reordered = await fixture.ReadAsync(path);
+        reordered.RootElement.GetProperty("explanation").GetRawText()
+            .Should().Be(first.RootElement.GetProperty("explanation").GetRawText());
         fixture.AssertReadOnly();
     }
 

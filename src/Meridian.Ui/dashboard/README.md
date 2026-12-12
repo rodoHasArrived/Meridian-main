@@ -6,10 +6,15 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-12
 ---
 
 # src/Meridian.Ui/dashboard
+
+Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
+and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
+table view IDs. The host supplies the UTC-day outcome. Filters cover returned differences only.
+See the [operator runbook](../../../docs/operators/operator-runbook.md) for interpretation and recovery.
 
 `AccountBondTools` authors the opt-in combined rate/spread scenario through the existing account
 risk API. `AccountBondRiskResult` displays executed assumptions, native-currency covered totals,
@@ -3874,9 +3879,13 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Data sources study.** `strategy-builder-source-study.tsx` adds a "Data sources" tab to the
   studies (`/provider-sensitivity`): the backtest rerun on each stored source's bars alone, a row
   per source, and for each pair of sources the disputed closes and the trades only one run made.
-  The headline states the worst disagreement found. One source reads "Nothing to compare".
+  Choose two to six names or leave the default unrestricted. After a source limit or unknown
+  name refusal, select names from the returned inventory and run again. The baseline includes
+  all stored sources. Editing the selection marks the last result stale. Filter pair detail by
+  disputed closes, unequal coverage, changed decisions or a sign reversal. The headline always
+  covers the whole result. Recording uses the same settings in a fresh saved-revision run.
   Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
-  the effect of commissions. **Inspect paths** in retained research reopens these findings on
+  the effect of commissions. **Inspect sources** in retained research reopens these findings on
   the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
