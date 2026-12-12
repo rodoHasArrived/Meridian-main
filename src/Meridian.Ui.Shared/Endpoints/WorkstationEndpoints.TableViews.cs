@@ -206,7 +206,7 @@ public static partial class WorkstationEndpoints
                 UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
             "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
-            "accounting-capital-command-centers", "accounting-capital-investor-accounts");
+            "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward");
         Add([UserPermission.ViewDirectLending],
             "accounting-payment-intents");
         Add([UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending,

@@ -16,6 +16,7 @@ afterEach(() => vi.resetAllMocks());
 
 const templates: FinancialArrangementTemplate[] = [
   { templateId: "fixed-rate-bullet", title: "Fixed-rate bullet (bond or loan)", description: "", floatingRate: false, repayments: ["Bullet"], calculableFees: ["Upfront"], allowsCalls: true, limitations: ["Hypothetical only: nothing is created."] },
+  { templateId: "fixed-rate-amortizing-loan", title: "Amortizing loan", description: "", floatingRate: false, repayments: ["EqualPrincipal"], calculableFees: ["Upfront", "AnnualOpeningBalance"], allowsCalls: false, limitations: [] },
   { templateId: "floating-rate-loan", title: "Floating-rate loan", description: "", floatingRate: true, repayments: ["Bullet", "EqualPrincipal"], calculableFees: ["Upfront"], allowsCalls: false, limitations: [] }
 ];
 
@@ -66,10 +67,49 @@ describe("FinancialArrangementBuilder", () => {
     expect(screen.getByLabelText("Fixing source")).toBeInTheDocument();
   });
 
+  it("authors a recurring fee only on an eligible template and explains the returned period charge", async () => {
+    api.listFinancialArrangementTemplates.mockResolvedValue(templates);
+    const preview = calculated("Amortizing offer");
+    preview.cashFlows = [{
+      date: "2027-01-01", component: "Fee", componentId: "servicing", amount: "1000",
+      accrualStart: "2026-01-01", accrualEnd: "2027-01-01", openingBalance: "100000", closingBalance: null,
+      rateBasis: "AnnualRateOnLoanAccrualPeriods",
+      feeAccrual: { periodId: "first", annualRate: "1", rateUnit: "Percent", dayCount: "Thirty360", yearFraction: "1" }
+    }];
+    api.previewFinancialArrangement.mockResolvedValue(preview);
+    await fillBullet();
+    const election = /Charge an annual rate on opening principal/;
+    expect(screen.queryByLabelText(election)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "fixed-rate-amortizing-loan" } });
+    expect(screen.queryByLabelText("Fee identifier")).toBeNull();
+    fireEvent.click(screen.getByLabelText(election));
+    fireEvent.change(screen.getByLabelText("Fee identifier"), { target: { value: "servicing" } });
+    fireEvent.change(screen.getByLabelText("Annual fee rate (Percent)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+    const table = await screen.findByRole("table", { name: "Arrangement contractual cash flows" });
+    expect(api.previewFinancialArrangement.mock.calls[0][0].definition.fees).toEqual([
+      { feeId: "servicing", kind: "AnnualOpeningBalance", basis: "AnnualRateOnLoanAccrualPeriods", amount: "1" }
+    ]);
+    expect(table).toHaveTextContent("Fee · servicing");
+    expect(table).toHaveTextContent("Opening principal 100,000 · annual rate 1 (Percent)");
+    expect(table).toHaveTextContent("2026-01-01 to 2027-01-01 · Thirty360 · year fraction 1");
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "fixed-rate-bullet" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+    expect(api.previewFinancialArrangement.mock.calls[1][0].definition.fees).toBeNull();
+  });
+
   it("compares two previewed alternatives with an optional analytical discount rate", async () => {
     api.listFinancialArrangementTemplates.mockResolvedValue(templates);
     api.previewFinancialArrangement.mockResolvedValueOnce(calculated("A")).mockResolvedValueOnce(calculated("B"));
-    api.compareFinancialArrangements.mockResolvedValue({ currency: "USD", asOfDate: "2026-01-01", discountRateFraction: "0.06", methodology: "Analytical only: not fair value.", rows: [], diagnostics: [], isFairValue: false });
+    api.compareFinancialArrangements.mockResolvedValue({
+      currency: "USD", asOfDate: "2026-01-01", discountRateFraction: "0.06", methodology: "Analytical only: not fair value.",
+      rows: [{
+        name: "B", templateId: "fixed-rate-amortizing-loan", definitionHash: "blocked", calculated: false,
+        totals: null, presentValue: null, effectiveAnnualCost: null, totalPaymentsDelta: null, interestDelta: null,
+        feesDelta: null, presentValueDelta: null,
+        diagnostics: [{ code: "FeeOpeningBalanceUnavailable", severity: "Error", field: "fees", message: "Opening principal is unavailable." }]
+      }], diagnostics: [], isFairValue: false
+    });
     await fillBullet();
     for (let i = 0; i < 2; i++) {
       fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
@@ -83,13 +123,17 @@ describe("FinancialArrangementBuilder", () => {
     expect(api.compareFinancialArrangements.mock.calls[0][0]).toMatchObject({ discountRate: "6", discountRateUnit: "Percent" });
     expect(api.compareFinancialArrangements.mock.calls[0][0].alternatives.map((a) => a.name)).toEqual(["A", "B"]);
     expect(await screen.findByText("Analytical only: not fair value.")).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Arrangement comparison rows" });
+    expect(table).toHaveTextContent("Opening principal is unavailable.");
+    expect(table).toHaveTextContent("Unavailable");
+    expect(table).not.toHaveTextContent("baseline");
   });
 
   it("maps interest-only periods and percentage fees without inventing defaults", () => {
     const draft: ArrangementDraft = {
       templateId: "interest-only-then-amortizing-loan", name: " IO ", currency: "usd", startDate: "2026-01-01", maturityDate: "2030-01-01",
       principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
-      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", upfrontFee: "1", perspective: "Borrower"
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", upfrontFee: "1", chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", perspective: "Borrower"
     };
     expect(toArrangementDefinition(draft, undefined)).toMatchObject({
       name: "IO", currency: "USD", repayment: { kind: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: 2 },
