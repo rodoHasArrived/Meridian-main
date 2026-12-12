@@ -1864,6 +1864,9 @@ Meridian-main
 │   │   ├── agent-improvement-loop
 │   │   │   ├── agent_improvement_loop.ipynb
 │   │   │   └── README.md
+│   │   ├── decision-studies
+│   │   │   ├── README.md
+│   │   │   └── scenario.json
 │   │   ├── provider-template
 │   │   │   ├── README.md
 │   │   │   ├── TemplateConfig.cs
@@ -2072,6 +2075,7 @@ Meridian-main
 │   │   ├── data-dictionary.md
 │   │   ├── data-uniformity.md
 │   │   ├── database-schema.md
+│   │   ├── decision-studies.md
 │   │   ├── design-review-memo.md
 │   │   ├── edgar-reference-data.md
 │   │   ├── environment-variables.md
@@ -4070,6 +4074,7 @@ Meridian-main
 │   │   ├── app.ico
 │   │   ├── app.manifest
 │   │   ├── DashboardServerBridge.cs
+│   │   ├── DecisionStudyCli.cs
 │   │   ├── DemoWorkspaceCli.cs
 │   │   ├── GlobalUsings.cs
 │   │   ├── HostedBrokerageGatewayRuntimeSurfaceCatalog.cs
@@ -7098,6 +7103,8 @@ Meridian-main
 │   │   ├── StorageSinkAttribute.cs
 │   │   └── StorageSinkRegistry.cs
 │   ├── Meridian.Strategies
+│   │   ├── DecisionAnalysis
+│   │   │   └── DecisionStudy.cs
 │   │   ├── Interfaces
 │   │   │   ├── ILiveStrategy.cs
 │   │   │   ├── IPromotedRunLauncher.cs
@@ -12156,6 +12163,9 @@ Meridian-main
 │   │   │   │   └── CoveredCallRunProjectionTests.cs
 │   │   │   ├── AggregatePortfolioServiceTests.cs
 │   │   │   ├── CashFlowProjectionTests.cs
+│   │   │   ├── DecisionStudyCliTests.cs
+│   │   │   ├── DecisionStudyExample.cs
+│   │   │   ├── DecisionStudyTests.cs
 │   │   │   ├── DesignerDocumentLiveSourceTests.cs
 │   │   │   ├── Dk1PromotionTrustEvidenceProviderTests.cs
 │   │   │   ├── FileReconciliationBreakQueueLineageTests.cs

@@ -5,17 +5,17 @@
 
 ## Overall Coverage
 
-**1709 / 9960** items documented (**17.2%**) &mdash; Grade: **F**
+**1728 / 9979** items documented (**17.3%**) &mdash; Grade: **F**
 
 ```text
-[===-----------------] 17.2%
+[===-----------------] 17.3%
 ```
 
 ## Coverage by Category
 
 | Category | Documented | Total | Coverage | Grade |
 | ---------- | ----------- | ------- | ---------- | ------- |
-| Public Classes / Interfaces | 1620 | 9462 | 17.1% | F |
+| Public Classes / Interfaces | 1639 | 9481 | 17.3% | F |
 | API Endpoints | 88 | 344 | 25.6% | F |
 | Configuration Options | 1 | 143 | 0.7% | F |
 | Provider Implementations | 0 | 0 | 100.0% | A |
