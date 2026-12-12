@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormGrid, FormRow } from "@/components/ui/form";
@@ -154,16 +155,33 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
         <summary className="cursor-pointer text-sm">Projected borrower payments</summary>
         <p className="break-all text-xs text-muted-foreground">Definition {result.arrangementLiability.definitionHash}</p>
         <ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.arrangementLiability.profile.assumptions.map((item) => <li key={item}>{item}</li>)}</ul>
-        <div className="overflow-x-auto"><table className="w-full text-left text-xs">
-          <thead><tr>{["Payment date", "Component", "Currency", "Projected amount"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead>
-          <tbody>{result.arrangementLiability.profile.flows.map((flow) => <tr key={flow.flowId} className="border-t border-border">
-            <td className="p-2">{flow.paymentDate}</td><td className="p-2">{flow.category}</td><td className="p-2">{flow.currency}</td>
-            <td className="p-2 font-mono">{bondDecimalText(flow.amount)}</td>
-          </tr>)}</tbody>
-        </table></div>
+        <DenseDataTable
+          ariaLabel="Projected borrower payments" emptyText="No projected payments."
+          rows={result.arrangementLiability.profile.flows} getRowId={(flow) => flow.flowId}
+          columns={[
+            { id: "date", label: "Payment date", render: (flow) => flow.paymentDate },
+            { id: "component", label: "Component", render: (flow) => flow.category },
+            { id: "currency", label: "Currency", render: (flow) => flow.currency },
+            { id: "amount", label: "Projected amount", align: "right", className: "font-mono", render: (flow) => bondDecimalText(flow.amount) }
+          ]}
+        />
       </details> : null}
       {result.issues.length ? <StatusBanner tone="warning" title="Coverage gaps" detail={<ul>{result.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>} /> : null}
-      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Economic position by currency · currencies are not netted</caption><thead><tr>{["Currency", "Assets", "Liabilities", "Surplus", "Funding ratio", "Asset DV01", "Liability DV01", "Duration gap", "First-order surplus change"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.economicPositions.map((p) => <tr key={p.currency} className="border-t border-border"><th className="p-2 font-normal">{p.currency}</th><td className="p-2 font-mono">{bondDecimalText(p.assetValue)}</td><td className="p-2 font-mono">{bondDecimalText(p.liabilityValue)}</td><td className="p-2 font-mono">{bondDecimalText(p.surplus)}</td><td className="p-2 font-mono">{bondDecimalText(p.fundingRatio)}</td><td className="p-2 font-mono">{bondDecimalText(p.assetDv01)}</td><td className="p-2 font-mono">{bondDecimalText(p.liabilityDv01)}</td><td className="p-2 font-mono">{bondDecimalText(p.durationGap)}</td><td className="p-2 font-mono">{bondDecimalText(p.firstOrderSurplusChange)}</td></tr>)}</tbody></table></div>
+      <DenseDataTable
+        ariaLabel="Economic position by currency" caption="Economic position by currency · currencies are not netted"
+        emptyText="No economic positions." rows={result.economicPositions} getRowId={(position) => position.currency}
+        columns={[
+          { id: "currency", label: "Currency", render: (position) => position.currency },
+          { id: "assetValue", label: "Assets", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.assetValue) },
+          { id: "liabilityValue", label: "Liabilities", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.liabilityValue) },
+          { id: "surplus", label: "Surplus", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.surplus) },
+          { id: "fundingRatio", label: "Funding ratio", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.fundingRatio) },
+          { id: "assetDv01", label: "Asset DV01", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.assetDv01) },
+          { id: "liabilityDv01", label: "Liability DV01", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.liabilityDv01) },
+          { id: "durationGap", label: "Duration gap", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.durationGap) },
+          { id: "firstOrderSurplusChange", label: "First-order surplus change", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.firstOrderSurplusChange) }
+        ]}
+      />
       <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Full-revaluation rate scenarios</caption><thead><tr>{["Currency", "Scenario", "Assets", "Liabilities", "Surplus", "Change"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.economicPositions.flatMap((p) => p.scenarios.map((s) => <tr key={`${p.currency}-${s.scenario}`} className="border-t border-border"><td className="p-2">{p.currency}</td><td className="p-2">{s.scenario}</td><td className="p-2 font-mono">{bondDecimalText(s.assetValue)}</td><td className="p-2 font-mono">{bondDecimalText(s.liabilityValue)}</td><td className="p-2 font-mono">{bondDecimalText(s.surplus)}</td><td className="p-2 font-mono">{bondDecimalText(s.surplusChange)}</td></tr>))}</tbody></table></div>
       {result.ladders.map((ladder) => <div key={ladder.currency} className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">{ladder.currency} funding ladder · opening {bondDecimalText(ladder.openingLiquidity)}{fundingShortfall(ladder)}</caption><thead><tr>{["Bucket", "Contractual receipts", "Forecast receipts", "Liability payments", "Net", "Closing liquidity"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{ladder.buckets.map((b) => <tr key={b.start} className={`border-t border-border ${b.belowMinimum ? "text-danger" : ""}`}><th className="p-2 font-normal">{b.start} – {b.end}</th><td className="p-2 font-mono">{bondDecimalText(b.assetContractualReceipts)}</td><td className="p-2 font-mono">{bondDecimalText(b.assetForecastReceipts)}</td><td className="p-2 font-mono">{bondDecimalText(b.knownLiabilityPayments)}{b.unavailableLiabilityFlows ? ` + ${b.unavailableLiabilityFlows} unavailable` : ""}</td><td className="p-2 font-mono">{bondDecimalText(b.netFlow)}</td><td className="p-2 font-mono">{bondDecimalText(b.closingLiquidity)}{b.belowMinimum ? " · shortfall" : ""}</td></tr>)}</tbody></table>{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
       <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Immunization checks · meeting every check is not a guarantee</caption><thead><tr>{["Currency", "Condition", "Status", "Detail"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.immunization.map((c, index) => <tr key={index} className="border-t border-border"><td className="p-2">{c.currency}</td><td className="p-2">{c.condition}</td><td className="p-2">{statusLabel[c.status]}</td><td className="p-2">{c.detail}</td></tr>)}</tbody></table></div>
