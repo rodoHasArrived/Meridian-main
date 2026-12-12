@@ -476,13 +476,20 @@ internal sealed class SecurityMasterCommands : ICliCommand
         var result = await _importService!.ImportAsync(content, extension, importedBy, progress, ct)
             .ConfigureAwait(false);
 
+        if (result.FileError is not null)
+        {
+            Console.Error.WriteLine($"Import file refused: {result.FileError}");
+            _log.Warning("Security Master ingest file refused");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+
         Console.WriteLine();
         PrintSummary(result.Imported, result.Skipped, result.Failed, result.ConflictsDetected, result.Errors);
         _log.Information(
             "Security Master ingest completed: {Imported} imported, {Skipped} skipped, {Failed} failed",
             result.Imported, result.Skipped, result.Failed);
 
-        return result.Failed == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
+        return result.HasFailures ? CliResult.Fail(ErrorCode.ValidationFailed) : CliResult.Ok();
     }
 
     private static void PrintSummary(int imported, int skipped, int failed, int conflictsDetected, IReadOnlyList<string> errors)

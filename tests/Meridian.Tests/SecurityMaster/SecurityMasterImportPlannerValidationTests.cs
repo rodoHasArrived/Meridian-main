@@ -34,6 +34,8 @@ public sealed class SecurityMasterImportPlannerValidationTests
         plan.Count(SecurityMasterImportRowDisposition.Refused).Should().Be(1);
         var refused = plan.Rows.Single(row => row.Disposition == SecurityMasterImportRowDisposition.Refused);
         refused.RowIndex.Should().Be(5);
+        refused.SourceRowNumber.Should().Be(6);
+        plan.SourceRowKind.Should().Be("jsonItem");
         refused.Issues.Should().Contain(issue => issue.Code == "primary_identifier_invalid"
             && issue.Severity == SecurityValidationSeverityDto.Error);
         refused.Message.Should().Contain("primary_identifier_invalid");
@@ -41,6 +43,66 @@ public sealed class SecurityMasterImportPlannerValidationTests
             .Select(row => row.RowIndex).Should().Equal(3, 7);
         upserted.Should().BeEmpty("a plan writes nothing");
         await store.DidNotReceiveWithAnyArgs().UpsertProjectionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task StagingCsvWithMissingCurrencyAndDuplicate_RefersToPhysicalLinesAndStagesOnlyTheEligibleRequest()
+    {
+        var (planner, _, upserted) = CreatePlanner();
+        const string csv = "Ticker,Name,AssetClass,Currency\n\nMISS,Missing currency,Equity,  \n"
+            + "JP1,Listed equity,Equity,JPY\n\nJP1,Listed equity,Equity,JPY";
+        var stagedCurrencies = new List<string?>();
+
+        var plan = await planner.PlanAsync(csv, ".CSV", "ops.importer", (request, _) =>
+        {
+            stagedCurrencies.Add(request.CommonTerms.GetProperty("currency").GetString());
+            return Task.FromResult(Guid.NewGuid());
+        });
+
+        plan.SourceRowKind.Should().Be("csvLine");
+        plan.ParseRefusals.Should().Equal(new SecurityMasterImportParseRefusal(3, "Row 3: Missing required field 'Currency'"));
+        plan.ParseErrors.Should().Equal("Row 3: Missing required field 'Currency'");
+        plan.Rows.Select(row => row.RowIndex).Should().Equal(0, 1);
+        plan.Rows.Select(row => row.SourceRowNumber).Should().Equal(4, 6);
+        plan.Rows[0].PendingRevisionId.Should().NotBeNull();
+        plan.Rows[1].Disposition.Should().Be(SecurityMasterImportRowDisposition.Duplicate);
+        plan.Rows[1].Message.Should().Contain("CSV line 4");
+        stagedCurrencies.Should().Equal("JPY");
+        upserted.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("{", "json")]
+    [InlineData("null", "json")]
+    [InlineData(null, "csv")]
+    [InlineData("[]", "xls")]
+    public async Task UnreadableInputHasAFileDiagnosticAndNoRows(string? content, string extension)
+    {
+        var (planner, _, upserted) = CreatePlanner();
+
+        var plan = await planner.PlanAsync(content!, extension, "ops.importer");
+
+        plan.FileError.Should().NotBeNullOrWhiteSpace();
+        plan.ParseErrors.Should().Equal(plan.FileError!);
+        plan.Rows.Should().BeEmpty();
+        plan.ParseRefusals.Should().BeEmpty();
+        upserted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task EmptyJsonArrayCompletesAndNullItemsRetainTheirSourceOrdinal()
+    {
+        var (planner, _, _) = CreatePlanner();
+
+        var empty = await planner.PlanAsync("[]", "json", "ops.importer");
+        empty.Rows.Should().BeEmpty();
+        empty.ParseErrors.Should().BeEmpty();
+        empty.FileError.Should().BeNull();
+
+        var mixed = await planner.PlanAsync("[null," + Json([Row("VALID")])[1..], "json", "ops.importer");
+        mixed.ParseRefusals.Should().ContainSingle().Which.SourceRowNumber.Should().Be(1);
+        mixed.Rows.Should().ContainSingle().Which.SourceRowNumber.Should().Be(2);
+        mixed.Rows[0].RowIndex.Should().Be(0);
     }
 
     [Fact]
@@ -70,6 +132,65 @@ public sealed class SecurityMasterImportPlannerValidationTests
         plan.Rows[2].Disposition.Should().Be(SecurityMasterImportRowDisposition.Refused);
         plan.Rows[2].Message.Should().Contain("already staged");
         plan.Rows[2].PendingRevisionId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RefusedFirstRow_AllowsCorrectedRowToStageOnce()
+    {
+        var (planner, _, _) = CreatePlanner();
+        var plan = await planner.PlanAsync(Json([Row("ABC", primary: false), Row("ABC"), Row("ABC")]),
+            "json", "ops.importer", stageDraft: (_, _) => Task.FromResult(Guid.Parse("00000000-0000-0000-0000-000000000007")));
+
+        plan.Rows.Select(r => r.Disposition).Should().Equal(SecurityMasterImportRowDisposition.Refused,
+            SecurityMasterImportRowDisposition.Create, SecurityMasterImportRowDisposition.Duplicate);
+        plan.Rows[2].SourceRowNumber.Should().Be(3);
+        plan.Rows[2].Message.Should().Contain("JSON item 2");
+        plan.Rows.Where(r => r.PendingRevisionId.HasValue).Should().ContainSingle().Which.RowIndex.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AmbiguousFirstRow_AllowsCorrectedRowToStageOnce()
+    {
+        var (planner, store, _) = CreatePlanner();
+        var corrected = Row("ABC");
+        var conflicting = corrected with
+        {
+            Identifiers =
+            [
+                .. corrected.Identifiers,
+                new(SecurityIdentifierKind.Isin, "US0378331005", false, DateTimeOffset.UtcNow)
+            ]
+        };
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Isin, "US0378331005", null, Arg.Any<DateTimeOffset>(),
+                true, Arg.Any<CancellationToken>())
+            .Returns([new SecurityIdentityClaim(Guid.NewGuid(), false), new SecurityIdentityClaim(Guid.NewGuid(), false)]);
+        var revision = Guid.NewGuid();
+
+        var plan = await planner.PlanAsync(Json([conflicting, corrected, corrected]), "json", "ops.importer",
+            stageDraft: (_, _) => Task.FromResult(revision));
+
+        plan.Rows.Select(row => row.Disposition).Should().Equal(SecurityMasterImportRowDisposition.Ambiguous,
+            SecurityMasterImportRowDisposition.Create, SecurityMasterImportRowDisposition.Duplicate);
+        plan.Rows.Select(row => row.PendingRevisionId).Should().Equal(null, revision, null);
+    }
+
+    [Fact]
+    public async Task ClaimWithUnreadableProjection_CannotStageACreation()
+    {
+        var (planner, store, upserted) = CreatePlanner();
+        var claimant = Guid.Parse("00000000-0000-0000-0000-000000000003");
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "ABC", null, Arg.Any<DateTimeOffset>(),
+                true, Arg.Any<CancellationToken>())
+            .Returns([new SecurityIdentityClaim(claimant, false)]);
+
+        var plan = await planner.PlanAsync(Json([Row("ABC")]), "json", "ops.importer",
+            stageDraft: (_, _) => throw new InvalidOperationException("A claimed identity must never stage a creation."));
+
+        var row = plan.Rows.Single();
+        row.Disposition.Should().Be(SecurityMasterImportRowDisposition.Refused);
+        row.CandidateSecurityIds.Should().Equal(claimant);
+        row.PendingRevisionId.Should().BeNull();
+        upserted.Should().BeEmpty();
     }
 
     [Fact]
