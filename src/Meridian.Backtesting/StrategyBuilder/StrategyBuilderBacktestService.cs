@@ -190,7 +190,8 @@ public sealed class StrategyBuilderBacktestService(
         warnings.AddRange(dataQuality.Warnings);
         var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
         warnings.AddRange(MixedSourceWarnings(dataSources));
-        warnings.AddRange(RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)));
+        var repeated = RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)).ToArray();
+        warnings.AddRange(repeated);
         if (request.BarSources is not null)
             warnings.Add($"Only bars stored from {string.Join(", ", request.BarSources)} were read; bars from any other source were left out.");
         var significance = ComposedTradeSignificance.From(strategy.Trades);
@@ -252,6 +253,7 @@ public sealed class StrategyBuilderBacktestService(
             DataSources: dataSources,
             WorkingSet: result.ResearchWorkingSet)
         {
+            RepeatedSessions = repeated.Length > 0,
             SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy)
         };
     }

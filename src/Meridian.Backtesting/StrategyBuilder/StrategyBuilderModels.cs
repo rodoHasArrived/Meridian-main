@@ -240,6 +240,8 @@ public sealed record StrategyBuilderBacktestResponse(
     ResearchWorkingSetEvidence? WorkingSet = null)
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+    // The replay can see more bars than the journal has sessions. Never infer this from warning text.
+    internal bool RepeatedSessions { get; init; }
 }
 
 /// <summary>Closed trades entered under one condition.</summary>

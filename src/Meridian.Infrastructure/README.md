@@ -11,6 +11,11 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Infrastructure
 
+Yahoo Finance daily history distinguishes an explicitly empty chart from a vendor error,
+an incomplete HTTP response or unusable quote evidence, so a composite can try the next source.
+Its direct minute and hourly bars declare regular-session alignment for intraday backfill coverage.
+Synthesized four-hour bars have unknown interval coverage.
+
 `PolygonOptionsChainProvider` traverses bounded reference and snapshot pages through
 `PolygonPagination`, rejects malformed/incomplete populations, and validates nested native identity
 against reference and optional current Security Master terms. Missing underlying price, payoff type,

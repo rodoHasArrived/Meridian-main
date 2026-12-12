@@ -210,35 +210,48 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
     /// <summary>
     /// Search for symbols with filtering options.
     /// </summary>
-    public Task<IReadOnlyList<SymbolSearchResult>> SearchAsync(
+    public async Task<IReadOnlyList<SymbolSearchResult>> SearchAsync(
         string query,
         int limit = 10,
         string? assetType = null,
         string? exchange = null,
         CancellationToken ct = default)
-        => SearchCoreAsync(query, limit, assetType, exchange, failOnProviderError: false, ct);
+        => (await SearchCoreAsync(query, limit, assetType, exchange, SearchMode.Tolerant, ct).ConfigureAwait(false)).Results;
 
     /// <summary>Candidate review lookup: HTTP and transport failures must not become empty matches.</summary>
-    public Task<IReadOnlyList<SymbolSearchResult>> SearchAuthoritativeAsync(
+    public async Task<IReadOnlyList<SymbolSearchResult>> SearchAuthoritativeAsync(
         string query, int limit = 10, string? assetType = null, string? exchange = null, CancellationToken ct = default)
-        => SearchCoreAsync(query, limit, assetType, exchange, failOnProviderError: true, ct);
+        => (await SearchCoreAsync(query, limit, assetType, exchange, SearchMode.Authoritative, ct).ConfigureAwait(false)).Results;
 
-    private async Task<IReadOnlyList<SymbolSearchResult>> SearchCoreAsync(
-        string query, int limit, string? assetType, string? exchange, bool failOnProviderError, CancellationToken ct)
+    /// <summary>Autocomplete lookup with explicit transport failure and best-effort row decoding.</summary>
+    public Task<(IReadOnlyList<SymbolSearchResult> Results, bool Completed)> SearchForAutocompleteAsync(
+        string query, int limit, string? assetType, string? exchange, CancellationToken ct)
+        => SearchCoreAsync(query, limit, assetType, exchange, SearchMode.Autocomplete, ct);
+
+    private enum SearchMode
+    {
+        Tolerant,
+        Autocomplete,
+        Authoritative
+    }
+
+    private async Task<(IReadOnlyList<SymbolSearchResult> Results, bool Completed)> SearchCoreAsync(
+        string query, int limit, string? assetType, string? exchange, SearchMode mode, CancellationToken ct)
     {
         ThrowIfDisposed();
+        var failOnProviderError = mode != SearchMode.Tolerant;
 
         if (string.IsNullOrWhiteSpace(query))
-            return Array.Empty<SymbolSearchResult>();
+            return ([], false);
 
         if (limit <= 0)
-            return Array.Empty<SymbolSearchResult>();
+            return ([], false);
 
         if (!HasValidCredentials())
         {
             if (failOnProviderError)
                 throw new ProviderSearchException(ProviderSearchFailure.CredentialsUnavailable, "Provider credentials are unavailable.");
-            return Array.Empty<SymbolSearchResult>();
+            return ([], false);
         }
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
@@ -264,7 +277,7 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
                     Name, response.StatusCode, query);
                 if (failOnProviderError)
                     response.EnsureSuccessStatusCode();
-                return Array.Empty<SymbolSearchResult>();
+                return ([], false);
             }
 
             if (failOnProviderError && (response.StatusCode is HttpStatusCode.PartialContent or HttpStatusCode.Accepted
@@ -276,17 +289,16 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
             if (CreateQuotaLimitException(json, query) is { } quotaLimit)
                 throw quotaLimit;
 
-            var results = failOnProviderError
+            var results = mode == SearchMode.Authoritative
                 ? DeserializeAuthoritativeSearchResults(json, query)
                 : DeserializeSearchResults(json, query);
 
             // Apply additional filtering if provider doesn't support it natively
             results = ApplyFilters(results, assetType, exchange);
 
-            return results
-                .OrderByDescending(r => r.MatchScore)
-                .Take(limit)
-                .ToList();
+            var matches = results.OrderByDescending(r => r.MatchScore).Take(limit).ToList();
+            var completed = mode != SearchMode.Autocomplete || matches.Count > 0 || IsConfirmedEmptyAutocomplete(json);
+            return (matches, completed);
         }
         catch (RateLimitException)
         {
@@ -301,7 +313,7 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
             Log.Error(ex, "{Provider} search failed for query {Query}", Name, query);
             if (failOnProviderError)
                 throw;
-            return Array.Empty<SymbolSearchResult>();
+            return ([], false);
         }
     }
 
@@ -389,6 +401,22 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
     /// <param name="query">Original search query (for match scoring).</param>
     /// <returns>List of search results.</returns>
     protected abstract IEnumerable<SymbolSearchResult> DeserializeSearchResults(string json, string query);
+
+    /// <summary>Confirms an empty vendor population that can safely be cached by autocomplete.</summary>
+    protected virtual bool IsConfirmedEmptyAutocomplete(JsonElement response) => false;
+
+    private bool IsConfirmedEmptyAutocomplete(string json)
+    {
+        // A tolerant decoder may discard every row. Require a recognized empty response
+        // from the provider before treating zero results as cacheable.
+        using var document = JsonDocument.Parse(json);
+        return IsConfirmedEmptyAutocomplete(document.RootElement);
+    }
+
+    /// <summary>Checks the shape of a named, explicitly empty result array.</summary>
+    protected static bool HasEmptyResultArray(JsonElement response, string property)
+        => response.ValueKind == JsonValueKind.Object && response.TryGetProperty(property, out var rows)
+            && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() == 0;
 
     /// <summary>
     /// Decode explicit candidate-review evidence. Providers whose ordinary decoder tolerates
