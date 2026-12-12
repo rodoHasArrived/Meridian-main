@@ -1355,6 +1355,11 @@ public sealed class AccountingConfigureViewModelTests : IDisposable
             && row.Evidence.Contains("Report output Ready", StringComparison.OrdinalIgnoreCase)
             && row.Key.Contains("/api/ledger/private-capital/capital-account-subledger", StringComparison.OrdinalIgnoreCase)
             && row.Key.Contains("capitalAccountId=capital-account%3A", StringComparison.OrdinalIgnoreCase));
+        viewModel.CapitalAccountCurrencyRows.Should().ContainSingle(row =>
+            row.Currency == "USD" && row.InvestorAccountCount == 1
+            && row.OpeningNetActivity == 0m && row.NetCapitalActivity == 250m
+            && row.EndingNetActivity == 250m && row.RollForwardDifference == 0m
+            && row.UnreconciledAccountCount == 0 && row.WorkbenchRoute.Contains("currency=USD"));
         viewModel.CapitalAccountWorkbenchStatusText.Should().Contain("Ready");
         viewModel.CapitalAccountInvestorRows.Should().ContainSingle(row =>
             row.Name == "capital-account:alpha-fund:lp-001"
@@ -1505,6 +1510,7 @@ public sealed class AccountingConfigureViewModelTests : IDisposable
         harness.ViewModel.ManualJournalCapitalAccountSubledgerRows.Should().BeEmpty();
         harness.ViewModel.ManualJournalPaymentIntentRows.Should().BeEmpty();
         harness.ViewModel.ManualJournalLifecycleRows.Should().BeEmpty();
+        harness.ViewModel.CapitalAccountCurrencyRows.Should().BeEmpty();
         harness.ViewModel.CapitalAccountInvestorRows.Should().BeEmpty();
         harness.ViewModel.CapitalAccountAllocationRuleRows.Should().BeEmpty();
         harness.ViewModel.CapitalAccountStatementLineageRows.Should().BeEmpty();

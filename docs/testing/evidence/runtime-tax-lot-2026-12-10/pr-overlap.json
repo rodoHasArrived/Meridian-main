@@ -1,0 +1,333 @@
+{
+  "checked_utc": "2026-12-11T05:31:51.217Z",
+  "open_pr_count": 36,
+  "prs": [
+    {
+      "number": 4150,
+      "title": "docs(roadmap): refresh registry against merges through 2026-12-11",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4150",
+      "updated": "2026-12-11T05:24:49Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 6
+    },
+    {
+      "number": 4144,
+      "title": "[Level 2] Bind accounting approval to resolved journal accounts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4144",
+      "updated": "2026-12-11T05:22:15Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 71
+    },
+    {
+      "number": 4116,
+      "title": "[Level 2] DS-01 — Establish Meridian design-system architecture and component governance",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4116",
+      "updated": "2026-12-11T05:14:30Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 64
+    },
+    {
+      "number": 4149,
+      "title": "[Level 2] Preserve percent-of-par pricing on matching broker child fills",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4149",
+      "updated": "2026-12-11T05:12:56Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 4
+    },
+    {
+      "number": 4148,
+      "title": "Restore the accounting helper check using the shared normalizer",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4148",
+      "updated": "2026-12-11T05:09:15Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 1
+    },
+    {
+      "number": 4125,
+      "title": "[Level 2] Improve Meridian data-provider reliability",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4125",
+      "updated": "2026-12-11T05:08:55Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 40
+    },
+    {
+      "number": 4118,
+      "title": "[Level 2] Security Master: preserve identity evidence in import planning and exchange reconciliation",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4118",
+      "updated": "2026-12-11T05:08:50Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 12
+    },
+    {
+      "number": 4138,
+      "title": "[Level 2] Inspect fixed-income provider task declarations from the CLI",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4138",
+      "updated": "2026-12-11T05:08:44Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 7
+    },
+    {
+      "number": 4140,
+      "title": "Reject unsupported agent setup flags before installation",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4140",
+      "updated": "2026-12-11T05:08:38Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 2
+    },
+    {
+      "number": 4119,
+      "title": "[Level 2] Security Master: require explicit import currency and reconcile row outcomes",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4119",
+      "updated": "2026-12-11T05:08:32Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 27
+    },
+    {
+      "number": 4146,
+      "title": "[Level 2] Explain why demo seeding skips a journal draft pending recovery",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4146",
+      "updated": "2026-12-11T05:08:16Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 1
+    },
+    {
+      "number": 4121,
+      "title": "[Level 2] Carry screened bond candidates into retained research",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4121",
+      "updated": "2026-12-11T05:08:09Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 20
+    },
+    {
+      "number": 4120,
+      "title": "[Level 2] Clarify Meridian workflows, setup, and evidence boundaries",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4120",
+      "updated": "2026-12-11T05:08:09Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 14
+    },
+    {
+      "number": 4131,
+      "title": "[Level 2] Fund capital management: reconcile investor activity by subledger currency",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4131",
+      "updated": "2026-12-11T05:08:05Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 38
+    },
+    {
+      "number": 4136,
+      "title": "[Level 2] Explain retained position changes between strategy runs",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4136",
+      "updated": "2026-12-11T05:07:45Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 25
+    },
+    {
+      "number": 4139,
+      "title": "[Level 2] Financial contract economics: calculate and compare fees on opening loan principal",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4139",
+      "updated": "2026-12-11T05:07:39Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 20
+    },
+    {
+      "number": 4132,
+      "title": "[Level 2] Add LEAN crypto fee models and cross-engine research evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4132",
+      "updated": "2026-12-11T05:07:26Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 17
+    },
+    {
+      "number": 4137,
+      "title": "Repository consolidation: route contributor placement guidance to canonical owners",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4137",
+      "updated": "2026-12-11T05:07:00Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 2
+    },
+    {
+      "number": 4147,
+      "title": "[Level 2] Reconcile posted and pending investor capital by evidenced currency",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4147",
+      "updated": "2026-12-11T05:00:53Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 36
+    },
+    {
+      "number": 4094,
+      "title": "[Level 2] External engine interop batch 4: bar liquidity and participation-limited fills across native, reference and NautilusTrader (stacked on #4075)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4094",
+      "updated": "2026-12-11T04:46:10Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 16
+    },
+    {
+      "number": 4143,
+      "title": "[Level 2] Compare short maintenance assumptions and verify currency-safe stress runs",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4143",
+      "updated": "2026-12-11T03:10:42Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 11
+    },
+    {
+      "number": 4108,
+      "title": "[Level 2] OSS-01: scoped financial provider simulation and certification",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4108",
+      "updated": "2026-12-11T02:52:07Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 340
+    },
+    {
+      "number": 4135,
+      "title": "[Level 2] Measure fill-time execution quality and trace commission evidence into research review",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4135",
+      "updated": "2026-12-11T02:19:22Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 13
+    },
+    {
+      "number": 4130,
+      "title": "[Level 2] Bound declarative provider acquisitions and reject truncated financial series",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4130",
+      "updated": "2026-12-11T03:51:21Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 8
+    },
+    {
+      "number": 4083,
+      "title": "[Level 2] Discovery (part 2, stacked on #4058): does the shortlist depend on the provider, and how do candidates relate to current holdings",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4083",
+      "updated": "2026-12-11T01:33:47Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 20
+    },
+    {
+      "number": 4106,
+      "title": "[Level 2] Batch N: FRED vintage economic research, retained evidence and strategy admission (validation pending)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4106",
+      "updated": "2026-12-11T01:21:19Z",
+      "ledger_paths": [],
+      "overlapping_paths": [
+        "docs/engineering/README.md"
+      ],
+      "changed_path_count": 77
+    },
+    {
+      "number": 4141,
+      "title": "[Level 2] Accounting rules: validate chart mappings and explain scenario impact",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4141",
+      "updated": "2026-12-11T01:05:27Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 34
+    },
+    {
+      "number": 4111,
+      "title": "SIMP-04: Use retained account observations for the fund headline",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4111",
+      "updated": "2026-12-11T01:05:05Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 19
+    },
+    {
+      "number": 4129,
+      "title": "[Level 2] Review bank balance and statement evidence in both workstations",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4129",
+      "updated": "2026-12-11T00:45:37Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 22
+    },
+    {
+      "number": 4105,
+      "title": "[Level 2] Batch M: Alpaca options observation integrity",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4105",
+      "updated": "2026-12-11T00:44:58Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 69
+    },
+    {
+      "number": 4127,
+      "title": "[Level 2] Financial connectivity: validate Plaid deposit balances and report account outcomes",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4127",
+      "updated": "2026-12-11T00:44:42Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 18
+    },
+    {
+      "number": 4114,
+      "title": "[Level 2] Financial connectivity: resolve servicer remittances by Security Master ID",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4114",
+      "updated": "2026-12-11T00:44:08Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 9
+    },
+    {
+      "number": 4123,
+      "title": "Repository consolidation: canonical readiness evidence and DK1/DK2 sign-off",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4123",
+      "updated": "2026-12-11T00:42:07Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 59
+    },
+    {
+      "number": 4134,
+      "title": "[Level 2] Security Master: preserve lot identity and disclose unsupported position marks",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4134",
+      "updated": "2026-12-11T00:40:31Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 16
+    },
+    {
+      "number": 4107,
+      "title": "[Level 2] Batch O: EDGAR acquisition integrity and retained point-in-time research (validation pending)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4107",
+      "updated": "2026-12-10T23:23:38Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 31
+    },
+    {
+      "number": 4101,
+      "title": "[Level 2] Batch L: Polygon options observation integrity",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4101",
+      "updated": "2026-12-09T19:24:33Z",
+      "ledger_paths": [],
+      "overlapping_paths": [],
+      "changed_path_count": 34
+    }
+  ],
+  "failures": []
+}

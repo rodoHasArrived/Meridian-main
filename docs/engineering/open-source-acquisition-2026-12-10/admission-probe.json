@@ -1,0 +1,86 @@
+{
+  "EvidenceScope": "Synthetic local numerical-admission microprobe; not full optimization throughput",
+  "Framework": ".NET 10.0.0",
+  "OS": "Debian GNU/Linux 13 (trixie)",
+  "Architecture": "X64",
+  "ProcessorCount": 1,
+  "NumericalPackageVersion": "5.0.0",
+  "NumericalAssemblyVersion": "5.0.0.0",
+  "UpstreamCommit": "4435308e1b0efcb40dc483140059a4e3a2204044",
+  "FirstAdmissionMilliseconds": 32.0651,
+  "Repetitions": 9,
+  "NegativeControl": {
+    "LegacyAccepted": true,
+    "NewAccepted": false,
+    "ExactEigenvalues": [
+      -2E-12,
+      6E-12
+    ]
+  },
+  "Measurements": [
+    {
+      "Method": "legacy-shifted-cholesky",
+      "Dimension": 10,
+      "MedianMilliseconds": 0.0046,
+      "MinimumMilliseconds": 0.0045,
+      "MaximumMilliseconds": 0.0227,
+      "MedianAllocatedBytes": 840
+    },
+    {
+      "Method": "managed-evd-with-evidence",
+      "Dimension": 10,
+      "MedianMilliseconds": 0.0706,
+      "MinimumMilliseconds": 0.0363,
+      "MaximumMilliseconds": 9.5301,
+      "MedianAllocatedBytes": 3616
+    },
+    {
+      "Method": "legacy-shifted-cholesky",
+      "Dimension": 50,
+      "MedianMilliseconds": 0.0585,
+      "MinimumMilliseconds": 0.0519,
+      "MaximumMilliseconds": 1.6474,
+      "MedianAllocatedBytes": 20040
+    },
+    {
+      "Method": "managed-evd-with-evidence",
+      "Dimension": 50,
+      "MedianMilliseconds": 0.4877,
+      "MinimumMilliseconds": 0.445,
+      "MaximumMilliseconds": 4.0416,
+      "MedianAllocatedBytes": 62496
+    },
+    {
+      "Method": "legacy-shifted-cholesky",
+      "Dimension": 100,
+      "MedianMilliseconds": 0.2923,
+      "MinimumMilliseconds": 0.2568,
+      "MaximumMilliseconds": 0.3308,
+      "MedianAllocatedBytes": 80040
+    },
+    {
+      "Method": "managed-evd-with-evidence",
+      "Dimension": 100,
+      "MedianMilliseconds": 3.4157,
+      "MinimumMilliseconds": 2.9863,
+      "MaximumMilliseconds": 3.6005,
+      "MedianAllocatedBytes": 244096
+    },
+    {
+      "Method": "legacy-shifted-cholesky",
+      "Dimension": 200,
+      "MedianMilliseconds": 2.1059,
+      "MinimumMilliseconds": 1.6686,
+      "MaximumMilliseconds": 2.7469,
+      "MedianAllocatedBytes": 320040
+    },
+    {
+      "Method": "managed-evd-with-evidence",
+      "Dimension": 200,
+      "MedianMilliseconds": 25.6264,
+      "MinimumMilliseconds": 23.1306,
+      "MaximumMilliseconds": 32.6946,
+      "MedianAllocatedBytes": 967296
+    }
+  ]
+}

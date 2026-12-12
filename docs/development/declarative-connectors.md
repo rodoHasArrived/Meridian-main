@@ -437,6 +437,28 @@ Stooq (CSV).
   Budgets use the existing `RateLimiterRegistry`. Instances that share a budget must declare the
   same limits; a conflict is rejected with `conflicting-shared-budget`.
 
+### Pagination and acquisition limits
+
+A cursor-enabled definition's `maxPages` covers the whole acquisition, including all
+effective-dated instrument mappings. Each new identifier starts its own cursor sequence.
+A missing, null or empty cursor ends that sequence. String and numeric tokens are opaque.
+An invalid cursor type, a repeated token within one sequence, or work remaining at the
+page limit rejects the entire acquisition. Inspect the receipt for `invalid-cursor`,
+`repeated-cursor` or `page-limit`. Cursor values are excluded from these diagnostics.
+
+Across all response pages, one acquisition accepts up to 64 MiB of response content and
+250,000 source rows. These ceilings also apply to offline preview. Exceeding either
+ceiling yields `acquisition-byte-limit` or `acquisition-row-limit`. Connections without
+pagination can request one page for each mapped interval up to 1,000 pages in total.
+These bounds apply per acquisition and count source content before deduplication.
+Actual memory usage includes JSON and financial objects and can exceed the wire size.
+
+**Compatibility.** Earlier versions could return the first pages as a successful series
+when the page limit interrupted pagination. Affected connectors now return a refusal to
+backfill and retain a rejected receipt. Narrow the requested date range or adjust a verified
+vendor page budget. Review older receipts separately when historical coverage matters.
+Existing definitions, stored bars and receipt digests require no migration.
+
 ## Limits of schema version 1
 
 - Only daily historical bars over REST/JSON. No intraday, quotes, trades, corporate actions,

@@ -2,7 +2,9 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-10
+
+This update reviewed navigation and evidence routes.
 
 This is the canonical front door for Meridian documentation. Start from an audience or task below,
 then follow the named source of truth. Folder names alone do not establish current status: roadmap,
@@ -41,6 +43,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | Repository entrypoint | [../README.md](../README.md) |
 | Documentation ownership and migration rules | [Documentation Ownership Contract](documentation-ownership.md) |
 | Current documentation folder inventory | [Documentation Inventory](documentation-inventory.md) |
+| Dated documentation findings and next review targets | [December 10 documentation review](engineering/documentation-review-2026-12-10.md) |
 | Current development status | [Program State](roadmap/data/program-state.yml) and [Roadmap Summary](roadmap/generated/ROADMAP_SUMMARY.md) |
 | Release posture and production-readiness checklist | [Implementation and Readiness Tracker](product/implementation-todo-list.md) |
 | Development verification tiers and completion vocabulary | [Solo-developer workflow](ai/solo-developer-workflow.md) |
@@ -57,6 +60,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | HTTP API routes | [API Reference](reference/api-reference.md); `check-api-reference-routes.py` stops a merge from silently dropping documented routes; `check-doc-route-citations.py` fails when a canonical guide cites a route that is no longer mapped |
 | Ledger schema, migrations and database-enforced journal integrity | [Ledger Journal Store](reference/ledger-journal-store.md) and the generated [PostgreSQL schema catalog](generated/database/schema-catalog.md) |
 | Reconciliation break severity, case SLA and tolerance profiles | [Reconciliation Break Taxonomy](reference/reconciliation-break-taxonomy.md) |
+| Data-source capabilities, evidence and connection setup | [Provider lookup](reference/README.md#provider-lookup-rule) and [Provider Credential Operations](operators/provider-credentials.md) |
 | Generated documentation policy | [Generated Documentation](generated/README.md) |
 | AI workflow policy | [Provider-Agnostic AI Development Contract](ai/assistant-workflow-contract.md) |
 
@@ -99,8 +103,9 @@ The repository no longer keeps an `archive/` folder. Delete superseded material 
 - The 2026-11-25 cleanup removed the remaining `archive/` folder. The eleven historical ADRs still
   named by `ImplementsAdr` attributes moved to `docs/adr/historical/`; every other former archive
   link now points at a GitHub permalink pinned to `9c0c9de4`, the last commit that carried it.
-- `docs/operations/` and `docs/plans/` remain compatibility lanes because active tools, tests, or
-  links still consume specific paths. Their indexes identify why each retained file remains.
+- [Operations compatibility](operations/README.md) lists paths still required by tools, tests,
+  or links. The [Plans and Blueprints Register](engineering/blueprints/README.md) locates active
+  plans and preserves links to historical plans.
 - `docs/status/` is a supporting automation-owned lane, not a hand-authored roadmap source. Use
   `docs/product/` for stakeholder interpretation and `docs/roadmap/data/*.yml` for durable status.
 - The [last archive index](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/README.md) is a pinned

@@ -5,7 +5,10 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.Backfill;
 using Meridian.Application.Scheduling;
+using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Configuration;
+using Meridian.Contracts.Integrity;
+using Meridian.Storage.Backfill;
 using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
 using Meridian.Identity.Auth;
@@ -66,6 +69,82 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
         clone.StatusCode.Should().Be(HttpStatusCode.OK);
         using var plan = JsonDocument.Parse(await clone.Content.ReadAsStringAsync());
         plan.RootElement.GetProperty("status").GetString().Should().Be("Unavailable");
+    }
+
+    [Fact]
+    public async Task BatchReceipt_ReturnsOnlyTheDatesBoundToTheVisibleExecutionRevision()
+    {
+        var first = new DateOnly(2026, 2, 2);
+        var batch = BackfillBatchRevision.Create("composite", "stooq", "daily", "SPY", "Daily",
+            first, first.AddDays(2), HistoricalSessionEvidence.UsEquities, [first, first.AddDays(1), first.AddDays(2)],
+            [first, first.AddDays(2)], [Sha256Digest.ComputeUtf8("fixture-bar-1"), Sha256Digest.ComputeUtf8("fixture-bar-2")]);
+        var store = _fixture.Services.GetRequiredService<Meridian.Ui.Shared.Services.BackfillCoordinator>().GetReceiptStore();
+        var receipt = await store.Batches.PublishAsync(batch);
+        var summary = BackfillBatchReceiptSummary.FromReceipt(receipt);
+        var execution = new BackfillExecutionLog
+        {
+            ScheduledAt = new DateTimeOffset(2026, 2, 5, 12, 0, 0, TimeSpan.Zero),
+            Status = ExecutionStatus.PartialSuccess,
+            BatchReceipts = [summary],
+            WorkstationSubmission = new("endpoint-test-tenant", new("composite", ["SPY"], first, first.AddDays(2)),
+                DateTimeOffset.UnixEpoch, null, null, new(null, null, null, null, null, null, null, null, 0, null, null, false, "Unknown"))
+        };
+        var history = _fixture.Services.GetRequiredService<BackfillExecutionHistory>();
+        history.AddExecution(execution);
+
+        var path = $"/api/backfill/executions/{execution.ExecutionId}/receipts/{receipt.RevisionId}";
+        var response = await _client.GetAsync(path);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var detail = await response.Content.ReadFromJsonAsync<BackfillBatchReceipt>();
+        detail!.Status.Should().Be("Partial");
+        detail.ServingProvider.Should().Be("stooq");
+        detail.Calendar.Should().Be(HistoricalSessionEvidence.UsEquities);
+        detail.ExpectedSessions.Should().Equal(first, first.AddDays(1), first.AddDays(2));
+        detail.ReceivedSessions.Should().Equal(first, first.AddDays(2));
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("rowHashes");
+
+        using var restricted = _fixture.CreatePermittedClient(UserPermission.ViewDiagnostics);
+        (await restricted.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        history.UpdateExecution(execution with { WorkstationSubmission = execution.WorkstationSubmission with { TenantId = "other" } });
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        history.UpdateExecution(execution with { BatchReceipts = [] });
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        history.UpdateExecution(execution with { BatchReceipts = [summary with { RowCount = 99 }] });
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task BatchReceipt_ReportsMissingCorruptAndOversizedEvidenceWithoutReconstructingDates()
+    {
+        // The host-owned execution references a retired or damaged local batch. No provider
+        // should be contacted and a missing calendar must never become an empty session list.
+        var date = new DateOnly(2026, 2, 4);
+        var revision = BackfillBatchRevision.Create("archive", null, "daily", "XYZ", "Daily",
+            date, date, null, null, [date], [Sha256Digest.ComputeUtf8("archive bar")]);
+        var execution = new BackfillExecutionLog
+        {
+            ScheduledAt = DateTimeOffset.UnixEpoch,
+            Status = ExecutionStatus.Completed,
+            BatchReceipts = [BackfillBatchReceiptSummary.FromReceipt(revision.Receipt)]
+        };
+        _fixture.Services.GetRequiredService<BackfillExecutionHistory>().AddExecution(execution);
+        var path = $"/api/backfill/executions/{execution.ExecutionId}/receipts/{revision.Receipt.RevisionId}";
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var store = _fixture.Services.GetRequiredService<Meridian.Ui.Shared.Services.BackfillCoordinator>().GetReceiptStore();
+        await store.Batches.PublishAsync(revision);
+        var detail = await _client.GetFromJsonAsync<BackfillBatchReceipt>(path);
+        detail!.ExpectedSessions.Should().BeNull();
+        detail.ReceivedSessions.Should().Equal(date);
+
+        var batchFile = Path.Combine(_fixture.DataRoot, "_status", "backfill-batches", revision.Receipt.RevisionId + ".json");
+        await File.WriteAllTextAsync(batchFile, "{");
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using (var file = File.OpenWrite(batchFile))
+        {
+            file.SetLength(8 * 1024 * 1024 + 1);
+        }
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 
     #region GET /api/backfill/providers

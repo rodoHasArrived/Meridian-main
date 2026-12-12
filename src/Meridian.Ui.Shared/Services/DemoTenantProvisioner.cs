@@ -275,6 +275,7 @@ public sealed class DemoTenantProvisioner(
                     warnings.Add("The sample journal draft has an unresolved accounting mutation.");
                     continue;
                 }
+
                 var existing = await journalDrafts
                     .GetAsync(DemoTenantBlueprint.FundProfileId, draft.JournalEntryId, ct)
                     .ConfigureAwait(false);

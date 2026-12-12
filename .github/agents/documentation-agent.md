@@ -192,15 +192,10 @@ Project status, roadmap, and planning.
 - Production readiness changes
 - Known issues identified or resolved
 
-### 5. Plans (`docs/plans/`)
+### 5. Plans and blueprints
 
-Implementation roadmaps, blueprints, and sprint backlogs.
-
-**Files (selection):**
-
-- `meridian-6-week-roadmap.md` - Active sprint roadmap
-- `trading-workstation-migration-blueprint.md` - WPF workstation blueprint
-- `ufl-*.md` - Unified financial ledger target-state documents
+Use the [Plans and Blueprints Register](../../docs/engineering/blueprints/README.md) to find
+engineering working plans, product delivery plans, and code-ready blueprints.
 
 **When to Update:**
 

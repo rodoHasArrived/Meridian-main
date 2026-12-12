@@ -11,6 +11,11 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Infrastructure
 
+Yahoo Finance daily history distinguishes an explicitly empty chart from a vendor error,
+an incomplete HTTP response or unusable quote evidence, so a composite can try the next source.
+Its direct minute and hourly bars declare regular-session alignment for intraday backfill coverage.
+Synthesized four-hour bars have unknown interval coverage.
+
 Alpaca account snapshots derive margin debit only from valid reported cash. Missing or malformed
 cash leaves `MarginBalance` and `MarginLoan` unavailable and the snapshot incomplete; explicitly
 reported zero cash still establishes zero debit. Offline WireMock scenarios exercise the real

@@ -68,6 +68,23 @@ public sealed record OptimizationTolerances
 
     /// <summary>Wall-clock limit handed to the solver; exceeding it yields <see cref="OptimizationStatus.SolverFailed"/>.</summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Rejects non-finite or negative budgets before numerical work or a solver runs.</summary>
+    public IReadOnlyList<string> Validate()
+    {
+        var issues = new List<string>();
+        if (!double.IsFinite(SolverPrimalFeasibility) || SolverPrimalFeasibility <= 0)
+            issues.Add("SolverPrimalFeasibility must be finite and positive.");
+        if (!double.IsFinite(VerificationFeasibility) || VerificationFeasibility < 0)
+            issues.Add("VerificationFeasibility must be finite and nonnegative.");
+        if (!double.IsFinite(ObjectiveRelative) || ObjectiveRelative < 0)
+            issues.Add("ObjectiveRelative must be finite and nonnegative.");
+        if (!double.IsFinite(MipRelativeGap) || MipRelativeGap < 0)
+            issues.Add("MipRelativeGap must be finite and nonnegative.");
+        if (TimeLimit <= TimeSpan.Zero)
+            issues.Add("TimeLimit must be positive.");
+        return issues;
+    }
 }
 
 /// <summary>One verified bound or constraint row.</summary>
@@ -101,6 +118,15 @@ public sealed record OptimizationResult(
     long Iterations,
     TimeSpan Elapsed)
 {
+    /// <summary>Scale, spectral tolerance and pinned numerical-engine evidence for quadratic admission.</summary>
+    public QuadraticMatrixAnalysis? MatrixAnalysis { get; init; }
+
+    /// <summary>
+    /// Meridian verifies feasibility and objective arithmetic. Global optimality remains the backend's
+    /// claim; no independent dual, KKT, branch-and-bound, or exact-arithmetic certificate is supplied.
+    /// </summary>
+    public string VerificationScope => "Independent finite-arithmetic, bound, row, integrality and objective checks; optimality is solver-reported.";
+
     /// <summary>True only for a solver-optimal solution that passed independent verification.</summary>
     public bool IsUsable => Status == OptimizationStatus.Optimal && Solution is not null;
 }

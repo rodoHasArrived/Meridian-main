@@ -92,8 +92,8 @@ Read these before changing skills, agents, or workflow guidance:
 - Active documentation is organized around `docs/start/`, `docs/product/`, `docs/engineering/`,
   `docs/operators/`, `docs/ai/`, `docs/roadmap/`, `docs/source/`, `docs/reference/`, and
   `docs/generated/`. Treat `docs/status/`, `docs/development/`, and `docs/operations/` as canonical
-  only when linked from those indexes or registry-owned workflows. `docs/plans/` holds redirect stubs
-  only; every plan is listed in the Plans and Blueprints Register.
+  only when linked from those indexes or registry-owned workflows. Use the Plans and Blueprints
+  Register at `docs/engineering/blueprints/README.md` to find active and historical plans.
 - Roadmap truth lives in `docs/roadmap/data/*.yml`; generated roadmap views live in
   `docs/roadmap/generated/`.
 - Source/module truth lives in `docs/source/data/*.yml`; registered modules have local

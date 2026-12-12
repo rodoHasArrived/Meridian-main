@@ -6,10 +6,15 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui.Shared
+
+The research-lineage read on a retained Security Master impact preview requires both
+Security Master and Strategy access in the receipt's tenant and company. It returns matched
+backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
+eligible receipt against the caller's scope before returning a revision.
 
 Plaid balance synchronization admits the linked population before recording snapshots: every linked
 account must have exactly one current balance, a retained account/entity match, and matching currency.
@@ -4720,3 +4725,5 @@ summing placeholder zeros into a total that reads as complete.
   the entity master and a canonical security resolver. The service lives in
   `Meridian.Application.EntityMaster`, not here, under the Ui.Shared decomposition ratchet.
 - **Composition:** the accounting source adapter receives the valid-time reader when one is registered.
+
+The asset `market-valuation` workflow also supports an explicit bond settlement and retained price receipt. Shared retention endpoints revalidate the preview identity and call the existing `IEvidenceArtifactStore` typed retain/list/reopen operations. Its file implementation owns the original explanation's idempotent intake and reuses the vault's verified document reader; calculation identity remains Application-owned. A durable pending intent precedes publication; reads require its completed internal receipt plus original content integrity. Generic intake refuses the reserved calculation origin. Browser and WPF consume the same scope-checked result. See [bond position valuation](../../docs/operators/bond-position-valuation.md).

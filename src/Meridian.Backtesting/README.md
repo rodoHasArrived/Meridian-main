@@ -6,12 +6,15 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-11-23
-
-last_reviewed: 2026-11-24
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Backtesting
+
+When retaining backtest journals, use a fresh scope for each batch or walk-forward invocation.
+Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
+`/walk-forward-training/<window index>` for the training batch and
+`/walk-forward-test/<window index>` for the out-of-sample run. Each child writes its own journal.
 
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
@@ -42,6 +45,13 @@ to zero or below.
 Reducing an OCO sibling after the other leg fills keeps the sibling's own filled shares in its
 total `Quantity`, so a partly filled bracket exit keeps working the full remaining position instead
 of losing the already-filled amount a second time.
+
+## Source-sensitive research
+
+`StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
+replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
+agreement. Both the response and revision-bound advisory review use those measurements.
+See the [study methodology and upgrade notes](../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 
 ## Purpose
 
@@ -102,7 +112,9 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   stop-market and stop-limit orders are supported; each run declares its bar-level
   `LimitFillConventions` / `StopFillConventions` values, which include LEAN's `EquityFillModel`
   limit and stop rules ported in `LeanEquityLimitFillRule.cs` and `LeanEquityStopFillRule.cs`
-  (Apache-2.0, modified).
+  (Apache-2.0, modified). `BarLiquidityConventions` names how much of a market order a bar absorbs
+  (native participation cap, NautilusTrader's last-print rule) so volume effects are declared and
+  attributed rather than unexplained.
   Results are simulation observations and never post to the ledger. See
   `docs/integrations/external-engine-interop.md`.
 
@@ -453,6 +465,14 @@ trade.
   - A **thesis** (`PUT …/research/thesis`): why the strategy should earn a return, where the
     return should come from, and the result that would mean the idea is wrong. Rewriting it adds
     a version; earlier ones are kept.
+  - A retained single-backtest record carries `backtest.securityTermInputs` for four direct
+    Security Master fields the primary strategy evaluated: preferred dividend rate and redemption
+    price, and convertible conversion ratio and price. Each receipt keeps the security ID, source
+    projection version, field path, exact decimal text and numeric operand used by the engine.
+    An empty list means the run evaluated none of the supported recorded fields. Null or omitted
+    means coverage is unknown. A definition override or a short-circuited expression does not
+    count as a read. The projection was read for this research run and can postdate its simulated
+    period. These facts establish input use without attributing a trade or return to the field.
   - **Evidence** (`POST …/research/evidence`): the service loads the saved definition, refuses
     (409) unless it is the revision the request names, runs a backtest, walk-forward study, cost
     study, sweep or source comparison on it (`kind`: `Backtest`, `WalkForward`,
@@ -643,7 +663,8 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   placement order. Four resting buys under a 2% cap on a 1,000-share bar therefore fill at most
   20 shares together. Before this, each order was capped on its own, so several resting orders
   could each take the whole cap; runs with more than one capped order in a symbol now report
-  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model.
+  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model. A capped
+  market (day) order's remainder expires at the session end (see the interop assessment §5c).
 - `OrderRequest.TargetLotId` nominates the open lot a closing sell may relieve; the engine stamps
   it on every fill of the order. With `LotSelectionMethod.SpecificId` the nominated lot is
   relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the

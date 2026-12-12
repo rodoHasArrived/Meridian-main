@@ -157,6 +157,11 @@ public sealed record BondIncomeOperatorFingerprintReviewDto(string Actor, string
 
 public interface IBondIncomePreparationEvidenceStore
 {
+    /// <summary>Reads the original prepared calculation only after exact owner, event, content and intake verification.</summary>
+    Task<BondIncomePreparationArtifactDto> ReadVerifiedAsync(RetainedEvidenceIdentityDto expected,
+        AccountCashForecastScopeDto scope, Guid periodId, Guid eventId, long eventVersion, CancellationToken ct = default)
+        => throw new NotSupportedException("This income evidence store cannot reopen verified calculation inputs.");
+
     Task<RetainedEvidenceIdentityDto> RetainAsync(BondIncomePreparationArtifactDto artifact, string actor,
         DateTimeOffset preparedAtUtc, bool mustExist, CancellationToken ct = default);
     Task VerifyAsync(RetainedEvidenceIdentityDto expected, OpenLotAmortizationInstructionDto instruction,

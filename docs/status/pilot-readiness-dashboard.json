@@ -4,15 +4,15 @@
   "description": "Tracks whether DK1 pilot evidence, packet-bound operator sign-off, the trading readiness handoff, and local golden-path acceptance artifact remain present and synchronized.",
   "generated_at": "1970-01-01T00:00:00+00:00",
   "root": "Meridian-main",
-  "score_percent": 35.3,
-  "passed_weight": 6,
+  "score_percent": 58.8,
+  "passed_weight": 10,
   "total_weight": 17,
   "summary": {
-    "check_count": 7,
-    "passed_checks": 3,
-    "gap_checks": 4,
+    "check_count": 8,
+    "passed_checks": 6,
+    "gap_checks": 2,
     "missing_source_count": 1,
-    "missing_term_count": 14
+    "missing_term_count": 8
   },
   "checks": [
     {
@@ -53,16 +53,16 @@
       "id": "provider-matrix",
       "category": "Provider Evidence",
       "label": "Pilot provider matrix covers Alpaca, Robinhood, Yahoo, and Wave 1 status",
-      "status": "gap",
+      "status": "pass",
       "weight": 2,
-      "score": 0,
+      "score": 2,
       "path_mode": "all",
       "term_mode": "all",
       "patterns": [
-        "docs/status/provider-validation-matrix.md"
+        "docs/reference/provider-validation-matrix.md"
       ],
       "matched_paths": [
-        "docs/status/provider-validation-matrix.md"
+        "docs/reference/provider-validation-matrix.md"
       ],
       "missing_patterns": [],
       "terms": [
@@ -71,13 +71,13 @@
         "Yahoo",
         "Wave 1"
       ],
-      "found_terms": [],
-      "missing_terms": [
+      "found_terms": [
         "Alpaca",
         "Robinhood",
         "Yahoo",
         "Wave 1"
       ],
+      "missing_terms": [],
       "detail": "",
       "remediation": "Refresh the provider validation matrix before claiming DK1 pilot readiness."
     },
@@ -194,35 +194,58 @@
     {
       "id": "readiness-handoff",
       "category": "Trading Readiness",
-      "label": "Pilot posture is consumed by the shared trading readiness lane",
-      "status": "gap",
-      "weight": 2,
-      "score": 0,
+      "label": "Shared trading readiness resolves DK1 posture and projects trust-gate work items",
+      "status": "pass",
+      "weight": 1,
+      "score": 1,
       "path_mode": "all",
       "term_mode": "all",
       "patterns": [
-        "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-        "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs"
+        "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs"
       ],
       "matched_paths": [
-        "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-        "src/Meridian.Ui.Shared/Services/Dk1TrustGateReadinessService.cs"
+        "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs"
+      ],
+      "missing_patterns": [],
+      "terms": [
+        "Resolve<Dk1TrustGateReadinessService>",
+        "OperatorWorkItemKindDto.ProviderTrustGate"
+      ],
+      "found_terms": [
+        "Resolve<Dk1TrustGateReadinessService>",
+        "OperatorWorkItemKindDto.ProviderTrustGate"
+      ],
+      "missing_terms": [],
+      "detail": "",
+      "remediation": "Keep the DK1 trust-gate handoff wired into the shared trading readiness contract."
+    },
+    {
+      "id": "readiness-handoff-procedure",
+      "category": "Trading Readiness",
+      "label": "DK1 runbook documents where operators inspect the trust gate",
+      "status": "pass",
+      "weight": 1,
+      "score": 1,
+      "path_mode": "all",
+      "term_mode": "all",
+      "patterns": [
+        "docs/status/evidence/dk1-pilot-parity-runbook.md"
+      ],
+      "matched_paths": [
+        "docs/status/evidence/dk1-pilot-parity-runbook.md"
       ],
       "missing_patterns": [],
       "terms": [
         "/api/workstation/trading/readiness",
-        "ProviderTrustGate",
         "operator sign-off"
       ],
       "found_terms": [
+        "/api/workstation/trading/readiness",
         "operator sign-off"
       ],
-      "missing_terms": [
-        "/api/workstation/trading/readiness",
-        "ProviderTrustGate"
-      ],
+      "missing_terms": [],
       "detail": "",
-      "remediation": "Keep the DK1 trust-gate handoff wired into the shared trading readiness contract."
+      "remediation": "Document the trading readiness endpoint and the packet-bound operator sign-off in the DK1 runbook."
     }
   ],
   "pilot_acceptance_artifact": {

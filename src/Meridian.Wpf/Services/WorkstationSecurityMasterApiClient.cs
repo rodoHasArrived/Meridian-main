@@ -1,4 +1,5 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
@@ -80,6 +81,21 @@ public interface IWorkstationSecurityMasterApiClient : ICashDividendAttestationA
 
     Task<ApiResponse<BondAnalyticsResult>> GetBondAnalyticsAsync(BondAnalyticsRequest request, CancellationToken ct = default)
         => Task.FromResult(ApiResponse<BondAnalyticsResult>.Fail("Bond analytics is unavailable in this host.", 501));
+
+    Task<ApiResponse<AssetOperationsDetailDto>> GetAssetOperationsAsync(Guid securityId, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<AssetOperationsDetailDto>.Fail("Retained book positions are unavailable in this host.", 501));
+
+    Task<ApiResponse<AssetPositionMarketValuationDto>> GetAssetMarketValuationAsync(AssetPositionMarketValuationRequest request, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<AssetPositionMarketValuationDto>.Fail("Position valuation is unavailable in this host.", 501));
+
+    Task<ApiResponse<RetainedAssetPositionValuationDto>> RetainAssetMarketValuationAsync(RetainAssetPositionValuationRequest request, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<RetainedAssetPositionValuationDto>.Fail("Valuation retention is unavailable in this host.", 501));
+
+    Task<ApiResponse<IReadOnlyList<RetainedAssetPositionValuationDto>>> ListRetainedAssetMarketValuationsAsync(AssetPositionMarketValuationRequest scope, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<IReadOnlyList<RetainedAssetPositionValuationDto>>.Fail("Valuation history is unavailable in this host.", 501));
+
+    Task<ApiResponse<RetainedAssetPositionValuationDto>> GetRetainedAssetMarketValuationAsync(AssetPositionMarketValuationRequest scope, string calculationId, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<RetainedAssetPositionValuationDto>.Fail("Retained valuation is unavailable in this host.", 501));
 
     /// <summary>Hash-bound economic preview; staging goes through the ordinary Security Master draft workflow.</summary>
     Task<ApiResponse<BondMigrationPreviewDto>> PreviewBondMigrationAsync(BondMigrationPreviewRequest request, CancellationToken ct = default)
@@ -232,7 +248,8 @@ public sealed partial class WorkstationSecurityMasterApiClient : IWorkstationSec
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(issuerName);
         var query = new List<string> { "issuerName=" + Uri.EscapeDataString(issuerName.Trim()), "pageSize=" + pageSize.ToString(CultureInfo.InvariantCulture) };
-        if (!string.IsNullOrWhiteSpace(cursor)) query.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (!string.IsNullOrWhiteSpace(cursor))
+            query.Add("cursor=" + Uri.EscapeDataString(cursor));
         return _apiClient.GetWithResponseAsync<BondReferencePageDto>(UiApiRoutes.ReferenceDataBondIssuerLadderPage + "?" + string.Join("&", query), ct);
     }
 
@@ -244,7 +261,8 @@ public sealed partial class WorkstationSecurityMasterApiClient : IWorkstationSec
             "to=" + to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             "pageSize=" + pageSize.ToString(CultureInfo.InvariantCulture)
         };
-        if (!string.IsNullOrWhiteSpace(cursor)) query.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (!string.IsNullOrWhiteSpace(cursor))
+            query.Add("cursor=" + Uri.EscapeDataString(cursor));
         return _apiClient.GetWithResponseAsync<BondReferencePageDto>(UiApiRoutes.ReferenceDataBondMaturityLadderPage + "?" + string.Join("&", query), ct);
     }
 
