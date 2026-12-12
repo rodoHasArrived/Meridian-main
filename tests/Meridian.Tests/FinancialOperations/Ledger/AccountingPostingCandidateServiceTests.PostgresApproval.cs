@@ -12,6 +12,7 @@ namespace Meridian.Tests.FinancialOperations.Ledger;
 public sealed partial class AccountingPostingCandidateServiceTests
 {
     [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
     public async Task ApprovedInterestAccrual_PreservesReviewedAccountsAfterJournalStoreRestart()
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();
