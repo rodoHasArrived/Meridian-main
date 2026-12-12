@@ -23,7 +23,7 @@ public sealed partial class PostgresDirectLendingStateStore
                    source_event_id,
                    recorded_at,
                    voided_at
-            from {Qualified("cash_transaction")}
+            from {Qualified("servicer_remittance_cash")}
             where loan_id = @loan_id
             order by settlement_date desc, recorded_at desc;
             """;
@@ -866,9 +866,27 @@ public sealed partial class PostgresDirectLendingStateStore
 
     public async Task<ServicerReportBatchDto> SaveServicerBatchAsync(ServicerReportBatchDto batch, IReadOnlyList<ServicerPositionReportLineDto> positionLines, IReadOnlyList<ServicerTransactionReportLineDto> transactionLines, CancellationToken ct = default)
     {
+        if (transactionLines.Count != 0)
+            throw new InvalidOperationException("Servicer transactions require an atomic statement reservation.");
+
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
+        await InsertServicerBatchAsync(connection, transaction, batch, positionLines, [], ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return batch;
+    }
+
+    // On replay the caller looks up the original report. Its immutable lines are evidence for
+    // any servicing attempt and for later attribution reviews.
+    private async Task InsertServicerBatchAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        ServicerReportBatchDto batch,
+        IReadOnlyList<ServicerPositionReportLineDto> positionLines,
+        IReadOnlyList<ServicerTransactionReportLineDto> transactionLines,
+        CancellationToken ct)
+    {
         await using (var insert = connection.CreateCommand())
         {
             insert.Transaction = transaction;
@@ -899,12 +917,7 @@ public sealed partial class PostgresDirectLendingStateStore
                     @row_count,
                     @status,
                     @loaded_by,
-                    @notes)
-                on conflict (servicer_report_batch_id) do update
-                set row_count = excluded.row_count,
-                    status = excluded.status,
-                    loaded_by = excluded.loaded_by,
-                    notes = excluded.notes;
+                    @notes);
                 """;
             insert.Parameters.AddWithValue("servicer_report_batch_id", batch.ServicerReportBatchId);
             insert.Parameters.AddWithValue("servicer_name", batch.ServicerName);
@@ -919,22 +932,6 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("loaded_by", (object?)batch.LoadedBy ?? DBNull.Value);
             insert.Parameters.AddWithValue("notes", (object?)batch.Notes ?? DBNull.Value);
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
-        await using (var deletePosition = connection.CreateCommand())
-        {
-            deletePosition.Transaction = transaction;
-            deletePosition.CommandText = $"delete from {Qualified("servicer_position_report_line")} where servicer_report_batch_id = @servicer_report_batch_id;";
-            deletePosition.Parameters.AddWithValue("servicer_report_batch_id", batch.ServicerReportBatchId);
-            await deletePosition.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
-        await using (var deleteTxn = connection.CreateCommand())
-        {
-            deleteTxn.Transaction = transaction;
-            deleteTxn.CommandText = $"delete from {Qualified("servicer_transaction_report_line")} where servicer_report_batch_id = @servicer_report_batch_id;";
-            deleteTxn.Parameters.AddWithValue("servicer_report_batch_id", batch.ServicerReportBatchId);
-            await deleteTxn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         foreach (var line in positionLines)
@@ -996,7 +993,7 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Transaction = transaction;
             insert.CommandText =
                 $"""
-                insert into {Qualified("servicer_transaction_report_line")} (
+                insert into {Qualified("servicer_remittance_transaction_line")} (
                     servicer_transaction_line_id,
                     servicer_report_batch_id,
                     loan_id,
@@ -1051,9 +1048,6 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("raw_payload", line.RawPayloadJson);
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
-
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
-        return batch;
     }
 
     public async Task<ServicerReportBatchDto?> GetServicerBatchAsync(Guid batchId, CancellationToken ct = default)
@@ -1170,7 +1164,7 @@ public sealed partial class PostgresDirectLendingStateStore
                    currency,
                    external_ref,
                    raw_payload::text
-            from {Qualified("servicer_transaction_report_line")}
+            from {Qualified("servicer_remittance_transaction_line")}
             where servicer_report_batch_id = @servicer_report_batch_id
             order by effective_date, servicer_transaction_line_id;
             """;

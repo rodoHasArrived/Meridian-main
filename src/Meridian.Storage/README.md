@@ -1885,9 +1885,14 @@ cash transactions, allocations, fees, projected cash flows, workflow audit, jour
 records, servicer reports, outbox records, and checkpoints use that connection and schema unless a
 legacy `MERIDIAN_DIRECT_LENDING_*` override is explicitly supplied.
 
-Direct-lending saves can also include projected ledger journals in the same database transaction as
-the loan event append. If the ledger append fails, the loan state, event, projection, and outbox
-write roll back together instead of leaving the books and loan record out of sync.
+Direct-lending saves can include projected journals in the loan transaction.
+For a remittance, the same transaction validates and consumes the current claim, applies
+the loan change and persists the event, journal, outbox and owner-unique receipt. A failed
+journal append rolls these writes back together. Migration 013 adds the versioned statement
+snapshot, claim and receipt tables and two compatibility views for the historical 005 keys.
+Do not write new statements into the separate 006 import tables. Reconcile competing history
+and confirm the original file digest before an explicit cutover.
+
 Direct-lending outbox polling claims pending messages with a PostgreSQL `FOR UPDATE SKIP LOCKED`
 update and moves `visible_after` forward as a short lease before returning work to a dispatcher.
 That keeps multiple hosted workers from processing the same message concurrently while still

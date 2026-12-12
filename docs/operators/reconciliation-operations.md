@@ -396,38 +396,117 @@ the caller does not own are never read or returned.
 
 ## Servicer Statements: Imported Once, Applied Once
 
-Servicer statement batches, the outcome of every attempt to apply a row, and servicer loan numbers
-are kept in `direct-lending/servicer-statement-batches.json` under the workstation data directory.
-They survive a restart.
+### Configure the collection source
 
-- **A file is imported once.** A row already imported is refused as a duplicate, including after a
-  restart. A CSV row is recognised by its text; a row sent as JSON by what it says, whatever hash
-  or status accompanies it. Two rows sharing a row id are both refused.
-- **A row is applied once.** Only a row that is ready to apply, with no validation errors, can be
-  applied. Naming an applied row again does nothing and says so.
-- **Outcome not recorded.** Meridian records that it is about to apply a row before it sends the
-  servicing command. If the host stops in between, the row shows *Applying this row was started and
-  no outcome was recorded* and is never applied again automatically. Check the loan's servicing
-  history, then record what it shows (below). If the payment is there the row becomes applied. If
-  it is not, the row can be applied again. Recording the outcome sends nothing to loan servicing.
-- **History that cannot be read is an error.** If the file is damaged, servicer imports and applies
-  fail until it is repaired or restored. They do not start from an empty history.
-- **Servicer loan numbers.** The first imported row that carries a `servicerLoanNumber` and
-  identifies its loan by another reference establishes that number for the loan, for that servicer.
-  Later rows may be identified by the number alone. A number that disagrees with a row's other
-  references refuses the row.
+Set `MERIDIAN_DIRECT_LENDING_SERVICER_SOURCES` on the host to a JSON array. Replace all example
+values with approved assignments. Restart the host after changes.
 
-```powershell
-Invoke-RestMethod "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers" -WebSession $operatorSession
-Invoke-RestMethod -Method Delete "$meridianBaseUrl/api/loans/servicer-statements/loan-numbers?servicer=Northwind%20Servicer&number=SVC-000123" -WebSession $operatorSession
-Invoke-RestMethod -Method Post "$meridianBaseUrl/api/loans/servicer-statements/$batchId/rows/REM-1/apply-outcome" -WebSession $operatorSession -ContentType "application/json" -Body '{"wasApplied":true,"note":"Loan cash history shows the 30 April payment."}'
+```json
+[
+  {
+    "tenantId": "tenant-example",
+    "entityId": "company-example",
+    "sourceBindingId": "northwind",
+    "sourceAccountId": "collections-001",
+    "fundAccountId": "fund-direct-lending",
+    "cashAccountId": "cash-operating",
+    "loanIds": ["85d3d906-5a20-4d40-90dd-7ad8b7b33190"],
+    "ledgerBookId": null,
+    "stableEventIds": true,
+    "authorizedActors": ["statement-loader", "loan-operator"],
+    "trustedSubmitters": ["statement-loader"]
+  }
+]
 ```
 
-Expected result: the list shows each number with the batch and row that established it. Remove a
-number established for the wrong loan; the next imported row that carries it establishes it again,
-and rows already imported under it that are not yet applied are held back with an error. The
-apply-outcome call needs a note, records who made it, and returns `404` when the row has no open
-attempt.
+- Match the authenticated tenant and company, the Direct Lending posting book (use `null` only
+  for a host without a pinned book), the permitted facilities and the receiving accounts.
+  Operators need Direct Lending view or management permission to read evidence. Mutations
+  require a signed-in operator with `ManageDirectLending` and the appropriate fund scope.
+- Preserve the source binding and original collection account across renames, target changes
+  and mapping updates. Coordinate any scope migration before accepting new files. Changing a
+  display name has no effect on payment identity.
+- Set `stableEventIds` to `true` only when the provider guarantees a unique event ID, reused on
+  retries, with reliable correction links. Limit `trustedSubmitters` to authorized actors who can
+  attest to that provenance. For overlapping feeds or unverifiable identifiers set
+  `stableEventIds` to `false`. Manual submissions outside the trusted list require review even
+  when they include an ID. An unconfigured host cannot admit remittances via HTTP.
+
+### Preview, import and review
+
+Use `/api/loans/servicer-statements` as the base for these routes.
+
+1. POST `/preview` with the source selectors `sourceBindingId` and `sourceAccountId`, plus
+   either `rawPayload` or structured `rows`. Both selectors can be omitted when exactly one
+   profile is authorized. Keep `sourceEventId` and optional `sourceRevision` as supplied. For
+   a replacement ID, supply the previous ID in `correctsSourceEventId`. A row ID locates a
+   row within the delivery. A servicer loan number helps locate the facility.
+2. Inspect all validation issues and the suggested action for each row. Two equal payments
+   on different facilities can both proceed with independent verified event IDs. A different
+   loan on the same event requires investigation. Upload positions separately. Mixed files
+   are blocked, including a remittance carrying position balances. A payment split across
+   principal, interest, fees and penalties can still use `ApplyMixedPayment`. The lower-level
+   `POST /api/servicer-reports` accepts positions only.
+3. POST `/import`. A `201` returns the accepted batch. A `400` includes invalid submissions
+   and proven duplicates. A `403` requires checking source and target permissions. On `409`,
+   refresh the current evidence before taking further action. A held correction suspends
+   application of the earlier version. Preserve each returned review ID.
+4. GET `/reviews` for open cases. GET `/reviews/{reviewId}` to compare the proposed and prior
+   evidence. POST to the individual case route with `decision`, the current `expectedVersion`,
+   an independent `evidence` reference and a rationale in `note`. Use `LinkExisting` with
+   `linkOwnerId` for a verified match,
+   or `ConfirmDistinct` with a unique receipt for a separate payment. For an unapplied
+   correction, use `AcceptReplacement` or `RejectCorrection` as supported by the evidence.
+   Accepting a replacement requires a trusted submitter for a verified source.
+   Review records a decision without posting. Escalate a correction to an applied payment
+   for separately authorized reversal and rebooking.
+5. GET `/{batchId}` for current eligibility. POST `/{batchId}/apply` with selected ready
+   `rowIds` and the rationale. Check individual results and applied counts, including after
+   partial success. Keep the original evidence and command references for reconciliation.
+
+### Resolve unknown outcomes and incorrect mappings
+
+When an attempt has no confirmed outcome, stop retries. Check the exact command and the
+authoritative servicing receipt. A timeout or a loan balance alone cannot resolve the attempt.
+POST `/{batchId}/rows/{rowId}/apply-outcome` with `attemptId`, `expectedVersion`, `wasApplied`,
+`evidence` and `note`. Record a negative outcome only after establishing that the attempt
+cannot commit. Refresh on a conflict. If the evidence is inconclusive, leave the hold in place.
+Recording the outcome sends no new payment. For a proven non-commit, select the specific
+row for retry. An empty selection skips these rows. For distinct payments on one facility,
+a reused nonempty cash reference can still trigger the existing loan cash uniqueness check.
+Inspect the command and the first posting before resolving the exception.
+
+GET `/loan-numbers` to identify the row that established a servicer loan number. After verification,
+DELETE `/loan-numbers?servicer=Northwind%20Servicer&number=SVC-000123` for an incorrect mapping.
+Revalidate affected unapplied rows before applying them. A later independently identified
+facility can establish the corrected mapping.
+
+Production payments require durable loan servicing. The host rejects application to process-only
+loans outside development and test environments. Database-backed loan commands use the loan
+database for statement history. A standalone file deployment uses `direct-lending/servicer-statement-batches.json` under the workstation data
+directory with one writer. Preserve existing history during upgrades. If history is unreadable
+or an earlier file still requires migration, stop intake and restore or reconcile the history
+before resuming. Never delete the history to clear a hold.
+
+### Upgrade retained statement history
+
+1. Drain every writer. Record a SHA-256 digest of the original file bytes, preserve an
+   offline copy, and reconcile the batch, row, mapping, applied and open-attempt counts.
+   Identify the authoritative target loan database and ledger book for each profile.
+2. Apply forward migration 013 with the normal migration runner on a rehearsal database.
+   Check the two compatibility views against the original 005 keys. If 006 contains a
+   separate historical intake, or transaction reports have no corresponding evidence,
+   stop and reconcile the competing histories before enabling intake.
+3. From an offline maintenance host invoke `MigrateLegacyAsync(expectedSha256)` on the
+   destination statement store. Use `FileServicerStatementBatchStore` for an isolated
+   single-writer file, or `PostgresServicerStatementBatchStore` with the source directory
+   for database cutover. The service has no automatic migration on read. Keep the
+   `.backup-<digest>` copy, initialization marker and database cutover file together.
+   After interruption, resume with the same digest. Do not start an old writer.
+4. Compare IDs, report lines, counts, hashes and outcomes with the original evidence.
+   Legacy payment rows stay read-only. An unscoped legacy history requires independent
+   receipt evidence on new admissions. Reconcile open legacy attempts before cutover.
+   After a v2 write, recover by restoring consistent evidence and rolling forward.
 
 ## Loan Due Obligations: Expected, Covered And Outstanding
 

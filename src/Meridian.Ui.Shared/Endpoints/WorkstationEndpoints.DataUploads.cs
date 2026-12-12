@@ -435,11 +435,11 @@ public static partial class WorkstationEndpoints
                     TargetWorkflow: "Preview -> Validate -> Import Evidence -> Apply Accepted Rows",
                     FileName: "meridian-servicer-remittance-statement-template.csv",
                     ContentType: "text/csv",
-                    HeaderLine: "rowId,kind,loanId,securitySymbol,servicerLoanNumber,borrowerReference,fundAccountId,cashAccountId,statementDate,effectiveDate,settlementDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode",
+                    HeaderLine: "rowId,kind,loanId,securitySymbol,servicerLoanNumber,borrowerReference,fundAccountId,cashAccountId,statementDate,effectiveDate,settlementDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode,securityId,sourceEventId,sourceRevision,correctsSourceEventId",
                     Fields:
                     [
-                        RequiredUploadField("rowId", "Row ID", "REM-1", "Stable row identifier from the servicer remittance statement."),
-                        OptionalUploadField("kind", "Kind", "Remittance", "Position, Remittance, or Mixed; defaults to the selected import kind."),
+                        RequiredUploadField("rowId", "Row ID", "REM-1", "Unique row locator within this statement."),
+                        OptionalUploadField("kind", "Kind", "Remittance", "Remittance only. Upload position balances separately."),
                         OptionalUploadField("loanId", "Loan ID", "85d3d906-5a20-4d40-90dd-7ad8b7b33190", "Direct Lending loan id when known."),
                         OptionalUploadField("securitySymbol", "Security symbol", "DL-ACME-2028", "Security Master symbol for the direct loan instrument."),
                         OptionalUploadField("servicerLoanNumber", "Servicer loan number", "SLN-10001", "Loan number assigned by the servicer."),
@@ -454,17 +454,23 @@ public static partial class WorkstationEndpoints
                         OptionalUploadField("interestAmount", "Interest amount", "3200.00", "Interest component."),
                         OptionalUploadField("feeAmount", "Fee amount", "300.00", "Fee component."),
                         OptionalUploadField("penaltyAmount", "Penalty amount", "0.00", "Penalty component."),
-                        OptionalUploadField("currency", "Currency", "USD", "Payment currency; mismatches are hard validation issues."),
+                        RequiredUploadField("currency", "Currency", "USD", "Payment currency must match the loan."),
                         OptionalUploadField("externalRef", "External reference", "remit-202606-001", "Servicer payment or retained source reference."),
-                        OptionalUploadField("applyMode", "Apply mode", "ApplyMixedPayment", "ApplyMixedPayment, ApplyPrincipalPayment, AssessFee, ChargePenalty, or CreateCashOnly.")
+                        OptionalUploadField("applyMode", "Apply mode", "ApplyMixedPayment", "ApplyMixedPayment, ApplyPrincipalPayment, AssessFee, or ChargePenalty."),
+                        OptionalUploadField("securityId", "Security ID", "", "All supplied identifiers must resolve to one facility."),
+                        OptionalUploadField("sourceEventId", "Source event ID", "PAY-202606-001", "Use the servicer's stable event ID, preserving case and leading zeros."),
+                        OptionalUploadField("sourceRevision", "Source revision", "1", "Revision supplied by the servicer."),
+                        OptionalUploadField("correctsSourceEventId", "Corrected event ID", "", "When assigning a new event ID to a correction, give the prior event ID.")
                     ],
                     SampleRows:
                     [
-                        "REM-1,Remittance,,DL-ACME-2028,SLN-10001,Acme Borrower LLC,FUND-A-DL,FUND-A-CASH,2026-06-30,2026-06-28,2026-06-30,12500.00,9000.00,3200.00,300.00,0.00,USD,remit-202606-001,ApplyMixedPayment"
+                        "REM-1,Remittance,,DL-ACME-2028,SLN-10001,Acme Borrower LLC,FUND-A-DL,FUND-A-CASH,2026-06-30,2026-06-28,2026-06-30,12500.00,9000.00,3200.00,300.00,0.00,USD,remit-202606-001,ApplyMixedPayment,,PAY-202606-001,1,"
                     ],
                     ValidationNotes:
                     [
-                        "Remittance rows are never applied automatically; operators must import evidence and then apply selected accepted rows.",
+                        "Select the authorized servicer and collection account using sourceBindingId and sourceAccountId on the request.",
+                        "Missing or unverified event IDs require independent evidence and review. A row ID or external reference alone cannot identify a payment.",
+                        "Import evidence first, then apply selected accepted rows.",
                         "Split principal, interest, fee, and penalty amounts so Direct Lending commands receive explicit allocations."
                     ]),
                 new DataUploadTemplateDto(
@@ -608,7 +614,7 @@ public static partial class WorkstationEndpoints
             ],
             "servicer-remittance-statement" =>
             [
-                "Map rowId, statementDate, effectiveDate, grossAmount, and currency before applying rows.",
+                "Map rowId, statementDate, effectiveDate, grossAmount, currency and the original sourceEventId when available.",
                 "Split principal, interest, fee, and penalty amounts before command review.",
                 "Use applyMode only after the previewed allocation is accepted."
             ],

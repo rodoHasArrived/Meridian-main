@@ -371,6 +371,7 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            ValidateRemittance(stored, metadata, "loan.principal-payment-applied", request);
             var principalBefore = stored.Servicing.Balances.PrincipalOutstanding;
             if (principalBefore <= 0m)
             {
@@ -907,6 +908,26 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 ServicingRevision = stored.Servicing.RevisionHistory[^1]
             }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+        }
+    }
+
+    // The test authority serializes claim changes with dispatch via the statement store's
+    // mutation gate. Check the loan and exact command again under the loan write lock.
+    private static void ValidateRemittance<T>(StoredLoan stored, DirectLendingCommandMetadataDto? metadata,
+        string eventType, T request)
+    {
+        if (metadata?.Remittance is not { } fence)
+            return;
+
+        var terms = stored.TermsVersions[^1];
+        if (fence.OwnerId == Guid.Empty || fence.AttemptId == Guid.Empty || fence.CommandId == Guid.Empty ||
+            fence.CommandId != metadata.CommandId || fence.LoanId != stored.LoanId || fence.EventType != eventType ||
+            fence.AggregateVersion != stored.AggregateVersion || fence.TermsVersion != terms.VersionNumber ||
+            fence.TermsHash != terms.TermsHash || fence.RequestHash != RemittanceFence.HashRequest(request) ||
+            stored.History.Any(e => e.CommandId == fence.CommandId))
+        {
+            throw new DirectLendingCommandException(new DirectLendingCommandError(
+                DirectLendingErrorCode.ConcurrencyConflict, "Servicing command no longer matches the admitted remittance."));
         }
     }
 

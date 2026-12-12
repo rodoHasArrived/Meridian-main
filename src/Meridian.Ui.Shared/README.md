@@ -2361,10 +2361,13 @@ Data upload intake endpoints are registered under `/api/workstation/data/uploads
 route serves the contract-owned catalog, and the preview route accepts bounded CSV uploads,
 retains the source file under the resolved workstation upload root, and returns schema issues plus
 preview rows without mutating trades, transactions, Security Master assets, entity structure, or
-ledger/accounting records. Servicer position and servicer remittance CSV templates are now included
-for Direct Lending statement intake; preview stays in the Data upload lane, while retained import
-and optional apply actions are owned by `/api/loans/servicer-statements/*` and the shared Direct
-Lending service. Bank statement import is the fund-account evidence mutation in this
+ledger/accounting records. Servicer position and remittance templates appear in the upload
+lane. `/api/loans/servicer-statements/*` owns statement preview, import, review, apply and
+outcome reconciliation. Resolve the authenticated actor and authorized scope on each
+request. Configure source bindings and trusted submitters through
+`MERIDIAN_DIRECT_LENDING_SERVICER_SOURCES`. The direct report endpoint accepts
+positions only. Open remittance cases are visible through the shared operations model.
+Bank statement import is the fund-account evidence mutation in this
 endpoint family; keep it limited to `AdminMaintenance` or `ManageDirectLending` so Security Master
 maintainers cannot alter retained bank evidence or reconciliation lines.
 ledger/accounting records. Bank-statement CSV import uses

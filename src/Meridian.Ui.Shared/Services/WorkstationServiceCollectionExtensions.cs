@@ -425,12 +425,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 ResolveWorkstationDataDirectory(sp),
                 sp.GetRequiredService<ILogger<FileFinancialRecordExplorerSavedViewStore>>()));
         services.TryAddSingleton<FinancialRecordExplorerReadService>();
-        services.TryAddSingleton<IServicerStatementBatchStore>(sp =>
-            new FileServicerStatementBatchStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "direct-lending")));
-        services.TryAddSingleton<IDirectLendingServicerStatementService>(sp =>
-            new DirectLendingServicerStatementService(
-                sp.GetRequiredService<IDirectLendingService>(),
-                sp.GetRequiredService<IServicerStatementBatchStore>()));
+        AddServicerStatements(services, configuration);
         services.TryAddSingleton<DirectLendingOperationsReadService>();
         services.TryAddSingleton<CashFlowProjectionService>();
         services.TryAddSingleton<StrategyRunContinuityService>();
