@@ -100,7 +100,7 @@ public static class SessionTcaReporter
     /// the executed quantity known for the order — either the order quantity (a 40-share
     /// partial followed by a 100-share final report on a 100-share order describes 100 executed
     /// shares, not 140) or, for orders still working, the executed quantity recorded in order
-    /// history after the final report (cumulative partials of 10 then 20 against a 100-share order describe 20
+    /// history after the final report or at a matching final quantity advance (10 then 20 describe 20
     /// executed shares, not 30). Incremental tapes (e.g. the paper gateway) sum exactly to the
     /// executed quantity and are unaffected. When neither signal is available the sequence is
     /// left as-is because the two encodings cannot be distinguished.
@@ -139,7 +139,15 @@ public static class SessionTcaReporter
                 })
                 .ToArray();
             var latest = snapshots.LastOrDefault();
-            var retainedFilled = latest is not null && latest.At > sequence[^1].Timestamp ? latest.Filled : null;
+            // Recovery stamps a snapshot with the fill time itself. Accept that timestamp only
+            // for a distinct quantity advance that the earlier increments cannot already explain.
+            var last = sequence[^1];
+            var matchingAdvance = latest is not null && latest.At == last.Timestamp &&
+                latest.Filled == last.FilledQuantity && sequence.Count > 1 &&
+                sequence[^2].Timestamp < last.Timestamp &&
+                sequence.Take(sequence.Count - 1).Sum(fill => fill.FilledQuantity) < last.FilledQuantity;
+            var retainedFilled = latest is not null && (latest.At > last.Timestamp || matchingAdvance)
+                ? latest.Filled : null;
             var isCumulative = IsCumulativeSequence(sequence, retainedFilled);
             var creationTimes = orderHistory.Select(o => o.CreatedAt).Distinct().Take(2).ToArray();
             DateTimeOffset? createdAt = creationTimes.Length == 1 ? creationTimes[0] : null;
