@@ -51,6 +51,16 @@ public static class FinancialArrangementAnalysis
         var asOf = request.AsOfDate ?? alternatives.Min(a => a.StartDate);
         var previews = alternatives.Select(a => FinancialArrangementBuilder.Preview(
             new(a, asOf, request.KnowledgeCutoff, request.RateScenario, request.CurvePins), calendars, curves)).ToArray();
+        // The cost comparison uses absolute payments. A reversed coupon on a competing
+        // offer must not inflate its cost relative to the servicing-fee offer.
+        if (alternatives.Any(FinancialArrangementBuilder.HasOpeningBalanceFee)
+            && previews.Any(p => p.IsCalculated && p.CashFlows.Any(l => l.Component == ArrangementCashFlowComponent.Interest
+                && (p.Definition.Perspective == ArrangementPerspective.Lender ? l.Amount < 0 : l.Amount > 0))))
+        {
+            diagnostics.Add(new("NegativeCouponComparisonUnsupported", ArrangementDiagnosticSeverity.Unsupported, "alternatives",
+                "Opening-balance fee comparisons require interest cash flows in the same direction as the loan payments."));
+            return Refused(diagnostics);
+        }
         var rows = new List<ArrangementComparisonRow>();
         ArrangementComparisonRow? baseline = null;
         foreach (var preview in previews)

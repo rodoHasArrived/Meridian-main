@@ -26,6 +26,10 @@ the posted-period comparison endpoint. Personal saved views remain tenant- and a
 financial reads retain their separate tenant/company and ledger-book ownership checks. Saved
 display preferences do not grant posting, evidence-verification or execution authority.
 
+The capital-account currency roll-forward uses the same saved-view permissions as its
+workbench. Operators need either `AdminMaintenance` or `ManageDirectLending` to save or load
+a personal view. Ledger reporting permissions alone do not grant access.
+
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
 Options chain and quote responses forward optional provider observation evidence through refresh
