@@ -219,9 +219,17 @@ public static class AssetLiabilityEngine
             .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
 
         var ladders = currencies.Select(c => Ladder(inputs, c)).ToArray();
-        var positions = currencies.Select(c => Economic(inputs, c, liabilities, down1, up1, scenarioLiabilities) with
+        var positions = currencies.Select(c =>
         {
-            KeyRates = KeyRateProfile(inputs, c, keyRateLiabilities)
+            var position = Economic(inputs, c, liabilities, down1, up1, scenarioLiabilities);
+            var rates = KeyRateProfile(inputs, c, keyRateLiabilities);
+            if (rates?.Any(rate => rate.NetDv01 is null) == true)
+                position = position with
+                {
+                    IsComplete = false,
+                    Issues = [.. position.Issues, "At least one requested key-rate exposure is unavailable."]
+                };
+            return position with { KeyRates = rates };
         }).ToArray();
         var checks = currencies.SelectMany(c => Immunization(inputs, c,
             ladders.Single(l => l.Currency == c), positions.Single(p => p.Currency == c))).ToArray();
@@ -466,9 +474,19 @@ public static class AssetLiabilityEngine
         decimal Accrue(DateOnly date)
         {
             var days = date.DayNumber - reinvestedFrom.DayNumber;
-            reinvestedFrom = date;
             if (reinvested is not { } balance)
                 return 0m;
+            // A later receipt can hide a shortfall during negative accrual. Observe
+            // intervening day ends without changing the compounding schedule.
+            if (balance > 0m && reinvestment!.AnnualEffectiveRate < 0m)
+            {
+                for (var day = 1; day < days; day++)
+                {
+                    reinvested = balance + AlmEconomics.ReinvestmentIncome(balance, reinvestment.AnnualEffectiveRate, day);
+                    CheckReinvested(reinvestedFrom.AddDays(day));
+                }
+            }
+            reinvestedFrom = date;
             var income = AlmEconomics.ReinvestmentIncome(balance, reinvestment!.AnnualEffectiveRate, days);
             reinvested = balance + income;
             reinvestmentIncome += income;

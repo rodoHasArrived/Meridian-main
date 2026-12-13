@@ -291,7 +291,11 @@ public sealed record FundInvestorUnitStatementChange(
     decimal? OriginalInvestmentResult,
     decimal? CorrectedInvestmentResult,
     decimal? InvestmentResultChange,
-    bool FlowsChanged);
+    bool FlowsChanged)
+{
+    public decimal? OriginalModifiedDietzReturn { get; init; }
+    public decimal? CorrectedModifiedDietzReturn { get; init; }
+}
 
 /// <summary>
 /// A retained statement set beside its correction for the same class and period. Neither
@@ -335,7 +339,8 @@ public static class FundInvestorUnitStatementRestatementComparer
             var flowsChanged = o?.Subscriptions != c?.Subscriptions || o?.Redemptions != c?.Redemptions
                 || o?.Distributions != c?.Distributions || o?.UnitsIssued != c?.UnitsIssued || o?.UnitsCancelled != c?.UnitsCancelled;
             var changed = flowsChanged || o?.ClosingUnits != c?.ClosingUnits || o?.OpeningValue != c?.OpeningValue
-                || o?.ClosingValue != c?.ClosingValue || o?.InvestmentResult != c?.InvestmentResult;
+                || o?.ClosingValue != c?.ClosingValue || o?.InvestmentResult != c?.InvestmentResult
+                || o?.ModifiedDietzReturn != c?.ModifiedDietzReturn;
             if (!changed)
             {
                 unchanged.Add(investorId);
@@ -352,7 +357,11 @@ public static class FundInvestorUnitStatementRestatementComparer
                 o?.InvestmentResult,
                 c?.InvestmentResult,
                 c?.InvestmentResult - o?.InvestmentResult,
-                flowsChanged));
+                flowsChanged)
+            {
+                OriginalModifiedDietzReturn = o?.ModifiedDietzReturn,
+                CorrectedModifiedDietzReturn = c?.ModifiedDietzReturn
+            });
         }
 
         return new FundInvestorUnitStatementRestatement(original.FundId, original.ShareClassId, original.Currency,

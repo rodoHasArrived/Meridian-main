@@ -73,6 +73,7 @@ function InvestorUnitStatementForm() {
   useEffect(() => () => active.current?.abort(), []);
 
   const clearResults = () => { setStatement(null); setError(null); };
+  const clearAllocation = () => { setEntitlements([]); setAllocation(null); clearResults(); };
   const run = async (work: (signal: AbortSignal) => Promise<void>, failure: string) => {
     if (active.current) return;
     const controller = new AbortController();
@@ -131,19 +132,19 @@ function InvestorUnitStatementForm() {
     <fieldset className="space-y-3" disabled={busy}>
       <FormGrid columns={3}>
         <FormRow label="Fund ID" labelFor={fields + "-fund"}>
-          <Input id={fields + "-fund"} value={fundId} onChange={event => { setFundId(event.currentTarget.value); clearResults(); }} />
+          <Input id={fields + "-fund"} value={fundId} onChange={event => { setFundId(event.currentTarget.value); clearAllocation(); }} />
         </FormRow>
         <FormRow label="Share class ID" labelFor={fields + "-class"}>
-          <Input id={fields + "-class"} value={shareClassId} onChange={event => { setShareClassId(event.currentTarget.value); clearResults(); }} />
+          <Input id={fields + "-class"} value={shareClassId} onChange={event => { setShareClassId(event.currentTarget.value); clearAllocation(); }} />
         </FormRow>
         <FormRow label="Currency" labelFor={fields + "-currency"}>
-          <Input id={fields + "-currency"} value={currency} maxLength={3} onChange={event => { setCurrency(event.currentTarget.value.toUpperCase()); clearResults(); }} />
+          <Input id={fields + "-currency"} value={currency} maxLength={3} onChange={event => { setCurrency(event.currentTarget.value.toUpperCase()); clearAllocation(); }} />
         </FormRow>
       </FormGrid>
       <FormRow label="Dealt unit movements (CSV)" labelFor={fields + "-movements"}>
         <textarea id={fields + "-movements"} className="min-h-28 w-full rounded border border-border bg-background p-2 font-mono text-xs"
           placeholder={movementsPlaceholder} value={movementsText}
-          onChange={event => { setMovementsText(event.currentTarget.value); setEntitlements([]); setAllocation(null); clearResults(); }} />
+          onChange={event => { setMovementsText(event.currentTarget.value); clearAllocation(); }} />
       </FormRow>
 
       <TechnicalDetails label={`Distribution to holders of record (${entitlements.length} entitlements added)`}>

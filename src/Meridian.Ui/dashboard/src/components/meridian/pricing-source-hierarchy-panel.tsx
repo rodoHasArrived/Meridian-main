@@ -39,7 +39,7 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
   const pending = useRef<PricingHierarchyWrite | null>(null);
   const controller = useRef<AbortController | null>(null);
   const validSecurity = securityPattern.test(securityId.trim());
-  const ready = loadedId === securityId.trim().toLowerCase();
+  const ready = validSecurity && loadedId === securityId.trim().toLowerCase();
   const locked = Boolean(busy) || uncertain;
   useEffect(() => { onDirtyChange?.(dirty || uncertain || workbenchDirty); }, [dirty, uncertain, workbenchDirty, onDirtyChange]);
   useEffect(() => () => { controller.current?.abort(); }, []);

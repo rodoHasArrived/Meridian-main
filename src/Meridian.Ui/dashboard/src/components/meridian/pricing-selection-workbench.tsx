@@ -150,7 +150,10 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
         : failureText(failure, "The source observation could not be retained.") });
       // The server accepts an identical retry of the same source, time and value, so only the
       // unchanged request may be resent while the first outcome is unknown.
-      if (!isApiError(failure) || failure.status === 0 || failure.status >= 500) setRecordUncertain(true);
+      if (conflict) {
+        pendingRecord.current = null;
+        setRecordUncertain(false);
+      } else if (!isApiError(failure) || failure.status === 0 || failure.status >= 500) setRecordUncertain(true);
     } finally { finish(active); }
     if (retained) await loadLatest(true);
   }
@@ -275,7 +278,7 @@ const comparisonColumns: DenseDataTableColumn<SourcePriceObservation>[] = [
   { id: "source", label: "Other source", render: (row) => row.sourceId },
   { id: "price", label: "Price", render: (row) => <><span className="font-mono">{row.price}</span> · {unitLabel(row.unit)}</> },
   { id: "observed", label: "Observed at (UTC)", render: (row) => <time>{row.priceAsOf}</time> },
-  { id: "deviation", label: "Deviation from selected", render: (row) => row.pctDiffFromGoldenCopy === null ? "Not comparable · different unit or quotation basis" : `${row.pctDiffFromGoldenCopy}%` }
+  { id: "deviation", label: "Deviation from selected", render: (row) => row.pctDiffFromGoldenCopy === null ? "Not comparable · check the selected price, unit and quotation basis" : `${row.pctDiffFromGoldenCopy}%` }
 ];
 
 function SelectionResult({ selection, replayed, accountId }: { selection: PriceSelection; replayed: boolean; accountId: string }) {

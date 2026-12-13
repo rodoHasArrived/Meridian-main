@@ -95,7 +95,9 @@ describe("Pricing source observations and selection preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retain source observation" }));
     const retry = await screen.findByRole("button", { name: "Retry unchanged observation" });
     expect(screen.getByLabelText("Observed price")).toBeDisabled();
+    api.record.mockRejectedValueOnce(new ApiError({ path: "/raw-price", status: 409 }));
     fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByLabelText("Observed price")).toBeEnabled());
     await waitFor(() => expect(api.record).toHaveBeenCalledTimes(3));
     expect(api.record.mock.calls[2][0]).toEqual(api.record.mock.calls[1][0]);
   });
@@ -124,7 +126,7 @@ describe("Pricing source observations and selection preview", () => {
     expect(result).toHaveTextContent("Effective 2026-11-01T00:00:00Z · 1. dealer, 2. evaluated");
     expect(result).toHaveTextContent(receipt);
     expect(within(result).getByText("-1.2346%")).toBeInTheDocument();
-    expect(within(result).getByText("Not comparable · different unit or quotation basis")).toBeInTheDocument();
+    expect(within(result).getByText("Not comparable · check the selected price, unit and quotation basis")).toBeInTheDocument();
     expect(result).toHaveTextContent("does not prepare or approve a close price");
     expect(screen.getByLabelText("Selection receipt ID")).toHaveValue(receipt);
 

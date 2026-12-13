@@ -207,6 +207,22 @@ public sealed class FundInvestorUnitStatementTests
     }
 
     [Fact]
+    public void RetimingSubscription_ReportsChangedReturnEvenWhenTotalsAreUnchanged()
+    {
+        var request = Request(10m, 11m);
+        var original = FundInvestorUnitStatementBuilder.Build(request);
+        var corrected = FundInvestorUnitStatementBuilder.Build(request with
+        {
+            Movements = Register.Select(m => m.MovementId == "m2" ? m with { DealingDate = new(2026, 8, 1) } : m).ToArray()
+        });
+        var change = FundInvestorUnitStatementRestatementComparer.Compare(original, corrected).Changes.Single();
+        change.InvestorId.Should().Be("investor-b");
+        change.ClosingValueChange.Should().Be(0m);
+        change.OriginalModifiedDietzReturn.Should().NotBeNull();
+        change.CorrectedModifiedDietzReturn.Should().NotBe(change.OriginalModifiedDietzReturn);
+    }
+
+    [Fact]
     public void LateDealingCorrection_ChangesOnlyTheInvestorItBelongsTo()
     {
         var retained = FundInvestorUnitStatementBuilder.Build(Request(10m, 11m));

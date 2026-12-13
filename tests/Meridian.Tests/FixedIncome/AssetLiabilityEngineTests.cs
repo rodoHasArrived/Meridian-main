@@ -361,9 +361,26 @@ public sealed class AssetLiabilityEngineTests
             [new("USD", 0m, "none")], discount: Flat(0m, "USD"), horizon: Start) with
         { KeyRates = AlmEconomics.KeyRates(Start, [2, 10]) });
 
+        result.IsComplete.Should().BeFalse();
+        result.EconomicPositions.Single().IsComplete.Should().BeFalse();
         result.EconomicPositions.Single().KeyRates![0].AssetDv01.Should().BeNull();
         result.EconomicPositions.Single().KeyRates![0].NetDv01.Should().BeNull();
         result.Immunization.Single(c => c.Condition == "Key-rate exposures matched").Status.Should().Be(AlmCheckStatus.Unavailable);
+    }
+
+    [Fact]
+    public void NegativeReinvestment_ReportsFirstBreachBeforeAReceiptRestoresLiquidity()
+    {
+        var day = Start.AddDays(5);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("payment", day, "USD", 1m)),
+            [Asset("USD", null, null, [Receipt("USD", day, 10m)])], [new("USD", 100m, "statement", 99.90m)],
+            horizon: day) with
+        { Reinvestment = [new("USD", -0.50m, "Negative rate")] });
+
+        var path = result.Ladders.Single().Reinvestment!;
+        path.FirstShortfallDate.Should().Be(Start.AddDays(1));
+        path.LargestShortfall.Should().Be(0.66m);
+        path.ClosingLiquidity.Should().BeGreaterThan(99.90m);
     }
 
     [Fact]

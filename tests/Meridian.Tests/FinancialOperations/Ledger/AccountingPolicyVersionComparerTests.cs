@@ -81,6 +81,19 @@ public sealed class AccountingPolicyVersionComparerTests
     }
 
     [Fact]
+    public void AutomaticPosting_CaseOnlyEventChangeShowsBothRoutes()
+    {
+        var baseline = Policy("v1", Jan1, Jun30, [Rule("fill", "TradeFill", requiresApproval: false, autoPost: true)]);
+        var candidate = Policy("v2", Jul1, null, [Rule("fill", "tradefill", version: "v2", requiresApproval: false, autoPost: true)]);
+        var comparison = AccountingPolicyVersionComparer.Compare(baseline, candidate);
+
+        Routing(comparison, "TradeFill").BaselineAuthorizesAutomaticPosting.Should().BeTrue();
+        Routing(comparison, "TradeFill").CandidateAuthorizesAutomaticPosting.Should().BeFalse();
+        Routing(comparison, "tradefill").CandidateAuthorizesAutomaticPosting.Should().BeTrue();
+        Routing(comparison, "tradefill").BaselineAuthorizesAutomaticPosting.Should().BeFalse();
+    }
+
+    [Fact]
     public void EnablingAutomaticPosting_IsAGovernanceRelaxationAndGrantsAutomaticAuthority()
     {
         var baseline = Policy("v1", Jan1, Jun30, [Rule("fill", TradeFill), Rule("coupon", Coupon)]);

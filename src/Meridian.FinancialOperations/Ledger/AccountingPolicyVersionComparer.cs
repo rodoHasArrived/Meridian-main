@@ -290,8 +290,8 @@ public static class AccountingPolicyVersionComparer
             .Concat(additional ?? [])
             .Where(static value => !string.IsNullOrWhiteSpace(value))
             .Select(static value => value!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.OrdinalIgnoreCase)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
             .ToArray();
 
     private static AccountingPolicyRoutingImpactDto Route(AccountingPolicyDto baseline, AccountingPolicyDto candidate, string sourceEventType)

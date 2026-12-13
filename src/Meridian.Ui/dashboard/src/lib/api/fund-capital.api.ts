@@ -125,7 +125,7 @@ const isoDate = /^\d{4}-\d{2}-\d{2}$/;
  */
 export function parseUnitMovementsCsv(text: string): FundUnitMovement[] {
   const rows = text.split(/\r?\n/).map(row => row.trim()).filter(row => row.length > 0);
-  if (rows.length === 0) throw new Error("Paste at least the header row and one dealt movement.");
+  if (rows.length < 2) throw new Error("Paste at least the header row and one dealt movement.");
   const header = rows[0].split(",").map(cell => cell.trim());
   if (header.length !== movementHeader.length || header.some((cell, index) => cell !== movementHeader[index])) {
     throw new Error(`The first row must be: ${movementHeader.join(",")}`);

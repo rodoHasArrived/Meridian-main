@@ -54,6 +54,7 @@ describe("Investor unit statement", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("parses pasted movements exactly and refuses malformed rows", () => {
+    expect(() => parseUnitMovementsCsv(csv.split("\n")[0])).toThrow(/one dealt movement/);
     expect(parseUnitMovementsCsv(csv)[2]).toEqual({
       movementId: "m3", investorId: "investor-a", dealingDate: "2026-10-01", kind: "Redemption", navPerUnit: 11, cashAmount: 110000, units: 10000
     });
@@ -98,6 +99,13 @@ describe("Investor unit statement", () => {
     const row = within(screen.getByRole("table", { name: "Investor capital rollforward" })).getByText("investor-a").closest("tr")!;
     expect(within(row).getByText("100,000")).toBeInTheDocument();
     expect(within(row).getByText("10.2900%")).toBeInTheDocument();
+
+    vi.mocked(apiPostJson).mockResolvedValueOnce(statement("Complete"));
+    fill("Currency", "EUR");
+    expect(screen.queryByText("Distribution allocated to holders of record (payable, not paid)")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Preview investor statement" }));
+    await screen.findByText("Investor statement complete");
+    expect(vi.mocked(apiPostJson).mock.calls[2][1]).toMatchObject({ currency: "EUR", distributions: [] });
   });
 
   it("shows a blocked statement as unavailable rather than zero", async () => {
