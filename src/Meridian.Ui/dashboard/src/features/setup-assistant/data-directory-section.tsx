@@ -1,5 +1,4 @@
 import { useId, useState } from "react";
-import { ApiError } from "@/lib/api-errors";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -61,7 +60,7 @@ export function DataDirectorySection({ environment, labels, api, onSaved }: {
       setError(null);
       onSaved();
     } catch (reason: unknown) {
-      if (reason instanceof ApiError && reason.status === 422) {
+      if (isConfirmedRefusal(reason)) {
         await runPreview(preview.proposedValue, "The host refused the save. Nothing was changed.");
       } else {
         const uncertain = "The save could not be confirmed. Check the saved setting before trying again.";
@@ -174,4 +173,9 @@ function describeFailure(reason: unknown, fallback: string): string {
     return `${fallback}: sign in first`;
   }
   return message ? `${fallback}: ${message}` : fallback;
+}
+
+function isConfirmedRefusal(reason: unknown): boolean {
+  const status = typeof reason === "object" && reason !== null ? (reason as { status?: unknown }).status : undefined;
+  return typeof status === "number" && status >= 400 && status < 500;
 }

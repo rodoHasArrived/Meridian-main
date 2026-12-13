@@ -28,7 +28,7 @@ public sealed class FirstRunExperienceServiceTests
             "monitor-investments", "personal-portfolio", "sample", true));
 
         await config.SaveAsync(new AppConfig(DataRoot: Path.Combine(artifacts.RootPath, "next")));
-        var current = new FirstRunExperienceService(config, storageOptions: new Meridian.Storage.StorageOptions { RootPath = artifacts.RootPath });
+        var current = new FirstRunExperienceService(config, effectiveDataRoot: () => artifacts.RootPath);
         (await current.GetAsync("local-admin")).IsComplete.Should().BeTrue();
         (await new FirstRunExperienceService(config).GetAsync("local-admin")).IsComplete.Should().BeFalse();
     }
