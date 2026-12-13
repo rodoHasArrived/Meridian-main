@@ -47,7 +47,7 @@ public sealed record EngineAvailability(
 /// </summary>
 public sealed class NautilusWorkerClient
 {
-    public const string AdapterVersion = "1.3.0";
+    public const string AdapterVersion = "1.4.0";
     private const string RequestSchema = "meridian.engine-run-request/v1";
     private const string ResultSchema = "meridian.engine-run-result/v1";
 
@@ -75,6 +75,12 @@ public sealed class NautilusWorkerClient
             unsupported.Add($"Instrument kind {scenario.Instrument.Kind}: the worker models cash equities only.");
         if (scenario.Instrument.ContractMultiplier != 1m)
             unsupported.Add("Contract multipliers other than 1 are not passed to the worker.");
+        if (scenario.HasDayOrders && InferBarSpec(scenario) != "1-DAY")
+        {
+            unsupported.Add("Day orders need one bar per session; on intraday bars the adapter cannot tell where a session ends, "
+                + "and NautilusTrader's simulated venue does not expire day orders itself.");
+        }
+
         foreach (var order in scenario.Orders)
         {
             if (order.Type == ScenarioOrderType.StopLimit)
@@ -218,7 +224,14 @@ public sealed class NautilusWorkerClient
             if (order.StopPrice is { } stopPrice)
                 node["stopPrice"] = CanonicalDecimal.Format(stopPrice);
             if (order.Type != ScenarioOrderType.Market)
-                node["timeInForce"] = "gtc";
+            {
+                node["timeInForce"] = order.TimeInForce switch
+                {
+                    ScenarioTimeInForce.Day => "day",
+                    ScenarioTimeInForce.ImmediateOrCancel => "ioc",
+                    _ => "gtc"
+                };
+            }
 
             orders.Add(node);
         }
@@ -301,7 +314,7 @@ public sealed class NautilusWorkerClient
         var problems = new List<string>();
         var fills = new List<NormalizedFill>();
         var seenFillIds = new HashSet<string>(StringComparer.Ordinal);
-        var orderKeys = scenario.Orders.Select(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice)).ToHashSet();
+        var orderKeys = scenario.Orders.Select(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice, o.TimeInForce)).ToHashSet();
         foreach (var node in document["fills"]?.AsArray() ?? [])
         {
             var fillId = node?["tradeId"]?.GetValue<string>();
@@ -319,6 +332,14 @@ public sealed class NautilusWorkerClient
                 "limit" => ScenarioOrderType.Limit,
                 "stop_market" => ScenarioOrderType.StopMarket,
                 _ => (ScenarioOrderType?)null
+            };
+            // Adapter 1.3 and earlier workers ran good-til-cancelled limit and stop orders only.
+            var timeInForce = (node?["timeInForce"]?.GetValue<string>() ?? "gtc") switch
+            {
+                "gtc" => ScenarioTimeInForce.GoodTilCancelled,
+                "day" => ScenarioTimeInForce.Day,
+                "ioc" => ScenarioTimeInForce.ImmediateOrCancel,
+                _ => (ScenarioTimeInForce?)null
             };
             decimal? limitPrice = null;
             if (node?["limitPrice"]?.GetValue<string>() is { } limitText)
@@ -344,7 +365,7 @@ public sealed class NautilusWorkerClient
                 stopPrice = parsedStop;
             }
 
-            if (fillId is null || barIndex is null || side is null || orderType is null
+            if (fillId is null || barIndex is null || side is null || orderType is null || timeInForce is null
                 || !CanonicalDecimal.TryParse(node!["quantity"]?.GetValue<string>(), out var quantity)
                 || !CanonicalDecimal.TryParse(node["price"]?.GetValue<string>(), out var price)
                 || !CanonicalDecimal.TryParse(node["fee"]?.GetValue<string>(), out var fee)
@@ -361,7 +382,7 @@ public sealed class NautilusWorkerClient
                 continue;
             }
 
-            if (!orderKeys.Contains((barIndex.Value, side.Value, orderType.Value, limitPrice, stopPrice)))
+            if (!orderKeys.Contains((barIndex.Value, side.Value, orderType.Value, limitPrice, stopPrice, timeInForce.Value)))
             {
                 problems.Add($"Fill {fillId} does not match any scheduled order (bar {barIndex}, {side}, {orderType}"
                     + (stopPrice is { } st ? $" stop {CanonicalDecimal.Format(st)}" : string.Empty)
@@ -388,14 +409,30 @@ public sealed class NautilusWorkerClient
                 problems.Add($"Fill {fillId} for a stop order is stamped at or before its submission bar's close; a stop cannot fill before the next bar.");
                 continue;
             }
+            // A day order cannot fill after the session it expires in, nor an immediate order after its one evaluation.
+            var order = scenario.Orders.First(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice, o.TimeInForce)
+                == (barIndex.Value, side.Value, orderType.Value, limitPrice, stopPrice, timeInForce.Value));
+            var lastBar = timeInForce switch
+            {
+                ScenarioTimeInForce.Day => TimeInForceConventions.LastEligibleBarForDayOrder(
+                    TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission, scenario, order.BarIndex),
+                ScenarioTimeInForce.ImmediateOrCancel => order.BarIndex,
+                _ => scenario.Bars.Count - 1
+            };
+            if (eventTime is { } at && lastBar >= 0 && lastBar < scenario.Bars.Count && at > scenario.Bars[lastBar].CloseTimeUtc)
+            {
+                problems.Add($"Fill {fillId} for a {timeInForce} order is stamped after bar {lastBar}'s close, when the order had already expired or been cancelled.");
+                continue;
+            }
+
             fills.Add(new NormalizedFill(barIndex.Value, side.Value, quantity, price, fee, feeCurrency.ToUpperInvariant(), eventTime, fillId,
-                orderType.Value, limitPrice, stopPrice));
+                orderType.Value, limitPrice, stopPrice, timeInForce.Value));
         }
 
-        foreach (var group in scenario.Orders.GroupBy(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice)))
+        foreach (var group in scenario.Orders.GroupBy(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice, o.TimeInForce)))
         {
             var ordered = group.Sum(o => o.Quantity);
-            var filled = fills.Where(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice, f.StopPrice) == group.Key)
+            var filled = fills.Where(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice, f.StopPrice, f.TimeInForce) == group.Key)
                 .Sum(f => f.Quantity);
             if (filled > ordered)
                 problems.Add($"Order at bar {group.Key.BarIndex} filled {CanonicalDecimal.Format(filled)}, more than the {CanonicalDecimal.Format(ordered)} ordered.");
@@ -471,6 +508,27 @@ public sealed class NautilusWorkerClient
                     : "unknown";
             assumptions["nautilus.stopTriggerType"] = triggerType ?? "unknown";
             assumptions["nautilus.rejectStopOrders"] = engineAssumptions?["rejectStopOrders"]?.ToJsonString() ?? "unknown";
+        }
+
+        if (scenario.HasDayOrders)
+        {
+            // The venue never expires a DAY order (observed in 1.231.0), so the adapter cancels it itself
+            // once the first session after submission has traded; only that exact mechanism maps.
+            var dayModel = engineAssumptions?["dayExpiryModel"]?.GetValue<string>();
+            assumptions[EngineAssumptionKeys.DayTimeInForceConvention] = dayModel == "adapter-cancels-after-first-session-bar-after-submission"
+                ? TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission
+                : "unknown";
+            assumptions["nautilus.dayExpiryModel"] = dayModel ?? "unknown";
+            assumptions["nautilus.venueDayExpiry"] = engineAssumptions?["venueDayExpiry"]?.GetValue<string>() ?? "unknown";
+        }
+
+        if (scenario.HasImmediateOrCancelOrders)
+        {
+            var iocModel = engineAssumptions?["iocModel"]?.GetValue<string>();
+            assumptions[EngineAssumptionKeys.ImmediateOrCancelConvention] = iocModel == "venue-at-submission-against-last-close-then-cancel"
+                ? TimeInForceConventions.IocAtSubmissionCloseThenCancel
+                : "unknown";
+            assumptions["nautilus.iocModel"] = iocModel ?? "unknown";
         }
 
         if (scenario.HasOrdersAboveQuarterBarVolume)

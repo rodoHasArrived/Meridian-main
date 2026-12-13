@@ -114,7 +114,9 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   limit and stop rules ported in `LeanEquityLimitFillRule.cs` and `LeanEquityStopFillRule.cs`
   (Apache-2.0, modified). `BarLiquidityConventions` names how much of a market order a bar absorbs
   (native participation cap, NautilusTrader's last-print rule) so volume effects are declared and
-  attributed rather than unexplained.
+  attributed rather than unexplained. Limit and stop-market orders may be day orders and limit
+  orders immediate-or-cancel; `TimeInForceConventions` names how each engine reads them, including
+  LEAN's `DayTimeInForce` expiry ported in `LeanDayTimeInForceRule.cs` (Apache-2.0, modified).
   Results are simulation observations and never post to the ledger. See
   `docs/integrations/external-engine-interop.md`.
 
