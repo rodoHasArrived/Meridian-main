@@ -17,6 +17,16 @@ const drawdown = (ratio: number | null) =>
     notation: ratio != null && ratio > 0 && ratio < 0.000001 ? "scientific" : "standard"
   });
 
+export function SourceScope({ stored, selected, tolerance }: {
+  stored?: string[] | null; selected: string[]; tolerance: number;
+}) {
+  const omitted = stored?.filter(name => !selected.includes(name));
+  return <div className="space-y-1 break-words text-sm">
+    <p>Requested runs · {selected.join(", ") || "None"} · Price tolerance {tolerance} bp</p>
+    <p className="text-muted-foreground">Stored sources left out · {omitted ? omitted.join(", ") || "None" : "Inventory unavailable"}</p>
+  </div>;
+}
+
 export function DatasetScope({ identity }: { identity?: string | null }) {
   return <p className="break-all text-xs leading-5 text-muted-foreground">
     {identity ? `Sealed dataset ${identity}` : "No sealed dataset identity recorded. A rerun may read revised history."}

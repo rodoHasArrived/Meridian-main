@@ -154,7 +154,10 @@ internal static class DirectLendingServiceSupport
             CorrelationId: correlationId,
             CommandId: commandId,
             SourceSystem: metadata?.SourceSystem ?? defaultSourceSystem,
-            ReplayFlag: metadata?.ReplayFlag ?? false);
+            ReplayFlag: metadata?.ReplayFlag ?? false)
+        {
+            Remittance = metadata?.Remittance
+        };
     }
 
     /// <summary>
@@ -555,9 +558,9 @@ internal static class DirectLendingServiceSupport
         DirectLendingOutboxMessageWrite CreateOutboxMessage(string topic)
             => new(
                 topic,
-                // Each committed restructuring needs its own handoff. A loan-wide key collides
-                // with loan.created under the retained (topic, message_key) unique constraint.
-                eventType is "loan.restructured" or "LoanRestructured"
+                // Each restructuring and committed remittance needs its own handoff. A loan-wide
+                // key collides with loan.created under the (topic, message_key) unique constraint.
+                metadata.Remittance is not null || eventType is "loan.restructured" or "LoanRestructured"
                     ? $"{loanId:D}/{sourceEventId:D}"
                     : loanId.ToString("D"),
                 JsonSerializer.Serialize(new

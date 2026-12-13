@@ -102,7 +102,7 @@ internal static class LedgerStatementControlPackBuilder
     private const string BalanceVariance = "Variance";
 
     internal static LedgerStatementControlPack Build(
-        IReadOnlyLedger ledger,
+        IReadOnlyList<JournalEntry> asOfEntries,
         LedgerReportPackRequest request,
         LedgerFinancialStatements statements,
         string? financialAccountId,
@@ -119,7 +119,7 @@ internal static class LedgerStatementControlPackBuilder
             : prior is not null)
             throw new LedgerValidationException("The comparative statement controls do not match their retained close definition.");
 
-        var postings = ledger.GetJournalEntries(to: request.AsOf)
+        var postings = asOfEntries
             .OrderBy(static entry => entry.Timestamp).ThenBy(static entry => entry.JournalEntryId)
             .SelectMany(entry => ProjectEntry(entry, request, financialAccountId))
             .ToArray();

@@ -365,6 +365,29 @@ public sealed class ReportLedgerAmountProvenanceTests
     }
 
     [Fact]
+    public async Task BindingBuilder_ReadsProvenanceOnceAndRequiresUniqueTrialBalanceSupport()
+    {
+        using var fixture = new Fixture();
+        await fixture.CaptureAsync();
+        var snapshot = fixture.Snapshot;
+        var pack = snapshot.Replay();
+        var provenance = Substitute.For<IReadOnlyList<LedgerReportLineProvenance>>();
+        provenance.GetEnumerator().Returns(_ => pack.LineProvenance.GetEnumerator());
+
+        var bindings = ReportAmountBindingBuilder.Build(snapshot, pack with { LineProvenance = provenance });
+
+        bindings.Should().BeEquivalentTo(snapshot.ReportAmounts, options => options.WithStrictOrdering());
+        provenance.Received(1).GetEnumerator();
+        var cash = pack.LineProvenance.Single(item => item.ArtifactName == "trial-balance.csv" && item.RowKey == "Cash");
+        var missing = pack with { LineProvenance = [.. pack.LineProvenance.Where(item => item != cash)] };
+        var ambiguous = pack with { LineProvenance = [.. pack.LineProvenance, cash] };
+        Action missingSupport = () => ReportAmountBindingBuilder.Build(snapshot, missing);
+        Action duplicateSupport = () => ReportAmountBindingBuilder.Build(snapshot, ambiguous);
+        missingSupport.Should().Throw<InvalidOperationException>();
+        duplicateSupport.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task PostingAfterCapture_CannotChangeRetainedReportAmountsOrQueryTheLiveLedger()
     {
         using var fixture = new Fixture();
@@ -411,6 +434,8 @@ public sealed class ReportLedgerAmountProvenanceTests
         {
             ReportAmounts = fixture.Snapshot.ReportAmounts.SetItem(index, changed)
         };
+        ReportAmountBindingBuilder.TryReplayRetained(modified, out var rejected).Should().BeFalse();
+        rejected.Should().BeNull("an unverified pack must never supply statement rows");
         fixture.Manifest = fixture.BuildManifest(modified);
 
         var packet = await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, fixture.Access);

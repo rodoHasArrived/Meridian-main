@@ -19,6 +19,7 @@ public static partial class WorkstationEndpoints
 {
     private static void MapStrategyBuilderEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        MapStrategyBuilderEconomicEndpoints(group);
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderCatalog), () =>
             Results.Json(StrategyBuilderCatalog.Describe(), StrategyBuilderJsonContext.Default.StrategyBuilderCatalog))
         .WithName("GetStrategyBuilderCatalog").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)

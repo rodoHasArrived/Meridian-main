@@ -21,6 +21,22 @@ service; it does not recalculate them. Legacy packets remain inspectable without
 metadata. See [the operator workflow](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`; new WPF authoring remains sequenced under `W8-WPF-PARITY-001`.
 
+The host-served options chain exposes Alpaca contract identity, deliverables, feed/entitlement
+posture and separately retained source and receipt times. A scoped successful-empty acquisition
+clears the displayed population; unavailable or incomplete refreshes retain the previous chain.
+Rebuild `dashboard/` after integration. See the dashboard and UI Shared READMEs for source evidence,
+empty-result receipts and the deterministic browser/API verification boundary.
+
+The Loan book's hypothetical arrangement builder can download complete calculation evidence and
+reopen it through the shared replay API. The source bundle preserves the original file bytes and
+shows exact financial values, assumptions, warnings, source culture and capability limitations.
+Replay creates no instrument, loan, journal or cash activity. Rebuild the dashboard before serving
+this workflow; see [financial arrangements](../../docs/domain/financial-arrangement-builder.md).
+
+In Strategy, the position diff lets the operator inspect the base and target snapshot for a
+selected row. Its browser presentation consumes the scoped comparison response. The
+[dashboard README](dashboard/README.md) covers the interaction.
+
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,
 arithmetic reconciliation and independent evidence verification remain separate claims; journal

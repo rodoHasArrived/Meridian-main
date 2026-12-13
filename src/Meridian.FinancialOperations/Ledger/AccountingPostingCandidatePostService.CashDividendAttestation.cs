@@ -97,18 +97,20 @@ public sealed partial class AccountingPostingCandidatePostService
         var rebuilt = await BuildCandidateWriteAsync(candidate, authority, ct).ConfigureAwait(false);
         rebuilt = AssetAccountingCandidateCanonicalizer.Canonicalize(rebuilt, bookId, eventId,
             drafted.EventVersion, drafted.SpineVersion);
-        ValidateRebuiltAssetCandidate(authority, rebuilt);
+        var existing = await FindExistingPostingAsync(journalStore, bookId, eventId, ct).ConfigureAwait(false);
+        rebuilt = ValidateRebuiltAssetCandidate(authority, rebuilt, existing);
         if (rebuilt.Candidate.HasBlockingIssues || rebuilt.Write is not { } write
             || write.PostingCommand is not { ApprovalState: AccountingPostingApprovalStateDto.Pending, ApprovalId: null } pending)
             throw new InvalidOperationException("The authoritative retained candidate is blocked or does not contain an unapproved pending posting command.");
         EnsureWriteLedgerBookScope(write, bookId);
+        if (existing is null)
+            RequireBookCurrency(rebuilt, book.BaseCurrency);
         if (rebuilt.Candidate.GeneratedPostingLines.Count != 2 || write.Entry.Lines.Count != 2
             || rebuilt.Candidate.GeneratedPostingLines.Count(line => line.AccountPath == roleBinding.DividendReceivableAccount
                 && line.Side == AccountingTemplateLineSideDto.Debit && line.Amount == receipt.GrossImpactUsd && line.Currency == "USD") != 1
             || rebuilt.Candidate.GeneratedPostingLines.Count(line => line.AccountPath == roleBinding.DividendIncomeAccount
                 && line.Side == AccountingTemplateLineSideDto.Credit && line.Amount == receipt.GrossImpactUsd && line.Currency == "USD") != 1)
             throw new InvalidOperationException("The current authoritative rule does not produce exactly the declared receivable debit and dividend-income credit.");
-        var existing = await FindExistingPostingAsync(journalStore, bookId, eventId, ct).ConfigureAwait(false);
         var postedAt = existing?.CreatedAt ?? DateTimeOffset.UtcNow;
         var command = pending with
         {
@@ -134,6 +136,10 @@ public sealed partial class AccountingPostingCandidatePostService
             LedgerBookId = bookId,
             PostingCommand = command
         }, authority);
+        var bindingEvidence = existing is null && rebuilt.Candidate.ResolvedAccounts is { } bindings
+            ? System.Text.Json.JsonSerializer.Serialize(bindings, CanonicalJsonOptions)
+            : existing?.Entry.Metadata.Tags?.GetValueOrDefault(ResolvedAccountsTag);
+        attestedWrite = WithAccountBindingEvidence(attestedWrite, bindingEvidence);
         attestedWrite = AccountingPostingCommandValidator.NormalizeAndValidate(attestedWrite,
             requirePostingCommand: true, requireExpectedVersion: true, allowPreparerAttestation: true);
 

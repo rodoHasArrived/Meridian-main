@@ -422,9 +422,9 @@ function Get-OperatorSignoffPacket {
     foreach ($approval in $approvalItems) {
         $owner = [string](Get-ObjectPropertyValue -Object $approval -Name "owner")
         $signedBy = [string](Get-ObjectPropertyValue -Object $approval -Name "signedBy")
-        $signedAtRaw = [string](Get-ObjectPropertyValue -Object $approval -Name "signedAtUtc")
-        if ([string]::IsNullOrWhiteSpace($signedAtRaw)) {
-            $signedAtRaw = [string](Get-ObjectPropertyValue -Object $approval -Name "signedAt")
+        $signedAtRaw = Get-ObjectPropertyValue -Object $approval -Name "signedAtUtc"
+        if ([string]::IsNullOrWhiteSpace([string]$signedAtRaw)) {
+            $signedAtRaw = Get-ObjectPropertyValue -Object $approval -Name "signedAt"
         }
 
         $decision = [string](Get-ObjectPropertyValue -Object $approval -Name "decision")
@@ -452,7 +452,13 @@ function Get-OperatorSignoffPacket {
         }
 
         $signedAtValue = [DateTimeOffset]::MinValue
-        $hasSignedAt = [DateTimeOffset]::TryParse($signedAtRaw, [ref]$signedAtValue)
+        $hasSignedAt = if ($signedAtRaw -is [DateTime] -or $signedAtRaw -is [DateTimeOffset]) {
+            $signedAtValue = [DateTimeOffset]$signedAtRaw
+            $true
+        }
+        else {
+            [DateTimeOffset]::TryParse([string]$signedAtRaw, [ref]$signedAtValue)
+        }
         if (-not $hasSignedAt) {
             $missingRequirements.Add("signedAtUtc")
         }

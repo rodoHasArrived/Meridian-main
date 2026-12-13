@@ -1,11 +1,11 @@
 {
-  "total_files": 1143,
+  "total_files": 1148,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:332a21b3f75d1cc97b6347f83eeb325e77b322e15c21628d552265cea1ea60d3",
+  "signal_digest": "sha256:8e39db6516a2e83461d4697614c1be565768bb02157bfabd6e39399470e0d438",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -309,7 +309,6 @@
     "docs/engineering/accounting-opportunity-review.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
-    "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -317,6 +316,7 @@
     "docs/operators/setup-continuity-review.md",
     "docs/product/reviews/adversarial-program-review-2026-08-25.md",
     "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
+    "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -2762,6 +2762,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/financial-arrangement-replay-assessment.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/financial-numerical-contracts.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4330,6 +4337,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4365,6 +4379,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/provider-investigation-2026-12-12.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/recurring-opportunity-review-2026-12-03.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4379,7 +4400,21 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/session-fill-evidence-2026-12-11.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/strategy-oms-governance-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/strategy-position-evidence-2026-12-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

@@ -122,6 +122,21 @@ public sealed class OptionsChainService
         OptionsChainProvenance? provenance, CancellationToken ct)
         => (await DiscoverExpirationsAsync(underlyingSymbol, provenance, ct).ConfigureAwait(false)).Expirations;
 
+    /// <summary>Retains failed and complete-empty acquisition for operator-facing discovery.</summary>
+    public async Task<OptionsListingAcquisitionResult<DateOnly>> GetExpirationsWithOutcomeAsync(
+        string underlyingSymbol, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
+        var acquisition = new OptionsAcquisitionState();
+        var values = await QueryProvidersAsync(
+            provider => provider.GetExpirationsAsync(underlyingSymbol, ct),
+            static result => result.Count > 0, ReadOperation.Expirations, ct,
+            acquisition: acquisition).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return new(values ?? Array.Empty<DateOnly>(), values is null
+            ? acquisition.Outcome : OptionsChainAcquisitionOutcome.Complete);
+    }
+
     /// <summary>
     /// Preserves whether provider failover supplied expiration coverage before a caller applies
     /// its date filters. Empty provider payloads do not establish coverage: existing adapters also
@@ -176,6 +191,21 @@ public sealed class OptionsChainService
         return strikes;
     }
 
+    /// <summary>Retains failed and complete-empty acquisition for operator-facing strike discovery.</summary>
+    public async Task<OptionsListingAcquisitionResult<decimal>> GetStrikesWithOutcomeAsync(
+        string underlyingSymbol, DateOnly expiration, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
+        var acquisition = new OptionsAcquisitionState();
+        var values = await QueryProvidersAsync(
+            provider => provider.GetStrikesAsync(underlyingSymbol, expiration, ct),
+            static result => result.Count > 0, ReadOperation.Strikes, ct,
+            acquisition: acquisition).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return new(values ?? Array.Empty<decimal>(), values is null
+            ? acquisition.Outcome : OptionsChainAcquisitionOutcome.Complete);
+    }
+
     /// <summary>
     /// Fetches a chain snapshot from the provider, routes it through the collector,
     /// and returns the snapshot.
@@ -188,27 +218,47 @@ public sealed class OptionsChainService
 
     public async Task<OptionChainSnapshot?> FetchChainSnapshotAsync(string underlyingSymbol, DateOnly expiration,
         int? strikeRange, OptionsChainProvenance? provenance, CancellationToken ct)
+        => (await FetchChainWithOutcomeAsync(underlyingSymbol, expiration, strikeRange, provenance, ct)
+            .ConfigureAwait(false)).Chain;
+
+    /// <summary>Preserves failed acquisition separately from a successfully empty provider response.</summary>
+    public Task<OptionsChainAcquisitionResult> FetchChainSnapshotWithOutcomeAsync(string underlyingSymbol,
+        DateOnly expiration, int? strikeRange = null, CancellationToken ct = default)
+        => FetchChainWithOutcomeAsync(underlyingSymbol, expiration, strikeRange, null, ct);
+
+    private async Task<OptionsChainAcquisitionResult> FetchChainWithOutcomeAsync(string underlyingSymbol,
+        DateOnly expiration, int? strikeRange, OptionsChainProvenance? provenance, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
+        ct.ThrowIfCancellationRequested();
+        var previouslyCached = _collector.GetLatestChain(underlyingSymbol, expiration, strikeRange);
+        var acquisition = new OptionsAcquisitionState();
 
         var chain = await QueryProvidersAsync(
             provider => provider.GetChainSnapshotAsync(underlyingSymbol, expiration, strikeRange, ct),
             static result => result is not null,
             ReadOperation.ChainSnapshot,
-            ct, provenance).ConfigureAwait(false);
+            ct, provenance, acquisition).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
 
         if (chain is null)
         {
+            // A proved empty population supersedes this request's prior cache entry. Failure,
+            // cancellation, other requested coverage, or a concurrent new snapshot cannot erase it.
+            if (acquisition.Outcome == OptionsChainAcquisitionOutcome.Empty && previouslyCached is not null)
+                _collector.TryRemoveChain(previouslyCached, strikeRange);
             _logger.LogWarning("No options chain provider returned a chain.");
-            return null;
+            return new(null, acquisition.Outcome);
         }
 
-        _collector.OnChainSnapshot(chain);
+        if (chain.Observation is { } observation && observation.RequestedStrikeRange != strikeRange)
+            chain = chain with { Observation = observation with { RequestedStrikeRange = strikeRange } };
+        _collector.OnChainSnapshot(chain, strikeRange);
         _logger.LogInformation(
             "Fetched chain snapshot with {Contracts} contracts",
             chain.TotalContracts);
 
-        return chain;
+        return new(chain, OptionsChainAcquisitionOutcome.Complete);
     }
 
     /// <summary>
@@ -282,7 +332,9 @@ public sealed class OptionsChainService
 
                     if (chain is not null)
                     {
-                        _collector.OnChainSnapshot(chain);
+                        if (chain.Observation is { } observation && observation.RequestedStrikeRange != config.StrikeRange)
+                            chain = chain with { Observation = observation with { RequestedStrikeRange = config.StrikeRange } };
+                        _collector.OnChainSnapshot(chain, config.StrikeRange);
                         results.Add(chain);
                     }
                 }
@@ -305,10 +357,10 @@ public sealed class OptionsChainService
     /// <summary>
     /// Returns the latest cached chain snapshot for an underlying and expiration.
     /// </summary>
-    public OptionChainSnapshot? GetCachedChain(string underlyingSymbol, DateOnly expiration)
+    public OptionChainSnapshot? GetCachedChain(string underlyingSymbol, DateOnly expiration, int? strikeRange = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(underlyingSymbol);
-        return _collector.GetLatestChain(underlyingSymbol, expiration);
+        return _collector.GetLatestChain(underlyingSymbol, expiration, strikeRange);
     }
 
     /// <summary>
@@ -349,8 +401,10 @@ public sealed class OptionsChainService
         Func<T, bool> hasResult,
         ReadOperation operation,
         CancellationToken ct,
-        OptionsChainProvenance? provenance = null)
+        OptionsChainProvenance? provenance = null,
+        OptionsAcquisitionState? acquisition = null)
     {
+        ct.ThrowIfCancellationRequested();
         var failureCount = 0;
 
         for (var index = 0; index < _providers.Count; index++)
@@ -367,6 +421,7 @@ public sealed class OptionsChainService
             var health = await _healthSource.GetHealthAsync(providerId, providerId, ct).ConfigureAwait(false);
             if (!health.IsHealthy)
             {
+                acquisition?.Failed(OptionsChainAcquisitionOutcome.Unavailable);
                 provenance?.Record(index, requested: false, hasData: null);
                 failureCount++;
                 _logger.LogWarning("Skipping unhealthy options provider {ProviderId} for {Operation}.", telemetryProviderId, operation);
@@ -377,6 +432,7 @@ public sealed class OptionsChainService
             {
                 var sw = Stopwatch.StartNew();
                 var result = await query(provider).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 sw.Stop();
                 ProviderLatencyMs.Record(sw.Elapsed.TotalMilliseconds,
                     new KeyValuePair<string, object?>("provider", telemetryProviderId),
@@ -388,7 +444,8 @@ public sealed class OptionsChainService
                     OptionQuote quote => quote.Observation?.Provenance,
                     _ => null
                 };
-                provenance?.Record(index, requested: true, hasData, observation);
+                var confirmedEmpty = !hasData && provider.Capabilities is { DistinguishesEmptyFromUnavailable: true };
+                provenance?.Record(index, requested: true, hasData ? true : confirmedEmpty ? false : null, observation);
                 if (hasData)
                 {
                     if (failureCount > 0)
@@ -404,13 +461,17 @@ public sealed class OptionsChainService
                 }
 
                 failureCount++;
+                if (confirmedEmpty)
+                    acquisition?.ReturnedEmpty();
+                else
+                    acquisition?.Failed(OptionsChainAcquisitionOutcome.Unavailable);
                 _logger.LogDebug(
                     "Options provider {ProviderId} returned no data for {Operation}; trying fallback provider.",
                     telemetryProviderId,
                     operation);
                 FallbackCounter.Add(1,
                     new KeyValuePair<string, object?>("provider", telemetryProviderId),
-                    new KeyValuePair<string, object?>("reason", "empty"));
+                    new KeyValuePair<string, object?>("reason", confirmedEmpty ? "empty" : "unavailable"));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -418,6 +479,8 @@ public sealed class OptionsChainService
             }
             catch (Exception ex)
             {
+                acquisition?.Failed(ex is OptionsDataUnavailableException { Outcome: OptionsDataOutcome.Incomplete }
+                    ? OptionsChainAcquisitionOutcome.Incomplete : OptionsChainAcquisitionOutcome.Unavailable);
                 provenance?.Record(index, requested: true, hasData: null);
                 var retriable = ex is TimeoutException || ex is HttpRequestException || ex is TaskCanceledException;
                 failureCount++;
@@ -437,7 +500,26 @@ public sealed class OptionsChainService
         {
             _logger.LogError("All options providers failed for {Operation}. Failed attempts: {FailureCount}.", operation, failureCount);
         }
+        ct.ThrowIfCancellationRequested();
         return default;
+    }
+
+    // This state belongs to one read. It cannot leak a previous request's failure into a later
+    // success, and retains incomplete/unavailable evidence even when a fallback returns empty.
+    private sealed class OptionsAcquisitionState
+    {
+        private bool _returnedEmpty;
+        private OptionsChainAcquisitionOutcome? _failure;
+        public OptionsChainAcquisitionOutcome Outcome => _failure
+            ?? (_returnedEmpty ? OptionsChainAcquisitionOutcome.Empty : OptionsChainAcquisitionOutcome.Unavailable);
+
+        public void ReturnedEmpty() => _returnedEmpty = true;
+
+        public void Failed(OptionsChainAcquisitionOutcome failure)
+        {
+            if (_failure != OptionsChainAcquisitionOutcome.Incomplete)
+                _failure = failure;
+        }
     }
 
     private static IReadOnlyList<IOptionsChainProvider> NormalizeProviders(IEnumerable<IOptionsChainProvider>? providers)
@@ -527,6 +609,23 @@ public sealed class OptionsChainService
 public sealed record OptionsExpirationDiscoveryResult(
     bool IsAvailable,
     IReadOnlyList<DateOnly> Expirations);
+
+/// <summary>Outcome after the configured options provider fallback sequence has completed.</summary>
+public enum OptionsChainAcquisitionOutcome
+{
+    Complete,
+    Empty,
+    Unavailable,
+    Incomplete
+}
+
+public sealed record OptionsChainAcquisitionResult(
+    OptionChainSnapshot? Chain,
+    OptionsChainAcquisitionOutcome Outcome);
+
+public sealed record OptionsListingAcquisitionResult<T>(
+    IReadOnlyList<T> Values,
+    OptionsChainAcquisitionOutcome Outcome);
 
 internal sealed class AlwaysHealthyProviderConnectionHealthSource : IProviderConnectionHealthSource
 {

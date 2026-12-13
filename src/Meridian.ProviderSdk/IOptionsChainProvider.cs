@@ -95,6 +95,13 @@ public interface IOptionsChainProvider : IProviderMetadata
 /// </summary>
 public sealed record OptionsChainCapabilities
 {
+    /// <summary>
+    /// Whether empty expiration/strike lists and null chain snapshots establish a successfully
+    /// exhausted response. Keep false when legacy implementations also return empty for failures.
+    /// Failed or incomplete acquisitions must throw when this capability is declared.
+    /// </summary>
+    public bool DistinguishesEmptyFromUnavailable { get; init; }
+
     /// <summary>Whether the provider supports real-time greeks.</summary>
     public bool SupportsGreeks { get; init; }
 
