@@ -1,11 +1,11 @@
 {
-  "total_files": 1149,
-  "orphaned_count": 348,
+  "total_files": 1147,
+  "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:edba48c54942f4773b2adb88c2de0f0077510f15c7b784589ee96b4096cbca0b",
+  "signal_digest": "sha256:b84fa2d54b6238a96c5b4b38cefb8215e4cef350b47825733426c95fd5fdef85",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -314,7 +314,6 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
-    "docs/product/reviews/adversarial-program-review-2026-08-25.md",
     "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
     "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
@@ -3756,13 +3755,6 @@
       "stale": false
     },
     {
-      "path": "docs/operations/service-level-objectives.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/operators/account-oversight.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4268,13 +4260,6 @@
     },
     {
       "path": "docs/product/reviews/adversarial-program-review-2026-08-24.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/reviews/adversarial-program-review-2026-08-25.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
