@@ -11,8 +11,13 @@ environment (``pip install nautilus_trader``). See docs/integrations/external-en
 The worker is deliberately narrow. It supports:
 - one cash-account equity instrument in one currency, whole-share quantities,
 - daily or minute LAST bars that Meridian supplies (synthetic or reconciled),
-- market orders, and good-til-cancelled limit and stop-market orders, scheduled by bar index
-  (submitted when that bar closes), with limit and stop prices on the instrument's price grid,
+- market orders, and limit and stop-market orders, scheduled by bar index (submitted when that bar
+  closes), with limit and stop prices on the instrument's price grid. Limit and stop-market orders are
+  good-til-cancelled or, on daily bars, day orders; limit orders may also be immediate-or-cancel.
+  NautilusTrader 1.231.0's simulated venue never expires a DAY order (only orders with an expire
+  time), so the worker cancels a day order itself once the first session after its submission has
+  traded (declared as ``dayExpiryModel``). Immediate-or-cancel orders are left to the venue, which
+  judges them once at submission against the last close (declared as ``iocModel``),
 - a per-unit commission or no commission, and zero-slippage fills,
 - market orders of any size: a market order larger than the bar's last trade print fills that
   print's size at the close and the remainder one price increment through it (NautilusTrader's L1
@@ -33,7 +38,7 @@ from decimal import Decimal, InvalidOperation
 
 REQUEST_SCHEMA = "meridian.engine-run-request/v1"
 RESULT_SCHEMA = "meridian.engine-run-result/v1"
-ADAPTER_VERSION = "1.3.0"
+ADAPTER_VERSION = "1.4.0"
 SUPPORTED_BAR_SPECS = {"1-DAY": "1-DAY", "1-MINUTE": "1-MINUTE"}
 # The limit execution the adapter configures and reports. Meridian maps it to a named convention
 # only when every one of these settings is exactly as declared here.
@@ -44,6 +49,12 @@ STOP_MARKET_FILL_MODEL = "l1-bar-touch-at-stop-gap-at-open"
 # one increment through it. Meridian maps it to a named convention only together with L1_MBP,
 # liquidity_consumption=False and bar_adaptive_high_low_ordering=False.
 BAR_LIQUIDITY_MODEL = "l1-bar-last-print-size-then-one-tick-through"
+# How day and immediate-or-cancel orders end. Meridian maps them to named conventions only when they
+# are exactly these.
+DAY_EXPIRY_MODEL = "adapter-cancels-after-first-session-bar-after-submission"
+VENUE_DAY_EXPIRY = "none-observed-1.231.0"
+IOC_MODEL = "venue-at-submission-against-last-close-then-cancel"
+TIME_IN_FORCE = {"gtc": "GTC", "day": "DAY", "ioc": "IOC"}
 STOP_LIMIT_REFUSAL = (
     "NautilusTrader 1.231.0 bar fills for stop-limit orders were observed at prices outside the bar's traded range "
     "and are not characterised; stop-limit is not run by this adapter"
@@ -118,8 +129,8 @@ def _validate(request: dict) -> list[str]:
                 unsupported.append(f"order {index}: stop price {stop} is not positive")
             elif stop.normalize().as_tuple().exponent < -price_precision:
                 unsupported.append(f"order {index}: stop price {stop} is not on the {price_precision}-decimal price grid")
-            if order.get("timeInForce", "gtc") != "gtc":
-                unsupported.append(f"order {index}: time in force '{order.get('timeInForce')}' (only 'gtc')")
+            if order.get("timeInForce", "gtc") not in ("gtc", "day"):
+                unsupported.append(f"order {index}: time in force '{order.get('timeInForce')}' (only 'gtc' or 'day' for stop-market)")
             if "limitPrice" in order:
                 unsupported.append(f"order {index}: a stop-market order cannot carry a limit price")
         elif "stopPrice" in order and order_type in ("market", "limit"):
@@ -130,8 +141,8 @@ def _validate(request: dict) -> list[str]:
                 unsupported.append(f"order {index}: limit price {limit} is not positive")
             elif limit.normalize().as_tuple().exponent < -price_precision:
                 unsupported.append(f"order {index}: limit price {limit} is not on the {price_precision}-decimal price grid")
-            if order.get("timeInForce", "gtc") != "gtc":
-                unsupported.append(f"order {index}: time in force '{order.get('timeInForce')}' (only 'gtc')")
+            if order.get("timeInForce", "gtc") not in TIME_IN_FORCE:
+                unsupported.append(f"order {index}: time in force '{order.get('timeInForce')}' (only 'gtc', 'day' or 'ioc')")
         elif order_type == "market" and "limitPrice" in order:
             unsupported.append(f"order {index}: a market order cannot carry a limit price")
         quantity = _decimal(order.get("quantity"), f"orders[{index}].quantity")
@@ -144,6 +155,10 @@ def _validate(request: dict) -> list[str]:
                     f"order {index}: a {order_type} order of {quantity} is larger than a quarter of a bar's volume; "
                     "NautilusTrader's split fills for such orders are not characterised"
                 )
+        if order_type == "market" and order.get("timeInForce", "gtc") != "gtc":
+            unsupported.append(f"order {index}: a market order cannot carry time in force '{order.get('timeInForce')}'")
+        if order.get("timeInForce") == "day" and request.get("barSpec") != "1-DAY":
+            unsupported.append(f"order {index}: day orders need one bar per session (1-DAY); the venue does not expire them itself")
         if order.get("side") not in ("buy", "sell"):
             unsupported.append(f"order {index}: side '{order.get('side')}'")
     fees = request.get("fees") or {"kind": "none"}
@@ -209,7 +224,9 @@ def _run(request: dict, engine_version: str) -> dict:
         instrument_id: InstrumentId
         bar_type: BarType
 
-    submitted: dict[str, tuple[int, str, str | None, str | None]] = {}
+    submitted: dict[str, tuple[int, str, str | None, str | None, str]] = {}
+    day_orders: list = []
+    day_cancellations: list[dict] = []
 
     class ScheduledOrders(Strategy):
         def __init__(self, config: ScheduledOrdersConfig) -> None:
@@ -221,10 +238,23 @@ def _run(request: dict, engine_version: str) -> dict:
 
         def on_bar(self, bar: Bar) -> None:
             self._bar_index += 1
+            # The venue has already matched this bar. A day order submitted at an earlier close has
+            # now had its whole session, so cancel whatever is left before the next bar can fill it.
+            for order, bar_index in list(day_orders):
+                if bar_index < self._bar_index:
+                    day_orders.remove((order, bar_index))
+                    current = self.cache.order(order.client_order_id)
+                    if current is not None and current.is_open:
+                        self.cancel_order(current)
+                        day_cancellations.append(
+                            {"clientOrderId": order.client_order_id.value, "barIndex": bar_index,
+                             "expiredAfterBar": self._bar_index})
             for planned in schedule.get(self._bar_index, []):
                 side = OrderSide.BUY if planned["side"] == "buy" else OrderSide.SELL
                 quantity = Quantity.from_str(str(planned["quantity"]))
                 order_type = planned.get("type", "market")
+                tif = planned.get("timeInForce", "gtc")
+                time_in_force = getattr(TimeInForce, TIME_IN_FORCE[tif])
                 if order_type == "stop_market":
                     order = self.order_factory.stop_market(
                         instrument_id=self.config.instrument_id,
@@ -232,7 +262,7 @@ def _run(request: dict, engine_version: str) -> dict:
                         quantity=quantity,
                         trigger_price=Price(_decimal(planned["stopPrice"], "stopPrice"), price_precision),
                         trigger_type=TriggerType.LAST_PRICE,
-                        time_in_force=TimeInForce.GTC,
+                        time_in_force=time_in_force,
                     )
                 elif order_type == "limit":
                     order = self.order_factory.limit(
@@ -240,7 +270,7 @@ def _run(request: dict, engine_version: str) -> dict:
                         order_side=side,
                         quantity=quantity,
                         price=Price(_decimal(planned["limitPrice"], "limitPrice"), price_precision),
-                        time_in_force=TimeInForce.GTC,
+                        time_in_force=time_in_force,
                     )
                 else:
                     order = self.order_factory.market(
@@ -249,7 +279,10 @@ def _run(request: dict, engine_version: str) -> dict:
                         quantity=quantity,
                     )
                 submitted[order.client_order_id.value] = (
-                    self._bar_index, order_type, planned.get("limitPrice"), planned.get("stopPrice"))
+                    self._bar_index, order_type, planned.get("limitPrice"), planned.get("stopPrice"),
+                    tif if order_type != "market" else "gtc")
+                if order_type != "market" and tif == "day":
+                    day_orders.append((order, self._bar_index))
                 self.submit_order(order)
 
     fees = request.get("fees") or {"kind": "none"}
@@ -304,14 +337,15 @@ def _run(request: dict, engine_version: str) -> dict:
             for event in order.events:
                 if type(event).__name__ != "OrderFilled":
                     continue
-                bar_index, order_type, limit_price, stop_price = submitted.get(
-                    event.client_order_id.value, (None, None, None, None))
+                bar_index, order_type, limit_price, stop_price, tif = submitted.get(
+                    event.client_order_id.value, (None, None, None, None, None))
                 fills.append(
                     {
                         "clientOrderId": event.client_order_id.value,
                         "tradeId": event.trade_id.value,
                         "barIndex": bar_index,
                         "orderType": order_type,
+                        "timeInForce": tif,
                         "limitPrice": None if limit_price is None else str(_decimal(limit_price, "limitPrice")),
                         "stopPrice": None if stop_price is None else str(_decimal(stop_price, "stopPrice")),
                         "liquiditySide": "maker" if event.liquidity_side == LiquiditySide.MAKER else
@@ -325,7 +359,8 @@ def _run(request: dict, engine_version: str) -> dict:
                     }
                 )
         rejected = [
-            {"clientOrderId": order.client_order_id.value, "status": order.status_string()}
+            {"clientOrderId": order.client_order_id.value, "status": order.status_string(),
+             "timeInForce": submitted.get(order.client_order_id.value, (None, None, None, None, None))[4]}
             for order in engine.cache.orders()
             if not order.is_closed or order.status_string() != "FILLED"
         ]
@@ -337,6 +372,10 @@ def _run(request: dict, engine_version: str) -> dict:
                 positions.append({"symbol": instrument_request["symbol"], "quantity": str(position.signed_decimal_qty())})
         fills.sort(key=lambda item: (int(item["eventTimeUtcNanos"]), item["clientOrderId"], item["tradeId"]))
         warnings = list(fee_warnings)
+        for cancellation in day_cancellations:
+            warnings.append(
+                f"day order {cancellation['clientOrderId']} submitted at bar {cancellation['barIndex']} was cancelled by the adapter "
+                f"after bar {cancellation['expiredAfterBar']}: its session ended (the venue does not expire DAY orders)")
         if rejected:
             warnings.append(f"{len(rejected)} order(s) did not fill completely: {rejected}")
         return _result(
@@ -360,7 +399,12 @@ def _run(request: dict, engine_version: str) -> dict:
                 "probFillOnLimit": PROB_FILL_ON_LIMIT,
                 "liquidityConsumption": False,
                 "barAdaptiveHighLowOrdering": False,
-                "limitTimeInForce": "gtc",
+                "limitTimeInForce": ",".join(sorted({
+                    order.get("timeInForce", "gtc") for order in request.get("orders") or [] if order.get("type") == "limit"
+                })) or "gtc",
+                "dayExpiryModel": DAY_EXPIRY_MODEL,
+                "venueDayExpiry": VENUE_DAY_EXPIRY,
+                "iocModel": IOC_MODEL,
                 "stopMarketFillModel": STOP_MARKET_FILL_MODEL,
                 "stopTriggerType": "LAST_PRICE",
                 "rejectStopOrders": True,
