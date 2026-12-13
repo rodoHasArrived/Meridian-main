@@ -94,9 +94,9 @@ export interface SetupEnvironmentDto {
   existingInstallationDetected: boolean;
   existingInstallationSignals: string[];
   /** The directory the running host uses; differs from dataRoot while a saved change awaits a restart. */
-  effectiveDataRoot?: string | null;
-  dataRootChangePendingRestart?: boolean;
-  dataRootAccessDenied?: boolean;
+  effectiveDataRoot: string | null;
+  dataRootChangePendingRestart: boolean;
+  dataRootAccessDenied: boolean;
 }
 
 export interface SetupAssistantPlanDto {
