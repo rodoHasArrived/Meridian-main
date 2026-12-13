@@ -149,7 +149,7 @@ describe("FinancingCostPanel", () => {
     const user = userEvent.setup();
     renderWithRouter(<FinancingCostPanel />);
     await screen.findByRole("table", { name: "Financing costs by account and currency" });
-    expect(api.getFinancingCosts).toHaveBeenLastCalledWith({ from: undefined, to: undefined }, expect.anything());
+    expect(api.getFinancingCosts).toHaveBeenLastCalledWith({ includeEvents: true, from: undefined, to: undefined }, expect.anything());
 
     expect(screen.getByText("Showing every retained event.")).toBeInTheDocument();
     vi.mocked(api.getFinancingCosts).mockResolvedValue({ ...center, fromDate: "2026-07-01", toDate: "2026-07-31" });
@@ -159,7 +159,7 @@ describe("FinancingCostPanel", () => {
     await user.click(screen.getByRole("button", { name: "Apply dates" }));
 
     await waitFor(() =>
-      expect(api.getFinancingCosts).toHaveBeenLastCalledWith({ from: "2026-07-01", to: "2026-07-31" }, expect.anything()));
+      expect(api.getFinancingCosts).toHaveBeenLastCalledWith({ includeEvents: true, from: "2026-07-01", to: "2026-07-31" }, expect.anything()));
     expect(screen.getByText("Showing events from 2026-07-01 to 2026-07-31.")).toBeInTheDocument();
 
     const calls = vi.mocked(api.getFinancingCosts).mock.calls.length;
