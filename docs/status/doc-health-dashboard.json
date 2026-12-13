@@ -1,11 +1,11 @@
 {
-  "total_files": 1159,
+  "total_files": 1162,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:92ee7c5e676dd94075bd2fa06b8acb13094f9f8d3bc0d56a3f297661eac707e3",
+  "signal_digest": "sha256:c3af387d7f62b5cd2a0a9f28f48ae6a78c6111770d3d57227627634dca5ef66f",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3868,6 +3868,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/cash-and-collateral.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/deployment-packaging.md",
       "has_heading": true,
       "todo_count": 1,
@@ -4023,6 +4030,13 @@
     },
     {
       "path": "docs/operators/reference-rate-sources.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/research-working-sets.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4660,6 +4674,13 @@
     },
     {
       "path": "docs/reference/export-preflight-rules.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/high-consequence-api-contracts.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
