@@ -17,10 +17,25 @@ the strategy or the engine.
 
 ## Current state
 
-**The browser workstation cannot select a working set yet, and neither can the desktop app.** The
-Strategy Builder request type has a `workingSetId` field, but no screen sets it and no screen
-lists, seals, verifies or retires working sets. Do these steps through the HTTP API, as shown
-below. Backtests started from the Strategy Builder or Designer screens read the live data root.
+**Browser workstation.** **Data › Storage** has a **Research working sets** panel that lists, seals,
+verifies and retires working sets. In the Strategy Builder, the **Research backtest** card has a
+**Data basis** field. Choose **Live data root** or one of the active working sets there. The field
+warns when the definition names a symbol outside the set, when the run dates fall outside the
+set's dates, or when the set was sealed for a subset of event types. **Use the working set's dates**
+fills the run window from the set. Every result has a **Data basis** section that names what the run
+read:
+- **Live data root**, which can change between runs; or
+- the working set, with its dataset identity, when it was sealed, how many partitions the host
+  verified before the run, any coverage gaps, and usage rights.
+
+Parameter sweeps, walk-forward and cost-sensitivity studies reuse the backtest settings, so they
+read the same working set.
+
+**Desktop app.** It cannot choose a working set yet.
+
+The host is still the only authority. The browser checks only explain in advance why the host
+would refuse a run. The host re-checks the id, symbols and dates, and re-hashes every sealed
+file, when the run starts. The steps below use the HTTP API, which is what both screens call.
 
 ## Prerequisites
 
