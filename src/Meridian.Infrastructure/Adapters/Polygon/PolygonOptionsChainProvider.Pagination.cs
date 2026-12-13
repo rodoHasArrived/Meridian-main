@@ -36,7 +36,8 @@ public sealed partial class PolygonOptionsChainProvider
                 ct.ThrowIfCancellationRequested();
                 if (row is null)
                     throw Failure(pageIndex, "null-result");
-                items.Add(new(row, page.ReceivedAt, status(page.Value)!));
+                items.Add(new(row, page.ReceivedAt, status(page.Value)!,
+                    (page.Value as PolygonSnapshotResponse)?.RequestId));
             }
 
             var continuation = next(page.Value);

@@ -676,6 +676,34 @@ describe("strategy-screen view model", () => {
     expect(buildDiffPanel({ ...diff, assumptionChanges: undefined }).assumptionSummary).toBe(unavailable.assumptionSummary);
   });
 
+  it("preserves retained fractional quantities, source time and currency context", () => {
+    const observation = { quantity: "0.250000000000000000001", averageCostBasis: 10, realizedPnl: 0, unrealizedPnl: "9007199254740993.125",
+      totalPnl: "9007199254740993.125", quantityUnit: "shares", asOf: "2026-01-06T16:00:00Z", ledgerCurrency: "CAD" };
+    const panel = buildDiffPanel({ ...diff, modifiedPositions: [{
+      symbol: "SYN", baseQuantity: 0, targetQuantity: 0, basePnl: 1, targetPnl: 1,
+      changeType: "Modified", changedFields: ["quantity"],
+      baseObservation: observation, targetObservation: { ...observation, quantity: "0.250000000000000000002" }
+    }] });
+    expect(panel.positionChanges[0].quantityText).toBe("0.250000000000000000001 shares → 0.250000000000000000002 shares");
+    expect(panel.positionChanges[0].pnlText).toBe("9,007,199,254,740,993.125 → 9,007,199,254,740,993.125");
+    expect(panel.selectedPositionDetail?.fields).toContainEqual({ label: "Changed fields", value: "Quantity" });
+    expect(panel.selectedPositionDetail?.observations).toEqual(expect.arrayContaining([
+      { label: "As of", base: "2026-01-06T16:00:00Z", target: "2026-01-06T16:00:00Z" },
+      { label: "Ledger currency", base: "CAD", target: "CAD" },
+      { label: "Realized P&L", base: "0", target: "0" }
+    ]));
+  });
+
+  it("keeps ambiguous matches separate from confirmed position changes", () => {
+    const group = { symbol: "SYN", reason: "Duplicate position symbol",
+      baseObservations: [{ quantity: 1, averageCostBasis: 0, realizedPnl: 0, unrealizedPnl: 0 }],
+      targetObservations: [] };
+    const panel = buildDiffPanel({ ...diff, unresolvedPositions: [group] });
+    expect(panel.positionChanges).toEqual([]);
+    expect(panel.positionEmptyText).toBe("No unambiguous position changes returned.");
+    expect(panel.unresolvedPositions).toEqual([group]);
+  });
+
   it("derives accessible diff rows for position and parameter changes", () => {
     const panel = buildDiffPanel({
       ...diff,
@@ -690,14 +718,14 @@ describe("strategy-screen view model", () => {
     expect(panel.positionChanges[0]).toMatchObject({
       symbolText: "AAPL",
       changeTypeText: "Added",
-      baseQuantityText: "0",
+      baseQuantityText: "Absent",
       targetQuantityText: "100",
-      quantityText: "Qty +100",
-      basePnlText: "0",
+      quantityText: "Absent → 100",
+      basePnlText: "Absent",
       targetPnlText: "250",
-      pnlText: "P&L +250",
+      pnlText: "Absent → 250",
       badgeVariant: "success",
-      ariaLabel: "AAPL Added. Qty +100. P&L +250.",
+      ariaLabel: "AAPL Added. Quantity Absent to 100. Reported P&L Absent to 250.",
       rowSelectAriaLabel: "Inspect AAPL added position diff",
       detailPanelId: "strategy-run-diff-selected-position-detail",
       detailExpanded: true
@@ -707,6 +735,9 @@ describe("strategy-screen view model", () => {
       ariaLabel: "Selected position diff detail for AAPL",
       title: "AAPL",
       statusLabel: "Added"
+    });
+    expect(panel.selectedPositionDetail?.observations).toContainEqual({
+      label: "Realized P&L", base: "Absent", target: "Not available"
     });
     expect(panel.hasParameterChanges).toBe(true);
     expect(panel.parameterChanges[0]).toMatchObject({
@@ -741,8 +772,8 @@ describe("strategy-screen view model", () => {
     expect(selectedSecond.selectedPositionKey).toBe("MSFT-Modified");
     expect(selectedSecond.positionChanges[1]).toMatchObject({
       detailExpanded: true,
-      quantityText: "Qty +15",
-      pnlText: "P&L +60"
+      quantityText: "25 → 40",
+      pnlText: "120 → 180"
     });
     expect(selectedSecond.selectedParameterKey).toBe("threshold");
     expect(selectedSecond.parameterChanges[1]).toMatchObject({

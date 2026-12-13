@@ -9,6 +9,7 @@ using Meridian.Identity.Auth;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -20,6 +21,127 @@ namespace Meridian.Tests.Ui;
 public sealed class FundAccountEndpointAuthorizationTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    [Fact]
+    public async Task BankBalanceReview_NonBankAccount_ReturnsJsonNullForBothWorkstations()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var accountId = Guid.NewGuid();
+        await using var app = await CreateAppAsync([BuildAccount(accountId, Guid.NewGuid(), "BROKER")],
+            [(AccessScopeKindDto.Account, accountId)]);
+        using var client = app.GetTestClient();
+        using var response = await client.GetAsync($"/api/fund-accounts/{accountId}/bank-balance-review", timeout.Token);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync(timeout.Token)).Should().Be("null");
+    }
+
+    [Fact]
+    public async Task BankBalanceReview_StaleDepositAndMatchingStatement_ReturnsExactEvidenceWithoutWriting()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var accountId = Guid.NewGuid();
+        var request = BuildAccount(accountId, Guid.NewGuid(), "BANK-REVIEW") with { AccountType = AccountTypeDto.Bank };
+        await using var app = await CreateAppAsync([request], [(AccessScopeKindDto.Account, accountId)]);
+        var accounts = app.Services.GetRequiredService<InMemoryFundAccountService>();
+        var observedDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
+        var snapshot = await accounts.RecordBalanceSnapshotAsync(new(accountId, observedDate, "USD", 104.125m, "PlaidCurrentDepositV1"), timeout.Token);
+        await accounts.RecordBalanceSnapshotAsync(new(accountId, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), "USD", 0m, "Manual"), timeout.Token);
+        var statement = BuildBankStatement(accountId, observedDate);
+        await accounts.IngestBankStatementAsync(statement, timeout.Token);
+        await accounts.IngestBankStatementAsync(BuildBankStatement(accountId, observedDate.AddDays(1)), timeout.Token);
+
+        using var client = app.GetTestClient();
+        var result = await client.GetFromJsonAsync<JsonElement>($"/api/fund-accounts/{accountId}/bank-balance-review", timeout.Token);
+
+        result.GetProperty("observationStatus").GetString().Should().Be("Stale");
+        result.GetProperty("observation").GetProperty("snapshotId").GetGuid().Should().Be(snapshot.SnapshotId);
+        result.GetProperty("observation").GetProperty("amount").GetString().Should().Be("104.125");
+        result.GetProperty("statement").GetProperty("batchId").GetGuid().Should().Be(statement.BatchId);
+        result.GetProperty("difference").GetString().Should().Be("4.125");
+        (await accounts.GetReconciliationRunsAsync(accountId, timeout.Token)).Should().BeEmpty();
+        (await accounts.GetBalanceHistoryAsync(accountId, ct: timeout.Token)).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData("Manual")]
+    [InlineData("PlaidBalance")]
+    [InlineData("PlaidCachedBalance")]
+    [InlineData("PlaidTestDepositV1")]
+    [InlineData(null)]
+    public async Task BankBalanceReview_UnverifiedOrMissingObservation_WithholdsDifference(string? source)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var accountId = Guid.NewGuid();
+        var request = BuildAccount(accountId, Guid.NewGuid(), "BANK-REVIEW") with { AccountType = AccountTypeDto.Bank };
+        await using var app = await CreateAppAsync([request], [(AccessScopeKindDto.Account, accountId)]);
+        var accounts = app.Services.GetRequiredService<InMemoryFundAccountService>();
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        if (source is not null)
+            await accounts.RecordBalanceSnapshotAsync(new(accountId, date, "USD", 104m, source), timeout.Token);
+        await accounts.IngestBankStatementAsync(BuildBankStatement(accountId, date), timeout.Token);
+
+        using var client = app.GetTestClient();
+        var review = await client.GetFromJsonAsync<BankBalanceReviewDto>($"/api/fund-accounts/{accountId}/bank-balance-review", JsonOptions, timeout.Token);
+
+        review!.Difference.Should().BeNull();
+        review.ObservationStatus.Should().Be(source is null ? "Missing" : "Stale");
+        review.Statement!.Amount.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task BankBalanceReview_FinalStatementRowHasNoBalance_WithholdsDifferenceAndRejectsManualProviderLabel()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var accountId = Guid.NewGuid();
+        var request = BuildAccount(accountId, Guid.NewGuid(), "BANK-REVIEW") with { AccountType = AccountTypeDto.Bank };
+        await using var app = await CreateAppAsync([request], [(AccessScopeKindDto.Account, accountId)]);
+        var accounts = app.Services.GetRequiredService<InMemoryFundAccountService>();
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        var observed = await accounts.RecordBalanceSnapshotAsync(new(accountId, date, "USD", 75m, "PlaidCurrentDepositV1"), timeout.Token);
+        var statement = BuildBankStatement(accountId, date);
+        var final = statement.Lines[0] with { LineId = Guid.NewGuid(), Amount = -25m, ClosingBalance = null };
+        await accounts.IngestBankStatementAsync(statement with { Lines = [statement.Lines[0], final] }, timeout.Token);
+
+        using var client = app.GetTestClient();
+        using var manual = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(accountId, date, "USD", 0m, " plaidcurrentdepositv1 "), timeout.Token);
+        manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var review = await client.GetFromJsonAsync<BankBalanceReviewDto>($"/api/fund-accounts/{accountId}/bank-balance-review", JsonOptions, timeout.Token);
+
+        review!.Observation!.Amount.Should().Be(75m);
+        review.Statement.Should().BeNull();
+        review.Difference.Should().BeNull();
+
+        var account = await accounts.GetAccountAsync(accountId, timeout.Token);
+        var mixedOrdering = BankBalanceEvidence.Build(account!, observed,
+            [statement.Lines[0] with { StatementAsOfDate = date, LineSequence = 1, ValueDate = date.AddDays(1) },
+                final with { StatementAsOfDate = date }], date);
+        mixedOrdering.Difference.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("EUR", 0, "Currencies differ")]
+    [InlineData("USD", -1, "Evidence dates differ")]
+    public async Task BankBalanceReview_IncompatibleEvidence_ShowsBothAmountsWithoutDifference(string currency, int statementOffset, string status)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var accountId = Guid.NewGuid();
+        var request = BuildAccount(accountId, Guid.NewGuid(), "BANK-REVIEW") with { AccountType = AccountTypeDto.Bank };
+        await using var app = await CreateAppAsync([request], [(AccessScopeKindDto.Account, accountId)]);
+        var accounts = app.Services.GetRequiredService<InMemoryFundAccountService>();
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
+        await accounts.RecordBalanceSnapshotAsync(new(accountId, date, currency, 104m, "PlaidCurrentDepositV1"), timeout.Token);
+        await accounts.IngestBankStatementAsync(BuildBankStatement(accountId, date.AddDays(statementOffset)), timeout.Token);
+
+        using var client = app.GetTestClient();
+        var review = await client.GetFromJsonAsync<BankBalanceReviewDto>($"/api/fund-accounts/{accountId}/bank-balance-review", JsonOptions, timeout.Token);
+
+        review!.Observation!.Amount.Should().Be(104m);
+        review.Statement!.Amount.Should().Be(100m);
+        review.Difference.Should().BeNull();
+        review.ComparisonStatus.Should().Be(status);
+    }
 
     [Fact]
     public async Task ReconciliationQueue_UsesActiveBreaksAcrossDatesAndDoesNotCountUnverifiedEvidence()
@@ -214,6 +336,7 @@ public sealed class FundAccountEndpointAuthorizationTests
             $"/api/fund-accounts/{deniedAccountId:D}/close-readiness",
             $"/api/fund-accounts/{deniedAccountId:D}/balance-snapshots",
             $"/api/fund-accounts/{deniedAccountId:D}/balance-snapshots/latest",
+            $"/api/fund-accounts/{deniedAccountId:D}/bank-balance-review",
             $"/api/fund-accounts/{deniedAccountId:D}/sync-history",
             $"/api/fund-accounts/{deniedAccountId:D}/readiness",
             $"/api/fund-accounts/{deniedAccountId:D}/custodian-positions?asOfDate=2026-06-16",

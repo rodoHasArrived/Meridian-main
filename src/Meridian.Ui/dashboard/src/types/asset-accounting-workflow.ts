@@ -27,6 +27,7 @@ export interface AssetApprovalDecision {
   eventId: string;
   eventVersion: number;
   candidateFingerprint: string;
+  candidateResultFingerprint?: string | null;
   subjectId: string;
   notes: string | null;
 }
@@ -60,6 +61,7 @@ export interface AssetAccountingDraftCapabilities extends AssetWorkflowScope {
   protocolVersion: number;
   authenticatedActor?: string | null;
   candidateFingerprint: string;
+  candidateResultFingerprint?: string | null;
   canApprove: boolean;
   canPost: boolean;
   approveBlockedReason: string | null;

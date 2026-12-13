@@ -803,6 +803,8 @@ internal sealed class LiveStrategyRunSession
                 }
 
                 var signedQuantity = ConvertToBacktestFillQuantity(report);
+                var valueFactor = LiveRunMetricsTracker.ValueFactor(
+                    report.UsesFaceValuePercentageOfPar, report.LotMultiplier ?? 1m);
                 var fill = new FillEvent(
                     FillId: report.AccountingFillId ?? Guid.NewGuid(),
                     OrderId: order.OrderId,
@@ -811,7 +813,10 @@ internal sealed class LiveStrategyRunSession
                     FillPrice: fillPrice,
                     Commission: report.Commission ?? 0m,
                     FilledAt: report.Timestamp,
-                    AccountId: order.AccountId);
+                    AccountId: order.AccountId)
+                {
+                    ObservedCosts = new(Math.Abs((decimal)signedQuantity) * (fillPrice * valueFactor), report.Commission.HasValue)
+                };
 
                 // The report's OMS-stamped sizing classification and lot multiplier ride along so a
                 // fixed-income fill (face value at percent-of-par) books its par-scaled cash flow and
@@ -821,8 +826,7 @@ internal sealed class LiveStrategyRunSession
                     report.Timestamp,
                     report.UsesFaceValuePercentageOfPar,
                     report.LotMultiplier ?? 1m);
-                _book?.ApplyFill(fill, LiveRunMetricsTracker.ValueFactor(
-                    report.UsesFaceValuePercentageOfPar, report.LotMultiplier ?? 1m));
+                _book?.ApplyFill(fill, valueFactor);
                 if (_strategy.Status != StrategyStatus.Stopped)
                 {
                     _strategy.OnOrderFill(fill, _context);

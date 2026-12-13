@@ -55,6 +55,13 @@ public sealed class WorkstationTableViewRegistrationTests
     }
 
     [Theory]
+    [InlineData("capital-posting-by-currency")]
+    [InlineData("capital-posting-sources")]
+    public void CapitalPostingViews_RequireThePrivateCapitalReadPermissions(string tableId)
+        => WorkstationEndpoints.WorkstationTablePermissions[tableId]
+            .Should().BeEquivalentTo(new[] { UserPermission.AdminMaintenance, UserPermission.ManageDirectLending });
+
+    [Theory]
     [InlineData("execution-journal")]
     [InlineData("portfolio-nav-comparison")]
     [InlineData("portfolio-cash-ladder-comparison")]
@@ -62,6 +69,13 @@ public sealed class WorkstationTableViewRegistrationTests
     [InlineData("accounting-period-closing-balance-comparison")]
     public void PreviouslyMissingTables_AreRegistered(string tableId)
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
+
+    [Fact]
+    public void CapitalCurrencySavedViews_UseOnlyTheCapitalAccountWorkbenchPermissions()
+    {
+        WorkstationEndpoints.WorkstationTablePermissions["capital-account-currency-roll-forward"]
+            .Should().BeEquivalentTo(new[] { UserPermission.AdminMaintenance, UserPermission.ManageDirectLending });
+    }
 
     [Theory]
     [InlineData("accounting-explanation-drivers")]

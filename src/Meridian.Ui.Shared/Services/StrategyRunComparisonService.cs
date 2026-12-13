@@ -101,39 +101,7 @@ public sealed class StrategyRunComparisonService
             return null;
 
         var havePositionSnapshots = baseDetail.Portfolio is not null && targetDetail.Portfolio is not null;
-        var basePositions = havePositionSnapshots ? baseDetail.Portfolio!.Positions : [];
-        var targetPositions = havePositionSnapshots ? targetDetail.Portfolio!.Positions : [];
-
-        var baseSymbols = new HashSet<string>(basePositions.Select(static p => p.Symbol), StringComparer.OrdinalIgnoreCase);
-        var targetSymbols = new HashSet<string>(targetPositions.Select(static p => p.Symbol), StringComparer.OrdinalIgnoreCase);
-
-        var added = targetPositions
-            .Where(p => !baseSymbols.Contains(p.Symbol))
-            .Select(static p => new PositionDiffEntry(p.Symbol, 0, p.Quantity, 0m, p.RealizedPnl + p.UnrealizedPnl, "Added"))
-            .ToArray();
-
-        var removed = basePositions
-            .Where(p => !targetSymbols.Contains(p.Symbol))
-            .Select(static p => new PositionDiffEntry(p.Symbol, p.Quantity, 0, p.RealizedPnl + p.UnrealizedPnl, 0m, "Removed"))
-            .ToArray();
-
-        var modified = basePositions
-            .Where(p => targetSymbols.Contains(p.Symbol))
-            .Select(basePosition => (basePosition, targetPosition: targetPositions.First(target =>
-                string.Equals(target.Symbol, basePosition.Symbol, StringComparison.OrdinalIgnoreCase))))
-            .Where(pair =>
-                pair.basePosition.Quantity != pair.targetPosition.Quantity ||
-                pair.basePosition.AverageCostBasis != pair.targetPosition.AverageCostBasis ||
-                pair.basePosition.RealizedPnl + pair.basePosition.UnrealizedPnl !=
-                pair.targetPosition.RealizedPnl + pair.targetPosition.UnrealizedPnl)
-            .Select(static pair => new PositionDiffEntry(
-                pair.basePosition.Symbol,
-                pair.basePosition.Quantity,
-                pair.targetPosition.Quantity,
-                pair.basePosition.RealizedPnl + pair.basePosition.UnrealizedPnl,
-                pair.targetPosition.RealizedPnl + pair.targetPosition.UnrealizedPnl,
-                "Modified"))
-            .ToArray();
+        var positions = RetainedPositionComparison.Build(baseDetail.Portfolio, targetDetail.Portfolio, ct);
 
         var comparisonRows = scope is null
             ? await _readService
@@ -185,6 +153,8 @@ public sealed class StrategyRunComparisonService
             compatibilityWarnings.Add("Summary-only import lacks field-level evidence for normalized metrics. Review the original engine report.");
         if (!havePositionSnapshots)
             compatibilityWarnings.Add("Position comparison requires a retained portfolio snapshot from each run.");
+        if (positions.Unresolved.Count > 0)
+            compatibilityWarnings.Add($"{positions.Unresolved.Count} position symbol(s) could not be compared. Review the retained observations.");
         var assumptionChanges = BuildAssumptionChanges(baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions);
         var assumptionWarning = DescribeAssumptionDifference(
             baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions, assumptionChanges);
@@ -201,9 +171,9 @@ public sealed class StrategyRunComparisonService
             TargetRunId: targetDetail.Summary.RunId,
             BaseStrategyName: baseDetail.Summary.StrategyName,
             TargetStrategyName: targetDetail.Summary.StrategyName,
-            AddedPositions: added,
-            RemovedPositions: removed,
-            ModifiedPositions: modified,
+            AddedPositions: positions.Added,
+            RemovedPositions: positions.Removed,
+            ModifiedPositions: positions.Modified,
             ParameterChanges: parameterChanges,
             Metrics: metrics,
             CompatibilityWarnings: compatibilityWarnings,
@@ -222,6 +192,7 @@ public sealed class StrategyRunComparisonService
         {
             BaseStrategyArtifactId = baseDetail.StrategyArtifactId,
             TargetStrategyArtifactId = targetDetail.StrategyArtifactId,
+            UnresolvedPositions = positions.Unresolved,
             AssumptionChanges = assumptionChanges
         };
     }

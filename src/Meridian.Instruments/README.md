@@ -20,10 +20,37 @@ the shared analysis through the existing retained account risk routes. See
 [bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress),
 `BondPortfolioCombinedStressTests`, `BondPortfolioCombinedStressPricingTests` and `W10-STRESS-001`.
 
+Account asset-liability analysis projects fixed-rate borrower arrangements through the shared
+builder. Outbound principal, interest and fees feed the existing funding ladder and explicit
+discounting workflow as projected liabilities. See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
+
+Options routing retains provider observation feed labels, entitlement evidence, source-time
+semantics and reported delay counts in `OptionsChainProvenance`. A configured Alpaca provider is
+not labelled indicative before its actual observation is known. Explicit unavailable/incomplete
 errors follow the existing fallback order, and only a successful winner reaches the collector.
-Neither receipt time nor a successful response upgrades an unknown/delayed feed to live.
+`FetchChainSnapshotWithOutcomeAsync` distinguishes complete, returned-empty, unavailable and
+incomplete outcomes without changing the compatibility nullable read. Empty fallback results do
+not erase a prior failed acquisition, and cancellation never publishes a collection. Cached chains
+only answer the same requested strike range. Neither receipt time nor a successful response upgrades
+an unknown/delayed/indicative feed to live. Deterministic consumer cases are in
+`OptionsObservationCollectionTests`.
+Confirmed-empty acquisition invalidates the prior chain for the same requested range, while
+unavailable, incomplete and cancelled reads retain it. A concurrent replacement remains cached;
+the empty read can invalidate only the snapshot present when its acquisition began.
+Only adapters declaring `DistinguishesEmptyFromUnavailable` establish a confirmed-empty outcome;
+legacy null/empty answers retain unavailable provenance and preserve the previous collection.
+The outcome-bearing expiration and strike reads retain the same distinction for operator discovery;
+the original list-only methods preserve compatibility for existing consumers.
+
+The opt-in `QlNetBondScheduleCheck` rebuilds supported fixed coupon and at-maturity zero-coupon
+schedules. QLNet rolls raw boundaries using the declared calendars and advances positive lags
+from adjusted accrual ends. Nominal discount times use coupon units plus Actual/365 Fixed for
+late payments. The result compares dates, amounts, accrued interest, yield and price sensitivities
+without changing Meridian figures. Missing coverage, unsupported conventions and legacy calendar
+pricing return `NotComparable`. See [convention boundaries](../../docs/reference/third-party-components.md).
 
 Bond analytics identifies contractual maturity and every exactly tied governing issuer-call or
 maturity yield scenario; holder puts remain separate elections and do not determine yield to

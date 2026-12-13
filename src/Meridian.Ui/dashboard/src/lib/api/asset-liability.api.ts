@@ -1,4 +1,5 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
+import { postJsonDocument } from "@/lib/api/http-client";
 import type {
   AssetLiabilityAnalysisRequest, AssetLiabilityAnalysisResult, AssetLiabilityRunComparison, AssetLiabilityRunSummary
 } from "@/types/asset-liability.types";
@@ -6,8 +7,25 @@ import type {
 const almPath = (bookId: string, accountId: string) =>
   `/api/ledger/books/${encodeURIComponent(bookId)}/accounts/${encodeURIComponent(accountId)}/asset-liability`;
 
-export function analyzeAccountAssetLiability(bookId: string, accountId: string, request: AssetLiabilityAnalysisRequest, options: ApiRequestOptions = {}) {
-  return apiPostJson<AssetLiabilityAnalysisResult>(almPath(bookId, accountId), request, { ...options, allowDevelopmentFallback: false });
+type AnalysisInput = Omit<AssetLiabilityAnalysisRequest, "arrangementDefinition"> & {
+  arrangementDefinition?: AssetLiabilityAnalysisRequest["arrangementDefinition"] | string;
+};
+
+export async function analyzeAccountAssetLiability(bookId: string, accountId: string, request: AnalysisInput, options: ApiRequestOptions = {}) {
+  const { arrangementDefinition, ...otherInputs } = request;
+  const path = almPath(bookId, accountId);
+  const liveOptions = { ...options, allowDevelopmentFallback: false };
+  if (typeof arrangementDefinition !== "string")
+    return apiPostJson<AssetLiabilityAnalysisResult>(path, request, liveOptions);
+
+  let parsed: unknown;
+  try { parsed = JSON.parse(arrangementDefinition); } catch { throw new Error("Enter a valid arrangement definition JSON object."); }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new Error("Enter a valid arrangement definition JSON object.");
+  // JavaScript numbers cannot round-trip all .NET decimal values. Send the validated source as written.
+  const body = JSON.stringify(otherInputs);
+  return postJsonDocument<AssetLiabilityAnalysisResult>(path,
+    body.slice(0, -1) + ',"arrangementDefinition":' + arrangementDefinition + "}", liveOptions);
 }
 export function listAccountAssetLiabilityRuns(bookId: string, accountId: string, options: ApiRequestOptions = {}) {
   return apiGetJson<AssetLiabilityRunSummary[]>(almPath(bookId, accountId), { ...options, allowDevelopmentFallback: false });

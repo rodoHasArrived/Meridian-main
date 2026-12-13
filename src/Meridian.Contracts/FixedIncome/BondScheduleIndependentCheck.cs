@@ -39,7 +39,11 @@ public sealed record BondScheduleIndependentCheckInput(
     decimal AccruedInterest,
     decimal CleanPrice,
     BondPriceMeasures MeridianMeasures,
-    IReadOnlyList<BondAnalyticsCashFlow> MeridianCashFlows);
+    IReadOnlyList<BondAnalyticsCashFlow> MeridianCashFlows)
+{
+    /// <summary>Retained pricing rules used to distinguish legacy delayed-payment discounting.</summary>
+    public BondEconomicsCompatibility Compatibility { get; init; } = BondEconomicsCompatibility.Current;
+}
 
 /// <summary>
 /// One remaining payment date as Meridian and the independent engine generated it. A date present

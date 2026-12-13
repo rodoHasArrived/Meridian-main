@@ -81,4 +81,9 @@ public sealed record AssetAccountingDraftCapabilitiesDto(
     bool HasPendingPost,
     JournalEntryLifecycleActionRequestDto? PendingPostCommand,
     PostedLedgerJournalEntryResultDto? PostedJournal,
-    string? AuthenticatedActor = null);
+    string? AuthenticatedActor = null)
+{
+    /// <summary>Fingerprint of the retained reviewed result when it includes resolved ledger accounts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CandidateResultFingerprint { get; init; }
+}

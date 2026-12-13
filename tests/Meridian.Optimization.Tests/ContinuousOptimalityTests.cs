@@ -1,0 +1,142 @@
+using Meridian.QuantScript.Tests.Optimization;
+
+namespace Meridian.Optimization.Tests;
+
+public sealed class ContinuousOptimalityTests
+{
+    [Theory]
+    [InlineData(1e-12)]
+    [InlineData(1)]
+    [InlineData(1e12)]
+    public void NativeDuals_AreInOriginalUnitsForRowsAndBounds(double scale)
+    {
+        // min 3x - 2y, 2x >= 4, 0 <= y <= 1. The marginal costs are 3/2 and -2.
+        var problem = new OptimizationProblem("scaled",
+            [new("x", 0, 4), new("y", 0, 1)], [3 * scale, -2 * scale],
+            [LinearConstraint.AtLeast("demand", [2, 0], 4)], objectiveOffset: 7);
+        var result = OptimizationEngine.CreateDefault().Solve(problem);
+
+        result.IsUsable.Should().BeTrue(string.Join(", ", result.Diagnostics));
+        var evidence = result.Verification!.Optimality!;
+        evidence.Passed.Should().BeTrue();
+        evidence.Duals!.Rows[0].Should().BeApproximately(1.5 * scale, scale * 1e-10);
+        evidence.Duals.Columns[1].Should().BeApproximately(-2 * scale, scale * 1e-10);
+        evidence.DualObjective.Should().BeApproximately(7 + 4 * scale, 1e-10 * Math.Max(1, scale));
+        evidence.RelativeGap.Should().BeLessThan(1e-10);
+    }
+
+    [Theory]
+    [InlineData(1e-14)]
+    [InlineData(1)]
+    [InlineData(1e14)]
+    public void FeasibleSuboptimalPoint_WithCorrectObjectiveAndStationaryButInactiveDual_Fails(double cost)
+    {
+        var problem = new OptimizationProblem("inactive", [new("x", 0, 2)], [cost], [], objectiveOffset: 1e22);
+        var result = Solve(problem, [1], new([], [cost]));
+
+        Reject(result);
+        var evidence = result.Verification!.Optimality!;
+        evidence.MaxScaledStationarity.Should().Be(0);
+        evidence.MaxScaledComplementarity.Should().Be(1);
+        evidence.RelativeGap.Should().Be(1);
+    }
+
+    [Fact]
+    public void ConvexQuadratic_CorrectObjectiveWithCorruptGradientEvidence_Fails()
+    {
+        // min x² - 4x has solution x=2. At x=0 the gap alone vanishes with zero multipliers.
+        var problem = new OptimizationProblem("qp", [new("x", -5, 5)], [-4], [], new double[,] { { 2 } });
+        var result = Solve(problem, [0], new([], [0]));
+        Reject(result);
+        result.Verification!.Optimality!.MaxScaledStationarity.Should().Be(1);
+        Solve(problem, [2], new([], [0])).Verification!.Optimality!.DualObjective.Should().Be(-4);
+    }
+
+    [Fact]
+    public void MissingMalformedOrNonFiniteEvidence_IsNeverUsable()
+    {
+        var problem = new OptimizationProblem("bad-duals", [new("x", 0, 2)], [1],
+            [LinearConstraint.AtLeast("floor", [1], 1)]);
+        foreach (var invalid in new ContinuousDuals?[]
+        {
+            null, new([], [0]), new([1], []), new([double.NaN], [0]),
+            new([1], [double.PositiveInfinity]), new([-1], [2]), new([0], [0])
+        })
+            Reject(Solve(problem, [1], invalid));
+    }
+
+    [Fact]
+    public void OverflowingDualContribution_IsRejected()
+    {
+        var problem = new OptimizationProblem("overflow", [new("x", 2, 2)], [0], []);
+        Reject(Solve(problem, [2], new([], [double.MaxValue])));
+    }
+
+    [Fact]
+    public void EqualityAndFixedBounds_AllowEitherSign()
+    {
+        var problem = new OptimizationProblem("fixed", [new("x", -1, -1), new("y", -5, 5)], [-3, 4],
+            [LinearConstraint.Equal("equality", [0, 1], 1)]);
+        var result = Solve(problem, [-1, 1], new([4], [-3, 0]));
+        result.IsUsable.Should().BeTrue();
+        result.Verification!.Optimality!.DualObjective.Should().Be(7);
+    }
+
+    [Fact]
+    public void IntegerSolve_DoesNotCertifyRelaxationDuals()
+    {
+        var problem = new OptimizationProblem("integer", [new("x", 0, 1, true)], [1], []);
+        var result = OptimizationEngine.CreateDefault().Solve(problem);
+        result.IsUsable.Should().BeTrue();
+        result.Verification!.Optimality.Should().BeNull();
+        result.VerificationScope.Should().Contain("Integer optimality is solver-reported");
+    }
+
+    [Fact]
+    public void CancellingEqualityMultipliers_CannotHideStationarityError()
+    {
+        var problem = new OptimizationProblem("duplicate", [new("x", -10, 10), new("y", -10, 10)], [1, 0],
+            [LinearConstraint.Equal("a", [1, 1], 0), LinearConstraint.Equal("b", [1, 1], 0)]);
+        Reject(Solve(problem, [0, 0], new([1e20, -1e20], [0, 0])));
+    }
+
+    [Fact]
+    public void CancellingCosts_PreserveSmallEqualityContributionInDualObjective()
+    {
+        var problem = new OptimizationProblem("fixed-costs",
+            [new("x", 1, 1), new("y", 1, 1), new("z", 0, 2)], [1e16, -1e16, 1],
+            [LinearConstraint.Equal("fixed-z", [0, 0, 1], 1)]);
+        // The single feasible point costs exactly one. Its dual adds the unit term first.
+        var engine = new OptimizationEngine(new OptimizationEngineTests.ScriptedBackend(_ =>
+            new BackendRun(BackendTermination.Optimal, [1, 1, 1], 1, "exact", 0)
+            { Duals = new([1], [1e16, -1e16, 0]) }));
+
+        var result = engine.Solve(problem);
+
+        result.IsUsable.Should().BeTrue(string.Join(", ", result.Diagnostics));
+        result.Verification!.Optimality!.DualObjective.Should().Be(1);
+        result.Verification.Optimality.RelativeGap.Should().Be(0);
+    }
+
+    [Fact]
+    public void CancellingCosts_CannotHideInactiveBound()
+    {
+        var problem = new OptimizationProblem("cancellation", [new("x", 1, 1), new("y", 1, 1), new("z", 0, 1)],
+            [1e9, -1e9, 1], []);
+        Reject(Solve(problem, [1, 1, 1], new([], [1e9, -1e9, 1])));
+    }
+
+    private static OptimizationResult Solve(OptimizationProblem problem, double[] x, ContinuousDuals? duals) =>
+        new OptimizationEngine(new OptimizationEngineTests.ScriptedBackend(p =>
+            new BackendRun(BackendTermination.Optimal, x, p.EvaluateObjective(x), "synthetic", 0)
+            { Duals = duals })).Solve(problem);
+
+    private static void Reject(OptimizationResult result)
+    {
+        result.Status.Should().Be(OptimizationStatus.VerificationFailed);
+        result.Solution.Should().BeNull();
+        result.Objective.Should().BeNull();
+        result.RejectedCandidate.Should().NotBeNull();
+        result.Verification!.Optimality!.Passed.Should().BeFalse();
+    }
+}
