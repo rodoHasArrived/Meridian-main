@@ -228,7 +228,15 @@ public sealed record ExportAnalysisApiRequest(
     string[]? Symbols,
     string? Format,
     DateTime? StartDate,
-    DateTime? EndDate);
+    DateTime? EndDate)
+{
+    /// <summary>
+    /// Intended use of the exported data: <c>research</c> (default), <c>backtest</c>, <c>display</c>,
+    /// <c>redistribution</c> or <c>valuation</c>. Each contributing provider's declared usage rights are
+    /// checked for it before anything is written.
+    /// </summary>
+    public string? IntendedUse { get; init; }
+}
 
 /// <summary>
 /// File-level evidence returned from an analysis export run.
@@ -257,7 +265,11 @@ public sealed record ExportAnalysisApiResponse(
     string? Error,
     string[] Warnings,
     IReadOnlyList<ExportAnalysisApiFile> Files,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp)
+{
+    /// <summary>Usage-rights assessment the export was judged under; null when none was made.</summary>
+    public ExportUsageRightsAssessment? UsageRights { get; init; }
+}
 
 /// <summary>
 /// Shared response contract for the specialized export compatibility routes.

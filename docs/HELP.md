@@ -67,15 +67,16 @@ dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --i
 dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --fixed-income-task ExecutableQuotes --json
 ```
 
-`--dry-run --offline` performs startup validation with provider connectivity checks disabled.
-See the [known CLI gaps](reference/cli-reference.md#known-help-text-gaps) for alias and dispatch behavior.
+`--dry-run --offline` (alias `--check-config`) performs startup validation with provider
+connectivity checks disabled. See [dry-run precedence](reference/cli-reference.md#dry-run-precedence)
+for commands such as `--wal-repair` that have their own preview.
 `--quickstart`, `--setup` and `--first-run` always write `config/appsettings.json` under the current
 directory; they do not honor `--config` or `MDC_CONFIG_PATH`. Other configuration verbs
 (`--wizard`, `--auto-config`, `--generate-config`, `--generate-config-schema`, `--list-presets`,
 `--preset <name>`) are listed in the [CLI reference](reference/cli-reference.md).
 
-`--recommend-providers` appears in `--help` but is not implemented: the flag is parsed and nothing
-acts on it, so the host continues with normal startup. Use `--detect-providers` instead.
+`--recommend-providers` is not implemented. It stops with guidance instead of starting the host;
+use `--detect-providers` or `--provider-capabilities`.
 
 `--setup` and `--first-run` are friendly aliases for the existing `--quickstart` path. They
 auto-detect provider credentials from the environment, generate a practical starter config, validate

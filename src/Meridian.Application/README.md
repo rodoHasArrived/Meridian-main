@@ -2166,8 +2166,10 @@ The 2026-11-24 Security Master review backlog (PR #3736) added these Application
 - **Exception queue (D2).** `SecurityMasterExceptionCaseSync` opens and closes global cases for
   conflicts, identifier ambiguity and data quality.
 - **Factor observations (C3).** `SecurityFactorObservationService` appends pool-factor observations.
-  A restated observation raises a `FactorRestatement` case, and the factor-history projector ranks
-  observations first.
+  It compares the committed observation to the preceding retained row for the same security and
+  effective date. A changed factor requires one `FactorRestatement` case. `InspectAsync` locates gaps
+  and `RecoverAsync` replays an immutable observation without refreshing or reopening existing cases.
+  The two-day deadline runs from recording. See the [recovery procedure](../../docs/domain/security.md#pool-factor-review-and-recovery).
 - **Factor observations in calculations (review Priority 5, B1).** `SecurityMasterCashFlowService` applies
   the observations known at the calculation's knowledge cutoff (or at capture) over the terms'
   contractual `factorScheduleEntries` (`StructuredCashFlowTermsFactorObservations.Apply`); an observation

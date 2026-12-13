@@ -108,10 +108,12 @@ governed accounting ledger, keyed by an accounting `periodId`. All twelve tools 
 | Posted running balance of one account | `get_posted_running_balance` | `periodId`, `account` |
 | Whether every fill, asset and loan event reached the posted books | `get_ledger_completeness` | `ledgerBookId`, `periodId`, `aggregateId`, `financialAccountId` |
 | Which accounting policy and policy rule posting would select for a fund scope, and why (ambiguous or missing selections are reported, never guessed) | `explain_accounting_policy_resolution` | `fundProfileId` (`accountingBasis`, `effectiveDate`, `policyId`, `policyVersion`, `instrumentId`, `ruleId`, `treatmentKind`, `sourceEventType` optional) |
+| What changes between two accounting-policy versions: rule changes, loosened approval or automatic-posting controls, and how each source event type would be routed | `compare_accounting_policy_versions` | `fundProfileId`, `baselinePolicyId`, `baselineVersion`, `candidateVersion` (`candidatePolicyId`, `accountingBasis`, `candidateAccountingBasis`, `sourceEventTypes` optional) |
 
 To post, correct or close a ledger, use the workstation's governed accounting flows. No MCP tool
 writes to a ledger. A refused or unavailable result means the session lacks access or the ledger is
-not retained; do not fall back to reading journal files. Assistants route here through the
+not retained; do not fall back to reading journal files. Every ledger, operations and strategy-run
+tool states its failures as described in [Failure results](#failure-results). Assistants route here through the
 `meridian-accounting` skill. `LedgerToolRoutingTests` fails when a tool in `Tools/LedgerTools.cs`
 is missing from this table, the Claude project context, or that skill.
 
@@ -142,14 +144,43 @@ must already allow that sign-in; otherwise use an issued operator session. No ro
 is widened by the MCP client.
 
 Redirects are disabled. Credentials and session cookies are never returned by tools or persisted
-by the MCP client. A 403 or 404 is propagated without another sign-in or a fallback identity.
+by the MCP client. A 403 or 404 is stated without another sign-in or a fallback identity.
 Journal and symbol tools use `offset`/`limit` pagination (default 500, maximum 10,000).
+
+#### Failure results
+
+The workstation-backed tools (ledger, operations and strategy-run reads) answer a failed read with
+a plain statement that starts with what was asked for. No statement relays the API's response body.
+
+| Statement | Meaning | What an assistant may conclude |
+|---|---|---|
+| `... access refused by the workstation API` | HTTP 401 or 403 for the configured operator | The session lacks the permission or scope. No identity other than the configured operator was tried. |
+| `... not found or not visible to this operator` (or a tool-specific "not visible or has no retained ledger") | HTTP 404 | Not evidence that the record does not exist. |
+| `... request was rejected ... as invalid (HTTP 400)` | The API refused the identifiers or filters | Correct the inputs. |
+| `... has not configured the service that answers it` | HTTP 501 or 503 | Nothing can be inferred from the absence. |
+| `... unavailable: workstation API returned HTTP <code>` | Any other status | The read did not complete. |
+| `... unavailable: cannot reach the configured workstation API` | No connection | The read did not complete. |
+| `... did not answer before the MCP client timeout` | The 30-second client timeout elapsed before the sign-in or the response headers arrived | No data was returned. The call only signs in and reads, so repeating it is safe. A response body that stalls after its headers is not covered by this timeout and ends only when the caller cancels. |
+| `... no usable workstation operator session` | The session settings are missing or malformed, the issued session was refused or expired with no sign-in credentials, sign-in failed (its HTTP status is given), or sign-in issued no usable cookie | Nothing was read; this says nothing about the data or the operator's permissions on it. The statement names the setting to correct and never its value. |
+| `... exceeds the MCP response size limit` | The bounded tools refused a response over 1,048,576 characters | Narrow the filters or use the workstation. |
+
+A statement is never a financial answer: do not treat any of them as zero, empty or reconciled.
+
+An argument a tool refuses (an unknown status, an out-of-range limit, an identifier with a path
+separator) is returned as a tool error whose text starts `Invalid argument.`, carries the tool's
+own message and the parameter name. A malformed `MDC_API_URL` is refused when the session client
+is first created, so it is also a tool error, starting `The MCP server has no usable workstation
+operator session.` `ToolFailureFilter` relays only those two kinds, for every tool in the server.
+Any other exception keeps the host's unexplained `An error occurred invoking '<tool>'.` so that
+paths, process output and server detail are not relayed. A value the host cannot bind to the
+declared type (for example text where a GUID is required) is still reported that way.
 
 ### Operations reads
 
 `OperationsTools` lets an assistant answer the questions an operator asks at the start of a session
 or while working an exception: what needs attention, which reconciliation breaks are open and why,
-whether an account can close, what the Security Master holds for an instrument and how it changed,
+whether an account can close, which capabilities this installation can run and what to configure
+next, what the Security Master holds for an instrument and how it changed,
 and what the retained audit trail recorded. They use the same session client, credentials and
 `MDC_API_URL` as the ledger reads.
 
@@ -158,6 +189,7 @@ and what the retained audit trail recorded. They use the same session client, cr
 | Question | Tool | Required inputs |
 |---|---|---|
 | What needs attention now (the list Today shows) | `get_operator_inbox` | none (`fundAccountId` optional) |
+| What this installation can do, why a capability is unavailable, and what to configure next (the Setup Assistant on Settings) | `get_setup_readiness` | none |
 | Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
 | One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
 | Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |

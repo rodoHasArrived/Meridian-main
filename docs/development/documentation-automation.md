@@ -294,8 +294,18 @@ route constants, including `+ "/suffix"` concatenations. A `{name}` segment on e
 any segment, so a concrete example such as `/api/providers/alpaca/verify` resolves. A literal
 leading run of a mapped route, such as the `/api/workstation/reporting` family, also passes.
 Tokens with `*`, `<`, `...` or `…` are skipped. Intentional misses, such as a dated changelog entry
-naming a renamed route, are recorded in `build/scripts/docs/doc-route-citation-baseline.json`. It
-proves a mapping matches the path, not that the method, permission or described behavior is right.
+naming a renamed route, are recorded in `build/scripts/docs/doc-route-citation-baseline.json`.
+
+A citation that names its method is also method-checked. Two forms are read: inline
+`POST /api/...` and a table row whose only method cell sits beside exactly one route. The method
+must be one that `src/` maps for that path. The check compares methods only where every mapping
+of the path has a resolvable verb: literal `Map<Verb>` calls, `Map<Verb>(UiApiRoutes.X)` calls and
+`MapGroup` declarations. A path that is also reached through a local route constant, a constant
+used outside a `Map<Verb>` call, or a non-verb helper such as `MapContractualCashFlowRuns` is not
+method-checked. A cited `{parameter}` matches only a mapped parameter, so a method mapped on a
+literal sibling path cannot vouch for it. Intentional method mismatches go under
+`intentionalMethodCitations` in the same baseline file. The check proves that a mapping exists for
+the path and the named method. It does not prove the permission or the described behavior.
 
 ```bash
 python3 build/scripts/docs/check-doc-route-citations.py

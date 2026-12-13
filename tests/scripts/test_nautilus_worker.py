@@ -56,12 +56,32 @@ class ValidateTests(unittest.TestCase):
     def test_limit_orders_the_worker_cannot_honour_are_listed(self):
         orders = [
             {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "100.605"},
-            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "100", "timeInForce": "day"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "100", "timeInForce": "fok"},
             {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "0"},
             {"barIndex": 0, "side": "buy", "quantity": "100", "type": "market", "limitPrice": "100"},
         ]
         joined = " | ".join(worker._validate(request(orders=orders)))
-        for fragment in ("price grid", "time in force 'day'", "not positive", "market order cannot carry a limit price"):
+        for fragment in ("price grid", "time in force 'fok'", "not positive", "market order cannot carry a limit price"):
+            self.assertIn(fragment, joined)
+
+    def test_day_and_ioc_limits_and_day_stops_are_supported_on_daily_bars(self):
+        orders = [
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "market"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "99.80", "timeInForce": "day"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "100.60", "timeInForce": "ioc"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "stop_market", "stopPrice": "101.20", "timeInForce": "day"},
+        ]
+        self.assertEqual(worker._validate(request(orders=orders)), [])
+
+    def test_time_in_force_the_worker_cannot_honour_is_listed(self):
+        orders = [
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "stop_market", "stopPrice": "101.20", "timeInForce": "ioc"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "market", "timeInForce": "day"},
+            {"barIndex": 0, "side": "buy", "quantity": "100", "type": "limit", "limitPrice": "99.80", "timeInForce": "day"},
+        ]
+        joined = " | ".join(worker._validate(request(orders=orders, barSpec="1-MINUTE")))
+        for fragment in ("only 'gtc' or 'day' for stop-market", "market order cannot carry time in force 'day'",
+                         "day orders need one bar per session"):
             self.assertIn(fragment, joined)
 
     def test_limit_without_a_price_raises(self):
@@ -221,6 +241,95 @@ class StopLimitObservationTests(unittest.TestCase):
         self.assertEqual(nautilus_trader.__version__, "1.231.0", "re-characterise stop-limit fills for this version")
         self.assertEqual(fills, [Decimal("101.00")])
         self.assertLess(fills[0], Decimal("101.10"), "fill is below the bar's low")
+
+
+@unittest.skipUnless(HAVE_NAUTILUS, "nautilus_trader is not installed; time-in-force observations not re-checked")
+class TimeInForceObservationTests(unittest.TestCase):
+    """Pins the venue behaviour behind the worker's time-in-force handling, so an upgrade re-checks it.
+
+    A DAY limit buy at 99.00 and an IOC limit buy at 99.95 are submitted at a 100.00 close; the next bar
+    trades 99.90-100.60 and the one after reaches 98.80. NautilusTrader 1.231.0 never expires the DAY
+    order (it fills two sessions later, at 99.00), which is why the worker cancels day orders itself;
+    the IOC order is cancelled at submission, without seeing the next bar that would have filled it.
+    """
+
+    def test_venue_leaves_day_orders_working_and_cancels_ioc_at_submission(self):
+        import warnings
+        from decimal import Decimal
+
+        from nautilus_trader.backtest.config import BacktestEngineConfig
+        from nautilus_trader.backtest.engine import BacktestEngine
+        from nautilus_trader.backtest.models import FillModel
+        from nautilus_trader.config import LoggingConfig, StrategyConfig
+        from nautilus_trader.model.currencies import USD
+        from nautilus_trader.model.data import Bar, BarType
+        from nautilus_trader.model.enums import AccountType, BookType, OmsType, OrderSide, TimeInForce
+        from nautilus_trader.model.identifiers import InstrumentId, Symbol, TraderId, Venue
+        from nautilus_trader.model.instruments import Equity
+        from nautilus_trader.model.objects import Money, Price, Quantity
+        from nautilus_trader.trading.strategy import Strategy
+
+        warnings.simplefilter("ignore")
+        price = lambda value: Price(Decimal(value), 2)  # noqa: E731
+        venue = Venue("SIM")
+        instrument_id = InstrumentId(Symbol("SYNTH"), venue)
+        bar_type = BarType.from_str(f"{instrument_id}-1-DAY-LAST-EXTERNAL")
+        day = 86_400_000_000_000
+        bars = [
+            Bar(bar_type, price("100"), price("100.50"), price("99.50"), price("100"), Quantity.from_int(100000), day, day),
+            Bar(bar_type, price("100.20"), price("100.60"), price("99.90"), price("100.40"), Quantity.from_int(100000), 2 * day, 2 * day),
+            Bar(bar_type, price("100.40"), price("100.50"), price("98.80"), price("99.00"), Quantity.from_int(100000), 3 * day, 3 * day),
+        ]
+
+        class Config(StrategyConfig, frozen=True):
+            pass
+
+        class SubmitOnFirstBar(Strategy):
+            def __init__(self):
+                super().__init__(Config())
+                self.submitted = False
+
+            def on_start(self):
+                self.subscribe_bars(bar_type)
+
+            def on_bar(self, bar):
+                if not self.submitted:
+                    self.submitted = True
+                    for limit, tif in (("99.00", TimeInForce.DAY), ("99.95", TimeInForce.IOC)):
+                        self.submit_order(self.order_factory.limit(
+                            instrument_id=instrument_id, order_side=OrderSide.BUY, quantity=Quantity.from_int(10),
+                            price=price(limit), time_in_force=tif))
+
+        engine = BacktestEngine(BacktestEngineConfig(trader_id=TraderId("MERIDIAN-001"),
+                                                     logging=LoggingConfig(log_level="ERROR", bypass_logging=True)))
+        try:
+            engine.add_venue(venue=venue, oms_type=OmsType.NETTING, account_type=AccountType.CASH, base_currency=USD,
+                             starting_balances=[Money(1_000_000, USD)],
+                             fill_model=FillModel(prob_fill_on_limit=1.0, prob_slippage=0.0, random_seed=0),
+                             bar_execution=True, bar_adaptive_high_low_ordering=False, liquidity_consumption=False,
+                             book_type=BookType.L1_MBP)
+            engine.add_instrument(Equity(instrument_id=instrument_id, raw_symbol=Symbol("SYNTH"), currency=USD,
+                                         price_precision=2, price_increment=price("0.01"), lot_size=Quantity.from_int(1),
+                                         ts_event=0, ts_init=0))
+            engine.add_data(bars)
+            engine.add_strategy(SubmitOnFirstBar())
+            engine.run()
+            outcomes = {}
+            for order in engine.cache.orders():
+                fills = [(event.last_px.as_decimal(), event.ts_event) for event in order.events
+                         if type(event).__name__ == "OrderFilled"]
+                outcomes[str(order.price)] = (order.status_string(), fills,
+                                              [event.ts_event for event in order.events if type(event).__name__ == "OrderCanceled"])
+        finally:
+            engine.dispose()
+
+        self.assertEqual(nautilus_trader.__version__, "1.231.0", "re-characterise time-in-force handling for this version")
+        # DAY: still working after its session ended, filled on the third bar.
+        self.assertEqual(outcomes["99.00"][0], "FILLED")
+        self.assertEqual(outcomes["99.00"][1], [(Decimal("99.00"), 3 * day)])
+        # IOC: cancelled at the submission bar's timestamp; bar 2's 99.90 low never reached it.
+        self.assertEqual(outcomes["99.95"][0], "CANCELED")
+        self.assertEqual(outcomes["99.95"][2], [day])
 
 
 if __name__ == "__main__":

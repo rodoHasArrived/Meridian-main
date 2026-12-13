@@ -281,3 +281,43 @@ per-item outcomes preserve conflicts instead of extending an approval to changed
 coupon structure still uses the full schedule migration path. Discovery is a bounded live scan;
 projection gaps and changed overlapping rows cannot become zero missing records or a complete catalog.
 See [operator repairs and evidence](../operators/security-master-repairs-and-evidence.md).
+
+## Pool factor review and recovery
+
+Use the deployment-global Security Master API under `/api/security-master/{securityId}`.
+Read operations require ViewSecurityMaster or ModifySecurityMaster. Recording and recovery
+require ModifySecurityMaster. A review case never authorizes or posts an accounting correction.
+
+1. Record a reported factor with `POST /factor-observations`. Provide `effectiveDate`, `factor`,
+   `source` and optional `evidenceRef`. A factor is a fraction in [0, 1] with up to 12 decimal
+   places. Zero is explicit. Omitting the factor or date fails validation. Each submission appends
+   evidence, even when the value is unchanged. A different factor for the same effective date
+   requires one review case for that new observation ID.
+2. If recording returns HTTP 202 with `caseStatus` of `Unconfirmed`, keep the returned
+   `observation.observationId`. **Do not repeat the append.** If the response was lost or the
+   operation was cancelled, inspect the retained rows first. Match the effective date, source,
+   factor, actor and evidence reference. Escalate ambiguous matches.
+3. Inspect `GET /factor-observations/recovery?take=50`. Each page identifies previous observations,
+   prior factors, case IDs, status and deadlines. Page size is 1–100. Resume with the returned
+   `nextStartId` as the inclusive `startId`, or inspect a known ID with `?startId={observationId}&take=1`.
+   A foreign or absent anchor returns 404. `missingCases` counts only this page. Read to the end
+   and repeat after concurrent writes or a case-store outage. A page is a live diagnostic snapshot.
+4. For `Missing`, send an empty `POST /factor-observations/recovery/{observationId}`. Recheck the
+   same ID. `Opened` creates just the missing case. `AlreadyRecorded` preserves existing evidence,
+   assignment, review status and deadlines, including closed cases. `NotRequired` means the first
+   observation or an unchanged value. A failed recovery can be repeated safely. The two-day SLA
+   starts at the original recording, so delayed recovery can produce an overdue case immediately.
+5. Review `GET /factor-history` for current terms and effective corporate actions. Each
+   `reconciliation` entry compares same-date candidates. A signed difference is the candidate
+   minus the selected factor. The latest recorded observation takes precedence, then the
+   post-paydown factor, declared schedule and dated scalar. Compare paydowns on pay date or,
+   if absent, ex-date. The action ID and observation lineage identify the evidence.
+   For a reported 0.861, a 0.880 paydown and a 0.900 schedule differ by +0.019 and +0.039.
+   These are factor units, not cash amounts. `SingleSource` cannot establish agreement.
+   Conflicts without a schedule still appear here. The narrower terms-drift report is unchanged.
+
+A latest observation can supersede an earlier report from another provider. The history view
+does not establish provider consensus or reconstruct historical terms. Use retained calculation
+receipts for replay. Inspect the applicable holdings, payments and accounting period independently.
+Recovery is operator-triggered. Coordinate writer upgrades before relying on serialization, because
+older writers do not acquire the observation lock. The in-memory store cannot survive process loss.

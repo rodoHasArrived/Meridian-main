@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-10
+**Reviewed:** 2026-12-13
 
 Task-oriented entry points for the things people most often want to do with Meridian. Each
 workflow gives a starting point, prerequisites and links to the owning procedure. Run the source
@@ -27,9 +27,13 @@ flowchart LR
         H --> B[Run a backtest]
         B --> S[Promote to paper]
     end
+    subgraph Trading
+        A[Sync a broker account] --> E[Review execution evidence]
+    end
     subgraph Operations
         I[Import a statement] --> R[Reconcile and work breaks]
         R --> L[Review the ledger]
+        M[Check marks] --> L
         L --> G[Produce a governed report]
     end
 ```
@@ -66,8 +70,8 @@ dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
 
 `--validate-config` checks the configuration without starting the collector. `--validate-credentials` and
 `--test-connectivity` contact the configured providers. `--detect-providers` shows which providers
-are available and configured. (`--recommend-providers` appears in `--help` but is not implemented;
-see the [CLI Reference](../reference/cli-reference.md#known-help-text-gaps).)
+are available and configured. `--provider-capabilities` lists what each provider family supports
+without contacting a vendor.
 
 **Not covered:** a passing connectivity test is not a `live-verified` result for any particular
 use. What each provider declares is in the
@@ -114,11 +118,36 @@ bases can distort returns around corporate actions. Treat a missing expected tra
 
 ## 4. Run a backtest
 
-Backtests run from the workstation **Strategy** area and through the HTTP API; there is no
-dedicated CLI option. The seeded demo includes a completed paper strategy run to inspect.
+Backtests run from the workstation **Strategy** area (`/strategy/builder` and
+`/strategy/designer`) and through the HTTP API. There is no CLI option. The seeded demo includes a
+completed paper strategy run to inspect.
+
+| Path | Route | What it keeps |
+| --- | --- | --- |
+| Strategy Builder | `POST /api/workstation/strategy/builder/run-backtest` | Nothing. It returns results with no run ID. Record the result as research evidence to keep it. |
+| Strategy Designer | `POST /api/workstation/strategy/designer/run-backtest` | A strategy run with a `runId`, the strategy version hash and a data snapshot hash. |
+
+Both need `ManageStrategies`. The Designer path accepts one symbol from the daily equity bars
+dataset, a completed historical window of at most 366 days, and one run at a time. List retained
+runs with `GET /api/workstation/runs/history` and compare them with
+`GET /api/strategies/runs/compare?ids=<a>,<b>`.
 
 Before a run, the engine checks its inputs. What preflight rejects and what each stage reports
 is in [Backtest preflight and stage telemetry](../reference/backtest-preflight-and-stage-telemetry.md).
+
+**Reproducibility.** To rerun against exactly the same data, seal a research working set with
+`POST /api/storage/working-sets` (needs `ManageStorage`) and pass its ID as `workingSetId` on a
+Builder run. The engine refuses the run if a requested symbol or date is outside the set or a
+sealed file has changed. A recorded Builder result can be rerun with its **Reproduce** action,
+which reports `Reproduced`, `Diverged` (an input such as bars, dividends, corporate actions,
+Security Master records or the engine changed) or `CouldNotRun`. The browser does not yet let
+you choose a working set; pass it through the API. See
+[Backtests on a Frozen Dataset](../operators/research-working-sets.md).
+
+**Desktop app:** **Strategy › Studio › Backtest** runs the engine in process rather than through
+the HTTP API, and **Strategy › Studio › Strategy runs** lists and compares two runs at a time. The
+desktop cannot reproduce a recorded result or choose a working set. Strategy Builder definitions
+open from the Backtest page's **Composed strategies** dialog.
 
 **Not covered:** a backtest result is research evidence. It does not authorize paper or live
 trading; promotion has its own evidence and approval gates. Broader strategy formulation is
@@ -126,6 +155,25 @@ in progress on the roadmap (`W13-STRAT-001`).
 
 **Owners:** [Strategy engine foundation](../architecture/strategy-engine-foundation.md),
 [strategy builder integration](../architecture/strategy-builder-integration.md).
+
+### Inspect a loss across runs
+
+In **Strategy → Promotions** (`/strategy/promotions`), select two to four retained runs,
+choose **Compare**, then **Inspect comparison**. Read comparison limits and observed date
+counts first. Select a peak, trough or recovery date to see every peer at that point.
+Use arrow keys and Enter on either plot. The slider includes dates between plotted points.
+An earlier source date means the last value was carried forward.
+
+The shared window starts each equity index at 100. A fall from 200 to 100 is a −50% drawdown.
+The reported full-run drawdown below is an amount in the run's own units. Currency is unspecified.
+Cash movements can affect the index. Review **Run sources and calculation basis** before
+drawing conclusions. Missing observations can hide losses or recoveries.
+
+**Back to selection** retains the selection on this page. If a curve is unavailable, read
+the reason, check access or retention, and compare again. Changing the set clears results.
+Reloading does not save the comparison or trigger an approval. Use **Diff** for exactly
+two runs when checking assumptions. The separate **Chart** action compares positions within
+each run's own span, which may cover different dates.
 
 ## 5. Validate a statement and reconcile
 
@@ -147,6 +195,10 @@ It resolves the active account binding, primary book and exact open period befor
 statement. Use its returned workflow ID and reconciliation handoff to follow any breaks.
 A reconciliation disposition and a correcting journal have separate authorities. See the
 [ledger architecture](../architecture/ledger-architecture.md) for posting and period controls.
+Casework changes need `AdminMaintenance`, `ManageDirectLending` or `ModifySecurityMaster`. A
+casework call can return HTTP `200` without changing the case, so read `transitionStatus` in the
+response; the [reconciliation API authorization reference](../reference/reconciliation-api-authorization.md)
+lists each route's permissions and refusal codes.
 
 The standalone `--statement-reconcile` command prints match and unresolved counts for its
 file-based matching path. This command supplies no mapping profile, so the generic
@@ -188,7 +240,62 @@ and missing or unreviewed source evidence before drawing an economic conclusion.
 
 WAL repair can rewrite sealed segments and retains the rewritten originals in quarantine.
 Follow the [storage write-error procedure](../operators/operator-runbook.md#storage-write-errors)
-and review the [CLI dispatch gap](../reference/cli-reference.md#known-help-text-gaps) before attempting a repair.
+and preview first with `--wal-repair --dry-run`, which scans without rewriting
+([dry-run precedence](../reference/cli-reference.md#dry-run-precedence)).
+
+## 8. Sync a broker or bank account
+
+Connect the provider in **Settings → Providers** (Plaid: **Data → Providers**), link the broker
+account to a fund account, then run the sync:
+
+- `POST /api/fund-accounts/{accountId}/brokerage-sync/link`
+- `POST /api/fund-accounts/{accountId}/brokerage-sync/run`
+- `GET /api/fund-accounts/{accountId}/brokerage-sync/status`
+
+A run reports its outcome in the `health` field, not the HTTP status. Health turns `Stale` when
+the last success is more than 30 minutes old.
+
+**Not covered:** sync is read-only. It does not post journals, place orders or move money, and a
+cached snapshot is never trading authority. Compare broker state with the books through the
+sync's ledger reconciliation.
+
+**Owner:** [Brokerage and Bank Account Sync](../operators/brokerage-account-sync.md).
+
+## 9. Review execution evidence
+
+Open **Trading → Orders** for the blotter and the execution journey of an order. Use
+`GET /api/execution/journal/orders/{orderId}` for its event history and
+`GET /api/execution/audit/search` (filter by `orderId` or `correlationId`) for the audit trail.
+
+**Financial semantics:** a paper fill updates the trading book. It reaches a ledger only on hosts
+that enable `Execution:TradeFillLedgerPosting:Enabled`, which is off by default. Paper fills never
+fill partially, and slippage is charged as a cost without moving the fill price.
+
+**Owner:** [Execution Evidence Review](../operators/execution-evidence-review.md), which also
+covers the kill switch and cancel-all incidents.
+
+## 10. Check marks before valuation
+
+Daily valuation admits a mark only if it is positive, has an observation date that is not in
+the future, is no more than three days old and has at least medium confidence. These are the
+defaults of `ValuationFreshnessPolicy` (version `mark-freshness-v1`). A fund's pricing policy
+sets its own maximum age, an additional quality policy can only tighten it, and confidence below
+medium is never accepted. Any other mark is `ReviewRequired`.
+One rejected mark blocks the whole daily mark-to-market batch, so no draft journal is created.
+Preview a batch with `POST /api/ledger/journal-automation/daily-mark-to-market-preview`.
+
+**Financial semantics:** a missing mark is a gap, not a zero, and position views show no mark
+rather than presenting cost as a price. `GET /api/portfolio/exposure` values strategy-run
+contributions at cost basis, not at marks. Ledger NAV uses the last posted mark on or before each
+date. Strategy-run positions are always `ReviewRequired` because a snapshot time is not mark
+evidence. The full fail-closed mark design (`W10-MARK-001`) is still in progress.
+
+**Desktop app:** each position shows its mark assessment in **Portfolio › Accounts › Account
+portfolio** and **Aggregate portfolio**, and in **Portfolio › Fund › Fund portfolio**, which also
+holds the NAV trend. The desktop has no daily mark-to-market preview; use the route above.
+
+**Owners:** [Fail-closed marks blueprint](../engineering/blueprints/w10-mark-001-fail-closed-marks.md)
+(design, not delivery) and [mark acceptance walkthrough](../testing/w10-mark-seam-operator-acceptance.md).
 
 ## Where to go next
 

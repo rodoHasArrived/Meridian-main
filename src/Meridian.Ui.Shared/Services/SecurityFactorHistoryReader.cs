@@ -24,20 +24,28 @@ public static class SecurityFactorHistoryReader
         // Review C3: recorded factor observations rank first and carry restatements.
         var observed = observationStore is null
             ? null
-            : (await observationStore.ListEffectiveAsync(security.SecurityId, ct).ConfigureAwait(false))
-                .Select(static observation => (observation.EffectiveDate, observation.Factor))
-                .ToArray();
+            : (await observationStore.ListEffectiveAsync(security.SecurityId, asOf, ct).ConfigureAwait(false))
+                .ToDictionary(row => row.EffectiveDate);
         var termSources = security.AssetSpecificTerms.ValueKind == JsonValueKind.Object
             && SecurityTermReader.TryGetProperty(security.AssetSpecificTerms, "profileFields", out var profileFields)
             && profileFields.ValueKind == JsonValueKind.Object
                 ? new[] { profileFields, security.AssetSpecificTerms }
                 : new[] { security.AssetSpecificTerms };
-        return SecurityFactorHistoryProjector.Build(
+        var history = SecurityFactorHistoryProjector.Build(
             security.SecurityId,
             StructuredCashFlowTermsResolver.Resolve(security),
             SecurityTermReader.ReadDate(termSources, "factorDate", "currentFactorDate"),
             actions,
             asOf,
-            observed);
+            observed?.Values.Select(row => (row.EffectiveDate, row.Factor)).ToArray());
+        if (observed is not { Count: > 0 })
+            return history;
+
+        return history with
+        {
+            Reconciliation = history.Reconciliation.Select(day => observed.TryGetValue(day.EffectiveDate, out var row)
+                ? day with { Observation = new(row.ObservationId, row.Source, row.EvidenceRef, row.RecordedAt) }
+                : day).ToArray()
+        };
     }
 }

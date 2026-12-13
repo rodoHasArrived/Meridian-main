@@ -190,7 +190,7 @@ public sealed partial class AlpacaBrokerageGateway
 
         // 422 means Alpaca will not cancel it (often already terminal); the re-read decides.
         var (candidateOrder, candidateStatus, _) = await VerifyCancellationAgainstBrokerAsync(client, candidateId, ct).ConfigureAwait(false);
-        if (candidateStatus is not (OrderStatus.Cancelled or OrderStatus.Filled or OrderStatus.Rejected or OrderStatus.Expired))
+        if (!OrderStatusFacts.IsTerminal(candidateStatus))
             return $"Alpaca cancelled the predecessor, but its unconfirmed replacement {candidateId} remains {candidateStatus}.";
         if (ParseDecimal(candidateOrder?.FilledQty) <= 0m)
             return null;

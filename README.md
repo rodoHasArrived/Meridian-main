@@ -161,13 +161,13 @@ The table follows the design charter's
 | **Research and backtesting** | Implemented | QuantScript scripting, a backtest engine with costs, sealed research working sets, strategy builder | `Meridian.QuantScript`, `Meridian.Backtesting` |
 | **Strategy promotion** | Limited | Research to paper promotion with evidence is proven for a bounded loop; expanded formulation is in progress (`W13-STRAT-001`) | `Meridian.Strategies` |
 | **Orders and execution** | Limited | Paper trading with limit and stop matching and costs; pre-trade fat-finger, notional and collar rules; kill switch with cancel-all; Alpaca fill streaming. IBKR and expanded OMS are not complete (`W13-OMS-001`) | `Meridian.Execution`, `Meridian.Risk` |
-| **Portfolio** | Implemented | Positions, brokerage sync, ledger-backed NAV, return measurement and attribution | `Meridian.PortfolioRecords` |
-| **Accounting** | Implemented | Double-entry ledger, lots, unitized NAV, fee and waterfall economics, intercompany and close. See the bounded browser workflow to [explain posted balance changes](docs/operators/posted-balance-explanations.md). | `Meridian.Ledger`, `Meridian.FSharp.Ledger`, `Meridian.FinancialOperations` |
+| **Portfolio** | Implemented | Positions, brokerage sync and ledger-backed NAV. Portfolio and investor return measurement is in progress (`W10-PERF-001`) | `Meridian.PortfolioRecords` |
+| **Accounting** | Implemented | Double-entry ledger, lots, unitized NAV, fee and waterfall economics, and close. Intercompany agreements, pairing, income and balance confirmation are accepted; governed accruals, fees, compounding and schedules await operator acceptance; intercompany elimination (`W10-CONSOL-001`) and amendments (`W12-ICAMEND-001`) are in progress. See the bounded browser workflow to [explain posted balance changes](docs/operators/posted-balance-explanations.md). | `Meridian.Ledger`, `Meridian.FSharp.Ledger`, `Meridian.FinancialOperations` |
 | **Reconciliation** | Implemented | camt.053, BAI2 and CSV statement import, sided matching, break casework; QuickBooks Online posting is in progress | `Meridian.FinancialOperations` |
 | **Reporting** | Implemented | Governed report packs with line provenance and PDF/XLSX export | `Meridian.Reporting`, `Meridian.Documents` |
 | **Lending and margin** | Foundation | Direct-lending F# kernels and margin models with tests; operator workflows are partial | `Meridian.FSharp.DirectLending.Aggregates`, `Execution/Margin` |
 | **Treasury and payments** | Foundation | Cash-flow views and account seams; no live payment execution | — |
-| **Governance** | Implemented | Route-level authorization, fail-closed tenancy, hash-chained accounting audit, approvals | `Meridian.Identity`, `Meridian.Audit`, `Meridian.Workflow` |
+| **Governance** | Implemented | Route-level authorization, fail-closed tenancy, hash-chained accounting audit, approvals. Workflow automation (shared workflow DTOs, operator queues, lifecycle transitions) is a supported foundation, not a complete workflow product | `Meridian.Identity`, `Meridian.Audit`, `Meridian.Workflow` |
 | **Automation and AI** | Implemented | CLI host, HTTP API, and an MCP server with read-only ledger, operations (reconciliation, close, Security Master, audit) and strategy-run tools plus repository navigation, guidance and preview-first edit tools | `src/Meridian`, `Meridian.Mcp` |
 
 For provider selection, consult the [Provider Capability Matrix](docs/reference/provider-capability-matrix.md),
@@ -253,7 +253,7 @@ More detail: [Architecture overview](docs/architecture/README.md),
 | --- | --- |
 | Runtime and services | .NET 10 (SDK pinned in [`global.json`](global.json)), C#, F# for domain kernels |
 | Browser workstation | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, Vitest |
-| Desktop workstation | WPF on Windows 10/11 (`net10.0-windows`) |
+| Desktop workstation | WPF (`net10.0-windows10.0.19041.0`); the supported release envelope is Windows 11 x64 |
 | Storage | Write-ahead log, JSONL and Parquet market-data archives; PostgreSQL for governance, Security Master and books |
 | Integration | Provider SDK adapters, HTTP API, Model Context Protocol server |
 | Reports | PDF (QuestPDF) and XLSX (ClosedXML) report packs |
@@ -273,10 +273,17 @@ npm --prefix src/Meridian.Ui/dashboard run build
 dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo
 ```
 
-`--seed-demo` creates a separate workspace labeled **Seeded** and opens the browser workstation on
-it, with reconciliation casework and a completed paper strategy run already in place. It needs no
-database, credentials or provider keys. Demo data lives in its own root and never mixes with real
-data. Use `--demo` to reopen it and `--reset-demo` to remove it.
+`--seed-demo` creates a separate workspace labeled **Seeded** and serves the browser workstation on
+it, with reconciliation casework and a completed paper strategy run already in place. Open
+`http://localhost:8080/workstation/` yourself (the host does not launch a browser; `--http-port`
+changes the port). It needs no database, credentials or provider keys. Demo data lives in its own
+root and never mixes with real data. Use `--demo` to reopen it and `--reset-demo` to remove it.
+
+The demo runs with a relaxed local posture: unauthenticated callers act as **Admin**, the host binds
+to loopback only, and without `MERIDIAN_DATABASE_URL` posted money-path records are held in memory
+and do not survive a restart. Market data is synthetic. Never point this posture at real data;
+[Start Here](docs/start/README.md) explains each setting. Clean-clone demo behavior is still an open
+readiness item (`PRD-018`).
 
 ### Other ways to start
 
@@ -298,8 +305,10 @@ Docker, Kubernetes, systemd and multi-node deployment paths.
 ### Try a workflow
 
 - [Connect a provider and retrieve daily bars](docs/start/common-workflows.md#3-retrieve-historical-prices).
-- [Run a backtest and find its evidence](docs/start/common-workflows.md#4-run-a-backtest).
+- [Run a backtest and reproduce it against a sealed working set](docs/start/common-workflows.md#4-run-a-backtest).
 - [Validate a statement and open governed reconciliation casework](docs/start/common-workflows.md#5-validate-a-statement-and-reconcile).
+- [Sync a broker account and read its health](docs/operators/brokerage-account-sync.md).
+- [Follow an order to its fill, audit trail and ledger status](docs/operators/execution-evidence-review.md).
 - [Inspect a posted balance change or its journal proof](docs/operators/posted-balance-explanations.md).
 - [Connect an MCP client to the host](src/Meridian.Mcp/README.md#accounting-reads).
 
@@ -412,8 +421,9 @@ contributors should read [`CLAUDE.md`](CLAUDE.md) or [`AGENTS.md`](AGENTS.md).
 
 | Area | Entry point |
 | --- | --- |
-| Host and orchestration | `src/Meridian/`, `src/Meridian.Application/` |
-| Domain, contracts, providers, storage | [Source documentation mesh](docs/source/README.md) |
+| Host and orchestration | `src/Meridian/`, `src/Meridian.Application/`, `src/Meridian.Platform/` (run modes and startup) |
+| Automation and AI | `src/Meridian.Mcp/` (MCP server) |
+| Domain, contracts, providers, storage | `src/Meridian.Core/`, `src/Meridian.Domain/`, `src/Meridian.Contracts/`, `src/Meridian.ProviderSdk/`, `src/Meridian.Infrastructure/`, `src/Meridian.Storage/`; see the [source documentation mesh](docs/source/README.md) for every project |
 | Accounting, financial operations, audit | `src/Meridian.Ledger/`, `src/Meridian.FinancialOperations/`, `src/Meridian.Audit/` |
 | Trading, execution, risk, backtesting | `src/Meridian.Execution/`, `src/Meridian.Risk/`, `src/Meridian.Strategies/`, `src/Meridian.Backtesting/` |
 | Browser workstation and shared services | `src/Meridian.Ui/dashboard/`, `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/` |

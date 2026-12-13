@@ -500,8 +500,8 @@ export function marginStressRunVerifyEndpoint(runId: string): string {
   return UI_API_ROUTES.ReconciliationMarginStressRunVerify.replace("{runId}", encodeURIComponent(runId));
 }
 
-export function financingCostsEndpoint(options: { from?: string; to?: string } = {}): string {
-  return `${STATEMENT_CONNECTOR_API_ENDPOINTS.financingCosts}${queryString({ from: options.from, to: options.to })}`;
+export function financingCostsEndpoint(options: { from?: string; to?: string; includeEvents?: boolean } = {}): string {
+  return `${STATEMENT_CONNECTOR_API_ENDPOINTS.financingCosts}${queryString({ from: options.from, to: options.to, includeEvents: options.includeEvents })}`;
 }
 
 export const BACKFILL_API_ENDPOINTS = {

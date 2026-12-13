@@ -36,6 +36,28 @@ public sealed class DeclarativeEvidenceRecorder
     /// <summary>Evidence writes that failed.</summary>
     public int Failures => Volatile.Read(ref _failures);
 
+    /// <summary>
+    /// Retains the configuration revision in force (first time only), for capabilities whose
+    /// observations carry the revision as their evidence reference rather than a receipt.
+    /// </summary>
+    public async Task<bool> RetainRevisionAsync(ILogger log)
+    {
+        if (Volatile.Read(ref _revisionRetained) != 0)
+            return true;
+        try
+        {
+            await _store.RetainRevisionAsync(_descriptor.ToRevisionRecord(_clock.GetUtcNow()), CancellationToken.None).ConfigureAwait(false);
+            Volatile.Write(ref _revisionRetained, 1);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Increment(ref _failures);
+            log.Warning(ex, "Declarative provider {InstanceId} could not retain its configuration revision", _descriptor.Provenance.InstanceId);
+            return false;
+        }
+    }
+
     /// <summary>Retains the revision (first time only) and a receipt for <paramref name="acquisition"/>.</summary>
     public async Task<bool> RetainAsync(DeclarativeBarAcquisition acquisition, string? responseDigest, ILogger log)
     {

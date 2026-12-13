@@ -11,7 +11,7 @@
         build-graph fingerprint \
         env-capture env-diff impact bisect \
         metrics history \
-        dev-db-up dev-db-down dev-db-status fixtures defects gated-tests \
+        dev-db-up dev-db-down dev-db-status fixtures defects gated-tests first-ring \
         worktrees worktree-add clean-generated \
         health status app-metrics version
 
@@ -162,6 +162,9 @@ defects: ## List pinned KnownDefect tests: make defects Q=SCH-DEF-007
 
 gated-tests: ## Database/Docker-gated tests covering your branch and whether they run here: make gated-tests BASE=origin/main
 	@$(BUILDCTL) gated-tests $(if $(BASE),--base $(BASE),)
+
+first-ring: ## Filtered runs of the test classes that name a changed type (fast feedback, not proof): make first-ring [BASE=origin/main] [RUN=1]
+	@$(BUILDCTL) first-ring --explain $(if $(BASE),--base $(BASE),--from-git) $(if $(RUN),--run,)
 
 worktrees: ## Linked worktrees: changes, base position, locks, dev-db; SIZES=1 adds reclaimable output (read-only)
 	@$(BUILDCTL) worktrees $(if $(SIZES),--sizes,)

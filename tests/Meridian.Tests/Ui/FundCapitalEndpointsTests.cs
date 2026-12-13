@@ -125,10 +125,139 @@ public sealed class FundCapitalEndpointsTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    private static readonly object[] StatementMovements =
+    [
+        new { movementId = "m1", investorId = "investor-a", dealingDate = "2026-01-02", kind = "Subscription", navPerUnit = 10m, cashAmount = 1_000_000m, units = 100_000m },
+        new { movementId = "m2", investorId = "investor-b", dealingDate = "2026-07-01", kind = "Subscription", navPerUnit = 10m, cashAmount = 200_000m, units = 20_000m },
+        new { movementId = "m3", investorId = "investor-a", dealingDate = "2026-10-01", kind = "Redemption", navPerUnit = 11m, cashAmount = 110_000m, units = 10_000m },
+    ];
+
+    private static object StatementRequest(decimal? closingNav) => new
+    {
+        fundId = "synthetic-fund",
+        shareClassId = "class-a",
+        currency = "USD",
+        periodStart = "2026-06-30",
+        periodEnd = "2026-12-31",
+        openingNavPerUnit = 10m,
+        closingNavPerUnit = closingNav,
+        movements = StatementMovements,
+    };
+
+    [Fact]
+    public async Task DistributionPreview_AllocatesToHoldersOfRecord()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalDistributionPreview, new
+        {
+            fundId = "synthetic-fund",
+            shareClassId = "class-a",
+            distributionId = "dist-1",
+            currency = "USD",
+            recordDate = "2026-12-15",
+            paymentDate = "2026-12-22",
+            declaredAmount = 11_000m,
+            netAssetsAtRecordDate = 1_210_000m,
+            movements = StatementMovements,
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Allocated", body.RootElement.GetProperty("status").GetString());
+        // 110,000 units of record: a 90,000 → 9,000, b 20,000 → 2,000; NAV 11.00 → 10.90.
+        var amounts = body.RootElement.GetProperty("lines").EnumerateArray().Select(line => line.GetProperty("amount").GetDecimal()).ToArray();
+        Assert.Equal(new[] { 9_000m, 2_000m }, amounts);
+        Assert.Equal(10.9m, body.RootElement.GetProperty("navPerUnitAfter").GetDecimal());
+    }
+
+    [Fact]
+    public async Task InvestorStatementPreview_SeparatesFlowsFromResult_AndBlocksOnMissingNav()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageLedgerReports);
+        var client = app.GetTestClient();
+
+        var complete = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalInvestorStatementPreview, StatementRequest(11m));
+        Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
+        using (var body = JsonDocument.Parse(await complete.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("Complete", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(120_000m, body.RootElement.GetProperty("totalInvestmentResult").GetDecimal());
+            var a = body.RootElement.GetProperty("lines")[0];
+            Assert.Equal("investor-a", a.GetProperty("investorId").GetString());
+            Assert.Equal(100_000m, a.GetProperty("investmentResult").GetDecimal());
+        }
+
+        var blocked = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalInvestorStatementPreview, StatementRequest(null));
+        using (var body = JsonDocument.Parse(await blocked.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("Blocked", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("classClosingValue").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task RestatementPreview_ChecksTheRetainedDigest()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports);
+        var client = app.GetTestClient();
+        var retained = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalInvestorStatementPreview, StatementRequest(11m));
+        string digest;
+        using (var body = JsonDocument.Parse(await retained.Content.ReadAsStringAsync()))
+            digest = body.RootElement.GetProperty("inputDigest").GetString()!;
+
+        var response = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalInvestorStatementRestatementPreview, new
+        {
+            original = StatementRequest(11m),
+            corrected = StatementRequest(10.95m),
+            retainedOriginalInputDigest = digest,
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using (var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
+        {
+            Assert.True(body.RootElement.GetProperty("inputsChanged").GetBoolean());
+            // a: 90,000 × −0.05 = −4,500; b: 20,000 × −0.05 = −1,000.
+            var changes = body.RootElement.GetProperty("changes").EnumerateArray().Select(change => change.GetProperty("closingValueChange").GetDecimal()).ToArray();
+            Assert.Equal(new[] { -4_500m, -1_000m }, changes);
+        }
+
+        var forged = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalInvestorStatementRestatementPreview, new
+        {
+            original = StatementRequest(11.5m),
+            corrected = StatementRequest(10.95m),
+            retainedOriginalInputDigest = digest,
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+    }
+
+    [Fact]
+    public async Task OutOfRangeMagnitudes_AreABadRequestNotAServerError()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalDistributionPreview, new
+        {
+            fundId = "synthetic-fund",
+            shareClassId = "class-a",
+            distributionId = "dist-1",
+            currency = "USD",
+            recordDate = "2026-12-15",
+            paymentDate = "2026-12-22",
+            declaredAmount = 10_000_000_000_000_000m,
+            movements = new[]
+            {
+                new { movementId = "m1", investorId = "investor-a", dealingDate = "2026-01-02", kind = "Subscription", navPerUnit = 1m, cashAmount = 10_000_000_000_000m, units = 10_000_000_000_000m },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Theory]
     [InlineData(UiApiRoutes.FundCapitalAllocationPreview)]
     [InlineData(UiApiRoutes.FundCapitalDealingStrikePreview)]
     [InlineData(UiApiRoutes.FundCapitalSleeveReservationPreview)]
+    [InlineData(UiApiRoutes.FundCapitalDistributionPreview)]
+    [InlineData(UiApiRoutes.FundCapitalInvestorStatementPreview)]
+    [InlineData(UiApiRoutes.FundCapitalInvestorStatementRestatementPreview)]
     public async Task CallerWithoutPermission_IsForbidden(string route)
     {
         await using var app = await CreateAppAsync(UserPermission.ViewMarketData);

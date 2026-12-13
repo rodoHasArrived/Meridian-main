@@ -29,6 +29,22 @@ public sealed record SecurityFactorHistoryPoint(
     SecurityFactorSource Source,
     Guid? CorpActId = null);
 
+/// <summary>Lineage of the selected recorded observation, distinct from the factor effective date.</summary>
+public sealed record SecurityFactorLineage(Guid ObservationId, string Source, string? EvidenceRef, DateTimeOffset RecordedAt);
+
+/// <summary>Each candidate's signed difference from the selected factor, in factor units.</summary>
+public sealed record SecurityFactorComparison(SecurityFactorHistoryPoint Point, decimal DifferenceFromSelected);
+
+/// <summary>Same-date evidence including agreements. A single source cannot establish agreement.</summary>
+public sealed record SecurityFactorReconciliation(
+    DateOnly EffectiveDate,
+    SecurityFactorHistoryPoint Selected,
+    string Outcome,
+    IReadOnlyList<SecurityFactorComparison> Candidates)
+{
+    public SecurityFactorLineage? Observation { get; init; }
+}
+
 /// <summary>Two sources that state different factors for the same date.</summary>
 public sealed record SecurityFactorHistoryConflict(
     DateOnly AsOfDate,
@@ -46,6 +62,8 @@ public sealed record SecurityFactorHistoryDto(
     IReadOnlyList<SecurityFactorHistoryPoint> Points,
     IReadOnlyList<SecurityFactorHistoryConflict> Conflicts)
 {
+    public IReadOnlyList<SecurityFactorReconciliation> Reconciliation { get; init; } = [];
+
     /// <summary>The factor in effect on <paramref name="asOf"/>: the latest point dated on or before it.</summary>
     public decimal? FactorAsOf(DateOnly asOf)
         => Points.LastOrDefault(point => point.AsOfDate <= asOf)?.Factor;
@@ -91,17 +109,22 @@ public static class SecurityFactorHistoryProjector
 
         var points = new List<SecurityFactorHistoryPoint>();
         var conflicts = new List<SecurityFactorHistoryConflict>();
+        var comparisons = new List<SecurityFactorReconciliation>();
         foreach (var day in candidates.GroupBy(static point => point.AsOfDate).OrderBy(static group => group.Key))
         {
             var ranked = day.OrderBy(static point => Rank(point.Source)).ThenBy(static point => point.CorpActId).ToArray();
             points.Add(ranked[0]);
-            if (ranked.Select(static point => point.Factor).Distinct().Count() > 1)
+            var differs = ranked.Any(point => point.Factor != ranked[0].Factor);
+            var outcome = differs ? "Conflict" : ranked.Any(point => point.Source != ranked[0].Source) ? "Agreement" : "SingleSource";
+            comparisons.Add(new(day.Key, ranked[0], outcome,
+                ranked.Select(point => new SecurityFactorComparison(point, point.Factor - ranked[0].Factor)).ToArray()));
+            if (differs)
             {
                 conflicts.Add(new SecurityFactorHistoryConflict(day.Key, ranked));
             }
         }
 
-        return new SecurityFactorHistoryDto(securityId, points, conflicts);
+        return new SecurityFactorHistoryDto(securityId, points, conflicts) { Reconciliation = comparisons };
     }
 
     private static int Rank(SecurityFactorSource source) => source switch

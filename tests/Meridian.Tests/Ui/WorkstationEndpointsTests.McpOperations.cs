@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Setup;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Mcp.Services;
@@ -94,13 +95,41 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task McpSetupReadiness_ReadsTheHostEvaluatedPlanThroughTheOperatorSession_WithoutWritingProgress()
+    {
+        using var artifacts = Meridian.Testing.TestArtifactDirectory.Create(nameof(McpSetupReadiness_ReadsTheHostEvaluatedPlanThroughTheOperatorSession_WithoutWritingProgress));
+        var configPath = Path.Combine(artifacts.RootPath, "appsettings.json");
+        var configStore = new Meridian.Application.UI.ConfigStore(configPath);
+        await configStore.SaveAsync(new Meridian.Core.Config.AppConfig(DataRoot: artifacts.RootPath, DataSource: Meridian.Core.Config.DataSourceKind.Synthetic));
+        await using var app = await CreateMcpAuthenticationHostAsync(Guid.NewGuid(), Guid.NewGuid(), new int[1],
+            configureServices: services => services.AddSingleton(sp => new SetupAssistantService(configStore, sp)),
+            mapEndpoints: app => app.MapSetupAssistantEndpoints());
+        using var http = app.GetTestClient();
+        http.BaseAddress = new Uri("https://localhost/");
+        var tools = new OperationsTools(new LedgerApiClient(http, new("alice", McpFixturePassword)));
+
+        using var plan = JsonDocument.Parse(await tools.GetSetupReadinessAsync());
+
+        plan.RootElement.GetProperty("evaluatedBy").GetString().Should().Be("host");
+        var capabilities = plan.RootElement.GetProperty("capabilities").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetString()!, item => item.GetProperty("status").GetString());
+        capabilities["live-execution"].Should().Be("RestrictedByAuthorization", "setup never establishes trading authority");
+        capabilities["investment-accounting"].Should().NotBe("Ready", "no ledger database is configured in this host");
+        Directory.Exists(Path.Combine(artifacts.RootPath, "workspaces")).Should().BeFalse("reading the plan never writes personal progress");
+    }
+
+    [Fact]
     public async Task McpOperationsTools_EveryAllowlistedRouteIsAMappedGetEndpoint()
     {
+        using var artifacts = Meridian.Testing.TestArtifactDirectory.Create(nameof(McpOperationsTools_EveryAllowlistedRouteIsAMappedGetEndpoint));
         await using var app = await CreateMcpAuthenticationHostAsync(Guid.NewGuid(), Guid.NewGuid(), new int[1],
+            configureServices: services => services.AddSingleton(sp => new SetupAssistantService(
+                new Meridian.Application.UI.ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json")), sp)),
             mapEndpoints: app =>
             {
                 app.MapExecutionEndpoints(ServerJsonOptions);
                 app.MapFundAccountEndpoints(ServerJsonOptions);
+                app.MapSetupAssistantEndpoints();
             });
         var getRoutes = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()

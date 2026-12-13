@@ -28,6 +28,7 @@
     "docs/operators/README.md::docs/operations/reconciliation-policy-operations.md",
     "docs/operators/README.md::docs/operations/reconciliation-resilience-runbook.md",
     "docs/operators/README.md::docs/operations/reconciliation-runbook.md",
+    "docs/operators/README.md::docs/operations/service-level-objectives.md",
     "docs/operators/README.md::docs/operations/slo-review-template.md",
     "docs/operators/README.md::docs/operations/tradier-provider-endpoint-catalog.md",
     "docs/operators/README.md::docs/operations/web-workstation-installer.md",

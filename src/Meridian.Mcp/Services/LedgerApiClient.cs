@@ -49,6 +49,7 @@ public sealed class LedgerApiClient
     internal static readonly IReadOnlySet<string> OperationsReadRoutes = new HashSet<string>(StringComparer.Ordinal)
     {
         "api/workstation/operator/inbox",
+        "api/workstation/setup-assistant",
         "api/workstation/reconciliation/break-queue",
         "api/workstation/reconciliation/break-queue/{breakId}",
         "api/workstation/reconciliation/break-queue/{breakId}/audit",
@@ -122,6 +123,29 @@ public sealed class LedgerApiClient
             .Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value!.Trim())}");
         return SendReadAsync("api/ledger/accounting-policies/resolution?" + string.Join('&', pairs), ct, MaximumResponseCharacters);
     }
+
+    /// <summary>
+    /// Reads the read-only comparison of two retained accounting-policy versions for a fund. The route
+    /// is fixed and only known query keys are forwarded; it cannot create, activate or post anything.
+    /// </summary>
+    public Task<string> ReadAccountingPolicyComparisonAsync(IReadOnlyDictionary<string, string?> query, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!query.TryGetValue("fundProfileId", out var fund) || string.IsNullOrWhiteSpace(fund))
+            throw new ArgumentException("A fund profile is required.", nameof(query));
+        var unknown = query.Keys.Where(key => !AccountingPolicyComparisonQueryKeys.Contains(key)).ToArray();
+        if (unknown.Length > 0)
+            throw new ArgumentException($"Unsupported accounting-policy comparison key '{unknown[0]}'.", nameof(query));
+        var pairs = query.Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+            .Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value!.Trim())}");
+        return SendReadAsync("api/ledger/accounting-policies/comparison?" + string.Join('&', pairs), ct, MaximumResponseCharacters);
+    }
+
+    internal static readonly IReadOnlySet<string> AccountingPolicyComparisonQueryKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "fundProfileId", "accountingBasis", "baselinePolicyId", "baselineVersion", "candidatePolicyId", "candidateVersion",
+        "candidateAccountingBasis", "sourceEventTypes"
+    };
 
     internal static readonly IReadOnlySet<string> AccountingPolicyResolutionQueryKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -203,14 +227,13 @@ public sealed class LedgerApiClient
             if (!string.IsNullOrEmpty(credentials.SessionToken) && credentials.SessionToken != rejectedSession)
             {
                 if (credentials.SessionToken.Length != 64 || !credentials.SessionToken.All(char.IsAsciiHexDigit))
-                    throw new InvalidOperationException("MDC_LEDGER_SESSION_TOKEN must contain only the issued session token, without a cookie name or headers.");
+                    throw new WorkstationSessionConfigurationException("MDC_LEDGER_SESSION_TOKEN must contain only the issued session token, without a cookie name or headers.");
                 _cookies.Add(client.BaseAddress!, new Cookie(SessionCookieName, credentials.SessionToken, "/")
                 { Secure = client.BaseAddress!.Scheme == Uri.UriSchemeHttps, HttpOnly = true });
                 return credentials.SessionToken;
             }
             if (string.IsNullOrWhiteSpace(credentials.Username) || string.IsNullOrEmpty(credentials.Password))
-                throw new HttpRequestException("The configured Meridian operator session was refused or expired. Supply a new issued session token or configure operator sign-in credentials.",
-                    null, HttpStatusCode.Unauthorized);
+                throw new WorkstationSessionConfigurationException("The configured Meridian operator session was refused or expired. Supply a new issued session token in MDC_LEDGER_SESSION_TOKEN or configure operator sign-in credentials.");
             using var request = new HttpRequestMessage(HttpMethod.Post, "api/auth/login")
             {
                 Content = JsonContent.Create(new LedgerApiLoginRequest(credentials.Username, credentials.Password),
@@ -222,8 +245,8 @@ public sealed class LedgerApiClient
                 request.Headers.Add("X-Api-Key", credentials.ApiKey);
             using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                throw new HttpRequestException("Meridian ledger sign-in failed. Check the configured ledger operator credentials and server login policy.",
-                    null, response.StatusCode);
+                // A failed sign-in is not an answer about the data, so it never carries the read's status.
+                throw new WorkstationSessionConfigurationException($"Meridian operator sign-in failed (HTTP {(int)response.StatusCode}). Check the configured ledger operator credentials and server login policy.");
             try
             {
                 if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
@@ -232,17 +255,17 @@ public sealed class LedgerApiClient
             }
             catch (CookieException)
             {
-                throw new InvalidOperationException("Meridian login returned invalid session cookies.");
+                throw new WorkstationSessionConfigurationException("Meridian login returned invalid session cookies.");
             }
             token = _cookies.GetCookies(client.BaseAddress!)[SessionCookieName]?.Value;
             if (string.IsNullOrWhiteSpace(token) && client.BaseAddress!.Scheme == Uri.UriSchemeHttp)
             {
                 var httpsOrigin = new UriBuilder(client.BaseAddress) { Scheme = Uri.UriSchemeHttps }.Uri;
                 if (_cookies.GetCookies(httpsOrigin)[SessionCookieName]?.Secure == true)
-                    throw new InvalidOperationException("Meridian issued a Secure session cookie. Use HTTPS in MDC_API_URL; loopback HTTP sign-in requires the server's declared LocalWorkstation posture and loopback connection. The Secure cookie will not be sent over HTTP.");
+                    throw new WorkstationSessionConfigurationException("Meridian issued a Secure session cookie. Use HTTPS in MDC_API_URL; loopback HTTP sign-in requires the server's declared LocalWorkstation posture and loopback connection. The Secure cookie will not be sent over HTTP.");
             }
             if (string.IsNullOrWhiteSpace(token) || token == rejectedSession)
-                throw new InvalidOperationException("Meridian login did not issue a usable session cookie. A configured operator login is required for scoped ledger reads.");
+                throw new WorkstationSessionConfigurationException("Meridian login did not issue a usable session cookie. A configured operator login is required for scoped ledger reads.");
             return token;
         }
         finally { _signInGate.Release(); }
@@ -258,7 +281,7 @@ public sealed class LedgerApiClient
     {
         var address = Environment.GetEnvironmentVariable("MDC_API_URL") ?? "http://localhost:8080/";
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri))
-            throw new InvalidOperationException("MDC_API_URL must be an absolute API URL.");
+            throw new WorkstationSessionConfigurationException("MDC_API_URL must be an absolute API URL.");
         ValidateAddress(uri);
         return new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
@@ -272,6 +295,6 @@ public sealed class LedgerApiClient
         if (uri is null || !uri.IsAbsoluteUri ||
             (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) ||
             uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
-            throw new InvalidOperationException("MDC_API_URL must be an HTTPS API origin or a loopback HTTP origin, without credentials, query or fragment.");
+            throw new WorkstationSessionConfigurationException("MDC_API_URL must be an HTTPS API origin or a loopback HTTP origin, without credentials, query or fragment.");
     }
 }

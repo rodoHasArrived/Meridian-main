@@ -9834,6 +9834,61 @@
           "note": ""
         }
       ]
+    },
+    "/api/storage/lifecycle/archive-integrity": {
+      "checkedAtUtc": "2026-07-13T02:05:00Z",
+      "totalReceipts": 3,
+      "archivedPartitionCount": 2,
+      "checkedCount": 2,
+      "truncated": false,
+      "verifiedCount": 2,
+      "missingCount": 0,
+      "alteredCount": 0,
+      "unreadableCount": 0,
+      "unverifiableCount": 0,
+      "items": [
+        {
+          "logicalPath": "SPY/Trade/2026-06-02.jsonl",
+          "scope": {
+            "symbol": "SPY",
+            "eventType": "Trade",
+            "periodStart": "2026-06-02",
+            "periodEnd": "2026-06-02"
+          },
+          "targetTier": "Warm",
+          "targetRelativePath": "warm/SPY/Trade/2026-06-02.jsonl.gz",
+          "receiptId": "tt-2",
+          "archivedAtUtc": "2026-07-12T02:00:00Z",
+          "expectedSha256": "9f1c",
+          "actualSha256": "9f1c",
+          "sourceStillPresent": false,
+          "status": "Verified",
+          "explanation": "The archived data matches the hash recorded when it was archived."
+        },
+        {
+          "logicalPath": "QQQ/Trade/2026-06-02.jsonl",
+          "scope": {
+            "symbol": "QQQ",
+            "eventType": "Trade",
+            "periodStart": "2026-06-02",
+            "periodEnd": "2026-06-02"
+          },
+          "targetTier": "Warm",
+          "targetRelativePath": "warm/QQQ/Trade/2026-06-02.jsonl.gz",
+          "receiptId": "tt-1",
+          "archivedAtUtc": "2026-07-12T01:59:00Z",
+          "expectedSha256": "4a7e",
+          "actualSha256": "4a7e",
+          "sourceStillPresent": false,
+          "status": "Verified",
+          "explanation": "The archived data matches the hash recorded when it was archived."
+        }
+      ],
+      "failedTransitions": [],
+      "limitations": [
+        "Read-only: archived files were opened and hashed; nothing was moved, deleted or changed.",
+        "A verified hash shows the archived bytes match what was archived; it does not show the original observations were correct."
+      ]
     }
   }
 }

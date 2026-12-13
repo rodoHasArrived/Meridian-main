@@ -327,10 +327,17 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         }
 
         // Analysis export service for data export operations
+        // Exports that name an intended use are checked against the usage rights operators declare
+        // for acquisition routing (Backfill.SourceDeclarations and declarative connector permittedUses).
+        services.TryAddSingleton<IExportEntitlementCatalog>(sp =>
+        {
+            var configStore = sp.GetRequiredService<ConfigStore>();
+            return new ConfiguredExportEntitlementCatalog(() => configStore.Load().Backfill);
+        });
         services.AddSingleton<AnalysisExportService>(sp =>
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
-            return new AnalysisExportService(storageOptions);
+            return new AnalysisExportService(storageOptions, sp.GetService<IExportEntitlementCatalog>());
         });
 
         services.AddSingleton<RateLimiter>(sp => new RateLimiter(5, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(0.5)));
