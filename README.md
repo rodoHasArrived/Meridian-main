@@ -298,8 +298,10 @@ Docker, Kubernetes, systemd and multi-node deployment paths.
 ### Try a workflow
 
 - [Connect a provider and retrieve daily bars](docs/start/common-workflows.md#3-retrieve-historical-prices).
-- [Run a backtest and find its evidence](docs/start/common-workflows.md#4-run-a-backtest).
+- [Run a backtest and reproduce it against a sealed working set](docs/start/common-workflows.md#4-run-a-backtest).
 - [Validate a statement and open governed reconciliation casework](docs/start/common-workflows.md#5-validate-a-statement-and-reconcile).
+- [Sync a broker account and read its health](docs/operators/brokerage-account-sync.md).
+- [Follow an order to its fill, audit trail and ledger status](docs/operators/execution-evidence-review.md).
 - [Inspect a posted balance change or its journal proof](docs/operators/posted-balance-explanations.md).
 - [Connect an MCP client to the host](src/Meridian.Mcp/README.md#accounting-reads).
 

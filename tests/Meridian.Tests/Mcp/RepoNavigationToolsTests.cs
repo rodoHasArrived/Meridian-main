@@ -188,6 +188,23 @@ public sealed class RepoNavigationToolsTests : IDisposable
     }
 
     [Fact]
+    public void Catalog_ElementsReadBeforeARegeneration_StayReadableAfterIt()
+    {
+        // A tool call that is still formatting its answer holds elements of the dataset it loaded.
+        // A regenerated file must not invalidate them underneath it.
+        _catalog.TryLoad(out var before, out _).Should().BeTrue();
+        var subsystems = RepoNavigationCatalog.Items(before, "subsystems");
+
+        WriteDataset(Dataset.Replace("\"title\": \"Ledger\"", "\"title\": \"General Ledger\""));
+        File.SetLastWriteTimeUtc(_catalog.FullPath, DateTime.UtcNow.AddMinutes(1));
+        _catalog.TryLoad(out var after, out _).Should().BeTrue();
+
+        subsystems.Select(subsystem => RepoNavigationCatalog.Text(subsystem, "title")).Should().Equal("Ledger", "Providers");
+        RepoNavigationCatalog.Items(after, "subsystems").Select(subsystem => RepoNavigationCatalog.Text(subsystem, "title"))
+            .Should().Equal("General Ledger", "Providers");
+    }
+
+    [Fact]
     public void Tools_HonorCancellation()
     {
         using var cts = new CancellationTokenSource();
