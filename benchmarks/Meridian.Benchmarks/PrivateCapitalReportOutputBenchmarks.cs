@@ -51,7 +51,7 @@ public class PrivateCapitalReportOutputBenchmarks
         for (var i = 0; i < postedEvents; i++)
         {
             var period = i * ReportPacks / postedEvents;
-            var investor = random.Next(Investors);
+            var investor = i % Investors; // Cycle through all synthetic account IDs in each run.
             var isCall = random.Next(3) != 0;
             var type = isCall ? "CapitalCall" : "Distribution";
             var amount = random.Next(10_000, 5_000_000) / 100m;
