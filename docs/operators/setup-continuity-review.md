@@ -1,7 +1,7 @@
 ---
 title: Setup continuity and sample activation review
 status: active
-reviewed: 2026-12-10
+reviewed: 2026-12-13
 audience: operators and maintainers
 ---
 
@@ -77,3 +77,19 @@ A readiness reader that ignores cancellation must not indefinitely delay the ope
 Sample provisioning uses deployment-scoped repositories shared by operators. Records carry seeded provenance, journal entries remain drafts and the strategy run is paper. A sample workspace label does not establish process or database isolation. Account scope, posting, migrations, recovery and execution continue under their existing owners.
 
 Open PR #4120 covers documentation handoffs, #4125 provider reliability and #4108 provider simulation. This review concerns the runtime sample-activation handoff. No measured reduction in elapsed onboarding time or completion rate is available.
+
+## Increment: data directory preview and saved-versus-effective storage (2026-12-13)
+
+Source baseline: `f593a2ecb4`. These findings come from reading the source. They do not certify any deployment.
+
+| Finding | Evidence |
+| --- | --- |
+| A `DataRoot` writer existed, but no browser screen used it. | `POST /api/config/storage` (`ConfigEndpoints`) replaces `DataRoot`, `Compress` and `Storage` in one request. It previewed nothing, and the dashboard never called it. The Setup Assistant remediation told users to edit `DataRoot` by hand. |
+| The saved directory and the effective directory drifted apart without any signal. | `StorageOptions.RootPath` is composed once, at host start (`StorageFeatureRegistration`). The host's `data-root` readiness check captures the startup directory (`UiServer`). `SetupAssistantService` read the saved directory. After a save the assistant therefore showed the new directory as **Ready**, based on a check of the old one. It also moved its own progress file before the host had moved. |
+| An unreadable data directory looked like a fresh install. | `HasAnyEntry` returned `false` on `UnauthorizedAccessException`, so an existing installation was reported as empty. |
+
+Rank order of the remaining opportunities, after this increment: (1) a headless `--setup-check` CLI that emits the plan and the upgrade assessment as redacted JSON for automation. (2) Per-feed entitlement evidence from providers that can attest it. (3) Backup drill evidence once a recovery owner exists. (4) WPF parity for the Setup Assistant over the same endpoints. (5) A guided copy plan for retained data when the directory changes. A copy plan needs the ownership boundaries for each store first. Setup never moves data on its own.
+
+The selected increment is the **Change the data directory** section. Its preview is read-only. Its save re-checks the preview under the configuration lock, needs an acknowledgement, is refused against a stale preview, and requires `ModifyConfig`. Alongside it, the environment now reports the effective directory and whether a restart is pending. While a saved change waits on a restart, the `data-root` prerequisite stays **Configured, not verified**, and personal progress stays under the directory the host uses. A test composes the storage feature again from the saved file, the way a restart does, and checks that storage really uses the new directory.
+
+Exclusions: no data is copied or moved, the host is not restarted for you, absolute paths cannot be set from setup, and nothing changes for databases. Windows ACL behavior and WPF have not been checked interactively.

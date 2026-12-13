@@ -5,6 +5,7 @@ using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Credentials;
+using Meridian.Storage;
 using Meridian.Storage.Archival;
 using Meridian.Application.UI;
 using Microsoft.Extensions.DependencyInjection;
@@ -314,6 +315,10 @@ public sealed class SetupAssistantService
         }
 
         var dataRootExists = Directory.Exists(dataRoot);
+        var effectiveDataRoot = EffectiveDataRoot();
+        var pendingRestart = effectiveDataRoot is not null
+            && dataRoot != "(unreadable)"
+            && !SetupDataRootService.SamePath(effectiveDataRoot, dataRoot);
         long? freeBytes = null;
         if (dataRootExists)
         {
@@ -334,8 +339,14 @@ public sealed class SetupAssistantService
         var signals = new List<string>();
         if (configExists)
             signals.Add("A host configuration file exists.");
-        if (dataRootExists && HasAnyEntry(dataRoot))
+        bool? entries = dataRootExists ? HasAnyEntry(dataRoot) : false;
+        var accessDenied = dataRootExists && entries is null;
+        if (entries == true)
             signals.Add("The data directory already contains Meridian data.");
+        else if (accessDenied)
+            signals.Add("The data directory exists but cannot be listed, so existing data cannot be ruled out.");
+        if (pendingRestart)
+            signals.Add($"A DataRoot change is saved but the running host still uses {effectiveDataRoot}.");
         if (persistence.ConfiguredDomains.Count > 0)
             signals.Add($"Database connections are configured for: {string.Join(", ", persistence.ConfiguredDomains)}.");
 
@@ -351,10 +362,35 @@ public sealed class SetupAssistantService
             persistence.Mode,
             marketDataSource ?? "unknown",
             signals.Count > 0,
-            signals);
+            signals,
+            effectiveDataRoot,
+            pendingRestart,
+            accessDenied);
     }
 
-    private static bool HasAnyEntry(string directory)
+    /// <summary>
+    /// The directory the running host's storage was composed with, or <see langword="null"/>
+    /// when the host does not register storage options (then only the saved setting is known).
+    /// </summary>
+    private string? EffectiveDataRoot()
+    {
+        try
+        {
+            var root = _services.GetService<StorageOptions>()?.RootPath;
+            return string.IsNullOrWhiteSpace(root) ? null : Path.GetFullPath(root);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// <see langword="true"/> when the directory has entries, <see langword="false"/> when it is
+    /// empty, and <see langword="null"/> when it cannot be listed. An unreadable directory is never
+    /// reported as empty: that would present an existing installation as a fresh one.
+    /// </summary>
+    private static bool? HasAnyEntry(string directory)
     {
         try
         {
@@ -362,7 +398,7 @@ public sealed class SetupAssistantService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -433,8 +469,13 @@ public sealed class SetupAssistantService
         return AtomicFileWriter.WriteAsync(ProgressPath(username), JsonSerializer.Serialize(record, _json), ct);
     }
 
+    /// <summary>
+    /// Progress lives under the directory the running host uses. After a saved DataRoot change it
+    /// stays where it is until the host restarts, so saving a new directory does not make the
+    /// operator's plan look reset before the change is in effect.
+    /// </summary>
     internal string ProgressPath(string username) =>
-        Path.Combine(_configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
+        Path.Combine(EffectiveDataRoot() ?? _configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
 
     private static string SafeSegment(string value) =>
         string.Concat(value.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-'));
