@@ -2716,12 +2716,36 @@ function buildExportResultFields(requestedProfileId: string, result: ExportAnaly
     buildReportingDetailField("Records", formatCount(result.totalRecords), result.totalRecords > 0 ? "default" : "muted"),
     buildReportingDetailField("Bytes", byteLabel, result.totalBytes > 0 ? "default" : "muted"),
     buildReportingDetailField("Duration", durationLabel, "muted"),
-    buildReportingDetailField("Timestamp", result.timestamp, "muted")
+    buildReportingDetailField("Timestamp", result.timestamp, "muted"),
+    ...buildUsageRightsFields(result)
+  ];
+}
+
+function buildUsageRightsFields(result: ExportAnalysisResult): ReportingDetailField[] {
+  const rights = result.usageRights;
+  if (!rights) {
+    return [];
+  }
+
+  const statusTone = rights.status === "permitted" ? "success" : rights.isPermitted ? "default" : "warning";
+  return [
+    buildReportingDetailField("Intended use", rights.intendedUse, "default"),
+    buildReportingDetailField("Usage rights", rights.summary, statusTone),
+    ...rights.sources.map((source) =>
+      buildReportingDetailField(
+        `Rights · ${source.sourceId}`,
+        `${source.outcome} (${source.declarationBasis}) · ${source.detail}`,
+        source.blocking ? "warning" : "muted"
+      )
+    )
   ];
 }
 
 function buildExportResultWarnings(requestedProfileId: string, result: ExportAnalysisResult): string[] {
   const warnings = [...(result.warnings ?? [])];
+  if (result.usageRights && !result.usageRights.isPermitted && result.usageRights.remediation) {
+    warnings.unshift(result.usageRights.remediation);
+  }
   if (result.profileId && requestedProfileId && result.profileId !== requestedProfileId) {
     warnings.unshift(`Requested profile ${requestedProfileId} resolved as ${result.profileId}.`);
   }

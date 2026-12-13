@@ -44,8 +44,8 @@ function EventLine({ event, currency }: { event: FinancingEvent; currency: strin
     <details className="mt-1 text-xs">
       <summary className="cursor-pointer break-all text-primary">Statement source · {event.eventId || "Event ID unavailable"}</summary>
       <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-l-2 border-border pl-3">
-        <dt>Effective</dt><dd className="break-all">{event.effectiveAtUtc}</dd>
-        <dt>Retained</dt><dd className="break-all">{event.retainedAtUtc}</dd>
+        <dt>Effective</dt><dd className="break-all"><time dateTime={event.effectiveAtUtc} title={event.effectiveAtUtc}>{formatUtcTimestamp(new Date(event.effectiveAtUtc), { precision: "millisecond" })}</time></dd>
+        <dt>Retained</dt><dd className="break-all"><time dateTime={event.retainedAtUtc} title={event.retainedAtUtc}>{formatUtcTimestamp(new Date(event.retainedAtUtc), { precision: "millisecond" })}</time></dd>
         <dt>Statement</dt><dd className="break-all font-mono">{event.evidencePath}</dd>
       </dl>
       <p className="mt-1 text-muted-foreground">Values are as retained. A connector can assign an ID or use a default timestamp or zero for missing input. Check the original statement before acting.</p>

@@ -277,7 +277,7 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         var request = events.FirstOrDefault(entry => entry.Request is not null)?.Request;
         var state = events.Where(entry => entry.State is not null).Select(entry => entry.State!)
             .OrderBy(state => state.LastUpdatedAt ?? state.CreatedAt).ThenBy(state => state.FilledQuantity)
-            .ThenBy(state => state.Status is OrderStatus.Filled or OrderStatus.Cancelled or OrderStatus.Rejected or OrderStatus.Expired).LastOrDefault();
+            .ThenBy(state => OrderStatusFacts.IsTerminal(state.Status)).LastOrDefault();
         var reports = events.Where(entry => entry.Report is not null).Select(entry => entry.Report!).ToArray();
         var filled = reports.Select(report => report.FilledQuantity).DefaultIfEmpty(0m).Max();
         var last = reports.LastOrDefault();

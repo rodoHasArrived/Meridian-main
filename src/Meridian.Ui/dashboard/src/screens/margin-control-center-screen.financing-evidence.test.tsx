@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analyticalFinancingCosts } from "@/lib/dev-fixtures/margin-analytical-fixtures";
+import { formatUtcTimestamp } from "@/lib/format";
 import { renderWithRouter } from "@/test/render";
 import { FinancingCostPanel } from "./margin-control-center-screen.financing-costs";
 
@@ -41,8 +42,11 @@ describe("Financing statement investigation", () => {
     expect(eventList()).not.toHaveTextContent("AC-30");
     await user.click(screen.getByText(/Statement source · AC-29/));
     expect(screen.getByText("synthetic/statements/DEMO-UNAVAILABLE/snapshot.json")).toBeVisible();
-    expect(eventList()).toHaveTextContent("2026-06-29T16:00:00Z");
-    expect(eventList()).toHaveTextContent("2026-06-30T21:00:00Z");
+    for (const stamp of ["2026-06-29T16:00:00Z", "2026-06-30T21:00:00Z"]) {
+      const time = within(eventList()).getByTitle(stamp);
+      expect(time).toHaveAttribute("datetime", stamp);
+      expect(time).toHaveTextContent(formatUtcTimestamp(new Date(stamp), { precision: "millisecond" }));
+    }
     expect(dialog()).toHaveTextContent("-1,249.25 USD");
     await user.keyboard("{Escape}");
     expect(open).toHaveFocus();

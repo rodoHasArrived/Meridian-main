@@ -146,9 +146,15 @@ public static partial class SecurityMasterEndpoints
             [FromServices] ISecurityMasterCashFlowService cashFlowService,
             CancellationToken ct) =>
         {
-            var parsed = Enum.TryParse<StructuredCashFlowScenario>(scenario, ignoreCase: true, out var s)
-                ? s
-                : StructuredCashFlowScenario.Base;
+            var parsed = StructuredCashFlowScenario.Base;
+            // Minimal API scalar binding joins repeated query values with a comma.
+            if (scenario is not null && !StructuredCashFlowScenarios.TryParse(scenario, out parsed))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["scenario"] = [$"Supply one supported scenario: {string.Join(", ", Enum.GetNames<StructuredCashFlowScenario>())}."]
+                });
+            }
 
             var projection = await cashFlowService
                 .GetProjectionAsync(securityId, parsed, ct).ConfigureAwait(false);
@@ -156,6 +162,7 @@ public static partial class SecurityMasterEndpoints
         })
         .WithName("GetSecurityMasterCashFlowProjections")
         .Produces<StructuredCashFlowProjectionDto>(StatusCodes.Status200OK)
+        .ProducesValidationProblem()
         .Produces(StatusCodes.Status404NotFound);
     }
 

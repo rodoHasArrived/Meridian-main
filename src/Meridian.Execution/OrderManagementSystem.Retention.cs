@@ -43,11 +43,7 @@ public sealed partial class OrderManagementSystem
         var pendingFillOrderIds = _fillProcessor.GetIncompleteOrderIds();
 
         var removableOrderIds = _orders.Values
-            .Where(order => order.Status is
-                OrderStatus.Filled or
-                OrderStatus.Cancelled or
-                OrderStatus.Rejected or
-                OrderStatus.Expired)
+            .Where(order => OrderStatusFacts.IsTerminal(order.Status))
             .Where(order => !_brokerageSubmittingOrderIds.ContainsKey(order.OrderId))
             .Where(order => !_dispatchRegistry.Contains(order.OrderId))
             .Where(order => !_recoveryJournal.RequiresRecovery(order.OrderId))

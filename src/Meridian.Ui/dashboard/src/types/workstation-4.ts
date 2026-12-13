@@ -1,3 +1,4 @@
+import type { ExportUsageRightsAssessment } from "./export-usage-rights";
 import type { FinancingBorrowFeeCheck, FinancingEventEvidence, MarginBorrowFinancing } from "./margin-borrow";
 import type {
   EvidenceVaultIdentity,
@@ -1953,6 +1954,8 @@ export interface ExportAnalysisResult {
   warnings: string[] | null;
   files: ExportAnalysisFile[];
   timestamp: string;
+  /** Provider usage-rights assessment the export was judged under; absent from older hosts. */
+  usageRights?: ExportUsageRightsAssessment | null;
 }
 
 export interface ExportAnalysisFile {

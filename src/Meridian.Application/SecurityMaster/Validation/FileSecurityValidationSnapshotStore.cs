@@ -78,26 +78,3 @@ public sealed class FileSecurityValidationSnapshotStore : ISecurityValidationSna
         return snapshot;
     }
 }
-
-/// <summary>
-/// Returns validation snapshot results without retaining them in durable storage.
-/// </summary>
-public sealed class NullSecurityValidationSnapshotStore : ISecurityValidationSnapshotStore
-{
-    public Task<SecurityValidationSnapshotDto> RecordAsync(
-        SecurityValidationReportDto report,
-        SecurityValidationSnapshotRequestDto request,
-        CancellationToken ct = default)
-        => Task.FromResult(new SecurityValidationSnapshotDto(
-            SnapshotId: Guid.Empty,
-            SecurityId: report.SecurityId,
-            Scope: report.Scope,
-            Workflow: request.Workflow,
-            WorkflowReference: request.WorkflowReference,
-            Actor: request.Actor,
-            Reason: request.Reason,
-            RecordedAtUtc: report.EvaluatedAtUtc,
-            ReportHashSha256: string.Empty,
-            Report: report,
-            EvidenceLinks: request.EvidenceLinks));
-}

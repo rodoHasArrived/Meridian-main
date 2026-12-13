@@ -183,10 +183,12 @@ scan stopped at its limit, and a load failure implies no drift-free result.
 
 `SecurityImpactPreview` shows `SecurityCashFlowDiff` (`security-cash-flow-diff.tsx`) for a retained impact
 receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff`
-and lists each changed payment date with its accrual window, old and new interest, and interest and
-principal change; unchanged dates are hidden behind a toggle, and dates already paid at the receipt's
-economic date are marked. When the server reports the comparison unavailable (a non-bond, a missing or
-blocked calculation, or differing market inputs) the panel shows its reason and implies no change.
+and shows comparable bond and structured-credit schedules in instrument currency. Inspect the
+earlier, same-day and later changes and the first largest cumulative principal difference. Expand
+factor differences for observed inputs. Show unchanged dates to audit the full comparison.
+Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
+and raw calculations, then refresh the preview after resolving missing inputs. An older server
+without timing evidence requires an update before this panel will display comparison amounts.
 
 ## Governed security creation
 

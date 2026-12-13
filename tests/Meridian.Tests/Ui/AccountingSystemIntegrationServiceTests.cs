@@ -767,7 +767,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
                                           issue.Code != "external-gl.ledger-book-native-evidence-missing"));
     }
 
-    [Fact(Skip = "Quarantined pending re-adjudication (a3a01eff): asserts the removed string-token dimensional model (CompletedControlCount==2 and dimensions.reporting-* rollout-scope-mismatch derived from string links); under the structured-artifact contract a bound dimensional artifact yields >=3 and those string-derived issues no longer fire. Needs a rewrite around subset dimensional artifacts.")]
+    [Fact]
     public async Task ProductionReadinessService_RequiresDimensionalReportQueryCertification()
     {
         var services = new ServiceCollection();
@@ -1072,7 +1072,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             component.Issues.All(issue => issue.Code != "close-reporting.dimension-controls-incomplete"));
     }
 
-    [Fact(Skip = "Quarantined pending re-adjudication (a3a01eff): asserts IAccountingReportPackageService.ListCalls==1, but auto-provenance-from-report-package was removed; dimension-scope provenance now derives from a dimensional certification artifact's ReportPackageProvenance lane. Needs a rewrite around the artifact contract.")]
+    [Fact]
     public async Task ProductionReadinessService_UsesCertifiedReportPackageDimensionScopeAsProvenanceEvidence()
     {
         // a3a01eff replaced report-package *listing* provenance with a dimensional certification
@@ -1471,7 +1471,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             component.Status == AccountingProductionReadinessStatusDto.Blocked);
     }
 
-    [Fact(Skip = "Quarantined pending the asset-accounting tenant-admin migration (a3a01eff): asserts TenantAdministration.CompletedControlCount==23, but AccountingTenantAdministrationProfileDto carries no certification-artifact/retained-evidence fields and HasLedgerBookScopedTenantAdministrationEvidence is a no-op stub, so book-scoped tenant-admin evidence no longer credits controls. Re-enable once the tenant-admin DTO+merge carry artifacts+retained evidence.")]
+    [Fact]
     public async Task ProductionReadinessService_RequiresLedgerBookScopedTenantAdministrationEvidence()
     {
         var services = new ServiceCollection();
@@ -1644,7 +1644,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             component.Summary.Contains("live posting enabled", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact(Skip = "Quarantined pending the asset-accounting tenant-admin migration (a3a01eff): a store-persisted tenant-admin profile caps at CompletedControlCount==2 because AccountingTenantAdministrationProfileDto has no artifact/retained-evidence fields and MergeTenantAdministrationProfile carries none. Re-enable once the tenant-admin DTO+merge carry artifacts+retained evidence (mirroring MergeProductionCertificationProfile).")]
+    [Fact]
     public async Task ProductionReadinessService_LoadsRetainedTenantAdministrationProfileFromStore()
     {
         var services = new ServiceCollection();
@@ -5493,7 +5493,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         body.Should().Contain("project");
     }
 
-    [Fact(Skip = "Quarantined pending the asset-accounting tenant-admin migration (a3a01eff): the tenant-admin store accepts string per-control evidence and returns OK, but readiness cannot credit it (no artifact/retained-evidence path), so CompletedControlCount caps at 2 vs the expected 23. Re-enable once the tenant-admin DTO+merge carry artifacts+retained evidence.")]
+    [Fact]
     public async Task AccountingSystemTenantAdministrationProfileEndpoint_PersistsAndFeedsReadiness()
     {
         await using var app = await CreateAppAsync(UserPermission.AdminMaintenance);

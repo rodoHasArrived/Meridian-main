@@ -1008,7 +1008,7 @@ public sealed partial class BacktestEngine(
             // not left to fill on a later one. An immediate order whose fills this account
             // rejected has had its one attempt as well.
             var cancelledByModel = result.RemoveOrder
-                && result.UpdatedOrder.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected;
+                && result.UpdatedOrder.HasEndedUnfilled();
             var immediateAttemptSpent = result.Fills.Count > 0
                 && order.TimeInForce is TimeInForce.ImmediateOrCancel or TimeInForce.FillOrKill;
             var stopsWorking = cancelledByModel || immediateAttemptSpent;
@@ -1050,11 +1050,11 @@ public sealed partial class BacktestEngine(
 
         if (strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)
             foreach (var terminal in pendingOrders.Where(o => filled.Contains(o.OrderId)
-                || o.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected))
+                || o.HasEndedUnfilled()))
                 observer.OnOrderTerminated(terminal.OrderId);
         pendingOrders.RemoveAll(o =>
             filled.Contains(o.OrderId) ||
-            o.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected ||
+            o.HasEndedUnfilled() ||
             (o.Status == OrderStatus.Filled && o.IsComplete));
     }
 

@@ -81,7 +81,8 @@ SCOPES = (
 # Sub-trees inside SCOPES that hold dated evidence or generated output rather than guidance.
 EXCLUDED_PARTS = frozenset({"evidence", "generated", "source-api"})
 
-_CITATION = re.compile(r"(?<![\w/.\-])(/api/[A-Za-z0-9_\-/{}.:*<>…]*[A-Za-z0-9_}*>…])")
+_ROUTE_TOKEN = r"(/api/[A-Za-z0-9_\-/{}.:*<>…]*(?:[A-Za-z0-9_}*>…]|\.\.\.))"
+_CITATION = re.compile(r"(?<![\w/.\-])" + _ROUTE_TOKEN)
 _SKIP = re.compile(r"[*<>]|\.\.\.|…")
 _CONSTRAINT = re.compile(r"\{(\w+)(?::[^}]*)?\??\}")
 _CONSTANT = re.compile(r'const\s+string\s+(\w+)\s*=\s*"([^"]+)"')
@@ -94,7 +95,7 @@ _VERB_ROUTE_REFERENCE = re.compile(
 _VERB_LITERAL_MAP = re.compile(r'\.Map(Get|Post|Put|Delete|Patch)\(\s*"(/api/[^"]*)"')
 _HELPER_MAP = re.compile(r'\.Map(?!(?:Get|Post|Put|Delete|Patch|Methods|Group)\b)\w+\(\s*"(/[^"]*)"')
 _INLINE_METHOD = re.compile(
-    r"(?<![\w-])(GET|POST|PUT|PATCH|DELETE)`?\s+`?(/api/[A-Za-z0-9_\-/{}.:*<>…]*[A-Za-z0-9_}*>….])"
+    r"(?<![\w-])(GET|POST|PUT|PATCH|DELETE)`?\s+`?" + _ROUTE_TOKEN
 )
 _METHOD_CELL = re.compile(
     r"^`?(?:GET|POST|PUT|PATCH|DELETE)`?(?:\s*[,/·]\s*`?(?:GET|POST|PUT|PATCH|DELETE)`?)*$"
