@@ -41,8 +41,11 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
   `SolverUnavailable`, `SolverFailed`, `VerificationFailed`, `Cancelled`) and never throws for
   solver-side failures. A solution is exposed only when the solver reported optimality **and**
   `SolutionVerifier` re-checked every bound, integrality, constraint row, and the objective.
+  Continuous models also require `ContinuousOptimality` to accept the dual evidence.
 - `Solvers/HighsOptimizationBackend` — thin translation to the official HiGHS .NET wrapper. It
   records the loaded native runtime version and git hash so results carry version evidence.
+  Its QP regularization is set to `1e-10` in scaled solver units to reduce gradient distortion.
+  Independent checks always use the original financial coefficients.
 - `Portfolio/MinimumVariancePortfolio` — fully-invested minimum-variance QP with per-asset bounds,
   optional target return, and group limits.
 - `CashFlowMatching/CashFlowMatchingOptimizer` — minimum-cost dedicated portfolio (LP, or MIP with
@@ -68,8 +71,18 @@ win-x86). When it cannot be loaded, `OptimizationEngine.Probe()` and every solve
 `report.Result.Optimization.MatrixAnalysis`) exposes
 matrix scale, normalized eigenvalue range, admission tolerance, residuals, orthogonality error,
 and numerical-engine provenance. `report.Result.Optimization.VerificationScope` distinguishes
-independent feasibility/objective checks from solver-reported optimality. Global dual/KKT/MIP
-optimality certification is not implemented. Existing report diagnostics explain rejected inputs.
+continuous numerical optimality checks from solver-reported integer optimality.
+
+For continuous LPs and admitted convex QPs, `Verification.Optimality` retains the original-unit
+row multipliers and reduced costs from HiGHS, maximum scaled stationarity and complementarity
+residuals, the dual objective and relative gap. Positive multipliers select lower bounds and
+negative multipliers select upper bounds. Meridian recomputes the gradient and requires
+`c + Qx = Aᵀy + z` within `VerificationFeasibility`. Each nonzero multiplier must select a finite,
+active bound. The dual objective sums those bound contributions and subtracts half the quadratic
+form before adding the offset. The gap excludes the constant offset and uses `ObjectiveRelative`.
+Missing, malformed or inconsistent evidence returns `VerificationFailed` and withholds the solution.
+These numerical checks rely on the admitted convexity and configured tolerances. Integer solves
+retain their primal, integrality and objective checks and carry no continuous certificate.
 
 The analyzer divides the supplied matrix by its largest absolute coefficient before testing
 symmetry and positive semidefiniteness. Its binary64 eigenvalue allowance is
