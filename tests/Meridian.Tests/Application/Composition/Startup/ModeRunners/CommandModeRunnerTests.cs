@@ -228,6 +228,9 @@ public sealed class CommandModeRunnerTests
             dryRun.CanHandle(["--runbook-create", "x", "--runbook-steps", "custom:y", "--runbook-run", "z", "--dry-run"])
                 .Should().BeTrue();
             dryRun.CanHandle(["--wal-repair", "--package", "--dry-run"]).Should().BeTrue();
+            // An owner that does not accept the arguments keeps the generic handler, which refuses,
+            // instead of leaving no handler and starting the host.
+            dryRun.CanHandle(["--dry-run", "--runbook-run"]).Should().BeTrue();
         }
         finally
         {
