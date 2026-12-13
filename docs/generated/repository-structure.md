@@ -5095,6 +5095,7 @@ Meridian-main
 │   │   │   ├── WorkflowLibraryDtos.cs
 │   │   │   ├── WorkflowSummaryDtos.cs
 │   │   │   ├── WorkstationBootstrapDtos.cs
+│   │   │   ├── WorkstationFinancialValueDto.cs
 │   │   │   └── WorkstationWorkspaceCatalog.cs
 │   │   ├── Meridian.Contracts.csproj
 │   │   └── README.md
@@ -7737,6 +7738,10 @@ Meridian-main
 │   │   │   │   │   ├── dev-fixtures.test.ts
 │   │   │   │   │   ├── dev-fixtures.trading-risk.ts
 │   │   │   │   │   ├── dev-fixtures.ts
+│   │   │   │   │   ├── financial-value-format.test.ts
+│   │   │   │   │   ├── financial-value-format.ts
+│   │   │   │   │   ├── financial-value.test.ts
+│   │   │   │   │   ├── financial-value.ts
 │   │   │   │   │   ├── focus-classes.ts
 │   │   │   │   │   ├── format.test.ts
 │   │   │   │   │   ├── format.ts
@@ -7846,6 +7851,8 @@ Meridian-main
 │   │   │   │   │   ├── accounting-support.test.tsx
 │   │   │   │   │   ├── accounting-support.ts
 │   │   │   │   │   ├── accounting.ts
+│   │   │   │   │   ├── financial-integrity.test.ts
+│   │   │   │   │   ├── financial-integrity.ts
 │   │   │   │   │   ├── index.ts
 │   │   │   │   │   ├── scenarios.test.tsx
 │   │   │   │   │   └── types.ts
@@ -8045,6 +8052,7 @@ Meridian-main
 │   │   │   │   │   ├── family-office-screen.view-model.ts
 │   │   │   │   │   ├── finance-standard-pages-screen.test.tsx
 │   │   │   │   │   ├── finance-standard-pages-screen.tsx
+│   │   │   │   │   ├── financial-integrity.test.tsx
 │   │   │   │   │   ├── journal-entry-detail-screen.test.tsx
 │   │   │   │   │   ├── journal-entry-detail-screen.tsx
 │   │   │   │   │   ├── journal-entry-detail-screen.view-model.ts
@@ -8200,6 +8208,7 @@ Meridian-main
 │   │   │   │   │   ├── strategy-screen.view-model.test.ts
 │   │   │   │   │   ├── strategy-screen.view-model.ts
 │   │   │   │   │   ├── strategy-screen.workflow-continuity.ts
+│   │   │   │   │   ├── trading-integrity.test.ts
 │   │   │   │   │   ├── trading-screen.a11y.test.tsx
 │   │   │   │   │   ├── trading-screen.acceptance-panel.tsx
 │   │   │   │   │   ├── trading-screen.audit-trail.test.tsx
@@ -8258,11 +8267,14 @@ Meridian-main
 │   │   │   │   │   └── workstation-refinements.css
 │   │   │   │   ├── test
 │   │   │   │   │   ├── fixtures
+│   │   │   │   │   │   ├── financial-value.host.json
 │   │   │   │   │   │   ├── loan-portfolio.host.json
 │   │   │   │   │   │   └── quant-run-response.json
 │   │   │   │   │   ├── asset-approval-fixtures.ts
+│   │   │   │   │   ├── financial-integrity-fixtures.ts
 │   │   │   │   │   ├── fixtures.ts
 │   │   │   │   │   ├── ledger-amount-proof-fixtures.ts
+│   │   │   │   │   ├── operational-integrity.test.tsx
 │   │   │   │   │   ├── render.tsx
 │   │   │   │   │   ├── reporting-income-comparison-fixtures.ts
 │   │   │   │   │   ├── scenarios.ts
@@ -8292,6 +8304,7 @@ Meridian-main
 │   │   │   │   │   ├── execution-blotter.types.ts
 │   │   │   │   │   ├── factor-paydown.ts
 │   │   │   │   │   ├── family-office.types.ts
+│   │   │   │   │   ├── financial-value.ts
 │   │   │   │   │   ├── instrument-accounting.test.ts
 │   │   │   │   │   ├── instrument-accounting.ts
 │   │   │   │   │   ├── jest-axe.d.ts
@@ -12496,6 +12509,7 @@ Meridian-main
 │   │   │   ├── WorkstationEndpointsTests.FactorPaydownPreparation.cs
 │   │   │   ├── WorkstationEndpointsTests.FactorPaydownRecovery.cs
 │   │   │   ├── WorkstationEndpointsTests.FactorPaydownWorkbench.cs
+│   │   │   ├── WorkstationEndpointsTests.FinancialIntegrity.cs
 │   │   │   ├── WorkstationEndpointsTests.IBResults.cs
 │   │   │   ├── WorkstationEndpointsTests.Infrastructure.cs
 │   │   │   ├── WorkstationEndpointsTests.JournalAutomation.cs
@@ -12514,6 +12528,7 @@ Meridian-main
 │   │   │   ├── WorkstationEndpointsTests.Wave4.cs
 │   │   │   ├── WorkstationFamilyOfficeEndpointsTests.cs
 │   │   │   ├── WorkstationFinancialRecordExplorerEndpointTests.cs
+│   │   │   ├── WorkstationFinancialValueContractTests.cs
 │   │   │   ├── WorkstationMultiAssetCoverageEndpointsTests.cs
 │   │   │   ├── WorkstationPortfolioAggregationScopeTests.cs
 │   │   │   ├── WorkstationServiceCollectionExtensionsTests.cs
