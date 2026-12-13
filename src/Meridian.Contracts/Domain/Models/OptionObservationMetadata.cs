@@ -32,6 +32,15 @@ public sealed record OptionObservationMetadata(
     OptionObservationComponent? Trade = null,
     OptionObservationComponent? Day = null)
 {
+    /// <summary>Daily prices remain separate from the observed last trade.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? DailyClose { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PreviousClose { get; init; }
+    /// <summary>Opaque identifier of the specific source page that supplied this observation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequestId { get; init; }
+
     /// <summary>Provider response posture, independent of component timeframes.</summary>
     public string? ResponseStatus { get; init; }
     /// <summary>Native date-only open interest evidence; never converted into an intraday timestamp.</summary>

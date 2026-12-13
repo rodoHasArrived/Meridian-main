@@ -13,6 +13,7 @@ state. Plans are working inputs, not status sources; live roadmap status stays i
 
 | Plan | Purpose |
 |---|---|
+| [Financial Technology Reuse](financial-technology-reuse.md) | Ranked feasibility and acceptance tests for nine financial technology opportunities |
 | [Financial Scenario Resilience](financial-scenario-resilience.md) | Evidence-based capability assessment, joint fixed-income stress delivery, validation and remaining decisions |
 | [Financial Scenario Opportunities](financial-scenario-opportunities.md) | Cross-domain opportunity portfolio, independent discovery passes and ranked implementation economics |
 | [Intercompany Contracts and Entity Controls](intercompany-entity-controls.md) | Adopted P1–P5 stages, evidence-preserving migration, authority and verification boundaries |
