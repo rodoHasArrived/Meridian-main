@@ -253,8 +253,9 @@ python build/python/cli/buildctl.py clean --include-node-modules --include-temp 
 - Default: `bin`, `obj`, `TestResults`, `BenchmarkDotNet.Artifacts` outside `docs/`, `artifacts/`,
   `.claude/` and the other skipped roots; children of `artifacts/bin`, `artifacts/obj` and
   `artifacts/publish`; stale `*_wpftmp.csproj` files. Everything else is opt-in by flag.
-- A directory that holds any tracked file, a symbolic link, or a directory that is or contains a
-  nested Git checkout (for example a worktree under `.tmp/`) is kept, never followed.
+- A directory that holds any tracked file, a symbolic link, a directory that is or contains a
+  nested Git checkout (for example a worktree under `.tmp/`), and any file or directory beneath a
+  symbolic-link directory or inside a nested checkout are kept, never followed.
   `artifacts/dev-db` (including its `postmaster.pid`), `artifacts/provider-validation` and
   `.ai/validation-runs` are never candidates, even with `--include-logs`.
 - `--execute` takes `.ai/locks/validation.lock`, the lock `buildctl build`/`test` use, for the whole

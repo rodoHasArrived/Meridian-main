@@ -145,14 +145,20 @@ def _matching_files(repo_root: Path, root: Path, patterns: tuple[str, ...], reas
             if path.is_file() and not path.is_symlink() and any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns)]
 
 
-def _has_symlink_ancestor(repo_root: Path, relative: str) -> bool:
-    parts = relative.split("/")[:-1]
+def _ancestor_problem(repo_root: Path, relative: str) -> str | None:
+    """Why a candidate must be kept because of a directory between it and the repository root.
+
+    The tracked-content checks consult this repository's index through the candidate's own path, so
+    they say nothing about files reached through a symbolic-link parent or owned by a nested checkout.
+    """
     current = repo_root
-    for part in parts:
+    for part in relative.split("/")[:-1]:
         current = current / part
         if current.is_symlink():
-            return True
-    return False
+            return "Beneath a symbolic-link directory; not followed or removed"
+        if _is_nested_checkout(current):
+            return "Beneath a nested Git checkout"
+    return None
 
 
 def _contains_checkout(directory: Path) -> bool:
@@ -236,9 +242,9 @@ def plan(repo_root: Path, **options: bool) -> list[Entry]:
         if absolute.is_symlink():
             entry.skipped = "Symbolic link; not followed or removed"
             continue
-        if _has_symlink_ancestor(repo_root, entry.path):
-            # Tracked-content checks use the alias path, so a linked parent could hide tracked files.
-            entry.skipped = "Beneath a symbolic-link directory; not followed or removed"
+        ancestor = _ancestor_problem(repo_root, entry.path)
+        if ancestor:
+            entry.skipped = ancestor
             continue
         try:
             absolute.resolve().relative_to(repo_root)

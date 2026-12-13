@@ -263,6 +263,28 @@ class SymlinkAncestorTests(unittest.TestCase):
             self.assertEqual(kept.get("artifacts/bin/important"), "Beneath a symbolic-link directory; not followed or removed")
 
 
+class NestedCheckoutAncestorTests(unittest.TestCase):
+    def test_files_and_directories_beneath_a_nested_checkout_root_are_kept(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+            root = Path(temp) / "checkout"
+            root.mkdir()
+            git(root, "init", "-q")
+            nested = root / "artifacts"
+            git(root, "init", "-q", str(nested))
+            git(nested, "config", "user.email", "fixture@example.invalid")
+            git(nested, "config", "user.name", "Fixture")
+            source = write(nested / "bin/important/source.cs", "class Important {}")
+            evidence = write(nested / "evidence.log", "committed evidence")
+            git(nested, "add", "-A")
+            git(nested, "commit", "-qm", "nested")
+            code, report, _ = run(root, include_logs=True, execute=True)
+            self.assertEqual(code, 0)
+            self.assertTrue(source.exists() and evidence.exists())
+            kept = {e["path"]: e["skipped"] for e in report["entries"] if e["skipped"]}
+            self.assertEqual(kept.get("artifacts/bin/important"), "Beneath a nested Git checkout")
+            self.assertEqual(kept.get("artifacts/evidence.log"), "Beneath a nested Git checkout")
+
+
 class PowerShellParityTests(unittest.TestCase):
     """The PowerShell script stays the Windows entry point; both must select the same categories."""
 
