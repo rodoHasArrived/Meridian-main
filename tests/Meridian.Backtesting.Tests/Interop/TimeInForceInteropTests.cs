@@ -335,12 +335,12 @@ public sealed class TimeInForceInteropTests
 
     private static string Nanos(int bar) => (Ladder.Bars[bar].CloseTimeUtc.ToUnixTimeMilliseconds() * 1_000_000L).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private static string NautilusFills(string? dayBuyBar = null)
+    private static string NautilusFills(string? dayBuyBar = null, string? iocBar = null)
         => "[" + string.Join(",",
             Fill("1", 0, "buy", "market", "gtc", "100.5", Nanos(0)),
             Fill("2", 0, "buy", "limit", "day", "99.8", dayBuyBar ?? Nanos(1), limit: "99.80"),
             Fill("3", 0, "buy", "stop_market", "day", "101.2", Nanos(1), stop: "101.20"),
-            Fill("4", 0, "buy", "limit", "ioc", "100.5", Nanos(0), limit: "100.60")) + "]";
+            Fill("4", 0, "buy", "limit", "ioc", "100.5", iocBar ?? Nanos(0), limit: "100.60")) + "]";
 
     [Fact]
     public void Worker_ResultMapsToNamedConventionsAndMatchesTheIndependentExpectation()
@@ -363,6 +363,20 @@ public sealed class TimeInForceInteropTests
         noModels.EffectiveAssumptions[EngineAssumptionKeys.DayTimeInForceConvention].Should().Be("unknown");
         noModels.EffectiveAssumptions[EngineAssumptionKeys.ImmediateOrCancelConvention].Should().Be("unknown");
         CrossEngineReconciler.Reconcile(NautilusReference(Ladder), noModels).AssumptionsComparable.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("invalid", null)]
+    [InlineData("0", null)]
+    [InlineData(null, "invalid")]
+    [InlineData(null, "0")]
+    public void Worker_RejectsUnverifiableOrPrematureTimedFills(string? day, string? ioc)
+    {
+        var result = Client().Interpret(Ladder, "1.231.0",
+            new WorkerProcessOutcome(true, 0, Document(NautilusFills(day, ioc)), string.Empty, false, null));
+
+        result.Status.Should().Be(EngineRunStatus.Failed);
+        result.Errors.Should().Contain(e => e.Contains("valid timestamp at or after submission"));
     }
 
     [Fact]

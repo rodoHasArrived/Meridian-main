@@ -397,7 +397,8 @@ public sealed class NautilusWorkerClient
                 continue;
             }
 
-            DateTimeOffset? eventTime = long.TryParse(node["eventTimeUtcNanos"]?.GetValue<string>(), NumberStyles.Integer,
+            DateTimeOffset? eventTime = node["eventTimeUtcNanos"] is JsonValue timestamp
+                && timestamp.TryGetValue<string>(out var rawTime) && long.TryParse(rawTime, NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out var nanos)
                 ? DateTimeOffset.UnixEpoch.AddTicks(nanos / 100)
                 : null;
@@ -412,6 +413,13 @@ public sealed class NautilusWorkerClient
             // A day order cannot fill after the session it expires in, nor an immediate order after its one evaluation.
             var order = scenario.Orders.First(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice, o.TimeInForce)
                 == (barIndex.Value, side.Value, orderType.Value, limitPrice, stopPrice, timeInForce.Value));
+            if (timeInForce != ScenarioTimeInForce.GoodTilCancelled
+                && (eventTime is null || eventTime.Value < scenario.Bars[order.BarIndex].CloseTimeUtc))
+            {
+                problems.Add($"Fill {fillId} for a {timeInForce} order needs a valid timestamp at or after submission.");
+                continue;
+            }
+
             var lastBar = timeInForce switch
             {
                 ScenarioTimeInForce.Day => TimeInForceConventions.LastEligibleBarForDayOrder(
