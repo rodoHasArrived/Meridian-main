@@ -95,6 +95,23 @@ public static class ExternalComponentCatalog
         RequiresOperatorInstall: false);
 
     /// <summary>
+    /// LEAN's day time-in-force expiry (<c>DayTimeInForce.IsOrderExpired</c>, equity and crypto
+    /// branches), ported as the <see cref="TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission"/>
+    /// reference convention.
+    /// </summary>
+    public static ExternalComponentDescriptor LeanDayTimeInForce { get; } = new(
+        Id: "quantconnect.lean.day-time-in-force",
+        DisplayName: "QuantConnect LEAN day time-in-force expiry",
+        UpstreamRepository: "https://github.com/QuantConnect/Lean",
+        UpstreamPath: LeanDayTimeInForceRule.UpstreamPath,
+        PinnedVersion: null,
+        UpstreamCommit: LeanDayTimeInForceRule.UpstreamCommit,
+        License: "Apache-2.0",
+        Mechanism: ExternalIntegrationMechanism.SelectiveSourcePort,
+        ModifiedByMeridian: true,
+        RequiresOperatorInstall: false);
+
+    /// <summary>
     /// NautilusTrader's backtest engine, run unmodified in an isolated Python worker the operator
     /// installs. Meridian ships only the worker script (<c>tools/interop/nautilus_worker.py</c>).
     /// </summary>
@@ -138,5 +155,5 @@ public static class ExternalComponentCatalog
         UpstreamPath = "Common/Orders/Fees/BinanceFeeModel.cs"
     };
 
-    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, NautilusTrader];
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, LeanDayTimeInForce, NautilusTrader];
 }
