@@ -21,7 +21,8 @@ endpoint files under [`Meridian.Ui.Shared/Endpoints`](../../../src/Meridian.Ui.S
 and the maintained [API reference](../../reference/api-reference.md) own route behavior. The tables
 below are a navigation subset of roughly 1,600 mapped routes, not a complete list. Every route and
 method below was checked against the mapping calls on 2026-12-08, and
-`build/scripts/docs/check-doc-route-citations.py` fails if one stops resolving. A mapped route is
+`build/scripts/docs/check-doc-route-citations.py` fails if one stops resolving or if a cited
+method is not mapped for its path. A mapped route is
 not proof that the operation is permitted, durable or complete: confirm the permission, host
 registration and response path in source and tests before relying on it. Most routes need an
 authenticated principal; only the probe routes (`/healthz`, `/readyz`, `/livez`, `/startupz`) and

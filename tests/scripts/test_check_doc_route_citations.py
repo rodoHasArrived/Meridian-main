@@ -17,3 +17,7 @@ class CheckDocRouteCitationsTests(cases.CheckDocRouteCitationsTests):
     def test_repository_canonical_docs_have_no_new_unresolved_routes(self) -> None:
         new, _, _, _ = cases.check.evaluate(ROOT)
         self.assertEqual([finding.render() for finding in new], [])
+
+    def test_repository_canonical_docs_have_no_new_method_mismatches(self) -> None:
+        new, _, _, _ = cases.check.evaluate_methods(ROOT)
+        self.assertEqual([finding.render() for finding in new], [])
