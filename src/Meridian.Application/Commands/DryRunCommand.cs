@@ -13,8 +13,9 @@ namespace Meridian.Application.Commands;
 /// Commands that implement their own --dry-run mode (WAL repair, runbook runs and the Security Master
 /// provider ingests that preview) are dispatched to that command instead, so their scan-only or preview
 /// path is reachable. Dispatch is deferred only when that command's flag is the only command flag in the
-/// arguments: otherwise a command registered between this one and the owner (or a write branch of the
-/// owner itself, such as --runbook-create) could win dispatch and write under a requested dry run.
+/// arguments and that command accepts them: otherwise a command registered between this one and the
+/// owner (or a write branch of the owner itself, such as --runbook-create) could win dispatch and write
+/// under a requested dry run, or no command would accept the arguments and the host would start.
 /// A command that writes and has no dry-run mode is refused when combined with --dry-run, rather than
 /// silently substituting generic startup validation for the requested preview.
 /// </remarks>
@@ -26,22 +27,22 @@ internal sealed class DryRunCommand : ICliCommand
     private readonly AppConfig _cfg;
     private readonly ConfigurationService _configService;
     private readonly ILogger _log;
-    private readonly Func<IEnumerable<string>>? _commandTriggers;
+    private readonly Func<IEnumerable<ICliCommand>>? _otherCommands;
 
-    /// <param name="commandTriggers">
-    /// The triggers of every other registered command, read lazily at dispatch. Without it this handler
-    /// cannot prove an owner's flag is the only command named, so it never defers.
+    /// <param name="otherCommands">
+    /// Every other registered command, read lazily at dispatch. Without it this handler cannot prove an
+    /// owner is the only command named and accepts the arguments, so it never defers.
     /// </param>
     public DryRunCommand(
         AppConfig cfg,
         ConfigurationService configService,
         ILogger log,
-        Func<IEnumerable<string>>? commandTriggers = null)
+        Func<IEnumerable<ICliCommand>>? otherCommands = null)
     {
         _cfg = cfg;
         _configService = configService;
         _log = log;
-        _commandTriggers = commandTriggers;
+        _otherCommands = otherCommands;
     }
 
     public IReadOnlyList<string> Triggers { get; } = ["--dry-run", "--check-config"];
@@ -51,17 +52,33 @@ internal sealed class DryRunCommand : ICliCommand
 
     /// <summary>The other commands' flags present in the arguments, case-insensitively and distinct.</summary>
     internal IReadOnlyList<string> CommandFlagsPresent(string[] args)
-        => (_commandTriggers?.Invoke() ?? [])
+        => OtherCommands()
+            .SelectMany(static command => command.Triggers)
             .Where(trigger => !Triggers.Contains(trigger, StringComparer.OrdinalIgnoreCase)
                 && CliArguments.HasFlag(args, trigger))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
     /// <summary>
-    /// True when the arguments name exactly one other command and that command implements --dry-run.
+    /// True when the arguments name exactly one other command, that command implements --dry-run, and it
+    /// accepts the arguments (so a malformed request such as --runbook-run without an id is not dropped).
     /// </summary>
     internal bool DefersToOwner(string[] args)
-        => _commandTriggers is not null && CommandOwnsDryRun(args) && CommandFlagsPresent(args).Count == 1;
+    {
+        if (_otherCommands is null || !CommandOwnsDryRun(args))
+            return false;
+
+        var flags = CommandFlagsPresent(args);
+        if (flags.Count != 1)
+            return false;
+
+        var owner = OtherCommands().FirstOrDefault(command =>
+            command.Triggers.Contains(flags[0], StringComparer.OrdinalIgnoreCase));
+        return owner is not null && owner.CanHandle(args);
+    }
+
+    private IEnumerable<ICliCommand> OtherCommands()
+        => (_otherCommands?.Invoke() ?? []).Where(command => !ReferenceEquals(command, this));
 
     /// <summary>
     /// True when the arguments name a command whose own handler implements --dry-run.
@@ -100,6 +117,13 @@ internal sealed class DryRunCommand : ICliCommand
         if (refusal is null && CommandOwnsDryRun(args) && CommandFlagsPresent(args) is { Count: > 1 } flags)
         {
             refusal = $"--dry-run applies to one command at a time; found {string.Join(", ", flags)}.";
+        }
+
+        if (refusal is null && CommandOwnsDryRun(args) && _otherCommands is not null && !DefersToOwner(args)
+            && CommandFlagsPresent(args).Count == 1)
+        {
+            refusal = "the command combined with --dry-run is missing a required value; for example "
+                + "--runbook-run needs a runbook id.";
         }
 
         if (refusal is not null)
