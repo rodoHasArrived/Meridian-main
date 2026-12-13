@@ -102,6 +102,21 @@ describe("Pricing source observations and selection preview", () => {
     expect(api.record.mock.calls[2][0]).toEqual(api.record.mock.calls[1][0]);
   });
 
+  it("unlocks editing when the retry of an uncertain write is definitively refused", async () => {
+    api.record.mockRejectedValueOnce(new ApiError({ path: "/raw-price", status: 503 }))
+      .mockRejectedValueOnce(new ApiError({ path: "/raw-price", status: 409, detail: "replace" }));
+    render(<PricingSelectionWorkbench {...props} />);
+    change("Observation source ID", "dealer"); change("Observed price", "101"); change("Observed at (UTC)", "2026-11-30T00:00:00");
+    fireEvent.click(screen.getByRole("button", { name: "Retain source observation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry unchanged observation" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Retained observations are never replaced");
+    expect(screen.getByLabelText("Observed at (UTC)")).not.toBeDisabled();
+    change("Observed at (UTC)", "2026-11-30T00:00:05");
+    fireEvent.click(screen.getByRole("button", { name: "Retain source observation" }));
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(3));
+    expect(api.record.mock.calls[2][0].priceAsOf).toBe("2026-11-30T00:00:05.000Z");
+  });
+
   it("refuses observation entry for a read-only operator but still previews the selection", async () => {
     render(<PricingSelectionWorkbench {...props} canModify={false} />);
     expect(screen.getByRole("button", { name: "Retain source observation" })).toBeDisabled();
