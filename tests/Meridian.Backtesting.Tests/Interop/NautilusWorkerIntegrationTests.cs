@@ -179,4 +179,42 @@ public sealed class NautilusWorkerIntegrationTests
         result.EndingCash["USD"].Should().Be(59_424m);
         result.Positions["SYNTH"].Should().Be(400m);
     }
+
+    [Fact]
+    public async Task RealEngine_TimeInForceLadder_ExpiresDayOrdersAfterOneSession_AndJudgesIocAtSubmission()
+    {
+        var scenario = SyntheticEngineScenarios.TimeInForceLadder();
+        if (Python is null)
+        {
+            Console.WriteLine($"[nautilus-integration] {NautilusWorkerOptions.PythonEnvironmentVariable} not set; real-engine time-in-force path NOT exercised.");
+            return;
+        }
+
+        var first = await Client().RunAsync(scenario);
+        first.Status.Should().Be(EngineRunStatus.Completed, string.Join("; ", first.Errors.Concat(first.Unsupported)));
+        Console.WriteLine($"[nautilus-integration] real engine {first.Engine} exercised on the time-in-force ladder.");
+        first.EffectiveAssumptions[EngineAssumptionKeys.DayTimeInForceConvention].Should().Be(TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission);
+        first.EffectiveAssumptions[EngineAssumptionKeys.ImmediateOrCancelConvention].Should().Be(TimeInForceConventions.IocAtSubmissionCloseThenCancel);
+
+        var reference = ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.SubmissionBarClose,
+            LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit, StopFillConventions.TouchAtStopGapAtOpen,
+            dayTimeInForceConvention: TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission,
+            immediateOrCancelConvention: TimeInForceConventions.IocAtSubmissionCloseThenCancel);
+        var check = CrossEngineReconciler.Reconcile(reference, first);
+        check.Agrees.Should().BeTrue(string.Join("; ", check.Discrepancies.Select(d => $"{d.Category} {d.Subject} {d.Left}->{d.Right}")));
+        // 100,000 − (30,150 + 3) − (9,980 + 1) − (10,120 + 1) − (10,050 + 1)
+        first.EndingCash["USD"].Should().Be(39_694m);
+        first.Positions["SYNTH"].Should().Be(600m);
+        first.Warnings.Should().Contain(w => w.Contains("cancelled by the adapter"));
+
+        var native = await NativeScenarioRunner.RunAsync(scenario, Meridian.Backtesting.Sdk.FillConservatism.Conservative);
+        var pair = CrossEngineReconciler.Reconcile(native, first);
+        pair.Unexplained.Should().BeEmpty(string.Join("; ", pair.Unexplained));
+
+        var second = await Client().RunAsync(scenario);
+        var at = DateTimeOffset.UnixEpoch;
+        EngineRunManifest.Create("a", scenario, first, ExternalComponentCatalog.NautilusTrader, "test", at)
+            .ReproducedBy(EngineRunManifest.Create("b", scenario, second, ExternalComponentCatalog.NautilusTrader, "test", at))
+            .Should().BeTrue();
+    }
 }
