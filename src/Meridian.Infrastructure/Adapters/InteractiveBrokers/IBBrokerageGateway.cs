@@ -1037,10 +1037,10 @@ public sealed partial class IBBrokerageGateway :
 
         if (latest?.OrderStatus == OrderStatus.Filled)
             status = OrderStatus.Filled;
-        else if (latest is not null && IsTerminalOrderStatus(latest.OrderStatus) && !IsTerminalOrderStatus(status))
+        else if (latest is not null && OrderStatusFacts.IsTerminal(latest.OrderStatus) && !OrderStatusFacts.IsTerminal(status))
             status = latest.OrderStatus;
         else if (latest?.OrderStatus == OrderStatus.PendingCancel && pending?.Kind == PendingOrderOperationKind.Cancel &&
-            !IsTerminalOrderStatus(status))
+            !OrderStatusFacts.IsTerminal(status))
             status = OrderStatus.PendingCancel;
         else if (status == OrderStatus.Accepted && Math.Max(update.FilledQuantity, latest?.FilledQuantity ?? 0m) > 0m)
             status = OrderStatus.PartiallyFilled;
@@ -1072,13 +1072,13 @@ public sealed partial class IBBrokerageGateway :
             CreatedAt = context?.CreatedAt ?? update.ReceivedAt
         };
 
-        if (IsTerminalOrderStatus(status))
+        if (OrderStatusFacts.IsTerminal(status))
             _openOrders.TryRemove(gatewayOrderId, out _);
         else
             _openOrders[gatewayOrderId] = brokerOrder;
         if (_openOrdersSnapshotBuffer is { } snapshot)
         {
-            if (IsTerminalOrderStatus(status))
+            if (OrderStatusFacts.IsTerminal(status))
                 snapshot.TryRemove(gatewayOrderId, out _);
             else
                 snapshot[gatewayOrderId] = brokerOrder;
@@ -1101,7 +1101,7 @@ public sealed partial class IBBrokerageGateway :
         if (!amendmentConfirmed && pending?.Kind == PendingOrderOperationKind.Cancel)
         {
             // openOrder can also deliver the terminal state while cancellation is pending.
-            if (IsTerminalOrderStatus(status))
+            if (OrderStatusFacts.IsTerminal(status))
                 OnOrderStatusReceived(sender, new IBOrderStatusUpdate(gatewayOrderId, update.Status,
                     brokerOrder.FilledQuantity, Math.Max(update.Quantity - brokerOrder.FilledQuantity, 0m),
                     0d, 0d, 0L, _client.ClientId, null, update.RejectReason, update.ReceivedAt));
@@ -1109,7 +1109,7 @@ public sealed partial class IBBrokerageGateway :
         }
         if (amendment is not null && !amendmentConfirmed)
         {
-            if (IsTerminalOrderStatus(status))
+            if (OrderStatusFacts.IsTerminal(status))
                 OnOrderStatusReceived(sender, new IBOrderStatusUpdate(gatewayOrderId, update.Status,
                     brokerOrder.FilledQuantity, Math.Max(update.Quantity - brokerOrder.FilledQuantity, 0m),
                     0d, 0d, 0L, _client.ClientId, null, update.RejectReason, update.ReceivedAt));
@@ -1134,7 +1134,7 @@ public sealed partial class IBBrokerageGateway :
         if (amendmentConfirmed)
         {
             CompleteAmendment(gatewayOrderId, amendment!, report);
-            if (pending?.Kind == PendingOrderOperationKind.Cancel && IsTerminalOrderStatus(status))
+            if (pending?.Kind == PendingOrderOperationKind.Cancel && OrderStatusFacts.IsTerminal(status))
                 OnOrderStatusReceived(sender, new IBOrderStatusUpdate(gatewayOrderId, status.ToString(),
                     brokerOrder.FilledQuantity, Math.Max(update.Quantity - brokerOrder.FilledQuantity, 0m),
                     0d, 0d, 0L, _client.ClientId, null, null, update.ReceivedAt));
@@ -1149,9 +1149,6 @@ public sealed partial class IBBrokerageGateway :
         => update.Quantity == proposed.Quantity &&
             (update.LimitPrice is > 0 ? (decimal)update.LimitPrice.Value : null) == proposed.LimitPrice &&
             (update.StopPrice is > 0 ? (decimal)update.StopPrice.Value : null) == proposed.StopPrice;
-
-    private static bool IsTerminalOrderStatus(OrderStatus status)
-        => status is OrderStatus.Cancelled or OrderStatus.Filled or OrderStatus.Rejected or OrderStatus.Expired;
 
     private void OnOpenOrdersCompleted(object? sender, EventArgs e)
     {
@@ -1201,10 +1198,10 @@ public sealed partial class IBBrokerageGateway :
         // Late working callbacks must not revive an already completed order.
         if (latest?.OrderStatus == OrderStatus.Filled)
             orderStatus = OrderStatus.Filled;
-        else if (latest is not null && IsTerminalOrderStatus(latest.OrderStatus) && !IsTerminalOrderStatus(orderStatus))
+        else if (latest is not null && OrderStatusFacts.IsTerminal(latest.OrderStatus) && !OrderStatusFacts.IsTerminal(orderStatus))
             orderStatus = latest.OrderStatus;
         else if (latest?.OrderStatus == OrderStatus.PendingCancel && pending?.Kind == PendingOrderOperationKind.Cancel &&
-            !IsTerminalOrderStatus(orderStatus))
+            !OrderStatusFacts.IsTerminal(orderStatus))
             orderStatus = OrderStatus.PendingCancel;
 
         // The live open-order entry of a stale recovered id is the earlier session's; the new
@@ -1217,7 +1214,7 @@ public sealed partial class IBBrokerageGateway :
             openOrder = null;
             if (_openOrdersSnapshotBuffer is { } currentSnapshot && currentSnapshot.TryGetValue(gatewayOrderId, out var row))
             {
-                if (IsTerminalOrderStatus(orderStatus))
+                if (OrderStatusFacts.IsTerminal(orderStatus))
                     currentSnapshot.TryRemove(gatewayOrderId, out _);
                 else
                     currentSnapshot[gatewayOrderId] = row with { FilledQuantity = filled, Status = orderStatus };
@@ -1226,13 +1223,13 @@ public sealed partial class IBBrokerageGateway :
         if (openOrder is not null)
         {
             var refreshed = openOrder with { FilledQuantity = filled, Status = orderStatus };
-            if (IsTerminalOrderStatus(orderStatus))
+            if (OrderStatusFacts.IsTerminal(orderStatus))
                 _openOrders.TryRemove(gatewayOrderId, out _);
             else
                 _openOrders[gatewayOrderId] = refreshed;
             if (_openOrdersSnapshotBuffer is { } snapshot)
             {
-                if (IsTerminalOrderStatus(orderStatus))
+                if (OrderStatusFacts.IsTerminal(orderStatus))
                     snapshot.TryRemove(gatewayOrderId, out _);
                 else
                     snapshot[gatewayOrderId] = refreshed;
@@ -1292,7 +1289,7 @@ public sealed partial class IBBrokerageGateway :
 
         // PendingCancel/Submitted and partial fills are progress, not confirmation of a cancel.
         // A status-only callback cannot confirm amended quantity or price either.
-        if (IsTerminalOrderStatus(orderStatus) && pending?.Kind != PendingOrderOperationKind.Modify)
+        if (OrderStatusFacts.IsTerminal(orderStatus) && pending?.Kind != PendingOrderOperationKind.Modify)
         {
             CompletePendingOrderOperation(gatewayOrderId, report);
         }
@@ -1497,7 +1494,7 @@ public sealed partial class IBBrokerageGateway :
         var status = latest?.OrderStatus ?? pending.PreviousStatus;
         if (status == OrderStatus.PendingCancel && pending.Kind == PendingOrderOperationKind.Cancel)
             status = pending.PreviousStatus == OrderStatus.PendingCancel ? OrderStatus.Accepted : pending.PreviousStatus;
-        if (!IsTerminalOrderStatus(status) && status != OrderStatus.PendingCancel)
+        if (!OrderStatusFacts.IsTerminal(status) && status != OrderStatus.PendingCancel)
             status = filled > 0m ? OrderStatus.PartiallyFilled : status;
         if (orderQuantity > 0m && filled >= orderQuantity)
             status = OrderStatus.Filled;
@@ -1508,7 +1505,7 @@ public sealed partial class IBBrokerageGateway :
             status, context, context.Symbol, context.Side, orderQuantity, filled,
             averageFillPrice ?? latest?.FillPrice, null, reason, null, DateTimeOffset.UtcNow,
             averageFillPrice.HasValue || latest?.FillPriceIsCumulativeAverage == true);
-        if (IsTerminalOrderStatus(status))
+        if (OrderStatusFacts.IsTerminal(status))
         {
             _openOrders.TryRemove(gatewayOrderId, out _);
             _openOrdersSnapshotBuffer?.TryRemove(gatewayOrderId, out _);

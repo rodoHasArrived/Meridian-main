@@ -13,6 +13,13 @@ const period = (paymentDate: string, beforeInterest: number, afterInterest: numb
 const available = (): SecurityCashFlowReceiptDiff => ({
   receiptId, status: "Available", asOf: "2026-08-01T00:00:00Z",
   periods: [period("2026-04-01", 12500, 12500, true), period("2026-10-01", 12500, 13125), period("2027-01-01", 12500, 13125)],
+  timing: {
+    economicDate: "2026-08-01", proposedEffectiveFrom: "2026-09-01T00:00:00Z", currency: "USD", assetClass: "Bond",
+    earlier: { changedDates: 0, interestDelta: 0, principalDelta: 0 },
+    onDate: { changedDates: 0, interestDelta: 0, principalDelta: 0 },
+    later: { changedDates: 2, interestDelta: 1250, principalDelta: 0 },
+    peakPrincipalDelta: 0, factorChanges: []
+  },
   totalInterestDelta: 1250, totalPrincipalDelta: 0, changedPeriodCount: 2
 });
 beforeEach(() => vi.resetAllMocks());
@@ -29,19 +36,45 @@ describe("SecurityCashFlowDiff", () => {
     expect(within(table).queryByText("2026-04-01")).not.toBeInTheDocument();
     await userEvent.click(screen.getByLabelText(/Show 1 unchanged payment dates/));
     expect(within(table).getByText("2026-04-01")).toBeInTheDocument();
-    expect(within(table).getByText(/already paid/)).toBeInTheDocument();
+    expect(screen.queryByText(/already paid/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Settlement and actual receipts are unverified/)).toBeInTheDocument();
+    expect(screen.getByText("After 2026-08-01")).toBeInTheDocument();
+    expect(screen.getByText("Interest +1,250.00")).toBeInTheDocument();
   });
 
-  it("states the reason and implies no change when the comparison is unavailable", async () => {
+  it("distinguishes zero from missing factors and clears a previous receipt immediately", async () => {
+    const diff = available();
+    diff.timing = { ...diff.timing!, assetClass: "StructuredCredit", peakDate: "2026-10-01", peakPrincipalDelta: 13000,
+      beforeKnownAt: "2026-11-01T00:00:00Z", afterKnownAt: "2026-11-05T00:00:00Z",
+      factorChanges: [{ effectiveDate: "2026-10-01", before: null, after: 0 }] };
+    vi.mocked(getSecurityCashFlowDiff).mockResolvedValueOnce(diff).mockImplementationOnce(() => new Promise(() => {}));
+    const view = render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    expect(await screen.findByText(/Largest cumulative principal difference \+13,000.00 USD/)).toBeInTheDocument();
+    expect(screen.getByText(/Knowledge cutoffs/)).toHaveTextContent("2026-11-05");
+    await userEvent.click(screen.getByText(/Retained factor differences/));
+    expect(screen.getByText(/Before no observation · Proposed 0/)).toBeVisible();
+    view.rerender(<SecurityCashFlowDiff receiptId={"b".repeat(64)} />);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+  });
+
+  it("withholds amounts from an older server without currency evidence", async () => {
+    vi.mocked(getSecurityCashFlowDiff).mockResolvedValue({ ...available(), timing: undefined });
+    render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    expect(await screen.findByText(/updating the server/)).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("states the reason and leaves the impact unknown when the comparison is unavailable", async () => {
     vi.mocked(getSecurityCashFlowDiff).mockResolvedValue({ ...available(), status: "MarketInputsDiffer", reason: "A shared index resolved to different market inputs.", periods: [], changedPeriodCount: 0 });
     render(<SecurityCashFlowDiff receiptId={receiptId} />);
-    expect(await screen.findByText(/different market inputs\. No change is implied\./)).toBeInTheDocument();
+    expect(await screen.findByText(/different market inputs\. The impact is unknown\./)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
   it("reports a load failure without implying a zero change", async () => {
     vi.mocked(getSecurityCashFlowDiff).mockRejectedValue(new Error("boom"));
     render(<SecurityCashFlowDiff receiptId={receiptId} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("no change is implied");
+    expect(await screen.findByRole("alert")).toHaveTextContent("the impact is unknown");
   });
 });

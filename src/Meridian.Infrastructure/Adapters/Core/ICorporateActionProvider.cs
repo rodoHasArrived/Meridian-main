@@ -39,6 +39,14 @@ public interface ICorporateActionProvider
         CorporateActionProviderReleaseStatusDto.ReviewOnly;
 
     /// <summary>
+    /// Upstream source this provider redistributes. Providers with the same lineage count as one
+    /// source when independent confirmations are counted, so two connections to one vendor (or
+    /// two resellers of one feed) never confirm each other. Null means the provider is its own
+    /// lineage (<see cref="ProviderId"/>).
+    /// </summary>
+    string? UpstreamLineage => null;
+
+    /// <summary>
     /// Fetches all available corporate actions (dividends, splits, mergers, etc.) for
     /// <paramref name="ticker"/> and <paramref name="securityId"/> from the upstream
     /// data source.

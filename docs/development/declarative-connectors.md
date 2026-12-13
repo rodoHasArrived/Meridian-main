@@ -1,8 +1,8 @@
 # Declarative Connectors: Adding a Historical Provider Through Configuration
 
-**Status:** active (schema version 1, daily historical bars only; durable evidence and read-only operator API)
+**Status:** active (schema version 1: daily historical bars, plus optional corporate actions; durable evidence and read-only operator API)
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-12
 
 ## What this is
 
@@ -190,6 +190,9 @@ entitles nothing. Declaring a use grants no technical capability and does not ma
 authoritative: a `valuation` entitlement permits the data as an input, never as an approved
 accounting valuation or ledger entry.
 
+The same declarations are checked when retained market data leaves Meridian through the analysis
+export (see [Usage rights at the export boundary](#usage-rights-at-the-export-boundary)).
+
 ## 3. Supply credentials
 
 The default resolver reads `MERIDIAN_CONNECTOR_SECRET__<REFERENCE>`, with the reference upper-cased
@@ -322,6 +325,41 @@ are refused as `refused-observations` and the next eligible source is asked. Nat
 declare a basis before acquisition, so a request that requires a basis excludes them unless the
 host supplies a declared candidate for them. Cancellation propagates to the source being asked.
 
+### Usage rights at the export boundary
+
+`POST /api/export/analysis` takes an optional `intendedUse` (`research` by default, or `backtest`,
+`display`, `redistribution`, `valuation`). For a request with an intended use, `AnalysisExportService`
+copies the selected inputs into a private temporary directory, checks every provider identity,
+and exports from those same copies. Allow temporary space for the selected input files.
+The service removes the copies when the request ends. Disabling acquisition leaves a connector's
+configured rights in force for retained records. An unreadable configuration blocks the export.
+Declare each retained source ID separately when the historical and streaming feeds use different
+names. Each permitted use must be a single named value. Under `BySource`, it also checks the folder
+identity. A folder can identify a record without a source. When the two disagree, both providers
+must permit the intended use. The service evaluates each provider against the declarations
+above (`ExportUsageRightsEvaluator`, fed by `ConfiguredExportEntitlementCatalog`):
+
+| Source | Internal use (research, backtest, display) | Redistribution or valuation |
+|---|---|---|
+| Declared and the use is listed | `entitled` | `entitled` |
+| Declared and the use is not listed (including an empty list) | `not-entitled`, refused | `not-entitled`, refused |
+| Not declared | `assumed-internal`, proceeds | `rights-not-established`, refused |
+| Records name no provider | `unattributed`, proceeds | `unattributed`, refused |
+
+A refused export writes no output directory, returns `status: "usage-rights-review-required"` and
+the full assessment in `usageRights`, and names the review path: confirm the provider's terms and
+record the use here or in the instance's `permittedUses`. A permitted export writes the assessment
+into `lineage_manifest.json` so the artifact carries the rights it left under.
+`GET /api/export/usage-rights?symbols=&eventTypes=&startDate=&endDate=&use=` returns the same
+assessment without writing anything. The browser reporting export result shows each source's
+outcome.
+
+The check reflects operator declarations; Meridian does not read or verify provider agreements,
+and a permitted assessment is not a licence confirmation. Two declarations for one provider keep
+only the uses both list. Callers of `AnalysisExportService` that set no `IntendedUse` (the CLI and
+older in-process callers) are not checked, and the lineage manifest says `not-evaluated`. Ledger,
+strategy-package and research-package exports are not covered.
+
 ## 5. Provenance and reproducibility
 
 When the host registers an `IDeclarativeConnectorEvidenceStore` (the standard host does, under
@@ -394,6 +432,74 @@ requests.
 A clean acquisition after drift clears the drift signal. Health is advisory: it does not change
 routing priority, disable an instance, alter stored bars or touch accounting records.
 
+## 5b. Corporate actions through configuration
+
+A definition that already declares `historicalBars` can add a `corporateActions` capability (shown
+here with only the added top-level properties) for
+cash dividends and share splits. It uses the instance's credential, host confinement, request
+budget, concurrency gate and instrument map. Every instance whose definition declares it is
+published as an ordinary `ICorporateActionProvider`, so Security Master corporate-action ingest
+(`CorporateActionIngestOrchestrator`) fans out to it with no provider-specific code.
+
+```json
+{
+  "upstreamLineage": "acme-prices",
+  "corporateActions": {
+    "path": "/v1/actions/{{symbol}}",
+    "query": { "from": "{{startDate}}", "to": "{{endDate}}" },
+    "rowsPath": "$.events",
+    "fields": {
+      "type": "$.kind", "exDate": "$.ex", "recordDate": "$.record", "payableDate": "$.pay",
+      "cashAmount": "$.cash", "splitNewShares": "$.new", "splitOldShares": "$.old",
+      "eventId": "$.id", "eventVersion": "$.rev", "symbol": "$.ticker"
+    },
+    "types": { "cashDividend": ["CD"], "split": ["FS", "RS"] },
+    "pagination": { "type": "cursor", "cursorPath": "$.next", "cursorParameter": "page", "maxPages": 3 },
+    "semantics": { "currency": "USD", "historyStart": "2020-01-01" }
+  }
+}
+```
+
+| Declaration | Rule |
+| --- | --- |
+| `types` | Provider type codes per family (case-insensitive). At least one family; a code may map to one family only. Rows with other codes are not admitted and are listed in the coverage as `NotRequested`. |
+| `fields.exDate` | Required. All dates use `semantics.dateFormat` (default `yyyy-MM-dd`). |
+| `fields.cashAmount` | Required for cash dividends. Absent or null is missing, never zero; zero declares no distribution. |
+| Currency | `fields.currency` per row, or `semantics.currency`. A cash dividend of unknown currency is never admitted. |
+| Split ratio | Exactly one of `splitFactor` (new shares per old share) or `splitNewShares` with `splitOldShares`. A ratio below one is a reverse split; 1-for-1 declares no split. The provider's own numbers are kept. |
+| `semantics.historyStart` | Required. The first ex-date requested and the start of the recorded coverage; the end is today. |
+| `eventId`, `eventVersion` | Optional. Retained as the observation's provider identity, so amendments (same ID, new version) are separate observations and Security Master keeps the revision chain. A version requires an ID. Without either field, security, action family and ex-date identify one event. Conflicting statements are withheld. |
+
+Admission is fail-closed. A missing or malformed mapped value, a negative amount, a non-positive
+ratio, another instrument, an invalid currency, or two different statements of one event (same
+family, ex-date, ID and version) make the fetch `Partial`. Security Master ingest withholds any
+history that is not `Complete`. Transport failures are explicit `Failed` outcomes (`unauthorized`,
+`rate-limited`, `timeout`, `transport-error`, `invalid-response`); running out of `maxPages` is
+`Incomplete`; an instance with no provider identifier for the period sends nothing and reports
+`unresolved-instrument`. An instance that is registered but not activated (disabled at runtime or
+missing its secret) answers `instance-not-activated` instead of an empty history.
+
+Provenance: each observation carries the instance ID as `SourceProvider`, a canonical digest of that row as
+`EvidenceHash`, `declarative:<instance>` as `EvidenceReference`, and the receive time.
+The fetch coverage records `declarative:<instance>@<instance revision>` in `DataQuality`.
+A priority change therefore preserves event replay identity. The instance revision is retained
+in the evidence store before the observation is returned. Corporate-action fetches do not write acquisition receipts; the durable record is the
+Security Master proposal inbox.
+
+Authority: definition-backed observations are always `ReviewOnly`. A definition cannot certify
+itself as acceptance-grade evidence, so these observations are staged for review and never append
+to Security Master or reach the ledger by themselves.
+
+### Upstream lineage and independent confirmation
+
+`upstreamLineage` (optional, default `connectorId`) names the source a provider redistributes.
+Security Master ingest counts independent confirmations by lineage, not provider ID: two instances
+of one connector, or two connectors reselling one feed, are one confirmation. Proposals list every
+agreeing provider in `AgreeingSources` and the distinct lineages in `IndependentLineages`; automatic
+application compares `MinimumSourcesToApply` with the lineage count. Compiled providers can declare
+`ICorporateActionProvider.UpstreamLineage`; when they do not, each provider is its own lineage, so
+existing behavior is unchanged.
+
 ## Conformance kit for daily-bar providers
 
 `tests/Meridian.Tests/Infrastructure/Providers/Conformance/HistoricalDailyBarConformanceSuite.cs`
@@ -420,7 +526,8 @@ Stooq (CSV).
   name is checked against local DNS and the proxy performs the final resolution.
 - `GET` only. Unknown properties are rejected, so a definition cannot declare order submission,
   transfers or any other capability schema version 1 does not define. Declaring a capability grants
-  nothing: the only runtime capability is read-only daily bars.
+  nothing: the only runtime capabilities are read-only daily bars and read-only, review-only
+  corporate-action observations.
 - Query-parameter secrets are redacted from request logs. Credentials are never in diagnostics,
   provenance or exports.
 - Response size, timeout, page count, request budget and concurrency are bounded by the definition
@@ -461,8 +568,11 @@ Existing definitions, stored bars and receipt digests require no migration.
 
 ## Limits of schema version 1
 
-- Only daily historical bars over REST/JSON. No intraday, quotes, trades, corporate actions,
-  reference data, accounts, positions or execution.
+- Daily historical bars over REST/JSON, plus cash dividends and splits for definitions that also
+  declare bars. No corporate-action-only definitions, other corporate-action families (spin-offs,
+  mergers, rights), intraday, quotes, trades, reference data, accounts, positions or execution.
+- Upstream lineage is applied to corporate-action confirmation only; daily-bar source agreement
+  does not read it yet.
 - No OAuth flows; bearer, header and query secrets only.
 - No CSV, XML, GraphQL, WebSocket, SFTP or SQL transports.
 - Receipts are retained beside the data root, not inside stored bar files; linking a stored bar back

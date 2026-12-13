@@ -100,6 +100,8 @@ public static partial class ProviderServiceExtensions
                 services.AddSingleton(registration.Contract, sp => sp.GetRequiredService(registration.Implementation));
         }
 
+        AddDeclarativeCorporateActionProviders(services, registrationConfig, log);
+
         var ownedFamilies = ProviderCapabilityDescriptorCatalog.Descriptors
             .Where(static descriptor => descriptor.FactoryOwner == ProviderCapabilityFactoryOwner.Descriptor)
             .Select(static descriptor => descriptor.ProviderId).ToHashSet(StringComparer.Ordinal);
