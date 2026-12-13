@@ -308,6 +308,40 @@ classDiagram
         +LedgerPostingKindDto PostingKind
         +Guid? SourceEventId
     }
+    class Meridian_Contracts_Ledger_LedgerEconomicEventCoverageBookDto["LedgerEconomicEventCoverageBookDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string BaseCurrency
+        +int ClosingEntryJournalCount
+        +string DisplayName
+        +int JournalCount
+        +Guid LedgerBookId
+        +bool Required
+        +int UnattributedJournalCount
+    }
+    class Meridian_Contracts_Ledger_LedgerEconomicEventCoverageDto["LedgerEconomicEventCoverageDto"] {
+        +DateTimeOffset AsOf
+        +IReadOnlyList~LedgerEconomicEventCoverageBookDto~ Books
+        +string? ContentHash
+        +IReadOnlyList~LedgerEconomicEventCoverageEventDto~ Events
+        +IReadOnlyList~Guid~ ExcludedConsolidationBookIds
+        +string FundProfileId
+        +Guid FundStructureNodeId
+        +string Methodology
+        +string? Reason
+        +LedgerEconomicEventCoverageStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_LedgerEconomicEventCoverageEventDto["LedgerEconomicEventCoverageEventDto"] {
+        +string EventKey
+        +LedgerEconomicEventKeyKindDto EventKeyKind
+        +IReadOnlyList~Guid~ MissingRequiredBookIds
+        +IReadOnlyList~Guid~ PostedBookIds
+        +IReadOnlyList~LedgerEconomicEventBookPostingDto~ Postings
+        +LedgerEconomicEventCoverageStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_LedgerEconomicEventCoverageStatusDto["LedgerEconomicEventCoverageStatusDto"] {
+    }
     class Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto["LedgerEconomicEventKeyKindDto"] {
     }
     class Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto["LedgerEconomicEventLineageDto"] {
@@ -616,38 +650,6 @@ classDiagram
         +OperationalFinanceScopeDto Scope
         +string? SourceSystem
     }
-    class Meridian_Contracts_Ledger_OperationalFinanceRecordTraceDto["OperationalFinanceRecordTraceDto"] {
-        +IReadOnlyList~string~ BlockedOutputs
-        +IReadOnlyList~string~ EvidenceLinks
-        +ManualJournalEntryStatusDto? JournalStatus
-        +IReadOnlyList~OperationalFinanceTraceNodeDto~ Nodes
-        +OperationalEventCommandContextDto OperationalEvent
-        +bool RequiresFundScope
-        +string TraceId
-    }
-    class Meridian_Contracts_Ledger_OperationalFinanceScopeDto["OperationalFinanceScopeDto"] {
-        +string? AccountId
-        +string? BookId
-        +LedgerDimensionSetDto? Dimensions
-        +string DisplayName
-        +string? EntityId
-        +string? OrganizationId
-        +string? PortfolioId
-        +string ScopeId
-        +OperationalFinanceScopeKindDto ScopeKind
-    }
-    class Meridian_Contracts_Ledger_OperationalFinanceScopeKindDto["OperationalFinanceScopeKindDto"] {
-    }
-    class Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto["OperationalFinanceTraceNodeDto"] {
-        +LedgerDimensionSetDto? Dimensions
-        +string DisplayName
-        +IReadOnlyList~string~ EvidenceLinks
-        +string NodeId
-        +string? RecordId
-        +string? Route
-        +OperationalFinanceTraceStageDto Stage
-        +string Status
-    }
     Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
@@ -670,6 +672,12 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerPeriodDto
     Meridian_Contracts_Ledger_LedgerDisposalTaxResultDto --> Meridian_Contracts_Ledger_LedgerDisposalTaxParcelDto
     Meridian_Contracts_Ledger_LedgerEconomicEventBookPostingDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto
+    Meridian_Contracts_Ledger_LedgerEconomicEventCoverageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventCoverageBookDto
+    Meridian_Contracts_Ledger_LedgerEconomicEventCoverageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventCoverageEventDto
+    Meridian_Contracts_Ledger_LedgerEconomicEventCoverageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventCoverageStatusDto
+    Meridian_Contracts_Ledger_LedgerEconomicEventCoverageEventDto --> Meridian_Contracts_Ledger_LedgerEconomicEventBookPostingDto
+    Meridian_Contracts_Ledger_LedgerEconomicEventCoverageEventDto --> Meridian_Contracts_Ledger_LedgerEconomicEventCoverageStatusDto
+    Meridian_Contracts_Ledger_LedgerEconomicEventCoverageEventDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
     Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventBookPostingDto
     Meridian_Contracts_Ledger_LedgerEconomicEventLineageDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
     Meridian_Contracts_Ledger_LedgerJournalEntryDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto
@@ -704,10 +712,3 @@ classDiagram
     Meridian_Contracts_Ledger_ManualJournalEntryWorkbenchDto --> Meridian_Contracts_Ledger_LedgerBookDto
     Meridian_Contracts_Ledger_ManualJournalEntryWorkbenchDto --> Meridian_Contracts_Ledger_ManualJournalEntryDraftDto
     Meridian_Contracts_Ledger_NavPackageDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
-    Meridian_Contracts_Ledger_OperationalEventCommandContextDto --> Meridian_Contracts_Ledger_OperationalFinanceScopeDto
-    Meridian_Contracts_Ledger_OperationalFinanceRecordTraceDto --> Meridian_Contracts_Ledger_ManualJournalEntryStatusDto
-    Meridian_Contracts_Ledger_OperationalFinanceRecordTraceDto --> Meridian_Contracts_Ledger_OperationalEventCommandContextDto
-    Meridian_Contracts_Ledger_OperationalFinanceRecordTraceDto --> Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto
-    Meridian_Contracts_Ledger_OperationalFinanceScopeDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
-    Meridian_Contracts_Ledger_OperationalFinanceScopeDto --> Meridian_Contracts_Ledger_OperationalFinanceScopeKindDto
-    Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
