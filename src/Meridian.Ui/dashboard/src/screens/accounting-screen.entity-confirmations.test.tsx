@@ -148,4 +148,29 @@ describe("Reciprocal balance confirmation", () => {
     expect(screen.queryByRole("button", { name: "Pin current balances for confirmation" })).not.toBeInTheDocument();
     expect(vi.mocked(getEntityOperation).mock.calls.some(([path]) => path.includes("intercompany-accounting-arrangements"))).toBe(false);
   });
+
+  it("opens on the date an agreement-overview link carries and waits for the operator to load it", async () => {
+    window.history.pushState({}, "", "/accounting/consolidation?entityTab=confirmations&ledgerBookId=lender-book&confirmationAsOf=2026-06-30");
+    try {
+      renderWithRouter(<EntityBalanceConfirmations scope={scope} />);
+      expect(screen.getByLabelText("Confirmation as of")).toHaveValue("2026-06-30");
+      expect(vi.mocked(getEntityOperation).mock.calls.some(([path]) => path.includes("/confirmations?"))).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Load confirmations" }));
+      await screen.findByText("1 advisory finding(s)");
+      expect(vi.mocked(getEntityOperation).mock.calls.some(([path]) => path.includes("/confirmations?") && path.includes("2026-06-30"))).toBe(true);
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  it("ignores a malformed carried date", () => {
+    window.history.pushState({}, "", "/accounting/consolidation?confirmationAsOf=30%2F06%2F2026");
+    try {
+      renderWithRouter(<EntityBalanceConfirmations scope={scope} />);
+      expect(screen.getByLabelText("Confirmation as of")).not.toHaveValue("30/06/2026");
+      expect((screen.getByLabelText("Confirmation as of") as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
 });
