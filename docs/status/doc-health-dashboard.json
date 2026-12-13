@@ -1,11 +1,11 @@
 {
-  "total_files": 1159,
+  "total_files": 1162,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:c8539a36acbd8f8a7f0cba343bfba48d8e65abcc9675f696fe0480ea4a72ebdc",
+  "signal_digest": "sha256:2cab4a4aa17212ab56d3756376efce73d9b2b743b966224ae7d42a89b2982f6b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2776,6 +2776,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-13.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3854,6 +3861,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/brokerage-account-sync.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/browser-workstation-installer.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3883,6 +3897,13 @@
     },
     {
       "path": "docs/operators/distributed-tracing.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/execution-evidence-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
