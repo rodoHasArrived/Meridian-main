@@ -171,6 +171,10 @@ It resolves the active account binding, primary book and exact open period befor
 statement. Use its returned workflow ID and reconciliation handoff to follow any breaks.
 A reconciliation disposition and a correcting journal have separate authorities. See the
 [ledger architecture](../architecture/ledger-architecture.md) for posting and period controls.
+Casework changes need `AdminMaintenance`, `ManageDirectLending` or `ModifySecurityMaster`. A
+casework call can return HTTP `200` without changing the case, so read `transitionStatus` in the
+response; the [reconciliation API authorization reference](../reference/reconciliation-api-authorization.md)
+lists each route's permissions and refusal codes.
 
 The standalone `--statement-reconcile` command prints match and unresolved counts for its
 file-based matching path. This command supplies no mapping profile, so the generic

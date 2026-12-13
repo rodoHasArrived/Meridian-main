@@ -576,6 +576,9 @@ Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-contro
 
 - Support recovery commands follow per-provider policy in
   [provider validation evidence schema](../reference/provider-validation-evidence-schema.md).
+- [Reconciliation API Authorization and Refusals](../reference/reconciliation-api-authorization.md)
+  lists every reconciliation route with its required permission, the built-in roles that pass,
+  and the refusal codes it can return.
 
 ## Expected results and failure recovery
 
@@ -602,7 +605,8 @@ account's identifiers rather than the evidence.
 
 | Symptom | Next action |
 | --- | --- |
-| `401/403` or missing expected scope | Reauthenticate and verify permissions/company assignment before changing records. |
+| `401/403` or missing expected scope | Reauthenticate and verify permissions/company assignment before changing records. Mutations need `AdminMaintenance`, `ManageDirectLending` or `ModifySecurityMaster`; see the [route permissions](../reference/reconciliation-api-authorization.md#permissions-and-roles). |
+| Casework call returns `200` but the case did not change | Read `transitionStatus` and `errorCode` in the body. Only `Success` means the case changed; see [casework outcomes](../reference/reconciliation-api-authorization.md#casework-outcomes-arrive-in-the-body). |
 | Import limit or mapping refusal | Preserve the source/refusal, correct the export or mapping, and repeat preview before commit. |
 | Fetch failed or margin evidence stale/incomplete | Check the selected vault connection and provider completeness, then fetch again within the schedule policy. Keep certification blocked. |
 | Break remains after a correction | Reopen its retained source and authoritative records; follow [Verified Outcome Recovery](verified-outcome-recovery.md) before retrying a mutation with an uncertain result. |
