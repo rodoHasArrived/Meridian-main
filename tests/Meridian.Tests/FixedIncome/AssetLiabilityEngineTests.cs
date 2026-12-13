@@ -369,15 +369,18 @@ public sealed class AssetLiabilityEngineTests
         result.IsComplete.Should().BeFalse();
     }
 
-    [Fact]
-    public void NegativeReinvestment_EqualityAtOneYearIsStillFunded()
+    [Theory]
+    [InlineData(AlmBucketFrequency.Annual)]
+    [InlineData(AlmBucketFrequency.Quarterly)]
+    [InlineData(AlmBucketFrequency.Monthly)]
+    public void NegativeReinvestment_EqualityAtOneYearIsStillFunded(AlmBucketFrequency frequency)
     {
         // A 50% annual decline leaves exactly the 50 reserve on day 365.
         var day = Start.AddDays(370);
         var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("payment", day, "USD", 1m)),
             [Asset("USD", null, null, [Receipt("USD", day, 10m)])], [new("USD", 100m, "statement", 50m)],
             horizon: day) with
-        { Frequency = AlmBucketFrequency.Annual, Reinvestment = [new("USD", -0.50m, "Negative rate")] });
+        { Frequency = frequency, Reinvestment = [new("USD", -0.50m, "Negative rate")] });
 
         result.Ladders.Single().Reinvestment!.FirstShortfallDate.Should().Be(Start.AddDays(366));
     }
