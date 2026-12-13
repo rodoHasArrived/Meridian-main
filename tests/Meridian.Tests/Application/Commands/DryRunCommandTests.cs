@@ -67,9 +67,6 @@ public sealed class DryRunCommandTests
     [InlineData("--wal-repair", "--dry-run")]
     [InlineData("--wal-repair", "--workload", "backfill", "--dry-run")]
     [InlineData("--runbook-run", "rb-1", "--dry-run")]
-    [InlineData("--security-master-ingest", "--provider", "edgar", "--dry-run")]
-    [InlineData("--security-master-ingest", "--provider", "nasdaq-trader", "--dry-run")]
-    [InlineData("--security-master-ingest", "--provider", "corporate-actions", "--dry-run")]
     public void CanHandle_DefersToCommandsThatImplementTheirOwnDryRun(params string[] args)
     {
         // These commands preview (scan-only WAL repair, runbook dry run, provider ingest preview).
@@ -109,6 +106,11 @@ public sealed class DryRunCommandTests
     [Theory]
     [InlineData("--security-master-ingest", "./securities.csv", "--dry-run")]
     [InlineData("--security-master-ingest", "--provider", "polygon", "--dry-run")]
+    // The host command graph composes no Security Master services, so even the providers whose handlers
+    // implement --dry-run cannot preview from the CLI. Refuse rather than hand off to a ConfigurationInvalid.
+    [InlineData("--security-master-ingest", "--provider", "edgar", "--dry-run")]
+    [InlineData("--security-master-ingest", "--provider", "nasdaq-trader", "--dry-run")]
+    [InlineData("--security-master-ingest", "--provider", "corporate-actions", "--dry-run")]
     [InlineData("--runbook-create", "nightly", "--runbook-steps", "custom:x", "--dry-run")]
     public async Task ExecuteAsync_RefusesDryRunForCommandsWithoutOne(params string[] args)
     {
@@ -160,14 +162,16 @@ public sealed class DryRunCommandTests
     }
 
     [Fact]
-    public async Task Dispatcher_TreatsSymbolsAsInputToCorporateActionPreview()
+    public async Task Dispatcher_RefusesUnavailableIngestWithoutExecutingTheSymbolsCommand()
     {
         var symbols = new FlagCommand("--symbols");
         var ingest = new FlagCommand("--security-master-ingest");
         var dispatcher = new CommandDispatcher(symbols, CreateCommand(), ingest);
-        await dispatcher.TryDispatchAsync(["--security-master-ingest", "--provider", "corporate-actions", "--symbols", "RISE", "--dry-run"]);
+        var (handled, result) = await dispatcher.TryDispatchAsync(["--security-master-ingest", "--provider", "corporate-actions", "--symbols", "RISE", "--dry-run"]);
         symbols.Executed.Should().BeFalse();
-        ingest.Executed.Should().BeTrue();
+        ingest.Executed.Should().BeFalse();
+        handled.Should().BeTrue();
+        result.Error.Should().Be(Meridian.Platform.Results.ErrorCode.ValidationFailed);
     }
 
     private sealed class FlagCommand(string flag) : ICliCommand

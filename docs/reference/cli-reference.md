@@ -138,8 +138,8 @@ Topic help: `--help package`.
 
 | Flag | Effect |
 | --- | --- |
-| `--security-master-ingest <file>` | Import securities from CSV or JSON. Requires `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider nasdaq-trader` (`--scope preferred\|equity`, default `preferred`; see [Nasdaq Trader symbol directory](nasdaq-trader-symbol-directory.md)), `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`) it ingests from that source instead. |
-| `--security-master-normalize-corporate-actions [--apply]` | Normalize stored corporate-action event types; reports without `--apply`, rewrites with it. |
+| `--security-master-ingest <file>` | **Stops with `ConfigurationInvalid` from this host; see [Security Master from the command line](#security-master-from-the-command-line).** Intended to import securities from CSV or JSON with `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider nasdaq-trader` (`--scope preferred\|equity`, default `preferred`; see [Nasdaq Trader symbol directory](nasdaq-trader-symbol-directory.md)), `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`) it ingests from that source instead. |
+| `--security-master-normalize-corporate-actions [--apply]` | Normalize stored corporate-action event types; reports without `--apply`, rewrites with it. Also stops with `ConfigurationInvalid` from this host (see below). |
 | `--statement-validate` / `--statement-import` with `--statement-source-path` and `--statement-broker`, `--statement-date` or `--statement-selector` | Connector-backed validation or import. Validation reports available statement choices. Importing a selected statement requires the external and fund account IDs. `--statement-tolerance-profile-id` applies to import. |
 | `--statement-validate` / `--statement-import` with only the source kind and path, or `--statement-reconcile --statement-source-kind <kind> --statement-source-path <file>` | File-based path. Supported kinds include `local`, `broker`, `custodian`, `sample-broker` and `ib-flex`. Reconcile prints match and unresolved counts. Use the governed statement procedure for canonical queue publication. |
 | `--statement-orchestrate --statement-account-id <guid> --statement-source-kind <kind> --statement-source-path <path> [--statement-resume]` | Run intake through reconciliation for one account. Supply the source kind and path when starting or resuming from its checkpoint. |
@@ -157,7 +157,7 @@ Topic help: `--help security-master`, `--help statements`, `--help ledger`, `--h
 
 ## Dry-run precedence
 
-Use `--check-config` on its own for offline validation. The dispatcher rejects a configuration check combined with an operation, or a dry run with multiple operations. In a corporate-action ingest preview, `--symbols` supplies the tickers to preview.
+Use `--check-config` on its own for offline validation. The dispatcher rejects a configuration check combined with an operation, or a dry run with multiple operations.
 
 `--dry-run` supports the following combinations.
 
@@ -166,15 +166,24 @@ Use `--check-config` on its own for offline validation. The dispatcher rejects a
 | Nothing else, or `--offline` | Generic startup validation (`DryRunCommand`). |
 | `--wal-repair` | The WAL repair command's own scan: it reports corruption without rewriting files. |
 | `--runbook-run <id>` | The runbook executor's dry run of that saved runbook. |
-| `--security-master-ingest --provider nasdaq-trader\|edgar\|corporate-actions` | Routes to the provider handler. The standalone CLI does not register the required ingest services, so it reports that the service is unavailable. A host with the relevant service can produce a preview. |
-| `--security-master-ingest` with a file or `--provider polygon` | **Refused** with a validation failure. Those paths have no dry-run mode, so the host neither imports nor substitutes generic validation. |
+| `--security-master-ingest`, with any source | **Refused** with a validation failure. See [Security Master from the command line](#security-master-from-the-command-line). |
 | `--runbook-create` | **Refused**. Use `--runbook-run <id> --dry-run` to preview a saved runbook. |
-| One of the three commands above plus any other command flag (for example `--wal-repair --package`, or `--runbook-create` with `--runbook-run`) | **Refused**: `--dry-run` applies to one command at a time. Otherwise the other command could win dispatch and write. |
-| One of the three commands above with a required value missing (for example `--runbook-run` with no id) | **Refused**, rather than starting the host. |
-| `--check-config` with any of the commands above | **Refused**. Run `--check-config` separately to validate the configuration offline. |
+| One of the two commands above plus any other command flag (for example `--wal-repair --package`, or `--runbook-create` with `--runbook-run`) | **Refused**: `--dry-run` applies to one command at a time. Otherwise the other command could win dispatch and write. |
+| One of the two commands above with a required value missing (for example `--runbook-run` with no id) | **Refused**, rather than starting the host. |
+| `--check-config` with another operation | **Refused**. Run `--check-config` separately to validate the configuration offline. |
 
 `--security-master-normalize-corporate-actions` previews by default and rewrites only with
 `--apply`; it does not read `--dry-run`.
+
+### Security Master from the command line
+
+The host's command graph (`CommandServiceRegistration.AddCommandDispatchServices`) does not compose
+the Security Master import service, query service, EDGAR or corporate-action orchestrators, or
+event store. Every `--security-master-ingest` source and
+`--security-master-normalize-corporate-actions` therefore stops with `ConfigurationInvalid` from the
+command line, even when `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING` is set. The handlers implement
+preview modes, but they cannot run from this host. Import through the workstation Security Master
+routes, for example `POST /api/security-master/import`, until the command graph is wired.
 
 ## Known help-text gaps
 
@@ -182,7 +191,7 @@ The standalone command host lacks the services for provider ingest previews. The
 
 - `--recommend-providers` now stops with guidance instead of being ignored.
 - `--check-config` is handled as `--dry-run --offline`.
-- `--dry-run` routes WAL repair, runbook runs and supported Security Master ingests to their own handlers. A handler still needs its configured services.
+- `--dry-run` routes WAL repair and runbook previews to their own handlers. It rejects Security Master ingests in the standalone host.
 - The main help lists `--mode <workstation|desktop|headless>`.
 - The main help lists every accepted topic, including `security-master`, `runbooks` and `statements`.
 - The banner describes market data, research, governed trading and investment accounting.
