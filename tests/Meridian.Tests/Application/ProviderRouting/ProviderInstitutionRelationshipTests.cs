@@ -637,6 +637,28 @@ public sealed class ProviderInstitutionRelationshipTests : IDisposable
     }
 
     [Fact]
+    public async Task Relationships_PaperAndLiveWithNoStatedEnvironment_AreStillSeparateAccounts()
+    {
+        // Legacy rows carry no credential environment. The mode alone still says one is simulated.
+        var store = await SaveAsync(
+            [
+                Gateway() with { ConnectionMode = ProviderConnectionMode.Live, CredentialEnvironment = null },
+                Gateway() with { ConnectionId = "ib-paper", ConnectionMode = ProviderConnectionMode.Paper, CredentialEnvironment = null },
+                Statements() with { CredentialEnvironment = null }
+            ],
+            []);
+
+        var relationship = (await Service(store).GetRelationshipsForTenantAsync(Tenant)).Single();
+
+        relationship.ExternalAccounts.Should().HaveCount(2);
+        var unstated = relationship.ExternalAccounts.Single(account => account.CredentialEnvironment is null);
+        unstated.ConnectionIds.Should().BeEquivalentTo(["ib-gateway", "ib-flex"]);
+        relationship.ExternalAccounts.Single(account => account.CredentialEnvironment == "paper")
+            .ConnectionIds.Should().Equal("ib-paper");
+        relationship.Observations.Should().NotContain(observation => observation.Contains("ib-paper") && observation.Contains("one account"));
+    }
+
+    [Fact]
     public async Task Relationships_RetiredConnections_AreCountedAndNotListed()
     {
         var store = await SaveAsync([Gateway(), Statements()], []);

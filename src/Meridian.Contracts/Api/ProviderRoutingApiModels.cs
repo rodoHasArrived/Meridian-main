@@ -321,6 +321,10 @@ public sealed record ProviderInstitutionConnectionDto(
 /// One external account at the institution in one environment, and the connections that reach it.
 /// Connections that name no external account are not listed here.
 /// </summary>
+/// <param name="CredentialEnvironment">
+/// The stated credential environment; "paper" for a paper-mode connection that states none; null
+/// when nothing states it.
+/// </param>
 public sealed record ProviderInstitutionAccountDto(
     string ExternalAccountId,
     string? CredentialEnvironment,

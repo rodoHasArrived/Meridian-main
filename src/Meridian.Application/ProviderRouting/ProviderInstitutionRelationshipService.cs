@@ -144,7 +144,10 @@ public sealed class ProviderInstitutionRelationshipService
             : members
                 .Where(connection => NormalizeOptional(connection.ExternalAccountId) is not null)
                 .GroupBy(connection => (Account: connection.ExternalAccountId!.Trim(),
-                    Environment: NormalizeOptional(connection.CredentialEnvironment)?.ToLowerInvariant()))
+                    // A paper connection that states no credential environment is still paper: it
+                    // is never the same account as a live or read-only connection with that number.
+                    Environment: NormalizeOptional(connection.CredentialEnvironment)?.ToLowerInvariant()
+                        ?? (connection.ConnectionMode is ProviderConnectionMode.Paper ? "paper" : null)))
                 .OrderBy(group => group.Key.Account, StringComparer.Ordinal)
                 .ThenBy(group => group.Key.Environment, StringComparer.Ordinal)
                 .Select(group => new ProviderInstitutionAccountDto(
