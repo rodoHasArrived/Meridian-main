@@ -1,11 +1,11 @@
 {
-  "total_files": 1148,
+  "total_files": 1149,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:8e39db6516a2e83461d4697614c1be565768bb02157bfabd6e39399470e0d438",
+  "signal_digest": "sha256:2c6347416a920b0c9d81b656c52deccc0e036b098a64a3305f545a86e382fda9",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2700,6 +2700,13 @@
     },
     {
       "path": "docs/engineering/blueprints/web-ui-report-run-stream-blueprint-2026-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/capital-binding-performance-2026-12-13.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
