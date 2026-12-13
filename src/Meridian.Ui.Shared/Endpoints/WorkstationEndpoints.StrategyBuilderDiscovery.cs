@@ -350,6 +350,37 @@ public static partial class WorkstationEndpoints
         .Produces(409)
         .Produces(501);
 
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderPopulationReadiness), async (string populationId, HttpContext context, CancellationToken ct) =>
+        {
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationReadinessRequest).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store
+                || context.RequestServices.GetService<StrategyBuilderDiscoveryService>() is not { } discovery)
+            {
+                return StrategyBuilderUnavailable(jsonOptions);
+            }
+
+            var scope = ResolveDesignerScope(context);
+            if (await store.GetPopulationAsync(scope.TenantId!, scope.CompanyId!, populationId, ct).ConfigureAwait(false) is not { } population)
+                return StrategyBuilderProblem(StatusCodes.Status404NotFound, "The research population was not found.");
+
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var result = await StrategyBuilderPopulationReadiness.CheckAsync(discovery, population, request,
+                DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), ct).ConfigureAwait(false);
+            return Results.Json(result, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationReadinessResponse,
+                statusCode: result.Members is null ? StatusCodes.Status400BadRequest : StatusCodes.Status200OK);
+        })
+        .WithName("CheckStrategyBuilderPopulationReadiness")
+        .DeclareNonMutating("Reads a frozen research population, the Security Master and stored daily bars through read-only paths and judges each member's history against the posted window in memory; the population is not changed, nothing is stored and no trading authority is granted.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderPopulationReadinessResponse>(200)
+        .Produces<StrategyBuilderPopulationReadinessResponse>(400)
+        .Produces(404)
+        .Produces(501);
+
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderPopulationScan), async (string populationId, HttpContext context, CancellationToken ct) =>
         {
             if (!HasPermission(context, UserPermission.ManageStrategies))
@@ -381,8 +412,42 @@ public static partial class WorkstationEndpoints
             // that was selected; a reassigned ticker would silently backtest something else.
             var excluded = new List<StrategyBuilderPopulationExclusion>();
             var symbols = new List<string>();
+            var readinessWarnings = new List<string>();
+            HashSet<(string IdentityKey, string Symbol)>? notReady = null;
+            if (request.ExcludeNotReady)
+            {
+                // Backtests replay as-traded bars, so readiness is judged on that basis and on the
+                // one source the backtest reads; several sources cannot be judged as one.
+                if (request.Backtest.BarSources is { Count: > 1 })
+                    return StrategyBuilderProblem(StatusCodes.Status400BadRequest, "Readiness is checked against one bar source. Name at most one source, or backtest without the readiness check.");
+                var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+                var readiness = await StrategyBuilderPopulationReadiness.CheckAsync(discovery, population,
+                    new StrategyBuilderPopulationReadinessRequest(request.Backtest.From, request.Backtest.To, request.WarmupBars,
+                        StrategyBuilderDiscoveryPriceBasis.AsTraded, request.Backtest.BarSources?.FirstOrDefault()),
+                    DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), ct).ConfigureAwait(false);
+                if (readiness.Members is null)
+                    return StrategyBuilderProblem(StatusCodes.Status400BadRequest, readiness.Error ?? "Readiness could not be checked.");
+                if (!readiness.Complete)
+                    return StrategyBuilderProblem(StatusCodes.Status409Conflict, "Some members' bars could not be read, so readiness is not known for every member and nothing was backtested. Rerun when the data can be read.");
+                notReady = [];
+                foreach (var member in readiness.Members.Where(m => m.Verdict == StrategyBuilderReadinessVerdict.NotReady))
+                {
+                    notReady.Add((member.IdentityKey, member.Symbol));
+                    excluded.Add(new StrategyBuilderPopulationExclusion(member.IdentityKey, member.Symbol,
+                        $"Not ready for {request.Backtest.From:yyyy-MM-dd} to {request.Backtest.To:yyyy-MM-dd}: " +
+                        string.Join(" ", member.Findings.Where(f => f.Effect == StrategyBuilderReadinessEffect.Blocks).Select(f => f.Detail))));
+                }
+
+                var limited = readiness.Members.Where(m => m.Verdict == StrategyBuilderReadinessVerdict.Limited).ToArray();
+                if (limited.Length > 0)
+                    readinessWarnings.Add($"Run although their history is limited: {string.Join("; ", limited.Select(m => $"{m.Symbol} ({string.Join(", ", m.Findings.Where(f => f.Effect == StrategyBuilderReadinessEffect.Limits).Select(f => f.Code))})"))}.");
+                readinessWarnings.AddRange(readiness.Warnings ?? []);
+            }
+
             foreach (var member in population.Members)
             {
+                if (notReady?.Contains((member.IdentityKey, member.Symbol)) == true)
+                    continue;
                 if (member.SecurityId is { } selected)
                 {
                     var card = await discovery.ResolveAsync(member.Symbol, request.Backtest.To, ct).ConfigureAwait(false);
@@ -399,13 +464,16 @@ public static partial class WorkstationEndpoints
             }
 
             if (symbols.Count == 0)
-                return StrategyBuilderProblem(StatusCodes.Status409Conflict, "No member of the population can be run under its symbol; the exclusions say why.");
+            {
+                return StrategyBuilderProblem(StatusCodes.Status409Conflict, "No member of the population can be run under its symbol; the exclusions say why. "
+                    + string.Join(" ", excluded.Select(e => $"{e.Symbol}: {e.Reason}")));
+            }
 
             var scan = await scans.ScanUniverseAsync(
                 new StrategyBuilderUniverseScanRequest(request.Backtest, new StrategyBuilderScanUniverse(Symbols: symbols), request.Objective), ct).ConfigureAwait(false);
             if (population.Screen.AsOf is { } screenDate && request.Backtest.From <= screenDate)
                 scan = scan with { Warnings = [.. scan.Warnings ?? [], "The cohort was selected on or after the first replay date. This retrospective comparison is not prospective point-in-time qualification."] };
-            scan = scan with { Warnings = [.. scan.Warnings ?? [], .. population.Limitations] };
+            scan = scan with { Warnings = [.. scan.Warnings ?? [], .. readinessWarnings.Where(w => !(scan.Warnings ?? []).Contains(w)), .. population.Limitations] };
             return Results.Json(
                 new StrategyBuilderPopulationScanResponse(population.PopulationId, population.ContentHash, scan, excluded),
                 StrategyBuilderJsonContext.Default.StrategyBuilderPopulationScanResponse,

@@ -41,6 +41,7 @@ import {
   STABILITY_LABELS,
   STATUS_LABELS
 } from "@/screens/strategy-builder-discovery.view-model";
+import { PopulationReadinessPanel } from "@/screens/strategy-builder-population-readiness";
 
 const DISCOVERY_NOTICE =
   "Screens read stored daily bars and the Security Master as of the date you choose. A ranking orders candidates by the metrics you weight; it is not an investment recommendation, and nothing here creates an order.";
@@ -513,11 +514,21 @@ function SavedScreens({ discovery }: { discovery: StrategyBuilderDiscoveryState 
 }
 
 function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }) {
-  const { populations, populationScan, activity } = discovery;
+  const { populations, populationScan, activity, readiness, warmupPlan } = discovery;
+  const warmupId = useId();
   return (
     <section aria-label="Research populations" className="min-w-0 space-y-2" data-testid="discovery-populations">
       <h3 className="text-sm font-semibold text-foreground">Research populations</h3>
       <p className="text-xs text-muted-foreground">A population never changes once frozen: later data or screens do not alter its members, so research built on it can be repeated. Backtesting uses the definition and backtest settings above.</p>
+      {populations && populations.length > 0 ? (
+        <div className="max-w-xs">
+          <Labelled id={warmupId} label="Warm-up bars needed before the backtest window (readiness)">
+            <Input id={warmupId} inputMode="numeric" value={discovery.warmupBars} placeholder="0"
+              aria-invalid={!warmupPlan.ok} onChange={(event) => discovery.setWarmupBars(event.target.value)} />
+          </Labelled>
+          {!warmupPlan.ok ? <p role="alert" className="text-xs text-danger">{warmupPlan.error}</p> : null}
+        </div>
+      ) : null}
       {populations && populations.length === 0 ? <p className="text-sm text-muted-foreground">No populations frozen yet.</p> : null}
       <ul className="space-y-2">
         {(populations ?? []).map((population) => (
@@ -531,12 +542,20 @@ function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }
                 onClick={() => discovery.backtestPopulation(population.populationId)}>
                 Backtest members with this definition
               </Button>
+              <Button type="button" size="sm" variant="outline" busy={activity === "checking-readiness"} busyLabel="Checking" disabled={activity !== null}
+                onClick={() => discovery.checkReadiness(population.populationId)}>
+                Check readiness for the backtest window
+              </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => discovery.sendToUniverseScan(population)}>Use in universe scan</Button>
             </div>
             {population.sourceCheck ? <PopulationSourceCheck population={population} /> : (
               <p className="text-xs text-muted-foreground">Not cross-checked against other sources when frozen.</p>
             )}
             <p className="break-all font-mono text-xs text-muted-foreground">Content hash {population.contentHash}</p>
+            {readiness?.populationId === population.populationId ? (
+              <PopulationReadinessPanel response={readiness} busy={activity === "backtesting"}
+                onBacktestReady={() => discovery.backtestPopulation(population.populationId, true)} />
+            ) : null}
           </li>
         ))}
       </ul>

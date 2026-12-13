@@ -190,6 +190,9 @@ entitles nothing. Declaring a use grants no technical capability and does not ma
 authoritative: a `valuation` entitlement permits the data as an input, never as an approved
 accounting valuation or ledger entry.
 
+The same declarations are checked when retained market data leaves Meridian through the analysis
+export (see [Usage rights at the export boundary](#usage-rights-at-the-export-boundary)).
+
 ## 3. Supply credentials
 
 The default resolver reads `MERIDIAN_CONNECTOR_SECRET__<REFERENCE>`, with the reference upper-cased
@@ -321,6 +324,41 @@ bars again. Bars for another symbol, another basis than required, or sessions ou
 are refused as `refused-observations` and the next eligible source is asked. Native adapters do not
 declare a basis before acquisition, so a request that requires a basis excludes them unless the
 host supplies a declared candidate for them. Cancellation propagates to the source being asked.
+
+### Usage rights at the export boundary
+
+`POST /api/export/analysis` takes an optional `intendedUse` (`research` by default, or `backtest`,
+`display`, `redistribution`, `valuation`). For a request with an intended use, `AnalysisExportService`
+copies the selected inputs into a private temporary directory, checks every provider identity,
+and exports from those same copies. Allow temporary space for the selected input files.
+The service removes the copies when the request ends. Disabling acquisition leaves a connector's
+configured rights in force for retained records. An unreadable configuration blocks the export.
+Declare each retained source ID separately when the historical and streaming feeds use different
+names. Each permitted use must be a single named value. Under `BySource`, it also checks the folder
+identity. A folder can identify a record without a source. When the two disagree, both providers
+must permit the intended use. The service evaluates each provider against the declarations
+above (`ExportUsageRightsEvaluator`, fed by `ConfiguredExportEntitlementCatalog`):
+
+| Source | Internal use (research, backtest, display) | Redistribution or valuation |
+|---|---|---|
+| Declared and the use is listed | `entitled` | `entitled` |
+| Declared and the use is not listed (including an empty list) | `not-entitled`, refused | `not-entitled`, refused |
+| Not declared | `assumed-internal`, proceeds | `rights-not-established`, refused |
+| Records name no provider | `unattributed`, proceeds | `unattributed`, refused |
+
+A refused export writes no output directory, returns `status: "usage-rights-review-required"` and
+the full assessment in `usageRights`, and names the review path: confirm the provider's terms and
+record the use here or in the instance's `permittedUses`. A permitted export writes the assessment
+into `lineage_manifest.json` so the artifact carries the rights it left under.
+`GET /api/export/usage-rights?symbols=&eventTypes=&startDate=&endDate=&use=` returns the same
+assessment without writing anything. The browser reporting export result shows each source's
+outcome.
+
+The check reflects operator declarations; Meridian does not read or verify provider agreements,
+and a permitted assessment is not a licence confirmation. Two declarations for one provider keep
+only the uses both list. Callers of `AnalysisExportService` that set no `IntendedUse` (the CLI and
+older in-process callers) are not checked, and the lineage manifest says `not-evaluated`. Ledger,
+strategy-package and research-package exports are not covered.
 
 ## 5. Provenance and reproducibility
 

@@ -109,6 +109,7 @@ public sealed record ContractualCashFlowRequest(
     DateOnly ValuationDate,
     DateTimeOffset KnowledgeCutoff,
     DateOnly? Horizon = null,
+    [property: JsonConverter(typeof(CashFlowRequestScenarioConverter))]
     StructuredCashFlowScenario RateScenario = StructuredCashFlowScenario.Base,
     IReadOnlyList<SelectedCashFlowExercise>? Exercises = null,
     IReadOnlyList<CashFlowPrepaymentAssumption>? Prepayments = null,

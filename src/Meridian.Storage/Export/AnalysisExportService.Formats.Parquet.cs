@@ -35,7 +35,7 @@ public sealed partial class AnalysisExportService
 
                 foreach (var sourceFile in group)
                 {
-                    await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+                    await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
                     {
                         records.Add(record);
                         recordCount++;

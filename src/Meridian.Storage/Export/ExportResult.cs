@@ -112,6 +112,12 @@ public sealed class ExportResult
     public ExportQualitySummary? QualitySummary { get; set; }
 
     /// <summary>
+    /// Usage-rights assessment for the intended use; null when no intended use was requested.
+    /// </summary>
+    [JsonPropertyName("usageRights")]
+    public Meridian.Contracts.Export.ExportUsageRightsAssessment? UsageRights { get; set; }
+
+    /// <summary>
     /// Warnings encountered during export.
     /// </summary>
     [JsonPropertyName("warnings")]
@@ -271,6 +277,9 @@ public sealed class ExportPreviewResult
 
     [JsonPropertyName("sampleRecords")]
     public Dictionary<string, object?>[] SampleRecords { get; set; } = Array.Empty<Dictionary<string, object?>>();
+
+    [JsonPropertyName("usageRights")]
+    public Meridian.Contracts.Export.ExportUsageRightsAssessment? UsageRights { get; set; }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }

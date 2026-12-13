@@ -77,6 +77,8 @@ namespace Meridian.Backtesting.StrategyBuilder;
 [JsonSerializable(typeof(IReadOnlyList<StrategyBuilderResearchPopulation>))]
 [JsonSerializable(typeof(StrategyBuilderPopulationScanRequest))]
 [JsonSerializable(typeof(StrategyBuilderPopulationScanResponse))]
+[JsonSerializable(typeof(StrategyBuilderPopulationReadinessRequest))]
+[JsonSerializable(typeof(StrategyBuilderPopulationReadinessResponse))]
 [JsonSerializable(typeof(StrategyBuilderDiscoveryCompareRequest))]
 [JsonSerializable(typeof(StrategyBuilderDiscoveryCompareResponse))]
 [JsonSerializable(typeof(StrategyBuilderDiscoveryStabilityRequest))]

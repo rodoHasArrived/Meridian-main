@@ -29,6 +29,8 @@ import type {
   StrategyBuilderPairStatisticsRequest,
   StrategyBuilderPairStatisticsResponse,
   StrategyBuilderPeriodRequest,
+  StrategyBuilderPopulationReadinessRequest,
+  StrategyBuilderPopulationReadinessResponse,
   StrategyBuilderPopulationScanRequest,
   StrategyBuilderPopulationScanResponse,
   StrategyBuilderPeriodResponse,
@@ -394,6 +396,11 @@ export function createStrategyBuilderPopulation(
     STRATEGY_BUILDER_API_ENDPOINTS.populations,
     { name, screen, crossCheckSources, ...(crossCheckSources && sources && sources.length > 0 ? { sources } : {}) },
     request);
+}
+
+/** Checks each member's stored history against a research window; reads only. */
+export function checkStrategyBuilderPopulationReadiness(populationId: string, request: StrategyBuilderPopulationReadinessRequest, options: ApiRequestOptions = {}) {
+  return postDiscovery<StrategyBuilderPopulationReadinessResponse>(strategyBuilderPopulationEndpoint(populationId, "readiness"), request, options);
 }
 
 export function scanStrategyBuilderPopulation(populationId: string, request: StrategyBuilderPopulationScanRequest, options: ApiRequestOptions = {}) {

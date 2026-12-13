@@ -259,7 +259,7 @@ public sealed class ContractualCashFlowScenarioViewModel : BindableBase
         refusal = null;
         if (!DateTimeOffset.TryParse(KnowledgeCutoff, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var cutoff))
         { refusal = "Enter the knowledge cutoff as an ISO-8601 instant."; return null; }
-        if (!Enum.TryParse<StructuredCashFlowScenario>(RateScenario, out var scenario))
+        if (!StructuredCashFlowScenarios.TryParse(RateScenario, out var scenario))
         { refusal = "Choose a supported rate scenario."; return null; }
         var exercises = new List<SelectedCashFlowExercise>();
         foreach (var choice in Exercises.Where(c => c.Include))

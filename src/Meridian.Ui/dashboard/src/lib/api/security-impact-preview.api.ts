@@ -46,7 +46,28 @@ function assertReceipt(receipt: SecurityImpactPreviewReceipt): void {
     throw new Error("Impact evidence has missing or inconsistent retained authority.");
 }
 
-/** One payment date of a bond correction's retained Before/After comparison (Security Master Priority 4, C3). */
+export interface SecurityCashFlowWindow {
+  changedDates: number;
+  interestDelta: number;
+  principalDelta: number;
+}
+export interface SecurityCashFlowTiming {
+  currency: string;
+  assetClass: string;
+  economicDate: string;
+  proposedEffectiveFrom: string;
+  earlier: SecurityCashFlowWindow;
+  onDate: SecurityCashFlowWindow;
+  later: SecurityCashFlowWindow;
+  peakPrincipalDelta: number;
+  peakDate?: string | null;
+  beforeKnownAt?: string | null;
+  afterKnownAt?: string | null;
+  factorChanges: { effectiveDate: string; before?: number | null; after?: number | null }[];
+}
+export interface SecurityAccrualWindow { start?: string | null; end?: string | null }
+
+/** One payment date of a bond or pool correction's retained Before/After comparison (Security Master Priority 4, C3). */
 export interface SecurityCashFlowPeriodDiff {
   paymentDate: string;
   accrualStart?: string | null;
@@ -58,7 +79,11 @@ export interface SecurityCashFlowPeriodDiff {
   afterPrincipal?: number | null;
   principalDelta: number;
   change: "Unchanged" | "Changed" | "Added" | "Removed";
+  /** Legacy schedule cutoff flag. Never use as settlement evidence. */
   paid: boolean;
+  beforeAccruals?: SecurityAccrualWindow[];
+  afterAccruals?: SecurityAccrualWindow[];
+  cumulativePrincipalDelta?: number;
 }
 export interface SecurityCashFlowReceiptDiff {
   receiptId: string;
@@ -69,6 +94,7 @@ export interface SecurityCashFlowReceiptDiff {
   totalInterestDelta: number;
   totalPrincipalDelta: number;
   changedPeriodCount: number;
+  timing?: SecurityCashFlowTiming | null;
 }
 /** Read-only; derived from the retained receipt on the server, so the receipt's digest is unchanged. */
 export function getSecurityCashFlowDiff(receiptId: string, signal?: AbortSignal): Promise<SecurityCashFlowReceiptDiff> {
