@@ -1,6 +1,8 @@
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Contracts.ReferenceRates;
+using Meridian.Storage.Backfill;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 
@@ -13,7 +15,9 @@ public sealed class StrategyBuilderBacktestService(
     Func<BacktestRequest, BacktestEngine> engineFactory,
     string dataRoot,
     StrategyBuilderReferenceService? references = null,
-    StrategyBuilderDividendStore? dividends = null)
+    StrategyBuilderDividendStore? dividends = null,
+    FileFredEconomicDatasetStore? economicStore = null,
+    Func<(string TenantId, string CompanyId)?>? economicScope = null)
 {
     private readonly StrategyBuilderReferenceService _references = references ?? new StrategyBuilderReferenceService(null);
 
@@ -96,7 +100,20 @@ public sealed class StrategyBuilderBacktestService(
                 : "The run requires the Security Master, which is not configured on this host.");
         }
 
-        var strategy = new ComposedStrategy(request.Definition, referenceData: reference.Data);
+        IReadOnlyDictionary<string, FredEconomicDataset> economicDatasets;
+        IReadOnlyDictionary<string, RetainedFredEconomicDataset> retainedEconomicInputs;
+        ComposedStrategy strategy;
+        try
+        {
+            retainedEconomicInputs = await LoadEconomicDatasetsAsync(request.Definition, ct).ConfigureAwait(false);
+            economicDatasets = retainedEconomicInputs.ToDictionary(pair => pair.Key, pair => pair.Value.Receipt.Dataset, StringComparer.Ordinal);
+            strategy = new ComposedStrategy(request.Definition, referenceData: reference.Data, economicDatasets: economicDatasets);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or InvalidDataException
+            or IOException or StrategyDefinitionException)
+        {
+            return Refused(validation, $"The retained economic inputs could not be admitted: {ex.Message}");
+        }
         var cashEvents = cashEventRows
             .Select(cashEvent => new AssetEvent(
                 new DateTimeOffset(cashEvent.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
@@ -166,7 +183,14 @@ public sealed class StrategyBuilderBacktestService(
         if (ShareCountChangeError(request.Definition, strategy.Symbols, result.Request.AssetEvents) is { } shareCountError)
             return Refused(validation, shareCountError);
 
+        var economicEvidence = StrategyBuilderEconomicEvidence.Capture(request.Definition, retainedEconomicInputs, strategy.Journal);
         var warnings = new List<string>(result.EngineMetadata?.CoverageWarnings ?? []);
+        foreach (var series in request.Definition.Series.Where(series => series.EconomicInput is not null))
+        {
+            var binding = series.EconomicInput!;
+            var missingDays = strategy.Journal.Count(day => day.Series[series.Name] is null);
+            warnings.Add($"Economic input {series.Name}: receipt {binding.ReceiptSha256}, native units {binding.NativeUnits}, policy {FredEconomicInformationAdmission.PolicyId}; {missingDays} of {strategy.Journal.Count} trading days unavailable. No later revision or missing value was substituted.");
+        }
         if (result.Fills.Count > MaxReturnedFills)
             warnings.Add($"Only the first {MaxReturnedFills} of {result.Fills.Count} fills are listed.");
         warnings.Add(request.CorporateActions switch
@@ -190,7 +214,8 @@ public sealed class StrategyBuilderBacktestService(
         warnings.AddRange(dataQuality.Warnings);
         var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
         warnings.AddRange(MixedSourceWarnings(dataSources));
-        warnings.AddRange(RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)));
+        var repeated = RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)).ToArray();
+        warnings.AddRange(repeated);
         if (request.BarSources is not null)
             warnings.Add($"Only bars stored from {string.Join(", ", request.BarSources)} were read; bars from any other source were left out.");
         var significance = ComposedTradeSignificance.From(strategy.Trades);
@@ -208,7 +233,7 @@ public sealed class StrategyBuilderBacktestService(
         {
             try
             {
-                var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data);
+                var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data, economicDatasets: economicDatasets);
                 var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, ct: ct).ConfigureAwait(false);
                 baselineSummary = Summarise(baseline, baselineStrategy.Journal.Count);
                 baselineEquity = baseline.Snapshots.GroupBy(snapshot => snapshot.Date).ToDictionary(group => group.Key, group => group.Last().TotalEquity);
@@ -250,7 +275,31 @@ public sealed class StrategyBuilderBacktestService(
             TradeSignificance: significance,
             Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
             DataSources: dataSources,
-            WorkingSet: result.ResearchWorkingSet);
+            WorkingSet: result.ResearchWorkingSet,
+            EconomicInputs: economicEvidence.Count == 0 ? null : economicEvidence)
+        {
+            RepeatedSessions = repeated.Length > 0,
+            SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy)
+        };
+    }
+
+    private static IReadOnlyList<StrategyBuilderSecurityTermInput>? EvaluatedTerms(
+        IReadOnlyList<StrategyBuilderInstrumentCard> instruments, ComposedStrategy strategy)
+    {
+        var inputs = new List<StrategyBuilderSecurityTermInput>();
+        foreach (var card in instruments)
+        {
+            foreach (var input in card.VersionedInputs)
+            {
+                if (!strategy.HasEvaluatedReferenceConstant(input.Alias, input.ReferenceField))
+                    continue;
+                // A legacy or inconsistent provider may supply the number without reliable identity.
+                if (input.StreamVersion <= 0 || input.SecurityId == Guid.Empty || input.SecurityId != card.SecurityId)
+                    return null;
+                inputs.Add(input);
+            }
+        }
+        return inputs;
     }
 
     /// <summary>
@@ -501,6 +550,32 @@ public sealed class StrategyBuilderBacktestService(
             result.CashFlows.OfType<AssetEventCashFlow>().Sum(flow => flow.Amount),
             result.Fills.Count,
             tradingDays);
+    }
+
+    private async Task<IReadOnlyDictionary<string, RetainedFredEconomicDataset>> LoadEconomicDatasetsAsync(
+        StrategyDefinition definition, CancellationToken ct)
+    {
+        var datasets = new Dictionary<string, RetainedFredEconomicDataset>(StringComparer.Ordinal);
+        var bindings = definition.Series.Where(series => series.EconomicInput is not null)
+            .Select(series => series.EconomicInput!).ToArray();
+        if (bindings.Length == 0)
+            return datasets;
+        if (economicStore is null || economicScope?.Invoke() is not { } scope
+            || string.IsNullOrWhiteSpace(scope.TenantId) || string.IsNullOrWhiteSpace(scope.CompanyId))
+            throw new InvalidOperationException("Retained economic research requires an authenticated tenant/company scope.");
+        if (bindings.Select(binding => binding.ReceiptSha256).Distinct(StringComparer.Ordinal).Count() > 16)
+            throw new ArgumentException("A strategy can read at most sixteen retained economic datasets.");
+        foreach (var binding in bindings)
+        {
+            if (datasets.ContainsKey(binding.ReceiptSha256))
+                continue;
+            var retained = await economicStore.ReadAsync(scope.TenantId, scope.CompanyId, binding.ReceiptSha256, ct).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("A required retained economic dataset is not available in this scope.");
+            if (!retained.Receipt.HasBoundConnector)
+                throw new InvalidOperationException("The economic receipt predates immutable connector binding. Reacquire it through an owned FRED connection.");
+            datasets.Add(binding.ReceiptSha256, retained);
+        }
+        return datasets;
     }
 
     private static string? RequestError(StrategyBuilderBacktestRequest request)

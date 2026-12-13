@@ -12,6 +12,8 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementPreview> PreviewAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementComparison> CompareAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
     FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
+    Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
+    FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -30,8 +32,10 @@ public sealed class FinancialArrangementWorkbenchService(
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Definition);
+        ct.ThrowIfCancellationRequested();
         var asOf = request.AsOfDate ?? request.Definition.StartDate;
         var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Definition.Currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         var preview = FinancialArrangementBuilder.Preview(request, calendars, curves);
         return issues.Count == 0 ? preview : preview with { Diagnostics = [.. issues, .. preview.Diagnostics] };
     }
@@ -49,6 +53,31 @@ public sealed class FinancialArrangementWorkbenchService(
 
     public FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request)
         => FinancialArrangementAnalysis.PreviewAmendment(request, calendars);
+
+    /// <summary>
+    /// Calculates once against the installed dependencies and returns a complete, user-held evidence
+    /// packet. The caller may save these bytes; no authoritative record or server draft is created.
+    /// </summary>
+    public async Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var preview = await PreviewAsync(request, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return FinancialArrangementEvidence.Export(request, preview);
+    }
+
+    /// <summary>
+    /// Reproduces the complete arrangement from its packet. Installed calendars and the curve store
+    /// are deliberately absent from this call; neither current terms nor current observations replace
+    /// the retained inputs. A matching result is not source authentication or financial authority.
+    /// </summary>
+    public FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var result = FinancialArrangementEvidence.Replay(packageJson);
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
 
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(
         IReadOnlyList<CashFlowCurvePin>? pins, string currency, DateOnly asOf, DateTimeOffset? cutoff, CancellationToken ct)

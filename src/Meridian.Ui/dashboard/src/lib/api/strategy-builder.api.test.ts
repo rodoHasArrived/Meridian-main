@@ -38,6 +38,7 @@ import {
   runStrategyBuilderCombination,
   runStrategyBuilderCostSensitivity,
   runStrategyBuilderPeriods,
+  runStrategyBuilderProviderSensitivity,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward,
   saveStrategyBuilderDefinition,
@@ -203,6 +204,18 @@ describe("research studies", () => {
     const result = await runStrategyBuilderWalkForward(request);
     expect(result.windows).toEqual([]);
     expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.walkForward, method: "POST", body: request });
+  });
+
+  it("keeps structured source inventory on a refused study and posts the revised restriction", async () => {
+    const path = "/api/workstation/strategy/builder/provider-sensitivity";
+    const refusal = { validation, priceToleranceBasisPoints: 10, storedSources: ["A", "B", "C", "D", "E", "F", "G"], error: "At most six." };
+    vi.stubGlobal("fetch", respond(400, refusal));
+    expect(await runStrategyBuilderProviderSensitivity({ backtest })).toEqual(refusal);
+    const request = { backtest, sources: ["A", "G"], priceToleranceBasisPoints: 0.001 };
+    const retry = respond(200, { validation, runs: [], comparisons: [] });
+    vi.stubGlobal("fetch", retry);
+    await runStrategyBuilderProviderSensitivity(request);
+    expect(sent(retry)).toEqual({ path, method: "POST", body: request });
   });
 
   it("posts a cost sensitivity study with its slippage levels", async () => {

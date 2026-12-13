@@ -11,6 +11,7 @@ import {
   getStrategyBuilderResearch,
   recordStrategyBuilderEvidence,
   reproduceStrategyBuilderEvidence,
+  runStrategyBuilderProviderSensitivity,
   saveStrategyBuilderThesis,
   validateStrategyBuilderDefinition
 } from "@/lib/api";
@@ -36,6 +37,7 @@ vi.mock("@/lib/api", async () => {
     recordStrategyBuilderEvidence: vi.fn(),
     reproduceStrategyBuilderEvidence: vi.fn(),
     runStrategyBuilderBacktest: vi.fn(),
+    runStrategyBuilderProviderSensitivity: vi.fn(),
     runStrategyBuilderCostSensitivity: vi.fn(),
     runStrategyBuilderSweep: vi.fn(),
     runStrategyBuilderWalkForward: vi.fn(),
@@ -204,6 +206,67 @@ describe("Strategy Builder retained research", () => {
     expect(panel().getByLabelText("Note kept with the record (optional)")).toHaveValue("");
   });
 
+  it("recovers from seven sources and uses the same scope for a study and explicit evidence rerun", async () => {
+    const user = userEvent.setup();
+    const storedSources = ["ALPHA", "BETA", "C", "D", "E", "F", "G"];
+    const response = { validation: { isRunnable: true, diagnostics: [] }, storedSources, priceToleranceBasisPoints: 10 };
+    vi.mocked(runStrategyBuilderProviderSensitivity)
+      .mockResolvedValueOnce({ ...response, error: "Choose at most six sources." })
+      .mockResolvedValueOnce({ ...response, runs: ["ALPHA", "G"].map(source => ({
+        source, status: "Ran", coverage: [{ symbol: "AAA", source, bars: 30 }], missingSymbols: []
+      })), comparisons: [] });
+    vi.mocked(recordStrategyBuilderEvidence).mockResolvedValue({ status: "RevisionConflict", error: "Revision changed." });
+    await openSaved(user);
+    await user.click(screen.getByRole("tab", { name: "Data sources" }));
+    const compare = screen.getByRole("button", { name: "Compare sources" });
+    const record = panel().getByRole("button", { name: "Record source comparison" });
+    await user.click(compare);
+    await user.click(await screen.findByRole("button", { name: "ALPHA" }));
+    expect(compare).toBeDisabled();
+    expect(record).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "G" }));
+    expect(screen.getByLabelText("Source names")).toHaveValue("ALPHA\nG");
+    await user.click(compare);
+    expect(await screen.findByText(/Stored sources left out/)).toHaveTextContent("BETA, C, D, E, F");
+    const calls = vi.mocked(runStrategyBuilderProviderSensitivity).mock.calls;
+    expect(calls[0]![0]).not.toHaveProperty("sources");
+    const scope = { sources: ["ALPHA", "G"], priceToleranceBasisPoints: 10 };
+    expect(calls[1]![0]).toEqual({ ...scope, backtest: calls[0]![0].backtest });
+    expect(recordStrategyBuilderEvidence).not.toHaveBeenCalled();
+    await user.click(record);
+    expect(vi.mocked(recordStrategyBuilderEvidence).mock.calls[0]![1]).toMatchObject({
+      ...scope, kind: "SourceAgreement", expectedRevision: "rev-1-abcdef", backtest: { from: "2024-01-01", to: "2024-12-31" }
+    });
+    await user.click(screen.getByRole("checkbox", { name: "Choose a subset" }));
+    expect(screen.getByTestId("strategy-builder-source-results")).toHaveTextContent(/changed/i);
+    expect(runStrategyBuilderProviderSensitivity).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a partial retained study without a pair, preserving sub-hundredth tolerances and unknown inventory", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile({ evidence: [{
+      applicability: "Current",
+      record: {
+        ...backtestEntry.record, kind: "SourceAgreement", backtest: null,
+        sourceAgreement: {
+          priceToleranceBasisPoints: 0.001,
+          sources: [{ source: "A", status: "Ran" }, { source: "B", status: "IncompleteCoverage" }, { source: "C", status: "Failed" }],
+          comparisons: []
+        }
+      }
+    }] }));
+    await openSaved(user);
+    await user.click(panel().getByRole("button", { name: /Inspect sources recorded/ }));
+    const detail = panel().getByRole("region", { name: "Recorded source paths" });
+    expect(detail).toHaveTextContent("Price tolerance 0.001 bp");
+    expect(detail).toHaveTextContent("Inventory unavailable");
+    expect(detail).toHaveTextContent("No pair comparison was recorded");
+    expect(detail).toHaveTextContent("B · Incomplete coverage");
+    expect(detail).toHaveTextContent("C · Failed");
+    await user.click(panel().getByRole("button", { name: /Hide sources recorded/ }));
+    expect(recordStrategyBuilderEvidence).not.toHaveBeenCalled();
+  });
+
   it("records a source comparison at the tolerance entered on the Data sources tab, and shows what it found", async () => {
     const user = userEvent.setup();
     const sourceEntry: StrategyBuilderEvidenceEntry = {
@@ -257,7 +320,14 @@ describe("Strategy Builder retained research", () => {
     expect(request).not.toHaveProperty("sources");
     expect(await panel().findByText("Source comparison recorded for the saved revision.")).toBeInTheDocument();
     const table = within(panel().getByRole("table", { name: "Retained evidence" }));
-    expect(await table.findByText("2 sources · same trades · 1 of 30 days disputed")).toBeInTheDocument();
+    expect(await table.findByText("2 sources · matching decisions · 1 of 30 instrument-days disputed")).toBeInTheDocument();
+    const inspect = table.getByRole("button", { name: /Inspect sources recorded/ });
+    await user.click(inspect);
+    expect(panel().getByRole("region", { name: "Recorded source paths" })).toHaveTextContent("no recorded equity path or fill comparison");
+    expect(inspect).toHaveAttribute("aria-expanded", "true");
+    await user.click(inspect);
+    expect(panel().queryByRole("region", { name: "Recorded source paths" })).not.toBeInTheDocument();
+    expect(recordStrategyBuilderEvidence).toHaveBeenCalledTimes(1);
     expect(table.getByText("Source comparison")).toBeInTheDocument();
     expect(table.queryByRole("button", { name: /Run again/ })).not.toBeInTheDocument();
   });

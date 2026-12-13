@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 665. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 666. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -72,6 +72,7 @@ classDiagram
         +string? CompanyId
         +string? CorrelationId
         +IReadOnlyList~string~ EvidenceLinks
+        +IReadOnlyList~PostingLineAccountBindingDto~? ExpectedResolvedAccounts
         +string? TenantId
     }
     class Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto["PostedBalanceExplanationDriverDto"] {
@@ -187,6 +188,20 @@ classDiagram
         +PostedLedgerJournalEntryResultDto PostedJournal
         +Guid? TaxLotMutationBatchId
         +bool WasReplay
+    }
+    class Meridian_Contracts_Ledger_PostingLineAccountBindingDto["PostingLineAccountBindingDto"] {
+        +string AccountName
+        +string AccountPath
+        +string AccountType
+        +string ChartAccountNodeId
+        +string? ConfiguredFinancialAccountId
+        +string? ConfiguredSymbol
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +LedgerDimensionSetDto? Dimensions
+        +string? FinancialAccountId
+        +string LineId
     }
     class Meridian_Contracts_Ledger_PostingRuleDefinitionDigestDto["PostingRuleDefinitionDigestDto"] {
         +string DefinitionDigest
@@ -815,19 +830,12 @@ classDiagram
         +string ReopenedBy
         +string Role
     }
-    class Meridian_Contracts_Ledger_ReportCertificationDto["ReportCertificationDto"] {
-        +string Actor
-        +string CertificationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +DateTimeOffset RecordedAtUtc
-        +AccountingCertificationStateDto State
-        +string Summary
-    }
     Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentBankEvidenceDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto
+    Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto --> Meridian_Contracts_Ledger_PostingLineAccountBindingDto
     Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateRequestDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto
@@ -839,6 +847,7 @@ classDiagram
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonRangeDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto
+    Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingLineAccountBindingDto
     Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateIssueDto
     Meridian_Contracts_Ledger_PriorPeriodAdjustmentSourceDto --> Meridian_Contracts_Ledger_PriorPeriodAdjustmentCorrectionDto
     Meridian_Contracts_Ledger_PrivateCapitalActivityProjectionDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowDto

@@ -1924,6 +1924,50 @@ W10-MARK-001: in_progress; health green; evidence in_progress. Shared fail-close
 - `SRC-UI-DASHBOARD`
 - `SRC-WPF`
 
+## W10-STRESS-001 - Bounded portfolio rate and credit stress with comparable retained evidence
+| Field | Value |
+| --- | --- |
+| Wave | W10 |
+| Status | in_progress |
+| Health | yellow |
+| Priority | high |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-12-10 |
+
+### Current Summary
+
+W10-STRESS-001: in_progress; health yellow; evidence in_progress. User-authorized joint rate/spread revaluation adds native-currency paired coverage, interaction and retained inspection. Draft implementation; independent human review and hosted checks remain required. No transaction authority is introduced.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): none recorded
+- Evidence: [src/Meridian.Instruments/FixedIncome/BondPortfolioWorkflowServices.cs](../../../src/Meridian.Instruments/FixedIncome/BondPortfolioWorkflowServices.cs)
+- Evidence: [src/Meridian.Instruments/FixedIncome/BondPortfolioScenarioAnalysisBuilder.cs](../../../src/Meridian.Instruments/FixedIncome/BondPortfolioScenarioAnalysisBuilder.cs)
+- Evidence: [src/Meridian.Ui/dashboard/src/components/meridian/account-bond-risk-result.tsx](../../../src/Meridian.Ui/dashboard/src/components/meridian/account-bond-risk-result.tsx)
+- Evidence: [tests/Meridian.Tests/FixedIncome/BondPortfolioCombinedStressPricingTests.cs](../../../tests/Meridian.Tests/FixedIncome/BondPortfolioCombinedStressPricingTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/WorkstationEndpointsTests.BondPortfolioStress.cs](../../../tests/Meridian.Tests/Ui/WorkstationEndpointsTests.BondPortfolioStress.cs)
+- Evidence: [docs/engineering/plans/financial-scenario-resilience.md](../../engineering/plans/financial-scenario-resilience.md)
+- Evidence: [docs/operators/bond-workflows.md](../../operators/bond-workflows.md)
+
+
+### Exit Criteria
+
+- Opt-in joint rate and spread shocks reuse the baseline-selected bond pricing method, terms, curves and accepted quote; missing calibration or changed dependencies remain unavailable.
+- Native-currency baseline and stressed subtotals use identical covered positions, retain excluded holding identities, distinguish unavailable from zero, and never imply complete coverage from a priced subset.
+- Rate and spread effects plus the explicit interaction residual reconcile to the joint change using independent synthetic financial fixtures.
+- Existing authorized account routes retain immutable assumptions and results; reopening after source revision preserves original values and never grants financial action authority.
+- Browser authoring and retained inspection consume shared contracts, with WPF authoring follow-up sequenced under W8-WPF-PARITY-001.
+- Legacy opt-out requests and snapshots preserve their original four-scenario behavior and optional-field serialization; no historical result is rewritten.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-DESIGN-INSTRUMENTS`
+- `SRC-UI`
+- `SRC-UI-DASHBOARD`
+
 ## W10-VERIFY-001 - Independent numerical verification of analytics kernels (QLNet and HiGHS)
 | Field | Value |
 | --- | --- |

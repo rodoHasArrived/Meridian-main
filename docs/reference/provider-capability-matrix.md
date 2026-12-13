@@ -47,6 +47,14 @@ implementation or passing deterministic test does not establish account entitlem
 connectivity, data completeness, permission to trade, or production certification. Historical
 validation packets apply to their recorded scope and run, not automatically to the reviewed commit.
 
+Alpaca options observations (Batch M) require complete native metadata/snapshot agreement, verified
+underlying class and representable simple-share deliverables. Feed selection is explicit; indicative
+quotes, delayed trades, OPRA and entitlement failures remain distinguishable. Optional observations
+stay unknown, source clocks remain separate, and incomplete populations cannot appear as empty.
+Adjusted/complex deliverables and index chains remain unsupported by this adapter. See
+[Alpaca option observations](../development/provider-implementation.md#alpaca-option-observation-integrity).
+Evidence: synthetic fixtures; live compatibility untested.
+
 ## Shared Contract Capability Matrix
 
 **Yes** means a compatible implementation is declared in the catalog for that contract.
@@ -73,7 +81,7 @@ currently enabled.
 | `Edgar` (`edgar`) | — | — | Yes | — | — | — | SEC company/ticker discovery; filing and Security Master ingestion use separate contracts. |
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |
 | `Finnhub` (`finnhub`) | — | Yes | Yes | — | Yes | — | Daily/intraday candles and symbol search; dividend/split endpoint projection is review-only. |
-| `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; observations are represented as synthetic OHLC bars. |
+| `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; legacy synthetic OHLC compatibility is not point-in-time evidence. Separate native-level date-vintage research acquisition and scoped receipts are Batch N candidates (validation pending). |
 | `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below. |
 | `NasdaqDataLink` (`nasdaq`) | — | Yes | Yes | — | Yes | — | Dataset history and exact `DATABASE/DATASET` search; review-only dividend/split projection depends on dataset fields. |
 | `NasdaqTrader` | — | — | — | — | — | — | Public symbol-directory files for Security Master reference ingest; no market-data provider capability. |

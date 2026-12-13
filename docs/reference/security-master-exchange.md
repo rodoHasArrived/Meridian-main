@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-10
 
 `meridian.security-master-exchange` v1 is Meridian's portable, versioned contract for instrument
 reference data. It moves instrument definitions and their external identities between Meridian
@@ -63,13 +63,33 @@ remains the faithful copy.
 | `Differs` | Same security id; `differingFields` and/or `missingIdentifiers` say what. |
 | `MatchedUnderDifferentId` | The id is absent but the identifiers resolve to exactly one other security. |
 | `Ambiguous` | The identifiers resolve to more than one security; nothing is picked. |
+| `ProjectionUnavailable` | A receiving identity claim exists but its projection could not be loaded. The row carries the candidate ID. Inspect the projection and rerun the review. |
 | `Missing` | Neither the id nor any identifier is known. |
 
 `isComplete` is true only when every row is `Matched` and every asset-class/currency control total
 agrees. Matching record counts alone never make a migration complete, and the reconciliation never
 creates or amends anything to make totals agree.
 
+The import plan checks the supplied Meridian security ID as well as identifier claims. If they
+point to different instruments, the operator sees both candidates. If a claim has no readable
+projection, the plan refuses creation with `identity_projection_unavailable`. A refused row
+leaves a later corrected row with the same primary identifier eligible for classification.
+A row that stages successfully reserves its primary identifier for the rest of that file.
+
+The plan compares the fields the input supplies. Reconciliation compares the exported and
+receiving term documents in both directions, including payload envelope fields. An additional
+receiving term appears in `differingFields`. Current normalized identifiers are compared at
+review time. `identifiers.primary` indicates that an exported primary is missing or held only
+as a secondary identifier. The receiving count includes each resolved security ID once even
+when several exported instruments point to it. All source rows remain available for inspection.
+
+These are observations of the receiving store during the request. A retry can see later
+projections. A review carries its timestamp and package hash. Reproducing that receiving
+state historically requires separately retained evidence.
+
 Source: `src/Meridian.Contracts/SecurityMaster/SecurityMasterExchangeModels.cs`,
 `src/Meridian.Application/SecurityMaster/SecurityMasterExchange*.cs`,
 `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Exchange.cs`. Tests:
 `tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs`.
+
+The [December 10 institutional review](../engineering/security-master-review-2026-12-10.md) records the implementation evidence, financial scenarios and follow-up priorities.

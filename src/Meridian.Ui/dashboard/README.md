@@ -6,14 +6,57 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-12
 ---
 
 # src/Meridian.Ui/dashboard
 
+Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
+and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
+table view IDs. The host supplies the UTC-day outcome. Filters cover returned differences only.
+See the [operator runbook](../../../docs/operators/operator-runbook.md) for interpretation and recovery.
+
+`AccountBondTools` authors the opt-in combined rate/spread scenario through the existing account
+risk API. `AccountBondRiskResult` displays executed assumptions, native-currency covered totals,
+rate/spread/interaction effects and unmodeled holdings directly from the server. Legacy results
+without analysis metadata remain inspectable. Account/book/date changes cancel and discard the
+previous request; the browser does not calculate monetary scenario results. See
+[bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
+
+The arrangement builder exports the previewed terms as portable JSON. Account asset-liability
+analysis accepts the source definition with decimal precision intact, displays projected borrower
+payments by component and reopens the retained analysis. See [the methodology](../../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 In Data → Storage assurance, Quality Watch shows declarative connector health from retained
 acquisition receipts. Operators with provider configuration access can inspect the receipt and
 revision associated with a signal. These reads do not consume vendor quota.
+
+The options chain explorer retains independent quote/trade/underlying source times, collection and
+contract receipt times, and date-only open interest in an accessible per-contract evidence disclosure.
+Feed and entitlement labels come from retained observations; indicative data is not presented as OPRA.
+Exact timestamp text/nanoseconds stay strings, missing values stay unavailable, and price multiplier,
+exercise style, currency and classification remain inspectable. The chain's oldest quote time is
+labelled separately from receipt time; component ages are shown at receipt in whole seconds and
+the collection is explicitly non-atomic. Failed or incomplete
+refresh keeps the prior collection visible with the service's failure explanation. A confirmed-empty
+receipt matching the requested symbol, expiration and strike range clears the old chain and shows
+the provider's empty returned population; generic 404s cannot establish that outcome. Focused tests:
+`options-screen.chain.test.tsx`.
+
+## Portable arrangement evidence
+
+Portfolio → Loan book's financial arrangement builder recalculates the submitted terms, downloads
+complete calculated evidence and reopens it through the shared replay endpoint. The download preserves server-issued bytes;
+opening a file sends its original JSON text without converting financial numbers in JavaScript.
+The inspector displays reproduced principal, interest and fees, component cash flows, capabilities,
+methodology identity, source calculation culture and the complete retained terms. Contract diagnostics, calculation warnings,
+assumptions and the explicit or default UTC knowledge-cutoff policy remain visible beside the amounts.
+Imported definitions remain separate from
+the limited authoring form, so explicit schedules, conventions, fixings, calls and revisions cannot
+be silently dropped. A changed form cancels stale downloads; switching files cancels stale replay
+results. Refused evidence never supplies verified financial amounts. Reproduction establishes
+internal consistency, not source authenticity, contractual approval or financial authority.
 
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
@@ -3182,6 +3225,31 @@ navigation nor the command palette offers it while the screen still renders a pe
 not-connected state. It stays mounted, so existing deep links and bookmarks resolve rather than
 404. Restore it to both seams — which still read their labels from the route-catalog/view-model
 seams, so discovery labels remain centralized — when the family-office endpoints are wired.
+### Trace a Security Master correction into retained research
+
+Open the instrument's Passport and inspect published corrections, or open a governed revision's impact
+preview. Select its retained receipt, then **Inspect retained research**. For each match the application
+shows the exact definition revision and evidence ID, the field and instrument alias used by the
+backtest, the stored decimal value and the numeric input supplied to the strategy engine. Open the
+record to inspect the research window and outcome fingerprint. Continue to the next page when offered.
+Published history lists accessible reviewed receipts in pages of 20, newest first.
+
+Coverage includes retained Strategy Builder backtests that evaluated a versioned preferred dividend
+rate, redemption price, convertible conversion ratio or conversion price. A matching ticker, a field
+overridden by the strategy or an unevaluated operand cannot establish use. Older research can lack
+input receipts. Unknown coverage and scan continuations are displayed separately. A match identifies
+use of the pre-correction input. Determining the effect on returns requires a separate research run.
+Opening a match does not rerun research or change the governance state of either record.
+
+In Strategy, select a base and target run and load the run diff. Inspect a position to see
+the retained quantity, average cost basis, realized P&L and unrealized P&L for each run.
+Offsetting changes in realized and unrealized P&L can leave total P&L unchanged.
+Use the changed fields to identify which observations differ. Attributing those changes to
+particular trades requires supporting transaction evidence. An absent position, a recorded zero,
+and an unavailable portfolio snapshot have distinct meanings. When matching is unresolved,
+review the retained observations before drawing conclusions. Ledger currency describes the
+ledger context and does not establish the denomination of every position field.
+
 Strategy workspace navigation uses canonical Strategy labels for subroutes, including the retained
 `/strategy/lab` route, so browser discovery does not expose `Research` as a visible root or
 lane name while compatibility routes continue to resolve.
@@ -3850,8 +3918,14 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Data sources study.** `strategy-builder-source-study.tsx` adds a "Data sources" tab to the
   studies (`/provider-sensitivity`): the backtest rerun on each stored source's bars alone, a row
   per source, and for each pair of sources the disputed closes and the trades only one run made.
-  The headline states the worst disagreement found; one stored source reads "Nothing to compare",
-  never as agreement.
+  Choose two to six names or leave the default unrestricted. After a source limit or unknown
+  name refusal, select names from the returned inventory and run again. The baseline includes
+  all stored sources. Editing the selection marks the last result stale. Filter pair detail by
+  disputed closes, unequal coverage, changed decisions or a sign reversal. The headline always
+  covers the whole result. Recording uses the same settings in a fresh saved-revision run.
+  Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
+  the effect of commissions. **Inspect sources** in retained research reopens these findings on
+  the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are
@@ -3963,6 +4037,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
@@ -3988,6 +4063,8 @@ analytical read with no development fallback and no posting action. See
 <!-- source-todos:end -->
 
 ## Design-system development
+
+Start at the [component registry](../../../Meridian%20Design%20System/api/README.md#find-a-canonical-component) to find the native entry point and supported capabilities. See the [component architecture guide](../../../Meridian%20Design%20System/docs/COMPONENT_GOVERNANCE.md) for ownership and the Data Quality Watch example. Keep feature queries, projections, scenarios, and tests beside the feature. Reusable components receive presentation data and callbacks over their props.
 
 From the repository root, `npm run check:design-system` runs the focused integration
 checks without installing dependencies, rewriting baselines, regenerating checked-in assets, or starting

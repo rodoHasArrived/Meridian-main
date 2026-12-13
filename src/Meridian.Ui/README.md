@@ -6,10 +6,36 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Ui
+
+A Security Master correction preview can open the retained research evidence for a matching
+versioned preferred or convertible input. The browser displays the scope and limits of the research
+search alongside the receipt. See the [dashboard README](dashboard/README.md).
+
+Account bond risk can opt into a combined rate/spread scenario. The dashboard displays native-
+currency paired totals, explicit interaction and retained assumptions from the shared financial
+service; it does not recalculate them. Legacy packets remain inspectable without invented
+metadata. See [the operator workflow](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and roadmap `W10-STRESS-001`; new WPF authoring remains sequenced under `W8-WPF-PARITY-001`.
+
+The host-served options chain exposes Alpaca contract identity, deliverables, feed/entitlement
+posture and separately retained source and receipt times. A scoped successful-empty acquisition
+clears the displayed population; unavailable or incomplete refreshes retain the previous chain.
+Rebuild `dashboard/` after integration. See the dashboard and UI Shared READMEs for source evidence,
+empty-result receipts and the deterministic browser/API verification boundary.
+
+The Loan book's hypothetical arrangement builder can download complete calculation evidence and
+reopen it through the shared replay API. The source bundle preserves the original file bytes and
+shows exact financial values, assumptions, warnings, source culture and capability limitations.
+Replay creates no instrument, loan, journal or cash activity. Rebuild the dashboard before serving
+this workflow; see [financial arrangements](../../docs/domain/financial-arrangement-builder.md).
+
+In Strategy, the position diff lets the operator inspect the base and target snapshot for a
+selected row. Its browser presentation consumes the scoped comparison response. The
+[dashboard README](dashboard/README.md) covers the interaction.
 
 Dashboard source extends the existing Accounting comparison with population-bound posted-balance
 explanations, exact contributing entries and reproducible JSON receipts. Recorded classification,
@@ -401,6 +427,7 @@ See `DIA-BROWSER-WORKSTATION` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-UI -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W3-CONT-001` | Research to paper continuity |

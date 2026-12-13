@@ -105,7 +105,8 @@ public sealed class PortfolioReadService
                 MarkFreshness: new MarkFreshnessAssessmentDto(position.Symbol, null, scope.AccountId,
                     DateOnly.FromDateTime(latestSnapshot.Timestamp.UtcDateTime), null, null,
                     "Unassessed", "ReviewRequired",
-                    "The retained position has no mark observation date; snapshot time is not mark evidence.")))
+                    "The retained position has no mark observation date; snapshot time is not mark evidence."))
+            { ExactQuantity = position.ExactQuantity })
             .ToArray();
 
         var longMarketValue = latestSnapshot.LongMarketValue;
@@ -144,6 +145,7 @@ public sealed class PortfolioReadService
             VehicleScopeId: scope.VehicleId,
             VehicleScopeDisplayName: scope.VehicleDisplayName)
         {
+            LedgerCurrency = latestSnapshot.FunctionalCurrency,
             AccountingPositions = BuildAccountingPositions(latestSnapshot),
             HasRetainedAccountingPositionPopulation = latestSnapshot.AccountingPositions is not null,
             FinancingCoverageStatus = result.EngineMetadata?.FinancingCoverageStatus,
@@ -160,9 +162,26 @@ public sealed class PortfolioReadService
             }).ToArray());
         var rows = new List<StrategyPositionAccountingEvidence>();
         foreach (var account in snapshot.Accounts.Values.OrderBy(static item => item.AccountId, StringComparer.OrdinalIgnoreCase))
+        {
+            ILookup<string, OpenLot>? lotsBySymbol = null;
+            IEnumerable<OpenLot> AccountLotsFor(string symbol)
+            {
+                if (lotsBySymbol is not null)
+                    return lotsBySymbol[symbol];
+                if (account.OpenLots is not { Count: > 0 } shared)
+                    return [];
+
+                // One fallback can scan directly. Group only when another position shares the scan.
+                if (!account.Positions.Values.Where(static p => p.OpenLots is null).Skip(1).Any())
+                    return shared;
+
+                lotsBySymbol = shared.ToLookup(static lot => lot.Symbol, StringComparer.OrdinalIgnoreCase);
+                return lotsBySymbol[symbol];
+            }
+
             foreach (var position in account.Positions.Values.OrderBy(static item => item.Symbol, StringComparer.OrdinalIgnoreCase))
             {
-                var lots = (position.OpenLots ?? account.OpenLots ?? [])
+                var lots = (position.OpenLots ?? AccountLotsFor(position.Symbol))
                     .Where(lot => string.Equals(lot.Symbol, position.Symbol, StringComparison.OrdinalIgnoreCase)
                         && lot.IsShort == (position.ExactQuantity < 0m)).ToArray();
                 var units = lots.Select(static lot => lot.UnitKind).Distinct().ToArray();
@@ -177,6 +196,7 @@ public sealed class PortfolioReadService
                     account.FunctionalCurrency, complete ? null : "A complete unitized, currency-declared open-lot population is unavailable.",
                     lots.Select(static lot => $"simulation-lot:{lot.LotId:D}").ToArray()));
             }
+        }
         return rows;
     }
 

@@ -6,10 +6,29 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Contracts
+
+`FixedIncome/BondPortfolioWorkflowDtos.cs` adds opt-in combined rate/spread stress and optional
+native-currency comparison/attribution evidence. `IncludeCombinedRateSpread=false` is omitted
+from JSON, and absent `ScenarioAnalysis`/`RateSpreadAttribution` remain absent for old snapshots.
+Known baseline and shocked totals share the same covered population; unsupported source holdings
+are identified separately. These are hypothetical analytical contracts with no transaction authority.
+See [bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
+and `W10-STRESS-001` in the roadmap registry.
+
+Account asset-liability requests can carry a versioned hypothetical arrangement definition as an
+alternative to a manual profile. Derived evidence retains the definition hash, projection
+dependencies and full projected profile. Arrangement previews and comparisons account for signed
+interest, including coupon reversals. See [the methodology](../../docs/domain/financial-arrangement-builder.md).
+
+The strategy run diff carries retained observations for each side of a position change, the
+field names that changed and unresolved matches. A missing observation on an added or removed
+position indicates absence from that snapshot. Observation decimals are written to JSON as
+strings to preserve precision. Existing numeric quantity and total P&L fields remain available
+to earlier clients.
 
 `Ledger/PostedBalanceExplanationDtos.cs` adds a selected-account explanation to the existing
 posted-period comparison. Exact decimal operands, recorded driver labels, journal/line identity,
@@ -24,6 +43,13 @@ independent source timestamps/feed timeframes, response posture, pagination coun
 underlying observation even after strike filtering. Nanosecond values serialize as exact strings;
 missing legacy metadata is omitted. The options API DTOs forward this evidence without changing
 existing constructor signatures or legacy JSON when metadata is absent.
+Alpaca additionally retains exact RFC3339 source strings, distinct component feed identities,
+contract receipt time, native contract/underlying IDs, verified simple-share deliverables and the
+date-only open-interest observation. Indicative quotes and delayed trades remain distinct.
+Chain DTE uses acquisition date when observation metadata exists, so an old source quote does not
+extend the contract's time to expiration. API rows expose the verified multiplier, currency and
+instrument classification; absent legacy fields remain omitted.
+
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
@@ -405,6 +431,15 @@ and neither a grant reference nor a synthetic mark substitutes for durable autho
 `BondContractualEconomics` owns declared per-100 coupon cash, reference-period stub fractions, accrued interest and discounting time. `BondExerciseEconomics` shares fixed-price whole-redemption dates and cash across analytics and cash forecasts. `BondFloatingRateEvidence` freezes each observed or forecast reset with explicit units, source, spread, cap/floor, principal and accrual fraction. New declared lot previews use `canonical-lot-amortization-v5`; v1–v3 retain their original arithmetic and dispatch. The interim v4 declared model was removed before any instruction was produced and is refused as an unsupported version.
 
 `CashFlows/` owns the versioned calculation-only cash-flow contracts, exercise/notice resolution, standard make-whole formulas, structured coupon/principal walks, deterministic CPR/SMM/PSA prepayments, and replay verification. The `cashFlowContract` companion reads ahead of existing write ceilings; undeclared terms and existing call/put element shapes remain unchanged. See [contractual projection](../../docs/domain/contractual-cash-flow-projection.md).
+
+`CashFlows/Arrangements/FinancialArrangementEvidence` exports complete hypothetical arrangement
+packets and reproduces them with retained calendars and immutable curve snapshots. The packet binds
+fees, component totals, capabilities and assumptions in addition to the engine output. Decimal
+strings preserve exact operands; strict schema/version/shape/dependency checks refuse incomplete or
+altered evidence. Reproduction establishes consistency, not source authenticity, approval or posting
+authority. No new economic calculator or server store is introduced. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md) and the independent
+fixtures in `Meridian.Contracts.UnitTests/FinancialArrangementEvidenceTests`.
 
 Canonical amortization v3 is an explicit opt-in for remaining-face treatment and automatic
 yield-to-worst comparison. Durable quantities retain booked face: v3 applies current/booked factor
@@ -1953,11 +1988,13 @@ The same additive contract family carries persisted statement-fetch schedule and
 Schedules expose an explicit `SourceKind` (`broker` or `custodian`) so background imports preserve
 the same reconciliation classification as file imports; omitted values on older upsert clients and
 persisted snapshots default to `broker` for compatibility.
-Direct Lending servicer statement intake contracts live under
-`DirectLending/DirectLendingWorkflowDtos.cs`. They publish shared preview/import/apply request and
-result payloads, row-level validation issues, statement kind/status/apply-mode enums, and retained
-evidence routes so browser, WPF, and endpoints use the same operator-reviewed servicer statement
-workflow instead of creating a separate importer contract stack.
+Direct Lending servicer statement requests and results live in
+`DirectLending/DirectLendingWorkflowDtos.cs`. Source selectors, provider event and
+predecessor IDs, operation IDs and review evidence are additive. Preserve v1 row hashes
+for comparison. Use the server-derived owner, revision, disposition and permitted action
+from `DirectLending/ServicerRemittanceDtos.cs` to display current eligibility.
+`RemittanceFence` binds a typed loan command to a specific claim. HTTP clients cannot
+supply that authorization through command metadata.
 The same workstation contract file owns the multi-asset operational coverage DTOs returned by
 `/api/workstation/portfolio/multi-asset-coverage`: `MultiAssetCoverageSummaryDto`,
 `MultiAssetClassCoverageDto`, `MultiAssetEvidenceRequirementDto`, and
@@ -2162,7 +2199,22 @@ the approved generated-candidate append contract behind
 `UiApiRoutes.LedgerAccountingConfigurationPostingRuleCandidatePosts`; that route requires the
 candidate aggregate to be the target `LedgerBookId` while `SourceEventId` remains the economic event
 identity, allowing one event to post separately into GAAP, cash, tax, statutory, or primary books.
-posting and allocation formula references are fail-closed contract concerns: duplicate formula ids,
+
+A successful draft preview returns ordered `resolvedAccounts`. Each item identifies the generated
+line, resolved chart node, final ledger account, debit and credit, currency and dimensions. For a
+new ordinary candidate, preserve the reviewed list and send it as `expectedResolvedAccounts` on the
+approved post request. Keep the binding debit and credit as decimal strings when round-tripping
+JSON through a browser. If rebuilding the candidate resolves different accounts or line values,
+obtain a new preview and review. A canonical asset candidate uses its retained Drafted result for
+this comparison. The list is concurrency and intent evidence. Posting authorization still comes
+from the existing certification, approval and ledger controls.
+
+For the canonical asset workbench, new protocol 2 approval decision bytes bind both the source
+request fingerprint and the fingerprint of the reviewed Drafted result. The capability response
+exposes the latter as `candidateResultFingerprint` for bound drafts. Previously retained protocol
+1 decision bytes can verify historical posting recovery for their original unbound drafts.
+
+Posting and allocation formula references are fail-closed contract concerns: duplicate formula ids,
 missing formula references, and formula-backed allocation weights that resolve non-positive surface
 as critical validation issues in workspace validation and dry-run previews. Rules sharing source
 event, priority, effective-date window, and overlapping dimensions are reported as
@@ -2486,6 +2538,7 @@ optionality and undated index rates remain refused. See
 <!-- source-roadmap-traceability:begin module=SRC-CONTRACTS -->
 | Roadmap item | Title |
 | --- | --- |
+| `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `W1-DATA-001` | Provider trust gate and data confidence baseline |
@@ -2524,6 +2577,10 @@ optionality and undated index rates remain refused. See
 <!-- source-todos:end -->
 
 ## API and contract notes
+
+Plaid Item sync exposes additive `balanceOutcomes` records with a Meridian account ID and admission
+status. The aggregate balance count remains the number of snapshots actually saved. The receipt
+contains no provider balance amount or external account identifier. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
 
 `Api/TimeSeriesAlignmentContracts.cs` carries the shared request, aligned rows, coverage,
 price-basis evidence and content hash used by the host and the desktop workstation.
@@ -2787,7 +2844,7 @@ contract shape, blocker vocabulary, or route-visible payloads change.
 
 ## Related docs
 
-- `docs/status/contract-compatibility-matrix.md`
+- [Contract compatibility matrix](../../docs/reference/contract-compatibility-matrix.md)
 - `docs/architecture/module-map.md`
 - `docs/source/generated/source-module-index.md`
 

@@ -10,6 +10,22 @@ namespace Meridian.Tests.Core.Config;
 public sealed class ConfigEnvironmentOverrideTests
 {
     [Fact]
+    public void ApplyOverrides_AlpacaOptionsFeedsRemainIndependentOfStreaming()
+    {
+        using var equityFeed = new EnvironmentVariableScope("MDC_ALPACA_FEED", "iex");
+        using var optionFeed = new EnvironmentVariableScope("MDC_ALPACA_OPTIONS_FEED", "opra");
+        using var underlyingFeed = new EnvironmentVariableScope("MDC_ALPACA_OPTIONS_UNDERLYING_FEED", "delayed_sip");
+        var configured = new AppConfig(Alpaca: new AlpacaOptions(
+            Feed: "sip", OptionsFeed: "indicative", OptionsUnderlyingFeed: "sip"));
+
+        var result = new ConfigEnvironmentOverride().ApplyOverrides(configured);
+
+        result.Alpaca!.Feed.Should().Be("iex");
+        result.Alpaca.OptionsFeed.Should().Be("opra");
+        result.Alpaca.OptionsUnderlyingFeed.Should().Be("delayed_sip");
+    }
+
+    [Fact]
     public void ApplyOverrides_MapsIbSocketAndClientPortalSeparately()
     {
         using var hostVar = new EnvironmentVariableScope("MDC_IB_HOST", "10.0.0.5");

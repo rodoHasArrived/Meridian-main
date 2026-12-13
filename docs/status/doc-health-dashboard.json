@@ -1,11 +1,11 @@
 {
-  "total_files": 1136,
-  "orphaned_count": 346,
+  "total_files": 1149,
+  "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:05fb8c74668b22cbea98029aaf480f7851af88244ac39e64ca3c6d7e38d161cf",
+  "signal_digest": "sha256:edba48c54942f4773b2adb88c2de0f0077510f15c7b784589ee96b4096cbca0b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,14 +307,16 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
-    "docs/engineering/security-master-review-2026-12-11.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
     "docs/product/reviews/adversarial-program-review-2026-08-25.md",
+    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
+    "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -1075,6 +1077,13 @@
     {
       "path": "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
       "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/portfolio-reconstruction-2026-12-11/README.md",
+      "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
@@ -2753,6 +2762,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/financial-arrangement-replay-assessment.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/financial-numerical-contracts.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2901,6 +2917,20 @@
     },
     {
       "path": "docs/engineering/plans/entity-master-adoption-plan.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/financial-scenario-opportunities.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/financial-scenario-resilience.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3131,7 +3161,21 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/security-master-bulk-onboarding-review.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-review-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/security-master-review-2026-12-10.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4300,6 +4344,20 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4328,6 +4386,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/provider-investigation-2026-12-12.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/recurring-opportunity-review-2026-12-03.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4342,7 +4407,28 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/session-fill-evidence-2026-12-11.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/strategy-oms-governance-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/strategy-position-evidence-2026-12-11.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/strategy-source-risk-2026-12-12.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -7472,6 +7558,13 @@
     },
     {
       "path": "Meridian Design System/docs/changelog/SYSTEM_STATE_2026-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "Meridian Design System/docs/COMPONENT_GOVERNANCE.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

@@ -63,7 +63,28 @@ public sealed record StrategyBuilderBacktestEvidence(
     StrategyBuilderAttribution? Attribution,
     ComposedTradeStatistics? TradeStatistics,
     IReadOnlyList<string> DataQualityWarnings,
-    string OutcomeFingerprint);
+    string OutcomeFingerprint,
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
+{
+    /// <summary>Exact supported Security Master fields evaluated by the primary strategy. Null for pre-capture records.</summary>
+    public IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+}
+
+/// <summary>Direct numeric projections supported for retained expression lineage.</summary>
+public sealed record StrategyBuilderSecurityTermField(string TermPath, string ReferenceField)
+{
+    public static StrategyBuilderSecurityTermField DividendRate { get; } = new("preferredTerms.dividendRate", "dividend_rate");
+    public static StrategyBuilderSecurityTermField RedemptionPrice { get; } = new("preferredTerms.redemptionPrice", "redemption_price");
+    public static StrategyBuilderSecurityTermField ConversionRatio { get; } = new("convertibleTerms.conversionRatio", "conversion_ratio");
+    public static StrategyBuilderSecurityTermField ConversionPrice { get; } = new("convertibleTerms.conversionPrice", "conversion_price");
+    public static IReadOnlyList<StrategyBuilderSecurityTermField> Supported { get; } =
+        Array.AsReadOnly(new[] { DividendRate, RedemptionPrice, ConversionRatio, ConversionPrice });
+}
+
+/// <summary>One evaluated input from a versioned Security Master projection read for this run.</summary>
+public sealed record StrategyBuilderSecurityTermInput(
+    Guid SecurityId, long StreamVersion, string Alias, string Symbol, string TermPath,
+    string ReferenceField, string SourceValue, double EngineValue);
 
 /// <summary>What a retained walk-forward study found.</summary>
 /// <param name="TrainingDays">Days in each training period.</param>
@@ -180,7 +201,11 @@ public sealed record StrategyBuilderSourcePairEvidence(
     int DisputedDays,
     int DaysOnlyInFirst,
     int DaysOnlyInSecond,
-    decimal? LargestDifferenceBasisPoints);
+    decimal? LargestDifferenceBasisPoints)
+{
+    /// <summary>Equity and simulated fill evidence. Absent on older comparisons.</summary>
+    public StrategyBuilderProviderImpact? Impact { get; init; }
+}
 
 /// <summary>
 /// What a retained source comparison found: the counts and signs of the study, without its
@@ -195,6 +220,9 @@ public sealed record StrategyBuilderSourceEvidence(
     IReadOnlyList<StrategyBuilderSourcePairEvidence> Comparisons,
     IReadOnlyList<string>? StoredSources = null)
 {
+    /// <summary>Verified sealed dataset if captured. Absent on older or unsealed studies.</summary>
+    public string? DatasetIdentity { get; init; }
+
     /// <summary>Stored sources the comparison did not include, for example because the request named a subset.</summary>
     public IReadOnlyList<string> UncomparedSources() =>
         [.. (StoredSources ?? []).Where(stored => !Sources.Any(source => string.Equals(source.Source, stored, StringComparison.Ordinal)))];
@@ -237,7 +265,8 @@ public sealed record StrategyBuilderEvidenceRecord(
     StrategyBuilderWalkForwardEvidence? WalkForward = null,
     StrategyBuilderCostEvidence? CostSensitivity = null,
     StrategyBuilderSweepEvidence? Sweep = null,
-    StrategyBuilderSourceEvidence? SourceAgreement = null);
+    StrategyBuilderSourceEvidence? SourceAgreement = null,
+    string? StrategyArtifactId = null);
 
 /// <summary>Outcome of running a retained backtest again.</summary>
 public enum StrategyBuilderReproductionOutcome

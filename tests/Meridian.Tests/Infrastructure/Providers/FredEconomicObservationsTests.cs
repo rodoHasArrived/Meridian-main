@@ -37,6 +37,8 @@ public sealed class FredEconomicObservationsTests
     [Theory]
     [InlineData("{\"count\":2,\"observations\":[{\"date\":\"2026-11-10\",\"value\":\"4.25\"}]}")]
     [InlineData("{\"observations\":[{\"date\":\"2026-11-10\",\"value\":\"malformed\"}]}")]
+    [InlineData("{\"count\":1,\"observations\":[{\"date\":\"2026-11-10\",\"value\":\"4.25\"}]}")]
+    [InlineData("{\"count\":1,\"observations\":[{\"date\":\"2026-11-10\",\"value\":\".\",\"realtime_start\":\"2026-11-13\"}]}")]
     public async Task TruncatedOrMalformedEvidence_IsRejectedAsAWhole(string json)
     {
         using var handler = new StubHttpMessageHandler(_ => Json(json));

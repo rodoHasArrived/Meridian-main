@@ -2,9 +2,9 @@
 
 # `security_master` schema
 
-- Relations: 145
-- Functions/procedures: 19
-- Triggers: 45
+- Relations: 150
+- Functions/procedures: 20
+- Triggers: 48
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -1684,6 +1684,62 @@ erDiagram
         jsonb raw_payload
         timestamp_with_time_zone created_at
     }
+    security_master_servicer_remittance_cash {
+        uuid cash_transaction_id
+        uuid loan_id
+        text transaction_type
+        date effective_date
+        date transaction_date
+        date settlement_date
+        numeric_24_2_ amount
+        text currency
+        text counterparty
+        text external_ref
+        uuid source_event_id
+        timestamp_with_time_zone recorded_at
+        timestamp_with_time_zone voided_at
+    }
+    security_master_servicer_remittance_claim {
+        uuid owner_id PK
+        uuid attempt_id
+        uuid command_id
+        uuid loan_id
+        jsonb fence
+    }
+    security_master_servicer_remittance_receipt {
+        uuid owner_id PK
+        uuid attempt_id
+        uuid command_id
+        uuid loan_id
+        uuid event_id FK
+        text intent_hash
+        jsonb fence
+        timestamp_with_time_zone committed_at
+    }
+    security_master_servicer_remittance_state {
+        boolean singleton PK
+        bigint version
+        json state_json
+    }
+    security_master_servicer_remittance_transaction_line {
+        uuid servicer_transaction_line_id
+        uuid servicer_report_batch_id
+        uuid loan_id
+        text servicer_transaction_id
+        text transaction_type
+        date effective_date
+        date transaction_date
+        date settlement_date
+        numeric_24_2_ gross_amount
+        numeric_24_2_ principal_amount
+        numeric_24_2_ interest_amount
+        numeric_24_2_ fee_amount
+        numeric_24_2_ penalty_amount
+        text currency
+        text external_ref
+        jsonb raw_payload
+        timestamp_with_time_zone created_at
+    }
     security_master_servicer_report_batch {
         uuid servicer_report_batch_id PK
         text servicer_name
@@ -1974,6 +2030,7 @@ erDiagram
     security_master_loan_event ||--o{ security_master_journal_entry : "journal_entry_source_event_id_fkey"
     security_master_loan_event ||--o{ security_master_payment_allocation : "payment_allocation_source_event_id_fkey"
     security_master_loan_event ||--o{ security_master_projection_run : "projection_run_trigger_event_id_fkey"
+    security_master_loan_event ||--o{ security_master_servicer_remittance_receipt : "servicer_remittance_receipt_event_id_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_alias_projection : "option_alias_projection_contract_symbol_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_lifecycle_projection : "option_lifecycle_projection_contract_symbol_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_series_projection : "option_series_projection_contract_symbol_fkey"
@@ -2164,6 +2221,11 @@ erDiagram
 | `security_underlying_links` | table | 12 | `link_id` | 1 | 3 | The underlying graph: one edge per row from an instrument to the security or named reference it depends on, in a stated role, with its validity window. Derived rows follow the terms; declared rows are governed through the graph API. |
 | `security_workbench_generations` | table | 2 | `security_id` | 0 | 1 | - |
 | `servicer_position_report_line` | table | 14 | `servicer_report_line_id` | 2 | 2 | - |
+| `servicer_remittance_cash` | view | 13 | - | 0 | 0 | - |
+| `servicer_remittance_claim` | table | 5 | `owner_id` | 0 | 3 | Currently authorized servicing attempts, replaced under the same version lock as remittance history. |
+| `servicer_remittance_receipt` | table | 8 | `owner_id` | 1 | 4 | Immutable remittance owner to committed loan event linkage, unique across all facilities and aliases. |
+| `servicer_remittance_state` | table | 3 | `singleton` | 0 | 1 | Versioned servicer history covering scoped aliases, accepted revisions, deliveries, reviews, mappings and attempts. |
+| `servicer_remittance_transaction_line` | view | 17 | - | 0 | 0 | - |
 | `servicer_report_batch` | table | 12 | `servicer_report_batch_id` | 0 | 1 | - |
 | `servicer_statement_apply_audit` | table | 13 | `servicer_statement_apply_id` | 1 | 2 | - |
 | `servicer_statement_import_batch` | table | 22 | `servicer_statement_batch_id` | 1 | 2 | - |

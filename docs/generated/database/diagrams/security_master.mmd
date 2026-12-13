@@ -1672,6 +1672,62 @@ erDiagram
         jsonb raw_payload
         timestamp_with_time_zone created_at
     }
+    security_master_servicer_remittance_cash {
+        uuid cash_transaction_id
+        uuid loan_id
+        text transaction_type
+        date effective_date
+        date transaction_date
+        date settlement_date
+        numeric_24_2_ amount
+        text currency
+        text counterparty
+        text external_ref
+        uuid source_event_id
+        timestamp_with_time_zone recorded_at
+        timestamp_with_time_zone voided_at
+    }
+    security_master_servicer_remittance_claim {
+        uuid owner_id PK
+        uuid attempt_id
+        uuid command_id
+        uuid loan_id
+        jsonb fence
+    }
+    security_master_servicer_remittance_receipt {
+        uuid owner_id PK
+        uuid attempt_id
+        uuid command_id
+        uuid loan_id
+        uuid event_id FK
+        text intent_hash
+        jsonb fence
+        timestamp_with_time_zone committed_at
+    }
+    security_master_servicer_remittance_state {
+        boolean singleton PK
+        bigint version
+        json state_json
+    }
+    security_master_servicer_remittance_transaction_line {
+        uuid servicer_transaction_line_id
+        uuid servicer_report_batch_id
+        uuid loan_id
+        text servicer_transaction_id
+        text transaction_type
+        date effective_date
+        date transaction_date
+        date settlement_date
+        numeric_24_2_ gross_amount
+        numeric_24_2_ principal_amount
+        numeric_24_2_ interest_amount
+        numeric_24_2_ fee_amount
+        numeric_24_2_ penalty_amount
+        text currency
+        text external_ref
+        jsonb raw_payload
+        timestamp_with_time_zone created_at
+    }
     security_master_servicer_report_batch {
         uuid servicer_report_batch_id PK
         text servicer_name
@@ -1962,6 +2018,7 @@ erDiagram
     security_master_loan_event ||--o{ security_master_journal_entry : "journal_entry_source_event_id_fkey"
     security_master_loan_event ||--o{ security_master_payment_allocation : "payment_allocation_source_event_id_fkey"
     security_master_loan_event ||--o{ security_master_projection_run : "projection_run_trigger_event_id_fkey"
+    security_master_loan_event ||--o{ security_master_servicer_remittance_receipt : "servicer_remittance_receipt_event_id_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_alias_projection : "option_alias_projection_contract_symbol_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_lifecycle_projection : "option_lifecycle_projection_contract_symbol_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_series_projection : "option_series_projection_contract_symbol_fkey"

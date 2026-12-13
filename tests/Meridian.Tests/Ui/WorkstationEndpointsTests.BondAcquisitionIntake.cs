@@ -213,7 +213,15 @@ public sealed partial class WorkstationEndpointsTests
             new GeneratedPostingLineDto("cash", "Assets:Cash", AccountingTemplateLineSideDto.Credit, "dirty cash", 102_750m, "USD")
         };
         var candidate = new PostingRuleJournalCandidateResultDto(null!, "bond-acquisition", "1", lines, null, Guid.NewGuid(),
-            102_750m, 102_750m, 0m, true, false, true, false, request.RetainedEvidence.Select(e => e.EvidenceUri).ToArray(), []);
+            102_750m, 102_750m, 0m, true, false, true, false, request.RetainedEvidence.Select(e => e.EvidenceUri).ToArray(), [])
+        {
+            ResolvedAccounts = lines.Select(line => new PostingLineAccountBindingDto(
+                line.LineId, line.AccountPath, $"fixture:{line.AccountPath}", line.AccountPath, "Asset",
+                null, null, null, null, null,
+                line.Side == AccountingTemplateLineSideDto.Debit ? line.Amount : 0m,
+                line.Side == AccountingTemplateLineSideDto.Credit ? line.Amount : 0m,
+                line.Currency, line.Dimensions)).ToArray()
+        };
         var scope = request.Scope;
         var source = new PostingRuleJournalCandidateRequestDto(scope.FundProfileId, request.EconomicEvent.EventType,
             request.EventAmount, request.Currency, request.EconomicEvent.EffectiveDate, request.Actor, scope.LedgerBookId,

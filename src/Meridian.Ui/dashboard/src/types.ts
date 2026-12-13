@@ -1,5 +1,6 @@
 // Barrel for the workstation dashboard type modules. Every type is declared in
 // exactly one module under ./types/; add new declarations there, not here.
+export type * from "./types/configuration-change";
 export * from "./types/accounting-onboarding";
 export * from "./types/accounting-integration";
 export type * from "./types/amount-passport";
@@ -66,6 +67,7 @@ export * from "./types/factor-paydown";
 export * from "./types/asset-accounting-workflow";
 export type * from "./types/asset-market-valuation";
 export type * from "./types/security-instrument-terms";
+export type * from "./types/security-master-schedule";
 export * from "./types/bond-analytics.types";
 export * from "./types/bond-settlement.types";
 export * from "./types/security-curves.types";
@@ -76,6 +78,7 @@ export * from "./types/bond-workflow.types";
 export * from "./types/asset-liability.types";
 export * from "./types/contractual-cash-flow.types";
 export * from "./types/financial-arrangement.types";
+export * from "./types/financial-arrangement-evidence.types";
 export * from "./types/provider-ownership.types";
 export * from "./types/private-capital";
 export * from "./types/private-capital.types";

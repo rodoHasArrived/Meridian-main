@@ -43,6 +43,27 @@ Do not infer arbitrary environment names from section names: its generic `MDC_` 
 the branches implemented by the override service. Other settings may be read by host configuration
 or dedicated runtime services instead.
 
+## Alpaca option observation feeds
+
+| Field under `Alpaca` | Default | Contract |
+| --- | --- | --- |
+| `OptionsFeed` | `null`, resolved to explicit `indicative` | `indicative` or `opra`; sent on every options request. Empty, misspelled and unsupported values refuse. An OPRA request never retries against indicative data. |
+| `OptionsUnderlyingFeed` | `iex` | Independent source for the underlying stock's latest trade: `iex`, `sip` or `delayed_sip`. The underlying observation retains its own timestamp and feed. |
+
+These choices are pinned when the provider is constructed and require restart to change.
+The matching environment overrides are `MDC_ALPACA_OPTIONS_FEED` and
+`MDC_ALPACA_OPTIONS_UNDERLYING_FEED`. The provider-module settings `optionsFeed` and
+`optionsUnderlyingFeed` take precedence over app configuration when supplied.
+Existing `Alpaca:Feed` continues to select the equities streaming feed.
+
+Alpaca describes indicative quotes as modified quotes and indicative trades as delayed; they
+are not executable OPRA best bid/offer observations. `opra` requires the corresponding account
+entitlement. A configured feed records the requested source, not proof of an entitlement or of
+observation freshness. HTTP authentication/entitlement failures remain explicit acquisition
+failures. Source timestamps determine each observation's age independently of retrieval time.
+See Alpaca's [option-chain reference](https://docs.alpaca.markets/us/reference/optionchain) and
+[feed-default clarification](https://docs.alpaca.markets/us/changelog/2026-11-10-opra-feed-b3cd237).
+
 ## Tracing
 
 The common host composition path owns one tracing provider when `Tracing.Enabled=true`. Omitting

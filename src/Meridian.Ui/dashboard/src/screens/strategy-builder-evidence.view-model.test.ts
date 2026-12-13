@@ -178,19 +178,19 @@ describe("reading retained evidence", () => {
       evidenceHeadline({ record: record({ kind: "SourceAgreement", sourceAgreement: { priceToleranceBasisPoints: 10, sources, comparisons } }) });
 
     expect(headline([ran("ALPHA"), ran("BETA")], [pair({ agreement: "SameTradesDifferentResult", disputedDays: 3, netPnlDifference: 12.5 })]))
-      .toBe("2 sources · same trades · 3 of 250 days disputed");
-    expect(headline([ran("ALPHA"), ran("BETA")], [pair()])).toBe("2 sources · same trades · 0 of 250 days disputed");
+      .toBe("2 sources · matching decisions · 3 of 250 instrument-days disputed");
+    expect(headline([ran("ALPHA"), ran("BETA")], [pair()])).toBe("2 sources · matching decisions · 0 of 250 instrument-days disputed");
     expect(headline([ran("ALPHA")], [])).toBe("1 source · cannot be compared");
     expect(headline([ran("ALPHA"), { source: "BETA", status: "IncompleteCoverage" }], []))
       .toBe("1 source · cannot be compared · 1 not run");
-    expect(headline([ran("ALPHA"), ran("BETA")], [pair({ agreement: "DifferentTrades", onlyInFirst: 1, disputedDays: 2, sharedDays: 1, netPnlSignDiffers: true })]))
-      .toBe("2 sources · different trades · 2 of 1 day disputed · result changes sign");
+    expect(headline([ran("ALPHA"), ran("BETA")], [pair({ agreement: "DifferentTrades", onlyInFirst: 1, disputedDays: 1, sharedDays: 1, netPnlSignDiffers: true })]))
+      .toBe("2 sources · different decisions · 1 of 1 instrument-day disputed · result changes sign");
     expect(headline([ran("ALPHA"), ran("BETA")], [pair({ agreement: "SameTradesDifferentResult", ruleContributionSignDiffers: true })]))
-      .toBe("2 sources · same trades · 0 of 250 days disputed · rules' contribution changes sign");
+      .toBe("2 sources · matching decisions · 0 of 250 instrument-days disputed · rules' contribution changes sign");
     expect(headline(
       [ran("ALPHA"), ran("BETA"), ran("GAMMA")],
       [pair({ disputedDays: 1 }), pair({ second: "GAMMA", disputedDays: 4 }), pair({ first: "BETA", second: "GAMMA", agreement: "DifferentTrades" })]
-    )).toBe("3 sources · different trades · up to 4 days disputed in a pair");
+    )).toBe("3 sources · different decisions · up to 4 instrument-days disputed in a pair");
     expect(evidenceHeadline({ record: record({ kind: "SourceAgreement" }) })).toBe(NOT_AVAILABLE);
   });
 
