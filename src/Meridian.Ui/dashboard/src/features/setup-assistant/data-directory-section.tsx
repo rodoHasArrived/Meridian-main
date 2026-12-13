@@ -58,9 +58,18 @@ export function DataDirectorySection({ environment, labels, api, onSaved }: {
       setError(null);
       onSaved();
     } catch (reason: unknown) {
-      const refused = `${describeFailure(reason, "The data directory was not saved")}. Nothing was changed; the preview below was refreshed.`;
-      setError(refused);
-      await runPreview(preview.proposedValue, refused);
+      if (isConfirmedRefusal(reason)) {
+        const refused = `${describeFailure(reason, "The data directory was not saved")}. Nothing was changed; the preview below was refreshed.`;
+        setError(refused);
+        await runPreview(preview.proposedValue, refused);
+        return;
+      }
+      // The host may have saved the change even though no usable response arrived. Reload the
+      // saved setting and the preview from the host instead of claiming either outcome.
+      const uncertain = `${describeFailure(reason, "The save could not be confirmed")}. The host's saved setting and the preview below were reloaded; check them before trying again.`;
+      setError(uncertain);
+      onSaved();
+      await runPreview(preview.proposedValue, uncertain);
       return;
     } finally {
       setBusy(false);
@@ -150,6 +159,12 @@ export function DataDirectorySection({ environment, labels, api, onSaved }: {
       ) : null}
     </section>
   );
+}
+
+/** A 4xx response is the host's answer: the save was refused and the configuration is unchanged. */
+function isConfirmedRefusal(reason: unknown): boolean {
+  const status = typeof reason === "object" && reason !== null ? (reason as { status?: unknown }).status : undefined;
+  return typeof status === "number" && status >= 400 && status < 500;
 }
 
 function describeFailure(reason: unknown, fallback: string): string {

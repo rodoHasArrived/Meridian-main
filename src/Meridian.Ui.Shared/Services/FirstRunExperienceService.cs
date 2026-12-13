@@ -8,9 +8,15 @@ namespace Meridian.Ui.Shared.Services;
 /// Owns durable first-run, starter-workspace, sample-pack, and activation evidence.
 /// UI clients consume this governed state instead of defining onboarding policy locally.
 /// </summary>
+/// <param name="effectiveDataRoot">
+/// The directory the running host's storage was composed with. First-run state is kept there, so a
+/// saved but not yet applied DataRoot change does not make onboarding look incomplete before the
+/// host restarts. When <see langword="null"/> or empty, the saved setting is used.
+/// </param>
 public sealed class FirstRunExperienceService(
     ConfigStore configStore,
-    DemoTenantProvisioner? demoTenantProvisioner = null)
+    DemoTenantProvisioner? demoTenantProvisioner = null,
+    Func<string?>? effectiveDataRoot = null)
 {
     public const string SamplePackVersion = "2026.1";
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -228,7 +234,13 @@ public sealed class FirstRunExperienceService(
 
     private string StatePath(string username) => Path.Combine(Root(username), "first-run.json");
     private string SamplePath(string username) => Path.Combine(Root(username), "sample-pack.json");
-    private string Root(string username) => Path.Combine(configStore.GetDataRoot(), "workspaces", SafeSegment(username));
+    private string Root(string username) => Path.Combine(DataRoot(), "workspaces", SafeSegment(username));
+
+    private string DataRoot()
+    {
+        var effective = effectiveDataRoot?.Invoke();
+        return string.IsNullOrWhiteSpace(effective) ? configStore.GetDataRoot() : effective;
+    }
     private static string SafeSegment(string value) => string.Concat(value.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-'));
     private static string NormalizeDataChoice(string value) => value?.Trim().ToLowerInvariant() switch
     {

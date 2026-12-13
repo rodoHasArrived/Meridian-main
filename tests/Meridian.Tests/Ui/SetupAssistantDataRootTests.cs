@@ -86,6 +86,9 @@ public sealed class SetupAssistantDataRootTests
         Directory.CreateDirectory(Path.Combine(artifacts.RootPath, "small"));
 
         CreateService(config).Preview("not-a-directory").Status.Should().Be(SetupDataRootPreviewStatus.Rejected);
+        var beneathFile = CreateService(config).Preview("appsettings.json/archive");
+        beneathFile.Status.Should().Be(SetupDataRootPreviewStatus.Rejected, "a directory cannot be created beneath a file");
+        Finding(beneathFile, "proposed-location").Detail.Should().Contain("cannot be created beneath it");
 
         var full = CreateService(config, freeBytes: _ => 512L * 1024 * 1024).Preview("small");
         full.Status.Should().Be(SetupDataRootPreviewStatus.Rejected);
@@ -178,6 +181,9 @@ public sealed class SetupAssistantDataRootTests
         await using (var running = BuildHost(path))
         {
             var assistant = running.GetRequiredService<SetupAssistantService>();
+            var firstRun = running.GetRequiredService<FirstRunExperienceService>();
+            (await firstRun.CompleteAsync("operator", new CompleteFirstRunRequestDto("collect-market-data", "market-data", "sample", true)))
+                .IsComplete.Should().BeTrue();
             await assistant.UpdateProgressAsync("operator", new UpdateSetupAssistantProgressRequestDto("market-data", null, null));
             var progressFile = assistant.ProgressPath("operator");
             progressFile.Should().StartWith(oldRoot);
@@ -199,6 +205,8 @@ public sealed class SetupAssistantDataRootTests
             pending.Capabilities.Single(item => item.Id == "local-workspace").Status.Should().NotBe(SetupCapabilityStatus.Ready);
             pending.SelectedProfileId.Should().Be("market-data", "saving a new directory does not make progress look reset before the restart");
             assistant.ProgressPath("operator").Should().Be(progressFile);
+            (await firstRun.GetAsync("operator")).IsComplete.Should().BeTrue(
+                "first-run state stays with the directory the host uses, so a refresh before the restart does not send the operator back to setup");
         }
 
         // A recomposed host (what a restart does) builds storage from the saved setting.
@@ -325,6 +333,7 @@ public sealed class SetupAssistantDataRootTests
         services.Add(storage.Single(static descriptor => descriptor.ServiceType == typeof(StorageOptions)));
         services.Add(workstation.Single(static descriptor => descriptor.ServiceType == typeof(SetupAssistantService)));
         services.Add(workstation.Single(static descriptor => descriptor.ServiceType == typeof(SetupDataRootService)));
+        services.Add(workstation.Single(static descriptor => descriptor.ServiceType == typeof(FirstRunExperienceService)));
         return services.BuildServiceProvider();
     }
 }

@@ -109,10 +109,12 @@ actually uses; the two differ after a saved change until the host restarts.
 3. To save, tick the acknowledgement (when asked) and choose **Save data directory**. The host
    re-evaluates the preview under the configuration lock and refuses the save when the location
    is no longer acceptable, the acknowledgement is missing, or the saved setting changed since
-   your preview. A refused save leaves the configuration file exactly as it was.
+   your preview. A refused save leaves the configuration file exactly as it was. If the save cannot
+   be confirmed (for example the connection dropped), the page reloads the saved setting from
+   the host instead of reporting either outcome.
 4. Restart the Meridian host. Until then, the data directory prerequisite shows
-   **Configured, not verified** with the old and new directories, and your setup progress stays
-   where it is. After the restart, recheck readiness.
+   **Configured, not verified** with the old and new directories, and your setup progress and
+   first-run choices stay where they are. After the restart, recheck readiness.
 
 Saving needs the `ModifyConfig` permission. It writes only `DataRoot` in the host configuration
 file; every other setting is kept.

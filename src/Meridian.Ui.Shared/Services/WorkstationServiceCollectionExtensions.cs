@@ -246,7 +246,11 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<LoginSessionService>();
         services.TryAddSingleton<InitialAccountBootstrapService>();
         services.TryAddSingleton<DemoTenantProvisioner>();
-        services.TryAddSingleton<FirstRunExperienceService>();
+        // First-run state follows the directory the running host uses, like Setup Assistant progress.
+        services.TryAddSingleton(sp => new FirstRunExperienceService(
+            sp.GetRequiredService<ConfigStore>(),
+            sp.GetService<DemoTenantProvisioner>(),
+            () => sp.GetService<StorageOptions>()?.RootPath));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupAssistantService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp,
