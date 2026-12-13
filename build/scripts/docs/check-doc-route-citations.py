@@ -24,11 +24,23 @@ How a citation is resolved:
   ``/api/providers/{providerName}/verify``. A citation that is a literal leading segment run of a
   mapped route also resolves, so route families such as ``/api/workstation/reporting`` are allowed.
 
+A citation that names its HTTP method is also checked against the methods mapped for that path.
+Two forms are read: an inline ``POST /api/...`` (backticks optional) and a Markdown table row whose
+only method cell (``GET``, or a list such as ``GET, POST``) sits beside exactly one route. The
+method is compared only where the resolver knows every mapping of the cited path: declarations from
+``render-endpoint-reference.py``, ``Map<Verb>(UiApiRoutes.X ...)`` calls and literal ``Map<Verb>``
+routes. A path that is also reached through a constant used outside a ``Map<Verb>`` call, a local
+route constant, or a non-verb mapping helper such as ``MapContractualCashFlowRuns("/x", ...)`` has
+an unknown method set and is not method-checked. A citation's literal segment may match a mapped
+``{parameter}``, but a cited ``{parameter}`` matches only a mapped parameter, so a method on one
+path cannot vouch for a sibling path.
+
 This check is a ratchet. ``doc-route-citation-baseline.json`` records citations that are
 intentionally unresolved, such as historical changelog entries or routes mapped through a pattern
 the resolver cannot see. A new unresolved citation fails. Baselined citations that now resolve are
 reported so the baseline can shrink. A resolving citation says only that some mapping matches; it
-does not prove the HTTP method, permission or behavior the document describes.
+does not prove the permission or behavior the document describes, and a method check proves only
+that a mapping with that method exists.
 
 Exit codes: 0 clean, 1 findings, 2 usage error.
 """
@@ -76,6 +88,39 @@ _CONSTANT = re.compile(r'const\s+string\s+(\w+)\s*=\s*"([^"]+)"')
 _LOCAL_ROUTE = re.compile(r'const\s+string\s+(\w+)\s*=\s*"(/api/[^"]*)"')
 _ROUTE_REFERENCE = re.compile(r'UiApiRoutes\.(\w+)(?:\s*\+\s*"([^"]*)")?')
 _LITERAL_MAP = re.compile(r'\.Map(?:Get|Post|Put|Delete|Patch|Methods)\(\s*"(/api/[^"]*)"')
+_VERB_ROUTE_REFERENCE = re.compile(
+    r'(\.Map(Get|Post|Put|Delete|Patch)\(\s*)?UiApiRoutes\.(\w+)(?:\s*\+\s*"([^"]*)")?'
+)
+_VERB_LITERAL_MAP = re.compile(r'\.Map(Get|Post|Put|Delete|Patch)\(\s*"(/api/[^"]*)"')
+_HELPER_MAP = re.compile(r'\.Map(?!(?:Get|Post|Put|Delete|Patch|Methods|Group)\b)\w+\(\s*"(/[^"]*)"')
+_INLINE_METHOD = re.compile(
+    r"(?<![\w-])(GET|POST|PUT|PATCH|DELETE)`?\s+`?(/api/[A-Za-z0-9_\-/{}.:*<>…]*[A-Za-z0-9_}*>….])"
+)
+_METHOD_CELL = re.compile(
+    r"^`?(?:GET|POST|PUT|PATCH|DELETE)`?(?:\s*[,/·]\s*`?(?:GET|POST|PUT|PATCH|DELETE)`?)*$"
+)
+UNKNOWN_METHOD = "*"
+
+
+@dataclass(frozen=True, order=True)
+class MethodFinding:
+    document: str
+    line: int
+    method: str
+    route: str
+    mapped_methods: tuple[str, ...]
+
+    @property
+    def key(self) -> str:
+        return f"{self.document}::{self.method} {self.route}"
+
+    def render(self) -> str:
+        mapped = ", ".join(self.mapped_methods) or "none"
+        return (
+            f"{self.document}:{self.line}: `{self.method} {self.route}` names a method that src/ does not "
+            f"map for this path (mapped: {mapped}); fix the method, or update the baseline if the "
+            "resolver cannot see the mapping"
+        )
 
 
 @dataclass(frozen=True, order=True)
@@ -151,6 +196,111 @@ def mapped_routes(repo_root: Path, include_declarations: bool = True) -> set[str
     return routes
 
 
+def _declarations(repo_root: Path) -> list:
+    script = HERE / "render-endpoint-reference.py"
+    spec = importlib.util.spec_from_file_location("doc_route_citations_endpoint_methods", script)
+    if spec is None or spec.loader is None:
+        return []
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return list(module.collect(repo_root))
+
+
+def method_index(
+    repo_root: Path, include_declarations: bool = True
+) -> tuple[dict[tuple[str, ...], set[str]], set[tuple[str, ...]]]:
+    """Return (path segments -> mapped methods, helper route suffixes with unknown methods).
+
+    ``UNKNOWN_METHOD`` in a method set means at least one mapping of that path was found without a
+    resolvable verb, so citations of the path are not method-checked.
+    """
+    index: dict[tuple[str, ...], set[str]] = {}
+
+    def add(route: str, method: str) -> None:
+        index.setdefault(_segments(normalize(route)), set()).add(method)
+
+    if include_declarations:
+        for declaration in _declarations(repo_root):
+            add(declaration.route, declaration.method.upper())
+            for mounted in declaration.mounted_routes:
+                add(mounted, declaration.method.upper())
+
+    routes_file = repo_root / ROUTES_FILE
+    constants = (
+        dict(_CONSTANT.findall(routes_file.read_text(encoding="utf-8", errors="replace")))
+        if routes_file.is_file()
+        else {}
+    )
+    helper_suffixes: set[tuple[str, ...]] = set()
+    for path in sorted((repo_root / "src").rglob("*.cs")):
+        if _skip_source(path, repo_root) or path.name == Path(ROUTES_FILE).name:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if ".Map" not in text:
+            continue
+        for _, verb, name, suffix in _VERB_ROUTE_REFERENCE.findall(text):
+            if name in constants:
+                add(constants[name] + suffix, verb.upper() if verb else UNKNOWN_METHOD)
+        for verb, literal in _VERB_LITERAL_MAP.findall(text):
+            add(literal, verb.upper())
+        for _, value in _LOCAL_ROUTE.findall(text):
+            add(value, UNKNOWN_METHOD)
+        helper_suffixes.update(_segments(normalize(route)) for route in _HELPER_MAP.findall(text))
+    return index, helper_suffixes
+
+
+def _method_candidate(citation: tuple[str, ...], mapped: tuple[str, ...]) -> bool:
+    """A cited literal may fill a mapped parameter; a cited parameter matches only a parameter."""
+    return len(citation) == len(mapped) and all(
+        a == b or (b == "{}" and a != "{}") for a, b in zip(citation, mapped)
+    )
+
+
+def method_citations(repo_root: Path) -> list[tuple[str, int, str, str]]:
+    """Return (document, line, METHOD, route) for every method-qualified citation in scope."""
+    found: list[tuple[str, int, str, str]] = []
+    for document in _scope_files(repo_root):
+        relative = document.relative_to(repo_root).as_posix()
+        text = document.read_text(encoding="utf-8", errors="replace")
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            for method, token in _INLINE_METHOD.findall(line):
+                if not _SKIP.search(token):
+                    found.append((relative, line_number, method, normalize(token)))
+            if not line.lstrip().startswith("|"):
+                continue
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            method_cells = [cell for cell in cells if _METHOD_CELL.match(cell)]
+            routes = {normalize(token) for token in _CITATION.findall(line) if not _SKIP.search(token)}
+            if len(method_cells) != 1 or len(routes) != 1:
+                continue
+            route = routes.pop()
+            for method in sorted(set(re.findall(r"GET|POST|PUT|PATCH|DELETE", method_cells[0]))):
+                found.append((relative, line_number, method, route))
+    return sorted(set(found))
+
+
+def scan_methods(repo_root: Path, include_declarations: bool = True) -> tuple[list[MethodFinding], int]:
+    """Return (method mismatches, method-qualified citations whose path the index fully knows)."""
+    index, helper_suffixes = method_index(repo_root, include_declarations)
+    findings: list[MethodFinding] = []
+    checked = 0
+    for document, line, method, route in method_citations(repo_root):
+        citation = _segments(route)
+        if any(len(suffix) <= len(citation) and citation[-len(suffix):] == suffix for suffix in helper_suffixes):
+            continue
+        mapped: set[str] = set()
+        for segments, methods in index.items():
+            if _method_candidate(citation, segments):
+                mapped |= methods
+        if not mapped or UNKNOWN_METHOD in mapped:
+            continue
+        checked += 1
+        if method not in mapped:
+            findings.append(MethodFinding(document, line, method, route, tuple(sorted(mapped))))
+    return sorted(set(findings)), checked
+
+
 def _matches(citation: tuple[str, ...], mapped: tuple[str, ...]) -> bool:
     if len(citation) == len(mapped):
         return all(a == b or a == "{}" or b == "{}" for a, b in zip(citation, mapped))
@@ -202,14 +352,16 @@ def scan(repo_root: Path, include_declarations: bool = True) -> tuple[list[Findi
     return unresolved, len(cited)
 
 
-def load_baseline(repo_root: Path) -> set[str]:
+def load_baseline(repo_root: Path, key: str = "intentionalCitations") -> set[str]:
     path = repo_root / BASELINE
     if not path.is_file():
         return set()
-    return set(json.loads(path.read_text(encoding="utf-8")).get("intentionalCitations", []))
+    return set(json.loads(path.read_text(encoding="utf-8")).get(key, []))
 
 
-def write_baseline(repo_root: Path, findings: list[Finding]) -> None:
+def write_baseline(
+    repo_root: Path, findings: list[Finding], method_findings: list[MethodFinding] | None = None
+) -> None:
     payload = {
         "description": (
             "Route citations in canonical docs that intentionally match no mapped route, such as "
@@ -219,6 +371,7 @@ def write_baseline(repo_root: Path, findings: list[Finding]) -> None:
             "python build/scripts/docs/check-doc-route-citations.py --update-baseline"
         ),
         "intentionalCitations": sorted({finding.key for finding in findings}),
+        "intentionalMethodCitations": sorted({finding.key for finding in method_findings or []}),
     }
     target = repo_root / BASELINE
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -233,6 +386,18 @@ def evaluate(repo_root: Path, include_declarations: bool = True) -> tuple[list[F
     known = [finding for finding in findings if finding.key in baseline]
     resolved = baseline - {finding.key for finding in findings}
     return new, known, resolved, total
+
+
+def evaluate_methods(
+    repo_root: Path, include_declarations: bool = True
+) -> tuple[list[MethodFinding], list[MethodFinding], set[str], int]:
+    """Return (new_mismatches, baselined_mismatches, baseline_entries_now_resolved, methods_checked)."""
+    findings, checked = scan_methods(repo_root, include_declarations)
+    baseline = load_baseline(repo_root, "intentionalMethodCitations")
+    new = [finding for finding in findings if finding.key not in baseline]
+    known = [finding for finding in findings if finding.key in baseline]
+    resolved = baseline - {finding.key for finding in findings}
+    return new, known, resolved, checked
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -253,22 +418,35 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.update_baseline:
         findings, _ = scan(root)
-        write_baseline(root, findings)
-        print(f"Baseline updated: {len({f.key for f in findings})} intentional citation(s) recorded in {BASELINE}")
+        method_findings, _ = scan_methods(root)
+        write_baseline(root, findings, method_findings)
+        print(
+            f"Baseline updated: {len({f.key for f in findings})} intentional citation(s) and "
+            f"{len({f.key for f in method_findings})} method citation(s) recorded in {BASELINE}"
+        )
         return 0
 
     new, known, resolved, total = evaluate(root)
+    new_methods, known_methods, resolved_methods, methods_checked = evaluate_methods(root)
     if not args.summary:
         for finding in new:
             print(finding.render())
-        if resolved:
-            print(f"note: {len(resolved)} baselined citation(s) now resolve; --update-baseline drops them")
-    status = "FAIL" if new else "OK"
+        for finding in new_methods:
+            print(finding.render())
+        if resolved or resolved_methods:
+            print(
+                f"note: {len(resolved) + len(resolved_methods)} baselined citation(s) now resolve; "
+                "--update-baseline drops them"
+            )
+    failed = bool(new or new_methods)
+    status = "FAIL" if failed else "OK"
     print(
         f"{status}: {len(new)} unresolved route citation(s) in canonical docs; "
-        f"{total} checked, {len(known)} baselined as intentional"
+        f"{total} checked, {len(known)} baselined as intentional; "
+        f"{len(new_methods)} method mismatch(es) in {methods_checked} method-qualified citation(s), "
+        f"{len(known_methods)} baselined"
     )
-    return 1 if new else 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
