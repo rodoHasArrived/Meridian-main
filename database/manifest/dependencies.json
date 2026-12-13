@@ -20164,6 +20164,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ApplySetupDataRootRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ApprovalDecision"
     },
     {
@@ -25757,6 +25763,42 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SetupConfigurationAuthority"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingSeverity"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
     },
     {
       "kind": "contract-set-member",
@@ -67071,6 +67113,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto",
+      "target": "contract:Meridian.Contracts.Configuration.ConfigurationChangeStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingSeverity"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SetupPlanStepDto",
       "target": "contract:Meridian.Contracts.Workstation.SetupPrerequisiteStatus"
     },
@@ -81142,7 +81214,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9ebeeea78b36a23a0e2b4f4d3988250572b26506010a5a6e551d73c327e9238f",
+  "fingerprint": "a007440d3d0710ee9fe4bd69a1bd398fa685bb75e35eabcb9827aae1f31a3cf8",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -101356,6 +101428,12 @@
       "label": "Meridian.Contracts.Workstation.AnalyticalClassificationScopes"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ApplySetupDataRootRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ApplySetupDataRootRequestDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.ApprovalDecision",
       "kind": "contract-type",
@@ -106952,6 +107030,42 @@
       "id": "contract:Meridian.Contracts.Workstation.SetupConfigurationAuthority",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SetupConfigurationAuthority"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupDataRootApplyResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupDataRootFindingDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingSeverity",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupDataRootFindingSeverity"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupDataRootPreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupDataRootPreviewRequestDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
     },
     {
       "classification": "dto",
@@ -119277,11 +119391,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4989,
-    "contract_set_memberships": 6645,
-    "edges": 13483,
+    "contract_references": 4994,
+    "contract_set_memberships": 6652,
+    "edges": 13495,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6618
+    "nodes": 6625
   }
 }
