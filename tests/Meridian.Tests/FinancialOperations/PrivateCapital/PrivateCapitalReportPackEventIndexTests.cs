@@ -143,7 +143,7 @@ public sealed class PrivateCapitalReportPackEventIndexTests
             ids.Add(id);
             var ledgerEntryIds = Enumerable.Range(0, random.Next(0, 3)).Select(_ => guids[random.Next(guids.Length)]).ToArray();
             var journalEntryIds = Enumerable.Range(0, random.Next(0, 2)).Select(_ => guids[random.Next(guids.Length)]).ToArray();
-            var capitalAccountId = random.Next(3) == 0 ? null : "capital-account:" + random.Next(3);
+            var capitalAccountId = random.Next(3) == 0 ? null : "capital-account:" + (i % 3);
             events.Add(CreateEvent(id, capitalAccountId, ledgerEntryIds, journalEntryIds) with
             {
                 DeclarationFundEventId = random.Next(3) == 0 ? (random.Next(5) == 0 ? string.Empty : Pick(Words)) : null
@@ -191,7 +191,7 @@ public sealed class PrivateCapitalReportPackEventIndexTests
             var fundAccountId = random.Next(3) switch
             {
                 0 => string.Empty,
-                1 => " capital-account:" + random.Next(3) + " ",
+                1 => " capital-account:" + (i % 3) + " ",
                 _ => "capital-account:9"
             };
             records.Add(CreateRecord(random.Next(5) == 0 ? null : lines, publication, fundAccountId) with
