@@ -185,6 +185,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `MoneyMarketFunds/InMemoryMoneyMarketFundService.cs`, and
   `MoneyMarketFunds/PostgresMoneyMarketFundService.cs` - money-market fund reference, liquidity,
   sweep-profile, fund-family, and rebuild projection services.
+  Both stores use `MoneyMarketFunds/MmfLiquidity.cs` for direct reads, search and the liquid list.
+  Inactivity takes precedence over any override. For active funds an override wins, otherwise
+  weighted average maturity (WAM) above 60 days is restricted. A WAM of 60 days or less and
+  missing WAM both default to liquid. A maximum-WAM search requires a reported value even
+  when a fund is liquid. Sweep eligibility and fees remain separate.
+  `MmfLiquidityContractTests` exercises these decisions in memory and against PostgreSQL.
 - `AssetOperations/AssetOperationsReadService.cs` - Security Master-keyed asset operations query,
   command, and projection builder for shared terms, lifecycle, cash-flow, activity,
   reconciliation, ledger, evidence, workflow-audit, terms/obligations timeline, and readiness views,
@@ -207,6 +213,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 ## Important workflows
 
 Use this README to understand the module before editing source files. Update the registry when validation, roadmap links, diagrams, or ownership changes.
+
+The portfolio cash ladder reports its daily minimum balance, first breach, first recovery and
+funding gap only with opening cash and single-currency evidence. These measures are separate
+from MMF classification and retained account forecast replay.
 
 `PortfolioCashLadderEngine.GetContributionCurrencies` exposes raw currencies through the same
 latest-run, date-window, held-quantity, and capital-kind selectors used to build the ladder.
