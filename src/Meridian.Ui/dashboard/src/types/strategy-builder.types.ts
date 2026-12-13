@@ -19,6 +19,7 @@ export interface StrategyInstrument {
 export interface StrategySeries {
   name: string;
   expression: string;
+  economicInput?: { receiptSha256: string; nativeUnits: string; maxObservationAgeDays: number };
 }
 
 export interface StrategyBaseAllocation {
@@ -486,7 +487,22 @@ export interface StrategyBuilderDailySeries {
 }
 
 /** Returned with 200 when the run happened and with 400, in the same shape, when it did not. */
+/** Receipt-bound economic evidence for the exact run, including unavailable sessions. */
+export interface StrategyBuilderEconomicInputEvidence {
+  seriesName: string;
+  receiptSha256: string;
+  nativeUnits: string;
+  maxObservationAgeDays: number;
+  connector: { connectionId: string; runtimeRevision: string; environment: string };
+  admissionPolicy: string;
+  tradingDays: number;
+  unavailableDays: number;
+  lastTradingDay?: string | null;
+  admissionSha256: string;
+}
+
 export interface StrategyBuilderBacktestResponse {
+  economicInputs?: StrategyBuilderEconomicInputEvidence[] | null;
   validation: StrategyBuilderValidation;
   summary?: StrategyBuilderBacktestSummary | null;
   equity?: StrategyBuilderEquityPoint[] | null;
@@ -1087,6 +1103,7 @@ export interface StrategyBuilderUniverseScanRow {
   /** Share of trading days the least-covered instrument printed a bar. */
   coverage?: number | null;
   dataWarnings: number;
+  economicInputs?: StrategyBuilderEconomicInputEvidence[] | null;
 }
 
 /** Returned with 200 when the scan ran and with 400, in the same shape, when it was refused. */
@@ -1128,6 +1145,7 @@ export interface StrategyBuilderSignalScanRow {
   /** Each series' value on that day. */
   series?: Record<string, number | null> | null;
   rules?: StrategyBuilderRuleSignal[] | null;
+  economicInputs?: StrategyBuilderEconomicInputEvidence[] | null;
   /** Why the candidate could not be evaluated. */
   error?: string | null;
 }

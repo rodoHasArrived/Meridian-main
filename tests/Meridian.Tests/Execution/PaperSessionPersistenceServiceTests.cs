@@ -1614,6 +1614,14 @@ public sealed class PaperTradingAccountingScenarioTests : IDisposable
 
         candidate.HasBlockingIssues.Should().BeFalse(string.Join("; ", candidate.Issues.Select(issue => issue.Message)));
         candidate.SelectedRuleId.Should().Be("posting.paper-trade-sale");
+        candidate.ResolvedAccounts!.ToDictionary(line => line.LineId, line => line.ChartAccountNodeId)
+            .Should().BeEquivalentTo(new Dictionary<string, string>
+            {
+                ["cash-net-proceeds"] = "cash",
+                ["cost-relief"] = "aapl-investment",
+                ["realized-gain"] = "realized-gains",
+                ["commission-expense"] = "commissions"
+            });
         candidate.IsBalanced.Should().BeTrue();
         candidate.TotalDebits.Should().Be(920m);
         candidate.TotalCredits.Should().Be(920m);
@@ -1664,7 +1672,8 @@ public sealed class PaperTradingAccountingScenarioTests : IDisposable
                 CorrelationId: SetupCorrelationId,
                 ActionOrigin: OperationsActionOriginDto.HumanOperator,
                 TenantId: operatorProfile.TenantId,
-                CompanyId: operatorProfile.CompanyId),
+                CompanyId: operatorProfile.CompanyId)
+            { ExpectedResolvedAccounts = candidate.ResolvedAccounts },
             ct);
 
         await automatedPost.Should().ThrowAsync<InvalidOperationException>()

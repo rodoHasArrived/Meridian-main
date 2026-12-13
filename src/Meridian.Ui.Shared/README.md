@@ -16,6 +16,24 @@ Security Master and Strategy access in the receipt's tenant and company. It retu
 backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
 eligible receipt against the caller's scope before returning a revision.
 
+The arrangement `evidence/export` and `evidence/replay` POST routes use the existing Security Master
+or Direct Lending view permission and calculation rate limits. Export returns complete package JSON
+bytes; replay accepts the unchanged file text and returns exact-decimal inspection results only
+after full reproduction. Both call the shared arrangement workbench service and create no financial
+record or authority. Invalid evidence returns typed diagnostics, cancellation propagates, and
+original file preservation belongs to the client. The browser consumer is in the Loan book; native
+WPF inspection remains sequenced under W8-WPF-PARITY-001. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md).
+
+Account asset-liability analysis accepts an authored arrangement or a manual liability profile.
+The existing tenant, company, book and account checks protect the retained request and complete
+derived scenario. Matching submissions reopen one retained result even when they overlap.
+See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
+The strategy run diff compares retained position quantities, average cost bases and the
+realized and unrealized components of P&L. Ambiguous matches carry the original observations
+and a reason. The comparison uses the run-read scope for both inputs.
+
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal
 population. It preserves authenticated ownership, basis, currency, dimensions and knowledge
@@ -36,8 +54,14 @@ display preferences do not grant posting, evidence-verification or execution aut
 Options chain and quote responses forward optional provider observation evidence through refresh
 and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
 from receipt time, so a delayed underlying cannot appear current because the option quote is current.
-Older records without this evidence keep their existing JSON shape. `OptionsRefreshContractTests`
-covers this read projection with deterministic observations.
+Alpaca's date-only open interest, native timestamp precision, feed/entitlement and verified multiplier,
+currency and classification reach the same shared DTOs. Missing observation evidence remains absent.
+Chain cache reads require matching requested strike coverage; unavailable or incomplete acquisition
+returns an explicit 503 outcome instead of an empty/not-found claim. Returned-empty provider reads
+retain 404 compatibility with an explicit `Empty` receipt bound to symbol, expiration and strike
+range. Generic cache misses make no acquisition claim. Expiration and strike listing routes return 503 for failed acquisition and
+200 with an empty list for returned-empty populations. `OptionsRefreshContractTests` covers these projections with deterministic
+observations and failure cases.
 
 Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before
 interpreting a caller-supplied proof subject. Malformed subjects never load the journal population.
@@ -1398,6 +1422,12 @@ profile source, startup streaming values, and retained audit history. `PUT` requ
 actor with `ManageProviders` and `ModifyConfig`. A relaxation requires a reason and explicit
 confirmation. A reset removes the override. The profile and its before/after audit entry are
 saved together, and a stale requested revision returns a conflict before either can change.
+
+## Plaid balance evidence
+
+Plaid Item sync reports whether each mapped bank account received current balance evidence. The
+service checks Item/account scope, competing links, active bank-account mapping, currency and
+storage precision before writing through PortfolioRecords. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
 
 ## Provider connection templates
 

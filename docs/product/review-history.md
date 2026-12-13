@@ -37,6 +37,8 @@ finding into implementation work.
 - [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
   assesses 19 opportunities and traces a retained bond screen and comparison workflow against the
   December 10 baseline.
+- The 2026-12-10 financial connectivity review records the Plaid deposit balance admission rules,
+  compares four integration paths, and ranks the next treasury and reconciliation work. [Financial connectivity review](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md)
 - [Financial Intelligence Opportunities (2026-12-09)](reviews/financial-intelligence-opportunities-2026-12-09.md) —
   dated assessment at `8a26ac6e` with 25 scored opportunities, competitive evidence, three flagship
   hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside
@@ -194,6 +196,8 @@ finding into implementation work.
   strategies before the order boundary; measured execution cost has no screen), the Strategy
   Builder batch implemented alongside it (combination study, period study, data sources on a
   run), and the ranked remainder
+
+- [Retained strategy position evidence review (2026-12-11)](reviews/strategy-position-evidence-2026-12-11.md) — ten product journeys, six ranked proposals and the decision to explain financial field changes in run comparisons.
 
 ## Archived Product Material
 

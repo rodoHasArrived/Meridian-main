@@ -34,7 +34,10 @@ public static class OptionsEndpoints
             if (service is null)
                 return ServiceUnavailableError("OptionsChainService", jsonOptions);
 
-            var expirations = await service.GetExpirationsAsync(underlyingSymbol, ct);
+            var acquisition = await service.GetExpirationsWithOutcomeAsync(underlyingSymbol, ct);
+            if (acquisition.Outcome is OptionsChainAcquisitionOutcome.Incomplete or OptionsChainAcquisitionOutcome.Unavailable)
+                return AcquisitionFailure(acquisition.Outcome, jsonOptions, "expiration listing");
+            var expirations = acquisition.Values;
 
             return Results.Json(new OptionsExpirationsResponse(
                 UnderlyingSymbol: underlyingSymbol,
@@ -60,7 +63,10 @@ public static class OptionsEndpoints
             if (!DateOnly.TryParse(expiration, out var expirationDate))
                 return ValidationError("expiration", "Invalid expiration date format. Use yyyy-MM-dd.", jsonOptions);
 
-            var strikes = await service.GetStrikesAsync(underlyingSymbol, expirationDate, ct);
+            var acquisition = await service.GetStrikesWithOutcomeAsync(underlyingSymbol, expirationDate, ct);
+            if (acquisition.Outcome is OptionsChainAcquisitionOutcome.Incomplete or OptionsChainAcquisitionOutcome.Unavailable)
+                return AcquisitionFailure(acquisition.Outcome, jsonOptions, "strike listing");
+            var strikes = acquisition.Values;
 
             return Results.Json(new OptionsStrikesResponse(
                 UnderlyingSymbol: underlyingSymbol,
@@ -99,15 +105,17 @@ public static class OptionsEndpoints
                     return ValidationError("expiration", "Invalid expiration date format. Use yyyy-MM-dd.", jsonOptions);
 
                 // Try cache first, then fetch from provider
-                var chain = service.GetCachedChain(underlyingSymbol, expirationDate)
-                    ?? await service.FetchChainSnapshotAsync(underlyingSymbol, expirationDate, strikeRange, ct);
+                var chain = service.GetCachedChain(underlyingSymbol, expirationDate, strikeRange);
+                var acquisition = chain is null
+                    ? await service.FetchChainSnapshotWithOutcomeAsync(underlyingSymbol, expirationDate, strikeRange, ct)
+                    : new OptionsChainAcquisitionResult(chain, OptionsChainAcquisitionOutcome.Complete);
+                chain = acquisition.Chain;
 
                 if (chain is null)
                 {
-                    return Results.Json(
-                        ErrorResponse.NotFound("OptionChain", $"{underlyingSymbol}/{expiration}"),
-                        jsonOptions,
-                        statusCode: StatusCodes.Status404NotFound);
+                    if (acquisition.Outcome != OptionsChainAcquisitionOutcome.Empty)
+                        return AcquisitionFailure(acquisition.Outcome, jsonOptions);
+                    return CompletedEmptyChain(underlyingSymbol, expirationDate, strikeRange, jsonOptions);
                 }
 
                 return Results.Json(MapChainToResponse(chain), jsonOptions);
@@ -229,17 +237,17 @@ public static class OptionsEndpoints
                         jsonOptions);
                 }
 
-                var chain = await service.FetchChainSnapshotAsync(
+                var acquisition = await service.FetchChainSnapshotWithOutcomeAsync(
                     request.UnderlyingSymbol, expDate, request.StrikeRange, ct);
+                var chain = acquisition.Chain;
 
-                // Same contract as GET /api/options/chains: callers render one chain shape,
-                // and an empty provider answer is a not-found rather than a 200 with null.
+                // Same contract as GET /api/options/chains: preserve 404 compatibility for
+                // an empty provider answer while retaining its completed acquisition outcome.
                 if (chain is null)
                 {
-                    return Results.Json(
-                        ErrorResponse.NotFound("OptionChain", $"{request.UnderlyingSymbol}/{request.Expiration}"),
-                        jsonOptions,
-                        statusCode: StatusCodes.Status404NotFound);
+                    if (acquisition.Outcome != OptionsChainAcquisitionOutcome.Empty)
+                        return AcquisitionFailure(acquisition.Outcome, jsonOptions);
+                    return CompletedEmptyChain(request.UnderlyingSymbol, expDate, request.StrikeRange, jsonOptions);
                 }
 
                 return Results.Json(MapChainToResponse(chain), jsonOptions);
@@ -263,6 +271,44 @@ public static class OptionsEndpoints
             ErrorResponse.ServiceUnavailable(serviceName),
             jsonOptions,
             statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static IResult AcquisitionFailure(OptionsChainAcquisitionOutcome outcome, JsonSerializerOptions jsonOptions,
+        string population = "chain")
+    {
+        var incomplete = outcome == OptionsChainAcquisitionOutcome.Incomplete;
+        return Results.Json(new ErrorResponse
+        {
+            Type = "https://meridian.io/errors/options-acquisition",
+            Title = incomplete ? "Options acquisition incomplete" : "Options data unavailable",
+            Status = StatusCodes.Status503ServiceUnavailable,
+            ErrorCode = 5001,
+            Detail = incomplete
+                ? $"The options provider could not establish complete {population} coverage. No partial {population} was accepted."
+                : $"The configured options providers could not supply a usable {population}. This does not establish an empty option population.",
+            Extensions = new Dictionary<string, object?> { ["outcome"] = outcome.ToString() }
+        }, jsonOptions, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static IResult CompletedEmptyChain(string underlyingSymbol, DateOnly expiration, int? strikeRange,
+        JsonSerializerOptions jsonOptions)
+    {
+        return Results.Json(new ErrorResponse
+        {
+            Type = "https://meridian.io/errors/options-acquisition",
+            Title = "No option contracts returned",
+            Status = StatusCodes.Status404NotFound,
+            ErrorCode = 1004,
+            Detail = "The provider acquisition completed without returning contracts for the requested chain. "
+                + "This describes the provider's returned population.",
+            Extensions = new Dictionary<string, object?>
+            {
+                ["outcome"] = OptionsChainAcquisitionOutcome.Empty.ToString(),
+                ["underlyingSymbol"] = underlyingSymbol,
+                ["expiration"] = expiration,
+                ["strikeRange"] = strikeRange
+            }
+        }, jsonOptions, statusCode: StatusCodes.Status404NotFound);
     }
 
     private static IResult ValidationError(string field, string message, JsonSerializerOptions jsonOptions)
@@ -331,7 +377,10 @@ public static class OptionsEndpoints
             Source: q.Source,
             Timestamp: q.Timestamp)
         {
-            Observation = q.Observation
+            Observation = q.Observation,
+            Multiplier = q.Contract.Multiplier,
+            Currency = q.Contract.Currency,
+            InstrumentType = q.Contract.InstrumentType.ToString()
         };
     }
 }

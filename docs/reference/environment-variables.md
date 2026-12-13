@@ -87,6 +87,8 @@ strictly non-owning.
 | `MDC_ALPACA_KEY_ID` | `Alpaca:KeyId` | Alpaca API key ID | When using Alpaca | — |
 | `MDC_ALPACA_SECRET_KEY` | `Alpaca:SecretKey` | Alpaca API secret key | When using Alpaca | — |
 | `MDC_ALPACA_FEED` | `Alpaca:Feed` | Data feed: `iex` (free), `sip` (paid) | No | `iex` |
+| `MDC_ALPACA_OPTIONS_FEED` | `Alpaca:OptionsFeed` | Exact options observation feed: `indicative` or `opra`; never substitutes a feed after entitlement refusal. | No | Explicit `indicative` |
+| `MDC_ALPACA_OPTIONS_UNDERLYING_FEED` | `Alpaca:OptionsUnderlyingFeed` | Independent underlying stock trade feed for options: `iex`, `sip`, or `delayed_sip`. | No | `iex` |
 | `MDC_ALPACA_SANDBOX` | `Alpaca:UseSandbox` | Select the sandbox endpoint for the configured Alpaca market-data client. Trading credentials use the separate environment selector below. | No | `false` |
 | `ALPACA_TRADING_ENVIRONMENT` | Alpaca trading credential resolver / credential-store environment fallback | Select `paper` or `live` for environment-backed Trading API credentials. It selects the Trading API host for orders and for asset search and option contract discovery. A stored credential record carries its own environment. When unset, orders default to `paper`; the reference lookups go to paper for a paper key ID (`PK…`) and otherwise stay on the live host. This does not set `Alpaca:UseSandbox` for market-data configuration. | No | `paper` |
 | `MDC_ALPACA_QUOTES` | `Alpaca:SubscribeQuotes` | Subscribe to quote data | No | `false` |

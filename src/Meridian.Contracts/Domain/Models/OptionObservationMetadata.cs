@@ -12,6 +12,14 @@ public sealed record OptionObservationComponent(
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] long? TimestampNanoseconds,
     string? Timeframe)
 {
+    /// <summary>Exact native RFC3339 timestamp, when supplied; no precision is invented.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceTimestampText { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Feed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ReceiptTimestamp { get; init; }
+    public bool IsIndicative => string.Equals(Feed, "indicative", StringComparison.OrdinalIgnoreCase);
     public bool IsDelayed => string.Equals(Timeframe, "DELAYED", StringComparison.OrdinalIgnoreCase);
 }
 
@@ -26,9 +34,27 @@ public sealed record OptionObservationMetadata(
 {
     /// <summary>Provider response posture, independent of component timeframes.</summary>
     public string? ResponseStatus { get; init; }
+    /// <summary>Native date-only open interest evidence; never converted into an intraday timestamp.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? OpenInterestSourceDate { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ContractReceiptTimestamp { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContractNativeId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnderlyingNativeId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<OptionDeliverableObservation>? Deliverables { get; init; }
+    public bool IsIndicative => Quote.IsIndicative || Trade?.IsIndicative == true;
     public bool IsDelayed => Quote.IsDelayed || Underlying.IsDelayed || Trade?.IsDelayed == true
         || string.Equals(ResponseStatus, "DELAYED", StringComparison.OrdinalIgnoreCase);
 }
+
+/// <summary>Native deliverable evidence for admitted simple share contracts. The observation
+/// does not add settlement or adjusted-contract execution capability.</summary>
+public sealed record OptionDeliverableObservation(
+    string Type, string Symbol, string AssetId, decimal Amount, decimal AllocationPercentage,
+    string SettlementType, string SettlementMethod, bool DelayedSettlement);
 
 /// <summary>
 /// A fully traversed chain is a collection of independently timed observations, not an atomic
@@ -40,6 +66,8 @@ public sealed record OptionChainObservationMetadata(
     int ReferencePages,
     int SnapshotPages)
 {
+    /// <summary>The requested number of strikes on either side of ATM; null is unbounded.</summary>
+    public int? RequestedStrikeRange { get; init; }
     /// <summary>The source of the chain's underlying price, retained even if its option is filtered out.</summary>
     public OptionObservationComponent? Underlying { get; init; }
     public string? UnderlyingSourceSymbol { get; init; }

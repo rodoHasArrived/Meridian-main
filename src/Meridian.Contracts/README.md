@@ -6,7 +6,7 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Contracts
@@ -18,6 +18,17 @@ Known baseline and shocked totals share the same covered population; unsupported
 are identified separately. These are hypothetical analytical contracts with no transaction authority.
 See [bond stress methodology](../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and `W10-STRESS-001` in the roadmap registry.
+
+Account asset-liability requests can carry a versioned hypothetical arrangement definition as an
+alternative to a manual profile. Derived evidence retains the definition hash, projection
+dependencies and full projected profile. Arrangement previews and comparisons account for signed
+interest, including coupon reversals. See [the methodology](../../docs/domain/financial-arrangement-builder.md).
+
+The strategy run diff carries retained observations for each side of a position change, the
+field names that changed and unresolved matches. A missing observation on an added or removed
+position indicates absence from that snapshot. Observation decimals are written to JSON as
+strings to preserve precision. Existing numeric quantity and total P&L fields remain available
+to earlier clients.
 
 `Ledger/PostedBalanceExplanationDtos.cs` adds a selected-account explanation to the existing
 posted-period comparison. Exact decimal operands, recorded driver labels, journal/line identity,
@@ -32,6 +43,13 @@ independent source timestamps/feed timeframes, response posture, pagination coun
 underlying observation even after strike filtering. Nanosecond values serialize as exact strings;
 missing legacy metadata is omitted. The options API DTOs forward this evidence without changing
 existing constructor signatures or legacy JSON when metadata is absent.
+Alpaca additionally retains exact RFC3339 source strings, distinct component feed identities,
+contract receipt time, native contract/underlying IDs, verified simple-share deliverables and the
+date-only open-interest observation. Indicative quotes and delayed trades remain distinct.
+Chain DTE uses acquisition date when observation metadata exists, so an old source quote does not
+extend the contract's time to expiration. API rows expose the verified multiplier, currency and
+instrument classification; absent legacy fields remain omitted.
+
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
@@ -413,6 +431,15 @@ and neither a grant reference nor a synthetic mark substitutes for durable autho
 `BondContractualEconomics` owns declared per-100 coupon cash, reference-period stub fractions, accrued interest and discounting time. `BondExerciseEconomics` shares fixed-price whole-redemption dates and cash across analytics and cash forecasts. `BondFloatingRateEvidence` freezes each observed or forecast reset with explicit units, source, spread, cap/floor, principal and accrual fraction. New declared lot previews use `canonical-lot-amortization-v5`; v1–v3 retain their original arithmetic and dispatch. The interim v4 declared model was removed before any instruction was produced and is refused as an unsupported version.
 
 `CashFlows/` owns the versioned calculation-only cash-flow contracts, exercise/notice resolution, standard make-whole formulas, structured coupon/principal walks, deterministic CPR/SMM/PSA prepayments, and replay verification. The `cashFlowContract` companion reads ahead of existing write ceilings; undeclared terms and existing call/put element shapes remain unchanged. See [contractual projection](../../docs/domain/contractual-cash-flow-projection.md).
+
+`CashFlows/Arrangements/FinancialArrangementEvidence` exports complete hypothetical arrangement
+packets and reproduces them with retained calendars and immutable curve snapshots. The packet binds
+fees, component totals, capabilities and assumptions in addition to the engine output. Decimal
+strings preserve exact operands; strict schema/version/shape/dependency checks refuse incomplete or
+altered evidence. Reproduction establishes consistency, not source authenticity, approval or posting
+authority. No new economic calculator or server store is introduced. See
+[financial arrangements](../../docs/domain/financial-arrangement-builder.md) and the independent
+fixtures in `Meridian.Contracts.UnitTests/FinancialArrangementEvidenceTests`.
 
 Canonical amortization v3 is an explicit opt-in for remaining-face treatment and automatic
 yield-to-worst comparison. Durable quantities retain booked face: v3 applies current/booked factor
@@ -2172,7 +2199,22 @@ the approved generated-candidate append contract behind
 `UiApiRoutes.LedgerAccountingConfigurationPostingRuleCandidatePosts`; that route requires the
 candidate aggregate to be the target `LedgerBookId` while `SourceEventId` remains the economic event
 identity, allowing one event to post separately into GAAP, cash, tax, statutory, or primary books.
-posting and allocation formula references are fail-closed contract concerns: duplicate formula ids,
+
+A successful draft preview returns ordered `resolvedAccounts`. Each item identifies the generated
+line, resolved chart node, final ledger account, debit and credit, currency and dimensions. For a
+new ordinary candidate, preserve the reviewed list and send it as `expectedResolvedAccounts` on the
+approved post request. Keep the binding debit and credit as decimal strings when round-tripping
+JSON through a browser. If rebuilding the candidate resolves different accounts or line values,
+obtain a new preview and review. A canonical asset candidate uses its retained Drafted result for
+this comparison. The list is concurrency and intent evidence. Posting authorization still comes
+from the existing certification, approval and ledger controls.
+
+For the canonical asset workbench, new protocol 2 approval decision bytes bind both the source
+request fingerprint and the fingerprint of the reviewed Drafted result. The capability response
+exposes the latter as `candidateResultFingerprint` for bound drafts. Previously retained protocol
+1 decision bytes can verify historical posting recovery for their original unbound drafts.
+
+Posting and allocation formula references are fail-closed contract concerns: duplicate formula ids,
 missing formula references, and formula-backed allocation weights that resolve non-positive surface
 as critical validation issues in workspace validation and dry-run previews. Rules sharing source
 event, priority, effective-date window, and overlapping dimensions are reported as
@@ -2535,6 +2577,10 @@ optionality and undated index rates remain refused. See
 <!-- source-todos:end -->
 
 ## API and contract notes
+
+Plaid Item sync exposes additive `balanceOutcomes` records with a Meridian account ID and admission
+status. The aggregate balance count remains the number of snapshots actually saved. The receipt
+contains no provider balance amount or external account identifier. [Plaid operations](../../docs/operators/plaid-provider-operations.md)
 
 `Api/TimeSeriesAlignmentContracts.cs` carries the shared request, aligned rows, coverage,
 price-basis evidence and content hash used by the host and the desktop workstation.

@@ -24,9 +24,39 @@ previous request; the browser does not calculate monetary scenario results. See
 [bond stress workflow](../../../docs/operators/bond-workflows.md#compare-simultaneous-rate-and-spread-stress)
 and roadmap `W10-STRESS-001`. WPF authoring is sequenced under `W8-WPF-PARITY-001`.
 
+The arrangement builder exports the previewed terms as portable JSON. Account asset-liability
+analysis accepts the source definition with decimal precision intact, displays projected borrower
+payments by component and reopens the retained analysis. See [the methodology](../../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
+
 In Data → Storage assurance, Quality Watch shows declarative connector health from retained
 acquisition receipts. Operators with provider configuration access can inspect the receipt and
 revision associated with a signal. These reads do not consume vendor quota.
+
+The options chain explorer retains independent quote/trade/underlying source times, collection and
+contract receipt times, and date-only open interest in an accessible per-contract evidence disclosure.
+Feed and entitlement labels come from retained observations; indicative data is not presented as OPRA.
+Exact timestamp text/nanoseconds stay strings, missing values stay unavailable, and price multiplier,
+exercise style, currency and classification remain inspectable. The chain's oldest quote time is
+labelled separately from receipt time; component ages are shown at receipt in whole seconds and
+the collection is explicitly non-atomic. Failed or incomplete
+refresh keeps the prior collection visible with the service's failure explanation. A confirmed-empty
+receipt matching the requested symbol, expiration and strike range clears the old chain and shows
+the provider's empty returned population; generic 404s cannot establish that outcome. Focused tests:
+`options-screen.chain.test.tsx`.
+
+## Portable arrangement evidence
+
+Portfolio → Loan book's financial arrangement builder recalculates the submitted terms, downloads
+complete calculated evidence and reopens it through the shared replay endpoint. The download preserves server-issued bytes;
+opening a file sends its original JSON text without converting financial numbers in JavaScript.
+The inspector displays reproduced principal, interest and fees, component cash flows, capabilities,
+methodology identity, source calculation culture and the complete retained terms. Contract diagnostics, calculation warnings,
+assumptions and the explicit or default UTC knowledge-cutoff policy remain visible beside the amounts.
+Imported definitions remain separate from
+the limited authoring form, so explicit schedules, conventions, fixings, calls and revisions cannot
+be silently dropped. A changed form cancels stale downloads; switching files cancels stale replay
+results. Refused evidence never supplies verified financial amounts. Reproduction establishes
+internal consistency, not source authenticity, contractual approval or financial authority.
 
 Accounting's existing posted-period comparison includes **Explain change** for a selected account.
 The panel presents server-calculated drivers, exact source entries, unclassified amounts,
@@ -3210,6 +3240,15 @@ overridden by the strategy or an unevaluated operand cannot establish use. Older
 input receipts. Unknown coverage and scan continuations are displayed separately. A match identifies
 use of the pre-correction input. Determining the effect on returns requires a separate research run.
 Opening a match does not rerun research or change the governance state of either record.
+
+In Strategy, select a base and target run and load the run diff. Inspect a position to see
+the retained quantity, average cost basis, realized P&L and unrealized P&L for each run.
+Offsetting changes in realized and unrealized P&L can leave total P&L unchanged.
+Use the changed fields to identify which observations differ. Attributing those changes to
+particular trades requires supporting transaction evidence. An absent position, a recorded zero,
+and an unavailable portfolio snapshot have distinct meanings. When matching is unresolved,
+review the retained observations before drawing conclusions. Ledger currency describes the
+ledger context and does not establish the denomination of every position field.
 
 Strategy workspace navigation uses canonical Strategy labels for subroutes, including the retained
 `/strategy/lab` route, so browser discovery does not expose `Research` as a visible root or

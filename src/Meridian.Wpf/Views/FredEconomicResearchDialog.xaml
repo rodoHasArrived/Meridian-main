@@ -1,0 +1,47 @@
+<Window x:Class="Meridian.Wpf.Views.FredEconomicResearchDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FRED / ALFRED economic research" Width="900" Height="740" MinWidth="600" MinHeight="480"
+        WindowStartupLocation="CenterOwner" FontFamily="{DynamicResource MeridianBodyFontFamily}"
+        Background="{DynamicResource ShellWindowBackgroundBrush}"
+        Foreground="{DynamicResource ConsoleTextPrimaryBrush}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24">
+            <TextBlock Text="Point-in-time economic research" FontSize="22" FontWeight="SemiBold" />
+            <TextBlock TextWrapping="Wrap" Margin="0,8,0,16"
+                       Text="Acquire native levels and retain an immutable receipt on the authenticated workstation host. Date-only vintages do not prove publication time or contractual fixing authority." />
+            <UniformGrid Columns="2">
+                <StackPanel Margin="0,0,8,8"><Label Content="Series ID" Target="{Binding ElementName=SeriesIdInput}"/><TextBox x:Name="SeriesIdInput" Text="DFF"/></StackPanel>
+                <StackPanel Margin="0,0,0,8"><Label Content="Acquisition mode" Target="{Binding ElementName=ModeInput}"/><ComboBox x:Name="ModeInput"/></StackPanel>
+                <StackPanel Margin="0,0,8,8"><Label Content="Observation start (YYYY-MM-DD)" Target="{Binding ElementName=FromInput}"/><TextBox x:Name="FromInput"/></StackPanel>
+                <StackPanel Margin="0,0,0,8"><Label Content="Observation end (YYYY-MM-DD)" Target="{Binding ElementName=ThroughInput}"/><TextBox x:Name="ThroughInput"/></StackPanel>
+                <StackPanel Margin="0,0,8,8"><Label Content="Completed cutoff (historical modes)" Target="{Binding ElementName=AsOfInput}"/><TextBox x:Name="AsOfInput"/></StackPanel>
+                <StackPanel Margin="0,0,0,8"><Label Content="Vintage start (revision history)" Target="{Binding ElementName=VintageStartInput}"/><TextBox x:Name="VintageStartInput"/></StackPanel>
+            </UniformGrid>
+            <Label Content="Selected vintage dates (comma-separated YYYY-MM-DD)" Target="{Binding ElementName=VintageDatesInput}"/>
+            <TextBox x:Name="VintageDatesInput"/>
+            <Button x:Name="AcquireButton" Content="Acquire and retain" Click="AcquireClick" HorizontalAlignment="Left" Margin="0,12,0,12" Padding="12,6"/>
+            <Label Content="Receipt SHA-256 (reopen existing evidence)" Target="{Binding ElementName=ReceiptInput}"/>
+            <DockPanel>
+                <Button x:Name="ReadButton" DockPanel.Dock="Right" Content="Open retained" Click="ReadClick" Margin="8,0,0,0" Padding="12,6"/>
+                <TextBox x:Name="ReceiptInput"/>
+            </DockPanel>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,12,0,8"/>
+            <TextBox x:Name="MetadataText" IsReadOnly="True" TextWrapping="Wrap" MinHeight="70" AutomationProperties.Name="Receipt metadata"/>
+            <DataGrid x:Name="Rows" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="250" Margin="0,12,0,12" AutomationProperties.Name="Retained revision preview">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Observation" Binding="{Binding ObservationDate}" />
+                    <DataGridTextColumn Header="Known from" Binding="{Binding RealtimeStart}" />
+                    <DataGridTextColumn Header="Known through" Binding="{Binding RealtimeEnd}" />
+                    <DataGridTextColumn Header="Original value" Binding="{Binding OriginalValue}" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock TextWrapping="Wrap" Text="Bind this immutable receipt in the native Composed strategies editor, or copy the binding JSON. The standalone Buy &amp; Hold runner does not consume economic inputs."/>
+            <UniformGrid Columns="2" Margin="0,8,0,8">
+                <StackPanel Margin="0,0,8,0"><Label Content="Series name" Target="{Binding ElementName=NameInput}"/><TextBox x:Name="NameInput" Text="macro"/></StackPanel>
+                <StackPanel><Label Content="Maximum observation age (days)" Target="{Binding ElementName=AgeInput}"/><TextBox x:Name="AgeInput" Text="90"/></StackPanel>
+            </UniformGrid>
+            <Button x:Name="CopyButton" Content="Copy strategy series JSON" IsEnabled="False" Click="CopyClick" HorizontalAlignment="Left" Padding="12,6"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>
