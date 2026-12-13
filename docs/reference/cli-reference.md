@@ -168,6 +168,7 @@ The dispatcher runs the first command whose flags match. `--dry-run` behaves as 
 | `--runbook-create` | **Refused**. Use `--runbook-run <id> --dry-run` to preview a saved runbook. |
 | One of the three commands above plus any other command flag (for example `--wal-repair --package`, or `--runbook-create` with `--runbook-run`) | **Refused**: `--dry-run` applies to one command at a time. Otherwise the other command could win dispatch and write. |
 | One of the three commands above with a required value missing (for example `--runbook-run` with no id) | **Refused**, rather than starting the host. |
+| `--check-config` with any of the commands above | Configuration validation only. The alias never hands off to a command's own dry run, because those commands read only the literal `--dry-run` flag. |
 
 `--security-master-normalize-corporate-actions` previews by default and rewrites only with
 `--apply`; it does not read `--dry-run`.

@@ -188,6 +188,20 @@ public sealed class DryRunCommandTests
         result.Error.Should().Be(Meridian.Platform.Results.ErrorCode.ValidationFailed);
     }
 
+    [Theory]
+    [InlineData("--check-config", "--wal-repair")]
+    [InlineData("--check-config", "--runbook-run", "existing")]
+    [InlineData("--check-config", "--dry-run", "--wal-repair")]
+    public void CheckConfigAlias_NeverDefersToAnOwner(params string[] args)
+    {
+        // Owners read only the literal --dry-run flag, so deferring the alias would repair WAL files or
+        // execute a runbook instead of validating configuration.
+        var cmd = CreateCommand();
+        cmd.DefersToOwner(args).Should().BeFalse();
+        cmd.CanHandle(args).Should().BeTrue();
+        DryRunCommand.RequestsOwnerDryRun(args).Should().BeFalse();
+    }
+
     private static DryRunCommand CreateCommand()
     {
         var configService = new Meridian.Application.Services.ConfigurationService(Logger);
