@@ -337,7 +337,7 @@ public sealed class MarketDataArchiveIntegrityChecker
         }
 
         return string.Equals(actual, receipt.LogicalPayloadSha256, StringComparison.OrdinalIgnoreCase)
-            ? Item(MarketDataArchiveIntegrityStatus.Verified, actual, "The archived payload matches the hash recorded when it was archived.")
-            : Item(MarketDataArchiveIntegrityStatus.Altered, actual, "The archived payload no longer matches the hash recorded when it was archived.");
+            ? Item(MarketDataArchiveIntegrityStatus.Verified, actual, "The archived data matches the hash recorded when it was archived.")
+            : Item(MarketDataArchiveIntegrityStatus.Altered, actual, "The archived data no longer matches the hash recorded when it was archived.");
     }
 }

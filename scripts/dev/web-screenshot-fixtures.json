@@ -9863,7 +9863,7 @@
           "actualSha256": "9f1c",
           "sourceStillPresent": false,
           "status": "Verified",
-          "explanation": "The archived payload matches the hash recorded when it was archived."
+          "explanation": "The archived data matches the hash recorded when it was archived."
         },
         {
           "logicalPath": "QQQ/Trade/2026-06-02.jsonl",
@@ -9881,7 +9881,7 @@
           "actualSha256": "4a7e",
           "sourceStillPresent": false,
           "status": "Verified",
-          "explanation": "The archived payload matches the hash recorded when it was archived."
+          "explanation": "The archived data matches the hash recorded when it was archived."
         }
       ],
       "failedTransitions": [],

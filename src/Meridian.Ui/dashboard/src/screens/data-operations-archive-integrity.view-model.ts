@@ -1,7 +1,7 @@
 /**
  * View model for the archive integrity section of Data → Storage assurance.
  *
- * Tier migration records, for each market-data partition it archives, the hash of the payload it
+ * Tier migration records, for each market-data partition it archives, the hash of the data it
  * verified. The host re-hashes the archived copies on request; this module turns that report into
  * operator wording. A verified hash shows the archived bytes are what was archived, not that the
  * original observations were correct.

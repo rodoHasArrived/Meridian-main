@@ -120,13 +120,13 @@ const archiveReport: MarketDataArchiveIntegrityReport = {
       logicalPath: "GLD/Trade/2024-01-02.jsonl", scope: { symbol: "GLD", eventType: "Trade", periodStart: "2024-01-02", periodEnd: "2024-01-02" },
       targetTier: "Warm", targetRelativePath: "warm/GLD/Trade/2024-01-02.jsonl.gz", receiptId: "tr-1", archivedAtUtc: "2026-12-01T03:00:00Z",
       expectedSha256: "aaa", actualSha256: "aaa", sourceStillPresent: false, status: "Verified",
-      explanation: "The archived payload matches the hash recorded when it was archived."
+      explanation: "The archived data matches the hash recorded when it was archived."
     },
     {
       logicalPath: "SLV/Trade/2024-01-02.jsonl", scope: { symbol: "SLV", eventType: "Trade", periodStart: "2024-01-02", periodEnd: "2024-01-02" },
       targetTier: "Warm", targetRelativePath: "warm/SLV/Trade/2024-01-02.jsonl.gz", receiptId: "tr-2", archivedAtUtc: "2026-12-02T03:00:00Z",
       expectedSha256: "bbb", actualSha256: "ccc", sourceStillPresent: false, status: "Altered",
-      explanation: "The archived payload no longer matches the hash recorded when it was archived."
+      explanation: "The archived data no longer matches the hash recorded when it was archived."
     }
   ],
   failedTransitions: [

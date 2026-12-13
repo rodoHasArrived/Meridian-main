@@ -1,7 +1,7 @@
 /**
  * Archive integrity section of the market-data retention safety panel.
  *
- * Tier migration records the verified payload hash of each partition it archives. This section
+ * Tier migration records the verified content hash of each partition it archives. This section
  * asks the host to re-hash the archived copies and shows which still match, which changed or went
  * missing, and which migrations failed. It is read-only: nothing is moved, deleted or repaired.
  */
@@ -54,7 +54,7 @@ export function ArchiveIntegritySection() {
         <div>
           <h3 id="archive-integrity-title" className="text-sm font-semibold">Archived market data</h3>
           <p className="text-xs text-muted-foreground">
-            When tier migration archives a partition it records the hash of the payload it verified. Checking re-reads each
+            When tier migration archives a partition it records a hash of the data it verified. Checking re-reads each
             archived copy and compares. A match shows the archive holds what was archived; it does not show the original
             observations were correct. Nothing here moves, deletes or repairs data.
           </p>
