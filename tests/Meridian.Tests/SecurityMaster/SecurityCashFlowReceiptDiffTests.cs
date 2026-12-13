@@ -80,6 +80,8 @@ public sealed class SecurityCashFlowReceiptDiffTests
         added.Should().OnlyContain(period => period.BeforeInterest == null && period.BeforePrincipal == null);
         var oldMaturity = diff.Periods.Single(period => period.PaymentDate == new DateOnly(2028, 1, 1));
         oldMaturity.PrincipalDelta.Should().Be(-Par, "the old maturity no longer repays the principal");
+        diff.Timing!.PeakPrincipalDelta.Should().Be(-Par);
+        diff.Timing.PeakDate.Should().Be(new DateOnly(2028, 1, 1));
         diff.TotalPrincipalDelta.Should().Be(0m, "the principal moves to the new maturity");
     }
 
@@ -159,6 +161,138 @@ public sealed class SecurityCashFlowReceiptDiffTests
         diff.Reason.Should().Contain("Swap");
     }
 
+    [Fact]
+    public async Task RetainedSchedule_SeparatesUtcDates_PreservesSignedPeakAndLeavesEvidenceUnchanged()
+    {
+        var before = Synthetic(("2026-09-01", 1m, 10m), ("2026-07-01", 3m, 10m), ("2026-08-01", 4m, 0m));
+        var after = Synthetic(("2026-07-01", 2m, 0m), ("2026-08-01", 4.125m, 20m), ("2026-09-01", 2m, 0m));
+        var receipt = Receipt(before, after);
+        receipt = receipt with { ContentSha256 = FileSecurityMasterImpactPreviewStore.ReceiptHash(receipt) };
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new FileSecurityMasterImpactPreviewStore(directory.FullName);
+            await store.RetainAsync(receipt);
+            var reopened = new FileSecurityMasterImpactPreviewStore(directory.FullName);
+            var retained = await reopened.GetAsync(receipt.Scope, receipt.ContentSha256);
+
+            var diff = SecurityCashFlowReceiptDiffCalculator.Compare(retained!);
+
+            diff.Timing!.Earlier.Should().Be(new SecurityCashFlowWindow(1, -1m, -10m));
+            diff.Timing.OnDate.Should().Be(new SecurityCashFlowWindow(1, 0.125m, 20m));
+            diff.Timing.Later.Should().Be(new SecurityCashFlowWindow(1, 1m, -10m));
+            diff.Timing.PeakPrincipalDelta.Should().Be(-10m, "equal magnitudes retain the earliest signed peak");
+            diff.Timing.PeakDate.Should().Be(new DateOnly(2026, 7, 1));
+            diff.Periods.Select(p => p.CumulativePrincipalDelta).Should().Equal(-10m, 10m, 0m);
+            diff.TotalPrincipalDelta.Should().Be(0m);
+            diff.TotalInterestDelta.Should().Be(0.125m);
+            FileSecurityMasterImpactPreviewStore.ReceiptHash(retained!).Should().Be(receipt.ContentSha256);
+            (await store.GetAsync(receipt.Scope, receipt.ContentSha256))!.ContentSha256.Should().Be(receipt.ContentSha256);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SameTotalAndOuterDates_ExposeChangedInternalAccrualBoundary()
+    {
+        var side = Synthetic(("2027-01-01", 10m, 0m));
+        var row = side.Projection.Schedule.Single();
+        var start = new DateOnly(2026, 7, 1);
+        var end = new DateOnly(2027, 1, 1);
+        SecurityCashFlowCalculationReceipt Split(DateOnly boundary) => side with
+        {
+            Projection = side.Projection with
+            {
+                Schedule = [row with { AccrualStart = start, AccrualEnd = boundary }, row with { AccrualStart = boundary, AccrualEnd = end }]
+            }
+        };
+
+        var diff = SecurityCashFlowReceiptDiffCalculator.Compare(Receipt(Split(start.AddMonths(3)), Split(start.AddMonths(4))));
+
+        var period = diff.Periods.Should().ContainSingle().Which;
+        period.InterestDelta.Should().Be(0m);
+        period.Change.Should().Be(SecurityCashFlowPeriodChange.Changed);
+        period.BeforeAccruals[0].End.Should().Be(new DateOnly(2026, 10, 1));
+        period.AfterAccruals[0].End.Should().Be(new DateOnly(2026, 11, 1));
+    }
+
+    [Fact]
+    public void ForeignLegCurrency_IsReadFromRetainedTermsEvenWhenOmittedFromProjectionJson()
+    {
+        var side = Synthetic(("2027-01-01", 10m, Par));
+        var security = side.Security with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(new { termsFormat = "flat", legs = new[] { new { currency = "EUR" } } })
+        };
+        var terms = StructuredCashFlowTermsResolver.Resolve(security);
+        terms.Legs.Should().ContainSingle().Which.Currency.Should().Be("EUR");
+        var restored = JsonSerializer.Deserialize<StructuredCashFlowTerms>(JsonSerializer.Serialize(terms));
+        var after = side with { Security = security, Projection = side.Projection with { TermsUsed = restored } };
+
+        var diff = SecurityCashFlowReceiptDiffCalculator.Compare(Receipt(side, after));
+
+        diff.Status.Should().Be(SecurityCashFlowDiffStatus.Unavailable);
+        diff.Reason.Should().Contain("leg currency");
+    }
+
+    [Fact]
+    public void UnobservedFactor_IsDistinctFromAnObservedZero()
+    {
+        var side = Synthetic(("2027-01-01", 0m, Par));
+        var date = new DateOnly(2027, 1, 1);
+        var after = side with { FactorObservations = [new(date, 0m)] };
+
+        var diff = SecurityCashFlowReceiptDiffCalculator.Compare(Receipt(side, after));
+
+        diff.Timing!.FactorChanges.Should().ContainSingle().Which.Should().Be(new SecurityFactorInputChange(date, null, 0m));
+        diff.Timing.PeakDate.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("currency")]
+    [InlineData("missing currency")]
+    [InlineData("class")]
+    [InlineData("identity")]
+    [InlineData("revision")]
+    [InlineData("model")]
+    [InlineData("scenario")]
+    [InlineData("cutoff")]
+    [InlineData("per 100")]
+    [InlineData("empty")]
+    [InlineData("blocked")]
+    [InlineData("duplicate observations")]
+    public void IncompatibleEvidence_RefusesAmountsAndTiming(string mismatch)
+    {
+        var side = Synthetic(("2027-01-01", 1m, Par));
+        var date = new DateOnly(2026, 8, 1);
+        var after = mismatch switch
+        {
+            "currency" => side with { Security = side.Security with { Currency = "EUR" } },
+            "missing currency" => side with { Security = side.Security with { Currency = "" } },
+            "class" => side with { Security = side.Security with { AssetClass = "StructuredCredit" } },
+            "identity" => side with { Projection = side.Projection with { SecurityId = Guid.Empty } },
+            "revision" => side with { Context = side.Context with { SecurityVersion = 99 } },
+            "model" => side with { ModelVersion = "another" },
+            "scenario" => side with { Scenario = StructuredCashFlowScenario.Up100 },
+            "cutoff" => side with { Context = side.Context with { AsOf = AsOf.AddDays(1) } },
+            "per 100" => side with { Projection = side.Projection with { IsNormalizedPer100 = true } },
+            "empty" => side with { Projection = side.Projection with { Schedule = [] } },
+            "blocked" => side with { Projection = side.Projection with { Blocker = new("missing", "No fixing") } },
+            "duplicate observations" => side with { FactorObservations = [new(date, 0.85m), new(date, 0.9m)] },
+            _ => throw new ArgumentOutOfRangeException(nameof(mismatch))
+        };
+
+        var diff = SecurityCashFlowReceiptDiffCalculator.Compare(Receipt(side, after));
+
+        diff.Status.Should().Be(SecurityCashFlowDiffStatus.Unavailable);
+        diff.Reason.Should().NotBeNullOrWhiteSpace();
+        diff.Periods.Should().BeEmpty();
+        diff.Timing.Should().BeNull();
+    }
+
     private static async Task<SecurityCashFlowCalculationReceipt> CalculateAsync(SecurityDetailDto bond)
     {
         var service = new SecurityMasterCashFlowService(Substitute.For<ISecurityMasterCashFlowStore>(), [],
@@ -204,9 +338,10 @@ public sealed class SecurityCashFlowReceiptDiffTests
     internal static SecurityMasterImpactPreviewReceipt Receipt(
         SecurityCashFlowCalculationReceipt? before, SecurityCashFlowCalculationReceipt? after)
     {
-        var terms = Bond(5m);
+        var terms = before?.Security ?? after?.Security ?? Bond(5m);
+        var asOf = before?.Context.AsOf ?? after?.Context.AsOf ?? AsOf;
         return new SecurityMasterImpactPreviewReceipt("security-master-impact-v1", new SecurityMasterImpactScope("tenant"),
-            terms.SecurityId, Guid.NewGuid(), 1, "revision", "terms", terms, terms, AsOf, AsOf,
+            terms.SecurityId, Guid.NewGuid(), terms.Version, "revision", "terms", terms, after?.Security ?? terms, asOf, asOf,
             new SecurityAffectedLedgerBooksResult(SecurityImpactCompleteness.Unavailable, [], "none", []), [],
             new SecurityReleasedReportImpact(SecurityImpactCompleteness.Unavailable, [], "none", []),
             before, after, [], "dependencies", new string('a', 64));
