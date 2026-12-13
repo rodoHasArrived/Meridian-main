@@ -5,7 +5,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { getIntercompanyAgreementOverview } from "@/lib/api/intercompany-agreements.api";
-import { overviewSectionDestination, type OverviewDestinationSection } from "@/lib/intercompany-overview-destinations";
+import { overviewProfileOrganization, overviewSectionDestination, type OverviewDestinationSection } from "@/lib/intercompany-overview-destinations";
 import type { AgreementOverview, AgreementOverviewBook, OverviewSectionStatus } from "@/types/intercompany-agreements";
 
 const STATE_LABELS: Record<OverviewSectionStatus["state"], string> = {
@@ -50,7 +50,7 @@ function BookDetail({ book, asOf }: { book: AgreementOverviewBook; asOf: string 
   const bookLabel = book.bookName ?? book.ledgerBookId;
   return <div className="space-y-3 text-sm" aria-label={`Overview detail for book ${bookLabel}`}>
     {rows.map(row => {
-      const destination = overviewSectionDestination(row.key, row.status, book, asOf);
+      const destination = overviewSectionDestination(row.key, row.status, book, asOf, row.key === "profiles" ? overviewProfileOrganization(book) : null);
       return <section key={row.label} aria-label={row.label}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h5 className="font-semibold">{row.label}</h5>

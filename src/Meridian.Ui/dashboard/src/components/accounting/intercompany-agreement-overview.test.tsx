@@ -66,7 +66,7 @@ describe("IntercompanyAgreementOverview", () => {
     renderInRouter(<IntercompanyAgreementOverview agreementId="agreement-a" asOf="2026-11-30" initialLedgerBookId="book-a" load={vi.fn().mockResolvedValue(overview)} />);
 
     const proposals = await screen.findByRole("link", { name: "Open counterpart proposals for Lender book in Entity operations, Counterpart proposals tab" });
-    expect(proposals).toHaveAttribute("href", "/accounting/consolidation?entityTab=proposals&ledgerBookId=book-a&fundProfileId=fund-a#entity-operations");
+    expect(proposals).toHaveAttribute("href", "/accounting/consolidation?entityTab=proposals&ledgerBookId=book-a&fundProfileId=fund-a&breaksAsOf=2026-11-30#entity-operations");
     // Empty still links: the source tab is where the operator would create or review the first item.
     expect(screen.getByRole("link", { name: /^Open confirmations for Lender book/ })).toHaveAttribute("href",
       "/accounting/consolidation?entityTab=confirmations&ledgerBookId=book-a&fundProfileId=fund-a&confirmationAsOf=2026-11-30#entity-operations");
