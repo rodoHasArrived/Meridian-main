@@ -115,6 +115,83 @@ class CheckDocRouteCitationsTests(unittest.TestCase):
         _, _, resolved, _ = check.evaluate(self.root, include_declarations=False)
         self.assertEqual(resolved, {"docs/operators/guide.md::/api/workstation/reconciliation/statement-to-report"})
 
+    def _method_findings(self) -> list[str]:
+        return [f"{f.method} {f.route}" for f in check.evaluate_methods(self.root, include_declarations=False)[0]]
+
+    def test_inline_and_table_methods_that_are_mapped_pass(self) -> None:
+        self._doc(
+            "Call `POST /api/compliance/approval-requests/{approvalRequestId}/decisions`.\n"
+            "| Method | Route |\n| --- | --- |\n"
+            "| `GET` | `/api/strategies/{strategyId}/status` |\n"
+            "| GET | `/api/strategies/{strategyId}/status/history` |\n"
+            "GET /api/providers/alpaca/verify\n"
+        )
+        self.assertEqual(self._method_findings(), [])
+
+    def test_wrong_inline_method_is_reported(self) -> None:
+        # The route exists, so the path check passes; only the method is stale.
+        self._doc("Approve with `GET /api/compliance/approval-requests/{approvalRequestId}/decisions`.\n")
+        self.assertEqual(self._new(), [])
+        self.assertEqual(
+            self._method_findings(), ["GET /api/compliance/approval-requests/{approvalRequestId}/decisions"]
+        )
+
+    def test_wrong_table_method_is_reported_for_each_listed_method(self) -> None:
+        self._doc("| `/api/strategies/{strategyId}/status` | GET, DELETE | Status |\n")
+        self.assertEqual(self._method_findings(), ["DELETE /api/strategies/{strategyId}/status"])
+
+    def test_rows_with_several_routes_or_method_cells_are_not_method_checked(self) -> None:
+        self._doc(
+            "| DELETE | `/api/strategies/{strategyId}/status` and `/api/providers/{providerName}/verify` |\n"
+            "| DELETE | PUT | `/api/strategies/{strategyId}/status` |\n"
+        )
+        self.assertEqual(self._method_findings(), [])
+
+    def test_paths_with_unknown_mapping_methods_are_not_method_checked(self) -> None:
+        # Local route constants and non-verb helpers hide the verb from the resolver.
+        _write(
+            self.root,
+            "src/Meridian.Ui.Shared/Endpoints/HelperEndpoints.cs",
+            'group.MapGet("/api/loans/{subjectId}/runs", Handler);\n'
+            'group.MapRuns("/{subjectId}/runs", "loan");\n',
+        )
+        self._doc(
+            "`DELETE /api/ledger/intercompany/rate-fixings`\n"
+            "`POST /api/loans/{subjectId}/runs`\n"
+        )
+        self.assertEqual(self._method_findings(), [])
+
+    def test_cited_parameter_does_not_match_a_literal_sibling(self) -> None:
+        _write(
+            self.root,
+            "src/Meridian.Ui.Shared/Endpoints/SiblingEndpoints.cs",
+            'app.MapPost("/api/orders/{orderId}/cancel", Handler);\n'
+            'app.MapGet("/api/orders/latest/cancel", Handler);\n',
+        )
+        self._doc("`GET /api/orders/{orderId}/cancel`\n")
+        self.assertEqual(self._method_findings(), ["GET /api/orders/{orderId}/cancel"])
+
+    def test_inline_wildcard_family_is_not_method_checked_as_a_truncated_prefix(self) -> None:
+        # The path check skips family citations; the method check must not check their prefix.
+        self._doc(
+            "`POST /api/strategies/{strategyId}/status/*`, `DELETE /api/strategies/{strategyId}/status/<x>` "
+            "and PUT /api/strategies/{strategyId}/status/...\n"
+        )
+        self.assertEqual(self._new(), [])
+        self.assertEqual(self._method_findings(), [])
+
+    def test_method_baseline_accepts_known_mismatch(self) -> None:
+        self._doc("`DELETE /api/strategies/{strategyId}/status`\n")
+        findings, _ = check.scan(self.root, include_declarations=False)
+        methods, _ = check.scan_methods(self.root, include_declarations=False)
+        check.write_baseline(self.root, findings, methods)
+        new, known, resolved, _ = check.evaluate_methods(self.root, include_declarations=False)
+        self.assertEqual((new, len(known), resolved), ([], 1, set()))
+
+    def test_cli_fails_on_method_mismatch(self) -> None:
+        self._doc("`DELETE /api/strategies/{strategyId}/status`\n")
+        self.assertEqual(check.main(["--root", str(self.root), "--summary"]), 1)
+
     def test_cli_exit_codes(self) -> None:
         self._doc("`/api/strategies/list`\n")
         self.assertEqual(check.main(["--root", str(self.root), "--summary"]), 1)

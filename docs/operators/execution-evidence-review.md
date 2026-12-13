@@ -1,0 +1,174 @@
+# Execution Evidence Review
+
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-13
+
+Use this guide to follow an order through Meridian: what risk decided, how it filled, what the
+audit trail recorded, and whether the fill reached a ledger. It also covers the kill switch and
+cancel-all incidents. It is a review procedure. It does not authorize live trading.
+
+## Purpose and scope
+
+The guide applies to orders submitted through the Meridian execution API or the browser
+**Trading** workspace, in paper sessions or through a registered broker gateway. Each step below
+has its own evidence source. A later record does not prove an earlier one. For example, a fill in
+the order journal is not a ledger posting.
+
+```mermaid
+flowchart LR
+    O["Order submitted<br/>server correlationId"] --> R{"Pre-trade risk"}
+    R -- "Error" --> X["Rejected · 400"]
+    R -- "Escalate" --> E["Parked for approval · 202"]
+    R -- "Pass or Warning" --> G["Paper or broker gateway"]
+    G --> F["Fill<br/>order journal + session history"]
+    F --> A["Execution audit trail"]
+    F -. "only if fill posting is enabled" .-> J["Ledger journal entry<br/>orderId · fillId"]
+```
+
+The dashed edge is off by default. See [Step 4](#4-check-whether-the-fill-reached-a-ledger).
+
+## Prerequisites
+
+- An authenticated workstation host. See [Operator Preflight](preflight-checklist.md).
+- `ViewTrades` to read orders, journals, sessions and the audit trail.
+- `ManageOrders` to submit, cancel, approve escalations or operate the circuit breaker.
+- `ExecuteTrades` to create a paper session.
+- A selected fund account. Orders and cancel-incident reads are scoped to it.
+
+## Procedure
+
+### 1. Find the order
+
+In the browser, open **Trading → Orders** (`/trading/orders`). The blotter lists orders and fills,
+and its detail pane shows the execution journey for the selected order.
+
+| Method | Route | Returns |
+| --- | --- | --- |
+| `GET` | `/api/execution/orders` | Open orders known to the order manager, limited to accounts in scope |
+| `GET` | `/api/execution/orders/{orderId}` | One order. `404` if it does not exist or is out of scope |
+| `GET` | `/api/execution/journal/orders` | Retained order journal, filtered by account, symbol, strategy, status and dates (at most 500 rows) |
+| `GET` | `/api/execution/journal/orders/{orderId}` | Event history for one order, including fills |
+
+The server assigns each submitted order a `correlationId`. A value the client sent is kept as
+`clientCorrelationId`. Use the server value when searching the audit trail.
+
+### 2. Read the risk decision
+
+`POST /api/execution/orders/submit` maps the result to an HTTP status:
+
+| Status | Meaning |
+| --- | --- |
+| `201` | Accepted by risk and sent to the gateway. |
+| `202` | A rule escalated the order. It is parked until someone approves or denies it through `/api/risk/escalations`. |
+| `400` | Refused. This covers pre-trade risk rejections, an open circuit breaker (`CIRCUIT_BREAKER_OPEN`) and invalid requests. Read `errorMessage`. |
+| `403` | The brokerage placement gate refused the route, or the paper session belongs to another account. |
+| `502` | The outcome is unconfirmed and the order needs reconciliation. Do not resubmit until the broker's view is known. |
+
+Pre-trade rules run in a fixed order: drawdown, order rate, position limit, brokerage state,
+entitlement, fat-finger, price collar, bracket limbs, gross exposure, concentration and notional.
+A rule's severity decides the outcome. **Warning** flags the order, **Error** rejects it,
+**Escalate** parks it for approval, and **Critical** rejects it and opens the circuit breaker.
+Read the current thresholds from `GET /api/risk/rules`. Changes go through
+`PUT /api/risk/rules/{ruleName}/config` and need `ManageOrders`.
+
+### 3. Read the fill and the audit trail
+
+For a paper session, `GET /api/execution/sessions/{sessionId}` returns its order and fill history,
+and `GET /api/execution/sessions/{sessionId}/tca` returns transaction-cost analysis.
+`GET /api/execution/sessions/{sessionId}/reconciliation?cutoff=` checks the session against its
+retained evidence. It answers `409` when the retained evidence cannot verify the cutoff.
+
+The paper gateway models:
+
+- market orders at the observed bid or ask, falling back to the last trade and then the bar close;
+- limit orders only at or better than the limit, otherwise the order rests;
+- stops triggered by trades first, then by quotes;
+- commission (default 0.005 per share, minimum 1.00), fees, and slippage as an explicit cash cost.
+
+It does **not** model partial fills (an order fills in full or rests) or native trailing stops,
+and slippage does not move the fill price. Without market data, a market order is rejected
+unless scaffold fills are explicitly allowed. Read paper results with these limits in mind.
+
+Search the audit trail with `GET /api/execution/audit/search`. Filter by `orderId`,
+`correlationId`, `runId`, `symbol`, `actor`, `outcome` or time range. `GET /api/execution/audit`
+returns the most recent entries. In the browser, the **Trading → Risk** view has the audit trail
+panel.
+
+### 4. Check whether the fill reached a ledger
+
+**By default it does not.** With `Execution:TradeFillLedgerPosting:Enabled` set to `false` (the
+default), fills update the trading book only. The host reports: "Fill-to-ledger posting is off
+… Fills on this host update the trading book only and are not booked to a ledger."
+
+Two records can look like accounting and should not be confused:
+
+| Record | What it is | Where |
+| --- | --- | --- |
+| Paper-session journal batches | Balanced simulated postings kept inside each paper session for opening capital, fills, settlement and financing. They are replay evidence for the session, not the governed ledger. | Session replay; see [ledger architecture](../architecture/ledger-architecture.md) |
+| Governed fill postings | Journal entries written by the fill-posting consumer when fill posting is enabled for a configured book. Each entry carries `OrderId`, `FillId`, `StrategyId` and an idempotency key built from the fill. | `GET /api/ledger/books/{ledgerBookId}/execution-journal-entries?fillId=` or `?orderId=` (give exactly one) |
+
+When fill posting is enabled, fills are handed off through a durable queue and posted without
+per-fill human approval. The canonical accounting protocol supports only in-process paper fills
+of long USD cash equities and needs an operator-activated posting grant. Broker and live fills are
+refused under it. The browser's order ledger panel shows whether a fill posted. Automated fill
+accounting records the fill, not the order. Configuration is described in
+[`src/Meridian.Execution/README.md`](../../src/Meridian.Execution/README.md).
+
+### 5. Use the kill switch and review cancel-all incidents
+
+The kill switch is the execution circuit breaker. Open it with
+`POST /api/execution/controls/circuit-breaker` and `isOpen: true`. This requires `ManageOrders`.
+Opening it:
+
+1. persists the open state, so new submissions are refused with `CIRCUIT_BREAKER_OPEN`;
+2. withdraws parked escalations and runs cancel-all, including orders known only to the broker;
+3. checks the broker's order book again after cancelling;
+4. records the sweep in the audit trail and returns its outcome.
+
+A Critical risk rule runs the same sweep automatically. `GET /api/execution/controls` shows the
+current state. Closing the breaker (`isOpen: false`) does not resubmit anything.
+
+Read the sweep's result before you assume exposure is flat. `Outcome` is `Completed` only when
+every order found was cancelled. `Partial` means some orders are still working and can still
+fill; they are named in `StillWorking`. `Failed` means nothing was cancelled or the book could not
+be established. `BrokerViewUnavailable` means the broker could not confirm its book after the
+sweep. Either a non-`Completed` outcome or an unavailable broker view needs operator action. Retained
+incidents are at `GET /api/execution/cancel-incidents?fundAccountId=` and
+`GET /api/execution/cancel-incidents/{incidentId}?fundAccountId=`. These are observations at
+the time of the sweep and do not establish current exposure. Follow
+[Cancel-all incident review](operator-runbook.md#cancel-all-incident-review) to resolve them.
+
+## Expected results
+
+You can name, for one order: the server `correlationId`, the risk outcome and any rule that fired,
+the fill or the reason there was none, the audit entries for the order, and either a ledger entry
+ID or the statement that fill posting is off on this host.
+
+## Failure and recovery
+
+| Symptom | Diagnostic | Safe next action |
+| --- | --- | --- |
+| `503` from execution routes | The order manager or the needed store is not active on this host. | Check the host mode and preflight. |
+| Order answered `502` | The outcome is unconfirmed. | Run brokerage sync or the Alpaca **Synchronize and reconcile** action. Do not resubmit until the order's state is known. See [Brokerage and Bank Account Sync](brokerage-account-sync.md). |
+| Every order refused with `CIRCUIT_BREAKER_OPEN` | The breaker is open, possibly from a Critical rule. | Read the audit entry that opened it before closing it. |
+| Fill present but no ledger entry | Fill posting is off, or the fill is outside the posting scope. | Check the handoff status. Book the trade through governed journal workflows, not by editing the session. |
+| Session close answers `409` | The session's ledger checks do not agree. | Review the session reconciliation before trying again. |
+
+## Evidence and handoff
+
+Keep the order ID, `correlationId`, the audit search result, and the session reconciliation or
+ledger entry ID. A paper fill is simulated evidence under the limits above. Live routing needs its
+own gates: production routing and live execution enabled, recorded paper and replay validation,
+and an approved, audit-retained live operation. The Interactive Brokers gateway runs in simulation
+unless it was built with the vendor SDK. Expanded order management is still in progress
+(`W13-OMS-001`).
+
+## Related references
+
+- Source: `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints*.cs`,
+  `src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs`,
+  `src/Meridian.Execution/PaperTradingGateway.cs`,
+  `src/Meridian.Execution/OrderManagementSystem.KillSwitch.cs`.
+- [Provider capability matrix: live execution manual override routes](../reference/provider-capability-matrix.md#live-execution-manual-override-routes).
+- [Operator Runbook](operator-runbook.md) for alerts and incidents.
