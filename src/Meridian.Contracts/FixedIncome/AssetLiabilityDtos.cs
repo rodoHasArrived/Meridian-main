@@ -59,11 +59,58 @@ public sealed record AssetLiabilityAnalysisRequest(BondCalculationContext Contex
 {
     public string? RunId { get; init; }
 
+    /// <summary>
+    /// Key-rate tenors in whole years from the analysis start. Null uses
+    /// <see cref="AlmKeyRateDefaults.TenorsYears"/>; an empty list skips the key-rate profile.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? KeyRateTenorsYears { get; init; }
+
+    /// <summary>
+    /// Optional declared reinvestment rates, at most one per currency. Each adds a separate hypothetical
+    /// liquidity path; the contractual ladder and its funding check never include reinvestment income.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmReinvestmentAssumptionDto>? Reinvestment { get; init; }
+
     /// <summary>Optional hypothetical borrower terms, supplied instead of a manual liability profile.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonConverter(typeof(AlmArrangementDefinitionConverter))]
     public FinancialArrangementDefinition? ArrangementDefinition { get; init; }
 }
+
+/// <summary>Default key-rate tenors used when a request names none.</summary>
+public static class AlmKeyRateDefaults
+{
+    public static readonly IReadOnlyList<int> TenorsYears = [1, 2, 5, 10, 20, 30];
+}
+
+/// <summary>
+/// A declared annual-effective rate earned on positive settled liquidity in one currency, with a
+/// stated label. It is a hypothetical assumption, not a quoted or available yield. Deficits are not
+/// charged or funded by it; they remain shortfalls.
+/// </summary>
+public sealed record AlmReinvestmentAssumptionDto(string Currency, decimal AnnualEffectiveRate, string Label);
+
+/// <summary>One key-rate vertex: a tenor label and its date from the analysis start.</summary>
+public sealed record AlmKeyRateDto(string Tenor, DateOnly Date);
+
+/// <summary>A position's DV01 to one key rate; null when it cannot be repriced comparably.</summary>
+public sealed record AlmKeyRateValueDto(string Tenor, decimal? Dv01);
+
+/// <summary>
+/// Asset and liability value lost per +1bp at one key rate (triangular bump between neighbouring
+/// tenors). Net is asset minus liability; a positive net loses surplus when that rate rises.
+/// </summary>
+public sealed record AlmKeyRateExposureDto(string Tenor, DateOnly Date, decimal? AssetDv01, decimal? LiabilityDv01, decimal? NetDv01);
+
+/// <summary>
+/// The hypothetical liquidity path under a declared reinvestment rate. It is reported beside, never
+/// in place of, the contractual ladder. <paramref name="FundingDependsOnReinvestment"/> is true when the
+/// contractual ladder breaches the reserve and this path does not.
+/// </summary>
+public sealed record AlmReinvestmentOutcomeDto(string Label, decimal AnnualEffectiveRate, decimal? ReinvestmentIncome,
+    decimal? ClosingLiquidity, DateOnly? FirstShortfallDate, decimal? LargestShortfall, bool? FundingDependsOnReinvestment);
 
 /// <summary>Rejects undeclared terms in funding inputs while retaining existing manual profile compatibility.</summary>
 internal sealed class AlmArrangementDefinitionConverter : JsonConverter<FinancialArrangementDefinition>
@@ -100,11 +147,24 @@ public sealed record AlmAssetPositionDto(Guid SecurityId, string Currency, decim
 {
     /// <summary>The schedule could not be resolved, so the timing and sign of missing flows are unknown.</summary>
     public bool CashFlowsUnavailable { get; init; }
+
+    /// <summary>Signed key-rate DV01s from full repricing of the shared bond model; absent before alm-analysis-v3.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmKeyRateValueDto>? KeyRateDv01s { get; init; }
 }
 
 public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal AssetContractualReceipts,
     decimal AssetForecastReceipts, decimal KnownLiabilityPayments, int UnavailableLiabilityFlows,
-    decimal? NetFlow, decimal? ClosingLiquidity, bool BelowMinimum);
+    decimal? NetFlow, decimal? ClosingLiquidity, bool BelowMinimum)
+{
+    /// <summary>Hypothetical income at the declared reinvestment rate within this bucket.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ReinvestmentIncome { get; init; }
+
+    /// <summary>Closing liquidity on the hypothetical reinvestment path.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ReinvestedClosingLiquidity { get; init; }
+}
 
 /// <summary>
 /// Cumulative liquidity in one currency. A shortfall is measured against the minimum liquidity and
@@ -116,6 +176,10 @@ public sealed record AlmCurrencyLadderDto(string Currency, decimal? OpeningLiqui
 {
     /// <summary>First known end-of-day reserve breach. Earlier methodologies retained only the bucket end.</summary>
     public DateOnly? FirstShortfallDate { get; init; }
+
+    /// <summary>Present only when a reinvestment rate was declared for this currency.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AlmReinvestmentOutcomeDto? Reinvestment { get; init; }
 }
 
 public sealed record AlmLiabilityValuationFlowDto(string FlowId, DateOnly PaymentDate, string Currency, decimal? Amount,
@@ -132,7 +196,12 @@ public sealed record AlmScenarioDto(string Scenario, decimal? AssetValue, decima
 public sealed record AlmEconomicPositionDto(string Currency, decimal? AssetValue, decimal? LiabilityValue, decimal? Surplus,
     decimal? FundingRatio, decimal? AssetDv01, decimal? LiabilityDv01, decimal? NetDv01, decimal? AssetDuration,
     decimal? LiabilityDuration, decimal? DurationGap, decimal? FirstOrderSurplusChange, IReadOnlyList<AlmScenarioDto> Scenarios,
-    bool IsComplete, IReadOnlyList<string> Issues);
+    bool IsComplete, IReadOnlyList<string> Issues)
+{
+    /// <summary>Key-rate DV01 profile of both sides; absent when not requested and before alm-analysis-v3.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmKeyRateExposureDto>? KeyRates { get; init; }
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<AlmCheckStatus>))]
 public enum AlmCheckStatus { Met, NotMet, Unavailable }

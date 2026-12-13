@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Meridian.Contracts.SecurityMaster;
 using Npgsql;
 
@@ -15,6 +14,12 @@ public sealed record SecurityFactorObservationRecord(
     DateTimeOffset RecordedAt,
     string RecordedBy);
 
+/// <summary>One immutable observation and its immediate predecessor on the same effective date.</summary>
+public sealed record SecurityFactorTransition(SecurityFactorObservationRecord Observation, Guid? PriorObservationId, decimal? PriorFactor)
+{
+    public bool IsRestatement => PriorFactor is { } prior && prior != Observation.Factor;
+}
+
 /// <summary>Append-only pool-factor observations (migration 078).</summary>
 public interface ISecurityFactorObservationStore
 {
@@ -23,6 +28,30 @@ public interface ISecurityFactorObservationStore
 
     /// <summary>Every observation of the security, oldest recording first.</summary>
     Task<IReadOnlyList<SecurityFactorObservationRecord>> ListAsync(Guid securityId, CancellationToken ct = default);
+
+    /// <summary>Recording order, inclusive of startId. An unknown or foreign anchor returns no rows.</summary>
+    async Task<IReadOnlyList<SecurityFactorTransition>> ReadTransitionsAsync(
+        Guid securityId, Guid? startId, int take, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        var prior = new Dictionary<DateOnly, SecurityFactorObservationRecord>();
+        var result = new List<SecurityFactorTransition>();
+        var started = startId is null;
+        foreach (var row in (await ListAsync(securityId, ct).ConfigureAwait(false)).OrderBy(r => r.RecordedAt).ThenBy(r => r.ObservationId))
+        {
+            ct.ThrowIfCancellationRequested();
+            started |= row.ObservationId == startId;
+            if (started)
+            {
+                prior.TryGetValue(row.EffectiveDate, out var previous);
+                result.Add(new(row, previous?.ObservationId, previous?.Factor));
+                if (result.Count == take)
+                    break;
+            }
+            prior[row.EffectiveDate] = row;
+        }
+        return result;
+    }
 
     /// <summary>The effective observation per date: the latest recorded one.</summary>
     Task<IReadOnlyList<SecurityFactorObservationRecord>> ListEffectiveAsync(Guid securityId, CancellationToken ct = default)
@@ -46,19 +75,34 @@ public interface ISecurityFactorObservationStore
 /// <summary>Process-local factor observations.</summary>
 public sealed class InMemorySecurityFactorObservationStore : ISecurityFactorObservationStore
 {
-    private readonly ConcurrentQueue<SecurityFactorObservationRecord> _rows = new();
+    private readonly Dictionary<Guid, List<SecurityFactorObservationRecord>> _rows = new();
+    private readonly Lock _gate = new();
 
     public Task<SecurityFactorObservationRecord> RecordAsync(
         Guid securityId, DateOnly effectiveDate, decimal factor, string source, string? evidenceRef, string actor, CancellationToken ct = default)
     {
-        SecurityFactorObservationRules.Validate(factor, source);
-        var record = new SecurityFactorObservationRecord(Guid.NewGuid(), securityId, effectiveDate, factor, source.Trim(), evidenceRef, DateTimeOffset.UtcNow, actor);
-        _rows.Enqueue(record);
-        return Task.FromResult(record);
+        SecurityFactorObservationRules.Validate(securityId, effectiveDate, factor, source, actor);
+        lock (_gate)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!_rows.TryGetValue(securityId, out var rows))
+                _rows[securityId] = rows = [];
+            var now = DateTimeOffset.UtcNow;
+            var stamp = rows.Count > 0 && rows[^1].RecordedAt >= now ? rows[^1].RecordedAt.AddTicks(1) : now;
+            var record = new SecurityFactorObservationRecord(Guid.NewGuid(), securityId, effectiveDate, factor, source.Trim(), evidenceRef, stamp, actor);
+            rows.Add(record);
+            return Task.FromResult(record);
+        }
     }
 
     public Task<IReadOnlyList<SecurityFactorObservationRecord>> ListAsync(Guid securityId, CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<SecurityFactorObservationRecord>>(_rows.Where(row => row.SecurityId == securityId).ToArray());
+    {
+        lock (_gate)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<SecurityFactorObservationRecord>>(_rows.GetValueOrDefault(securityId)?.ToArray() ?? []);
+        }
+    }
 }
 
 /// <summary>PostgreSQL factor observations (migration 078).</summary>
@@ -76,13 +120,24 @@ public sealed class PostgresSecurityFactorObservationStore : ISecurityFactorObse
     public async Task<SecurityFactorObservationRecord> RecordAsync(
         Guid securityId, DateOnly effectiveDate, decimal factor, string source, string? evidenceRef, string actor, CancellationToken ct = default)
     {
-        SecurityFactorObservationRules.Validate(factor, source);
+        SecurityFactorObservationRules.Validate(securityId, effectiveDate, factor, source, actor);
         await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        // Acquire in a separate statement so READ COMMITTED sees the preceding writer's commit.
+        // Transaction start time (now()) could otherwise predate a writer we just waited for.
+        await using (var gate = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended(@stream, 0))", connection, transaction))
+        {
+            gate.Parameters.AddWithValue("stream", $"{Table}:{securityId:D}");
+            await gate.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
         await using var command = new NpgsqlCommand($"""
-            insert into {Table} (observation_id, security_id, effective_date, factor, source, evidence_ref, recorded_by)
-            values (@id, @security, @date, @factor, @source, @evidence, @by)
+            insert into {Table} (observation_id, security_id, effective_date, factor, source, evidence_ref, recorded_by, recorded_at)
+            select @id, @security, @date, @factor, @source, @evidence, @by,
+                   greatest(clock_timestamp(), max(recorded_at) + interval '1 microsecond')
+            from {Table} where security_id = @security
             returning observation_id, security_id, effective_date, factor, source, evidence_ref, recorded_at, recorded_by;
-            """, connection);
+            """, connection, transaction);
         command.Parameters.AddWithValue("id", Guid.NewGuid());
         command.Parameters.AddWithValue("security", securityId);
         command.Parameters.AddWithValue("date", effectiveDate);
@@ -92,7 +147,42 @@ public sealed class PostgresSecurityFactorObservationStore : ISecurityFactorObse
         command.Parameters.AddWithValue("by", actor);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
-        return Map(reader);
+        var row = Map(reader);
+        await reader.CloseAsync().ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return row;
+    }
+
+    public async Task<IReadOnlyList<SecurityFactorTransition>> ReadTransitionsAsync(
+        Guid securityId, Guid? startId, int take, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand($"""
+            with page as (
+                select observation_id, security_id, effective_date, factor, source, evidence_ref, recorded_at, recorded_by
+                from {Table}
+                where security_id = @security and (@start is null or (recorded_at, observation_id) >=
+                    (select recorded_at, observation_id from {Table} where security_id = @security and observation_id = @start))
+                order by recorded_at, observation_id limit @take
+            )
+            select p.*, previous.observation_id, previous.factor from page p
+            left join lateral (
+                select observation_id, factor from {Table}
+                where security_id = p.security_id and effective_date = p.effective_date
+                  and (recorded_at, observation_id) < (p.recorded_at, p.observation_id)
+                order by recorded_at desc, observation_id desc limit 1
+            ) previous on true
+            order by p.recorded_at, p.observation_id;
+            """, connection);
+        command.Parameters.AddWithValue("security", securityId);
+        command.Parameters.Add(new NpgsqlParameter("start", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)startId ?? DBNull.Value });
+        command.Parameters.AddWithValue("take", take);
+        var rows = new List<SecurityFactorTransition>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            rows.Add(new(Map(reader), reader.IsDBNull(8) ? null : reader.GetGuid(8), reader.IsDBNull(9) ? null : reader.GetDecimal(9)));
+        return rows;
     }
 
     public async Task<IReadOnlyList<SecurityFactorObservationRecord>> ListAsync(Guid securityId, CancellationToken ct = default)
@@ -126,10 +216,15 @@ public sealed class PostgresSecurityFactorObservationStore : ISecurityFactorObse
 
 internal static class SecurityFactorObservationRules
 {
-    public static void Validate(decimal factor, string source)
+    public static void Validate(Guid securityId, DateOnly effectiveDate, decimal factor, string source, string actor)
     {
+        if (securityId == Guid.Empty || effectiveDate == default)
+            throw new ArgumentException("A security ID and effective date are required.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         if (factor is < 0m or > 1m)
             throw new ArgumentOutOfRangeException(nameof(factor), factor, "A pool factor lies in [0, 1].");
+        if (decimal.Round(factor, 12) != factor)
+            throw new ArgumentOutOfRangeException(nameof(factor), "A pool factor must be representable at 12 decimal places.");
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
     }
 }

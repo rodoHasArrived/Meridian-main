@@ -108,6 +108,7 @@ governed accounting ledger, keyed by an accounting `periodId`. All twelve tools 
 | Posted running balance of one account | `get_posted_running_balance` | `periodId`, `account` |
 | Whether every fill, asset and loan event reached the posted books | `get_ledger_completeness` | `ledgerBookId`, `periodId`, `aggregateId`, `financialAccountId` |
 | Which accounting policy and policy rule posting would select for a fund scope, and why (ambiguous or missing selections are reported, never guessed) | `explain_accounting_policy_resolution` | `fundProfileId` (`accountingBasis`, `effectiveDate`, `policyId`, `policyVersion`, `instrumentId`, `ruleId`, `treatmentKind`, `sourceEventType` optional) |
+| What changes between two accounting-policy versions: rule changes, loosened approval or automatic-posting controls, and how each source event type would be routed | `compare_accounting_policy_versions` | `fundProfileId`, `baselinePolicyId`, `baselineVersion`, `candidateVersion` (`candidatePolicyId`, `accountingBasis`, `candidateAccountingBasis`, `sourceEventTypes` optional) |
 
 To post, correct or close a ledger, use the workstation's governed accounting flows. No MCP tool
 writes to a ledger. A refused or unavailable result means the session lacks access or the ledger is

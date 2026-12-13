@@ -48,6 +48,7 @@ import { workspaceForPath } from "@/lib/workspace";
 import { CapitalPostingWorkpaperPanel } from "./accounting-screen.capital-posting-workpaper";
 import { CapitalAccountWorkbenchPanel } from "@/screens/accounting-screen.capital-account-workbench-panel";
 import { UnitRegisterPanel } from "@/screens/accounting-screen.unit-register";
+import { InvestorUnitStatementPanel } from "@/screens/accounting-screen.investor-unit-statement";
 import { AccountingPostedLedgerSection } from "@/screens/accounting-screen.posted-ledger-panel";
 import { CorporateActionsPanel } from "@/screens/accounting-screen.corporate-actions-panel";
 import { AccountingCloseReportPackagePanel, AccountingWorkflowLaunchPanel, CloseCommandCenterPanel } from "@/screens/accounting-screen.close-cockpit-panels";
@@ -887,6 +888,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
         <CapitalAccountWorkbenchPanel view={capitalAccountWorkbench} />
         <CapitalPostingWorkpaperPanel key={JSON.stringify([operatorIdentity, session?.role, session?.environment, search])} search={search} />
         <UnitRegisterPanel />
+        <InvestorUnitStatementPanel />
       </> : null}
 
       {sectionVisibility.showApprovals ? (
