@@ -227,6 +227,65 @@ public sealed class MultiBookLedgerPostgresTests
         await act.Should().ThrowAsync<KeyNotFoundException>();
     }
 
+    // Partial posting failure — the set commits in the Primary book, the GAAP posting is refused by
+    // the GAAP book's closed period, and coverage keeps the gap visible after a store restart.
+    [LedgerDatabaseFact]
+    public async Task Coverage_PartiallyCommittedSet_IsIncompleteAfterRestart_AndKeepsVersionOneAttribution()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var both = Guid.NewGuid();
+        var primaryOnly = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, both, 100m));
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, both, 100m));
+
+        var now = DateTimeOffset.UtcNow;
+        await fixture.Store.SavePeriodAsync(fixture.GaapPeriod with { Status = "SoftClosed", ClosedAt = now },
+            fixture.GaapPeriod.Version,
+            new(Guid.NewGuid(), fixture.GaapPeriod.PeriodId, "Open", "SoftClosed", "synthetic-controller", "Synthetic close evidence", now));
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, primaryOnly, 40m));
+        var refused = () => fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, primaryOnly, 40m));
+        await refused.Should().ThrowAsync<LedgerValidationException>();
+
+        // A later, authorized synthetic policy revision does not re-attribute the retained Primary postings.
+        await fixture.Store.SaveLedgerBookAsync(fixture.Primary with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
+
+        var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
+        var service = new LedgerEconomicEventCoverageService(restarted, fixture.Tenancy);
+        var asOf = new DateTimeOffset(2026, 6, 30, 23, 59, 59, TimeSpan.Zero);
+        Guid[] required = [fixture.Primary.LedgerBookId, fixture.Gaap.LedgerBookId];
+        var first = await service.GetAsync("tenant-a", "company-a", "multibook-fixture", fixture.EntityId, asOf, required);
+        var second = await service.GetAsync("tenant-a", "company-a", "multibook-fixture", fixture.EntityId, asOf, required);
+
+        first.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        first.Books.Should().HaveCount(2);
+        var gap = first.Events.Single(e => e.EventKey == primaryOnly.ToString("D"));
+        gap.MissingRequiredBookIds.Should().Equal(fixture.Gaap.LedgerBookId);
+        gap.Postings.Should().ContainSingle().Which.AccountingPolicyVersion.Should().Be("synthetic-v1");
+        first.Events.Single(e => e.EventKey == both.ToString("D")).Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        first.Books.Single(b => b.LedgerBookId == fixture.Primary.LedgerBookId).AccountingPolicyVersion.Should().Be("synthetic-v2");
+        (await restarted.GetPeriodAsync(fixture.PrimaryPeriod.PeriodId))!.Status.Should().Be("Open", "closing the GAAP period left the Primary book open");
+        second.ContentHash.Should().Be(first.ContentHash, "the same retained population reproduces the same result");
+    }
+
+    [LedgerDatabaseFact]
+    public async Task Coverage_ForAnotherTenant_IsRefused_AndARequiredBookOfAnotherEntityIsRejected()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var service = new LedgerEconomicEventCoverageService(fixture.Store, fixture.Tenancy);
+        var otherEntityBook = await fixture.Store.SaveLedgerBookAsync(new(Guid.NewGuid(), "multibook-fixture", Guid.NewGuid(),
+            FundStructureNodeKindDto.Entity, "Synthetic other-entity book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            AccountingBasis: AccountingBasisKindDto.Primary, AccountingPolicyId: "synthetic-cost", AccountingPolicyVersion: "synthetic-v1"));
+
+        var otherTenant = () => service.GetAsync("tenant-b", "company-b", "multibook-fixture", fixture.EntityId, DateTimeOffset.UtcNow);
+        var crossEntity = () => service.GetAsync("tenant-a", "company-a", "multibook-fixture", fixture.EntityId, DateTimeOffset.UtcNow,
+            [fixture.Primary.LedgerBookId, otherEntityBook.LedgerBookId]);
+        var noBooks = () => service.GetAsync("tenant-a", "company-a", "multibook-fixture", Guid.NewGuid(), DateTimeOffset.UtcNow);
+
+        await otherTenant.Should().ThrowAsync<UnauthorizedAccessException>();
+        await crossEntity.Should().ThrowAsync<ArgumentException>().WithMessage("*not books of this reporting entity*");
+        await noBooks.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly DateTimeOffset Effective = new(2026, 6, 15, 0, 0, 0, TimeSpan.Zero);

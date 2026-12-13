@@ -2,103 +2,11 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 679. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 673. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_Ledger_DimensionMappingProfileDto["DimensionMappingProfileDto"] {
-        +AccountingCertificationStateDto CertificationState
-        +string DisplayName
-        +LedgerDimensionSetDto ExternalDimensions
-        +LedgerDimensionSetDto MeridianDimensions
-        +string ProfileId
-        +string ProviderId
-        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
-    }
-    class Meridian_Contracts_Ledger_DraftIntercompanyProfileRepinsRequest["DraftIntercompanyProfileRepinsRequest"] {
-        +int AgreementVersion
-        +string Reason
-        +Guid RequestId
-    }
-    class Meridian_Contracts_Ledger_ExecuteAccountingRuleTestCasesRequestDto["ExecuteAccountingRuleTestCasesRequestDto"] {
-        +string Actor
-        +string? CompanyId
-        +string? CorrelationId
-        +string FundProfileId
-        +Guid? LedgerBookId
-        +string? TenantId
-        +IReadOnlyList~AccountingRuleTestCaseDto~ TestCases
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportCertificationDto["ExternalGlExportCertificationDto"] {
-        +string Actor
-        +string CertificationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +DateTimeOffset RecordedAtUtc
-        +AccountingCertificationStateDto State
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportLineDto["ExternalGlExportLineDto"] {
-        +string AccountName
-        +decimal Credit
-        +string Currency
-        +decimal Debit
-        +IReadOnlyList~string~ EvidenceLinks
-        +string ExportLineId
-        +string ExternalAccountId
-        +LedgerDimensionSetDto? ExternalDimensions
-        +string MeridianAccountCode
-        +LedgerDimensionSetDto? MeridianDimensions
-        +decimal NetAmount
-        +string ReconciliationRowId
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportPackageDto["ExternalGlExportPackageDto"] {
-        +ExternalGlExportCertificationDto? Certification
-        +string? CompanyId
-        +DateTimeOffset CreatedAtUtc
-        +string CreatedBy
-        +IReadOnlyList~string~ EvidenceLinks
-        +string ExportPackageId
-        +string FundProfileId
-        +IReadOnlyList~ExternalGlExportLineDto~ GeneratedLines
-        +IReadOnlyList~Guid~ JournalEntryIds
-        +Guid? LedgerBookId
-        +string? MappingContentHash
-        +string? MappingProfileId
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto["ExternalGlExportPackageManifestDto"] {
-        +AccountingCertificationStateDto CertificationState
-        +string? CompanyId
-        +string ContentHash
-        +string ContentType
-        +IReadOnlyList~string~ EvidenceLinks
-        +string ExportPackageId
-        +bool ExternalPostingAllowed
-        +string FileName
-        +string FundProfileId
-        +DateTimeOffset GeneratedAtUtc
-        +IReadOnlyList~ExternalGlExportLineDto~ GeneratedLines
-        +Guid? LedgerBookId
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto["ExternalGlExportReconciliationSafeguardStateDto"] {
-    }
-    class Meridian_Contracts_Ledger_ExternalGlMappingProfileDto["ExternalGlMappingProfileDto"] {
-        +IReadOnlyDictionary~string__string~ AccountMappings
-        +AccountingCertificationStateDto CertificationState
-        +ExternalGlDestination? CertifiedPostingDestination
-        +IReadOnlyList~DimensionMappingProfileDto~ DimensionMappings
-        +string DisplayName
-        +string ProfileId
-        +string ProviderId
-        +DateTimeOffset UpdatedAtUtc
-    }
-    class Meridian_Contracts_Ledger_FactorPaydownPreparationDto["FactorPaydownPreparationDto"] {
-        +IReadOnlyDictionary~string__string~ Components
-        +OpenLotFactorPaydownInstructionDto Instruction
-        +AssetLotMutationInstructionDto LotMutation
-        +string PreparationFingerprint
-        +ProjectAssetAccountingEventRequestDto ProjectRequest
-    }
     class Meridian_Contracts_Ledger_FinalizeFiscalYearCloseRequestDto["FinalizeFiscalYearCloseRequestDto"] {
         +Guid CommandId
         +string ExpectedPlanHashSha256
@@ -454,12 +362,60 @@ classDiagram
         +string SourceFingerprint
         +IReadOnlyList~IntercompanyObligationSourceVersionDto~ SourceVersions
     }
-    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
-    Meridian_Contracts_Ledger_ExternalGlMappingProfileDto --> Meridian_Contracts_Ledger_DimensionMappingProfileDto
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto["IntercompanyAgreementWorkItemStateDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueConflictException["IntercompanyAgreementWorkQueueConflictException"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto["IntercompanyAgreementWorkQueueDto"] {
+        +DateOnly AsOf
+        +bool CanManage
+        +IReadOnlyList~IntercompanyAgreementWorkItemDto~ Cases
+        +IReadOnlyList~string~ Diagnostics
+        +DateTimeOffset EvaluatedAtUtc
+        +int ExpiryHorizonDays
+        +string? FundProfileId
+        +IReadOnlyList~IntercompanyGuaranteeDisclosureDto~ Guarantees
+        +bool IsComplete
+        +Guid LedgerBookId
+        +string SourceFingerprint
+        +string Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueJsonContext["IntercompanyAgreementWorkQueueJsonContext"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueObserveRequestDto["IntercompanyAgreementWorkQueueObserveRequestDto"] {
+        +string CaseId
+        +Guid CommandId
+        +string? ExpectedRecordHash
+        +string ExpectedSourceFingerprint
+        +long ExpectedVersion
+        +string Reason
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueUnavailableException["IntercompanyAgreementWorkQueueUnavailableException"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueUpdateRequestDto["IntercompanyAgreementWorkQueueUpdateRequestDto"] {
+        +IntercompanyAgreementWorkItemActionDto Action
+        +string CaseId
+        +Guid CommandId
+        +IReadOnlyList~string~? EvidenceReferences
+        +string ExpectedRecordHash
+        +string ExpectedSourceFingerprint
+        +long ExpectedVersion
+        +string? Note
+        +string? Owner
+        +string Reason
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAmendmentJsonContext["IntercompanyAmendmentJsonContext"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto["IntercompanyBalanceConfirmationActionDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest["IntercompanyBalanceConfirmationActionRequest"] {
+        +IntercompanyBalanceConfirmationActionDto Action
+        +string ExpectedBalanceDigest
+        +long ExpectedVersion
+        +IntercompanyBalanceConfirmationPartyDto? Party
+        +string? Reason
+        +Guid RequestId
+    }
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBalanceDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto
     Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto
@@ -483,4 +439,9 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewDto --> Meridian_Contracts_Ledger_IntercompanyAgreementOverviewHeaderDto
     Meridian_Contracts_Ledger_IntercompanyAgreementProposalChangesDto --> Meridian_Contracts_Ledger_IntercompanyAgreementFieldChangeDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueUpdateRequestDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto
+    Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
 ```
