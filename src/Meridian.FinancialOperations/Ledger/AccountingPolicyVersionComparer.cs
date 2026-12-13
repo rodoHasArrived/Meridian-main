@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Text;
 
 namespace Meridian.FinancialOperations.Ledger;
 
@@ -66,13 +67,13 @@ public static class AccountingPolicyVersionComparer
         Field(changes, nameof(AccountingPolicyDto.EffectiveFrom), Date(baseline.EffectiveFrom), Date(candidate.EffectiveFrom));
         Field(changes, nameof(AccountingPolicyDto.EffectiveTo), Date(baseline.EffectiveTo), Date(candidate.EffectiveTo));
         Field(changes, nameof(AccountingPolicyDto.IsDefault), Bool(baseline.IsDefault), Bool(candidate.IsDefault));
-        Field(changes, nameof(AccountingPolicyDto.FundProfileId), Text(baseline.FundProfileId), Text(candidate.FundProfileId), ignoreCase: true);
+        Field(changes, nameof(AccountingPolicyDto.FundProfileId), TextPrimitives.NormalizeOptional(baseline.FundProfileId), TextPrimitives.NormalizeOptional(candidate.FundProfileId), ignoreCase: true);
         Field(changes, nameof(AccountingPolicyDto.FundStructureNodeId), baseline.FundStructureNodeId?.ToString("D"), candidate.FundStructureNodeId?.ToString("D"));
-        Field(changes, nameof(AccountingPolicyDto.InstrumentId), Text(baseline.InstrumentId), Text(candidate.InstrumentId), ignoreCase: true);
+        Field(changes, nameof(AccountingPolicyDto.InstrumentId), TextPrimitives.NormalizeOptional(baseline.InstrumentId), TextPrimitives.NormalizeOptional(candidate.InstrumentId), ignoreCase: true);
         Field(changes, nameof(AccountingPolicyDto.SourceEventId), baseline.SourceEventId?.ToString("D"), candidate.SourceEventId?.ToString("D"));
         Field(changes, nameof(AccountingPolicyRulePackDto.RulePackId), baseline.RulePack?.RulePackId, candidate.RulePack?.RulePackId);
         Field(changes, nameof(AccountingPolicyRulePackDto.RulePackVersion), baseline.RulePack?.RulePackVersion, candidate.RulePack?.RulePackVersion);
-        Field(changes, nameof(AccountingPolicyDto.RulesJson), Text(baseline.RulesJson), Text(candidate.RulesJson));
+        Field(changes, nameof(AccountingPolicyDto.RulesJson), TextPrimitives.NormalizeOptional(baseline.RulesJson), TextPrimitives.NormalizeOptional(candidate.RulesJson));
         return changes;
     }
 
@@ -182,13 +183,13 @@ public static class AccountingPolicyVersionComparer
     {
         var changes = new List<AccountingPolicyFieldChangeDto>();
         Field(changes, nameof(AccountingPolicyRuleDto.TreatmentKind), before.TreatmentKind.ToString(), after.TreatmentKind.ToString());
-        Field(changes, nameof(AccountingPolicyRuleDto.RuleVersion), Text(before.RuleVersion), Text(after.RuleVersion));
-        Field(changes, nameof(AccountingPolicyRuleDto.SourceEventType), Text(before.SourceEventType), Text(after.SourceEventType));
-        Field(changes, nameof(AccountingPolicyRuleDto.JournalTemplateId), Text(before.JournalTemplateId), Text(after.JournalTemplateId));
+        Field(changes, nameof(AccountingPolicyRuleDto.RuleVersion), TextPrimitives.NormalizeOptional(before.RuleVersion), TextPrimitives.NormalizeOptional(after.RuleVersion));
+        Field(changes, nameof(AccountingPolicyRuleDto.SourceEventType), TextPrimitives.NormalizeOptional(before.SourceEventType), TextPrimitives.NormalizeOptional(after.SourceEventType));
+        Field(changes, nameof(AccountingPolicyRuleDto.JournalTemplateId), TextPrimitives.NormalizeOptional(before.JournalTemplateId), TextPrimitives.NormalizeOptional(after.JournalTemplateId));
         Field(changes, nameof(AccountingPolicyRuleDto.RequiresEvidence), Bool(before.RequiresEvidence), Bool(after.RequiresEvidence));
         Field(changes, nameof(AccountingPolicyRuleDto.RequiresApproval), Bool(before.RequiresApproval), Bool(after.RequiresApproval));
         Field(changes, nameof(AccountingPolicyRuleDto.AllowsAutoPosting), Bool(before.AllowsAutoPosting), Bool(after.AllowsAutoPosting));
-        Field(changes, nameof(AccountingPolicyRuleDto.Description), Text(before.Description), Text(after.Description));
+        Field(changes, nameof(AccountingPolicyRuleDto.Description), TextPrimitives.NormalizeOptional(before.Description), TextPrimitives.NormalizeOptional(after.Description));
         Field(changes, nameof(AccountingPolicyRuleDto.Tags), Tags(before.Tags), Tags(after.Tags));
         return changes;
     }
@@ -385,9 +386,9 @@ public static class AccountingPolicyVersionComparer
             policy.FundProfileId, policy.FundStructureNodeId, policy.InstrumentId, policy.SourceEventId);
 
     private static bool SameScope(AccountingPolicyDto left, AccountingPolicyDto right)
-        => string.Equals(Text(left.FundProfileId), Text(right.FundProfileId), StringComparison.OrdinalIgnoreCase)
+        => string.Equals(TextPrimitives.NormalizeOptional(left.FundProfileId), TextPrimitives.NormalizeOptional(right.FundProfileId), StringComparison.OrdinalIgnoreCase)
            && left.FundStructureNodeId == right.FundStructureNodeId
-           && string.Equals(Text(left.InstrumentId), Text(right.InstrumentId), StringComparison.OrdinalIgnoreCase)
+           && string.Equals(TextPrimitives.NormalizeOptional(left.InstrumentId), TextPrimitives.NormalizeOptional(right.InstrumentId), StringComparison.OrdinalIgnoreCase)
            && left.SourceEventId == right.SourceEventId;
 
     private static bool Overlaps(AccountingPolicyDto left, AccountingPolicyDto right)
@@ -408,8 +409,6 @@ public static class AccountingPolicyVersionComparer
         if (!string.Equals(before, after, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             changes.Add(new AccountingPolicyFieldChangeDto(field, before, after));
     }
-
-    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static string Bool(bool value) => value ? "true" : "false";
 
