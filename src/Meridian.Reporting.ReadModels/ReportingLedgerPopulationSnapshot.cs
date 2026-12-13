@@ -114,7 +114,11 @@ public sealed record ReportingLedgerPopulationSnapshot(
             corporateActionLotReports: CorporateActionLotReports, priorStatementControl: ReplayComparativeClose());
     }
 
-    private LedgerStatementControlPack? ReplayComparativeClose()
+    /// <summary>
+    /// Verifies the retained comparative close against this history and builds its prior controls.
+    /// Capture and later replay each verify the prior period independently of the current ledger.
+    /// </summary>
+    public LedgerStatementControlPack? ReplayComparativeClose()
     {
         if (Request.StatementControl?.Comparison is not { } comparison)
         {
