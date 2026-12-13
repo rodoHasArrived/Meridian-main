@@ -16,33 +16,48 @@ contract that casework routes return.
 
 ## How a request is checked
 
-Checks run in this order. The first failing check decides the response.
+The first failing check decides the response. Mutations meet a host-level guard before any
+endpoint filter runs, so the order differs from reads.
 
 ```mermaid
 flowchart TD
-    A[Request to /api/workstation/reconciliation/...] --> B{Tenant scope resolved?}
+    A[Request to /api/workstation/reconciliation/...] --> M{POST, PUT, PATCH or DELETE?}
+    M -- yes --> G{Host mutation guard: session or permission snapshot?}
+    G -- no --> R0[401 problem]
+    G -- yes, but no declared permission --> R00[403 problem]
+    G -- yes, permitted --> B
+    M -- no --> B{Tenant scope resolved?}
     B -- no --> R1[403 problem: tenant-scoped context required]
-    B -- yes --> C{Route requires tenant + company scope?}
+    B -- yes --> D{Route permission filter}
+    D -- no permission snapshot --> R3[401 problem]
+    D -- no declared permission held --> R4[403]
+    D -- permitted --> C{Route requires tenant + company scope?}
     C -- yes, company missing --> R2[403 problem: tenant- and company-scoped context required]
-    C -- no, or company present --> D{Principal has a permission snapshot?}
-    D -- no --> R3[401 problem]
-    D -- yes --> E{Holds a declared permission?}
-    E -- no --> R4[403]
-    E -- yes --> F[Handler: scope, body and service checks]
-    F --> G[400 / 404 / 409 / 501 / 503, or 200 with a receipt]
+    C -- no, or company present --> F[Handler: scope, body and service checks]
+    F --> H[400 / 404 / 409 / 501 / 503, or 200 with a receipt]
 ```
 
-1. The `/api/workstation` group requires a tenant scope (`RequireWorkstationTenantScope`). Routes
-   marked **tenant + company** in the table add `RequireWorkstationTenantCompanyScope`, which
-   also requires a resolved company. Both refuse with `403` and a problem body.
-2. The route's permission declaration runs next. A request with no resolved principal gets
-   `401`; a principal without any listed permission gets `403`.
-3. Mutating handlers repeat the permission check, resolve the break-queue scope (tenant and
-   company from the signed-in session), and resolve the acting user. A missing break-queue
-   scope is `403`; a missing actor is `401`.
-4. Request validation follows. A `breakId` in the body that differs from the route is `400`, and
-   resolving or waiving without an operator rationale is `400`.
-5. A missing backing service returns `501` with a problem body. This is a host composition gap,
+1. Session and API-key authentication run first in the host (see the
+   [API reference](api-reference.md#authentication)). For a mutating method, the browser host's
+   `UseMutationAuthorizationGuard` then enforces the route's declared permission before the body
+   is bound: `401` when the caller has no session or permission snapshot, `403` when it holds none
+   of the declared permissions. A mutation with neither authentication nor tenant scope therefore
+   gets `401`, not the tenant-scope `403`.
+2. The `/api/workstation` group requires a tenant scope (`RequireWorkstationTenantScope`) and
+   refuses with `403` and a problem body.
+3. The route's permission filter runs next and applies the same `401` / `403` rule. For reads this
+   is the first permission check.
+4. Routes marked **tenant + company** in the table register `RequireWorkstationTenantCompanyScope`
+   after the permission declaration, so the company check runs after it and refuses with `403`.
+5. Mutating handlers repeat the permission check, resolve the break-queue scope (tenant and
+   company from the signed-in session), and resolve the acting user. A missing break-queue scope
+   is `403`; a missing actor is `401`.
+6. Request validation follows. Every casework route returns `400` when the `breakId` in the body
+   differs from the route. The separate `POST .../resolve` handler also returns `400` for a status
+   other than `Resolved` or `Dismissed` and for a missing operator rationale. The other casework
+   routes, including `waive`, do not: a missing reason comes back as `200` with
+   `transitionStatus: ValidationFailed` and `errorCode: MissingReason` (see below).
+7. A missing backing service returns `501` with a problem body. This is a host composition gap,
    not a business refusal; do not retry it.
 
 ## Permissions and roles
@@ -84,6 +99,9 @@ Consequences for scripts:
 
 - Do not treat `200` as applied. A case not found in your scope comes back as `200` with
   `transitionStatus: NotFound`, although the route metadata also declares `404`.
+- Validation failures also arrive in the body. A `waive` or `supersede` request without a reason
+  returns `200` with `transitionStatus: ValidationFailed`, `errorCode: MissingReason` and the
+  missing fields in `validationIssues`.
 - `409` is returned only when a correction (resolve, sign off, waive, including the
   `POST .../resolve` route and bulk actions) is blocked by an adjusting journal that is still
   submitted or approved but not yet posted. Concurrency and idempotency
