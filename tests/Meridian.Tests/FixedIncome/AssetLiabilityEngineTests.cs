@@ -364,6 +364,9 @@ public sealed class AssetLiabilityEngineTests
         result.EconomicPositions.Single().KeyRates![0].AssetDv01.Should().BeNull();
         result.EconomicPositions.Single().KeyRates![0].NetDv01.Should().BeNull();
         result.Immunization.Single(c => c.Condition == "Key-rate exposures matched").Status.Should().Be(AlmCheckStatus.Unavailable);
+        result.EconomicPositions.Single().IsComplete.Should().BeFalse("a requested key rate could not be repriced");
+        result.EconomicPositions.Single().Issues.Should().Contain(i => i.Contains("2Y", StringComparison.Ordinal));
+        result.IsComplete.Should().BeFalse();
     }
 
     [Fact]
@@ -406,6 +409,28 @@ public sealed class AssetLiabilityEngineTests
         usd.FundingDependsOnReinvestment.Should().BeFalse();
         result.Ladders.Single(l => l.Currency == "EUR").Reinvestment.Should().BeNull();
         result.Ladders.Single(l => l.Currency == "EUR").Buckets.Should().OnlyContain(b => b.ReinvestedClosingLiquidity == null);
+    }
+
+    [Theory]
+    [InlineData(AlmBucketFrequency.Monthly)]
+    [InlineData(AlmBucketFrequency.Annual)]
+    public void NegativeReinvestmentRate_DetectsAReserveBreachBetweenMovements(AlmBucketFrequency frequency)
+    {
+        // 100 decays at −50% a year: 100 × 0.5^(d/365) < 99 first when d > 365·ln(0.99)/ln(0.5) ≈ 5.29, i.e. day 6.
+        // The lowest end-of-day balance is on day 19, before the day-20 receipt restores it.
+        var firstBreachDay = (int)Math.Floor(365d * Math.Log(0.99) / Math.Log(0.5)) + 1;
+        firstBreachDay.Should().Be(6);
+        var lowest = 100m * (decimal)Math.Pow(0.5, 19 / 365d);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("later", Start.AddDays(200), "USD", 1m)),
+            [Asset("USD", null, null, [Receipt("USD", Start.AddDays(20), 100m)])], [new("USD", 100m, "statement", 99m)],
+            horizon: Start.AddDays(30)) with
+        { Frequency = frequency, Reinvestment = [new("USD", -0.5m, "Synthetic negative-rate assumption")] });
+
+        var ladder = result.Ladders.Single();
+        ladder.FirstShortfallDate.Should().BeNull("contractually liquidity never falls below 100");
+        ladder.Reinvestment!.FirstShortfallDate.Should().Be(Start.AddDays(firstBreachDay));
+        ladder.Reinvestment.LargestShortfall!.Value.Should().BeApproximately(99m - lowest, 0.01m);
+        ladder.Reinvestment.FundingDependsOnReinvestment.Should().BeFalse();
     }
 
     [Fact]
