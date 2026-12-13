@@ -243,6 +243,26 @@ class ReviewRegressionTests(SyntheticCheckout):
         self.assertEqual(lock.read_text(encoding="utf-8"), foreign)
 
 
+class SymlinkAncestorTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "symlink creation needs privileges on Windows")
+    def test_candidate_beneath_a_linked_directory_is_kept(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+            root = Path(temp) / "checkout"
+            root.mkdir()
+            git(root, "init", "-q")
+            git(root, "config", "user.email", "fixture@example.invalid")
+            git(root, "config", "user.name", "Fixture")
+            source = write(root / "src/bin/important/source.cs", "class Important {}")
+            git(root, "add", "-A")
+            git(root, "commit", "-qm", "fixture")
+            (root / "artifacts").symlink_to(root / "src", target_is_directory=True)
+            code, report, _ = run(root, execute=True)
+            self.assertEqual(code, 0)
+            self.assertTrue(source.exists(), "tracked source must survive deletion through an alias path")
+            kept = {e["path"]: e["skipped"] for e in report["entries"] if e["skipped"]}
+            self.assertEqual(kept.get("artifacts/bin/important"), "Beneath a symbolic-link directory; not followed or removed")
+
+
 class PowerShellParityTests(unittest.TestCase):
     """The PowerShell script stays the Windows entry point; both must select the same categories."""
 
