@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
@@ -508,7 +507,7 @@ public sealed class StrategyRunReviewService(
     private static string? Number(decimal? value) => value?.ToString("G29", CultureInfo.InvariantCulture);
 
     private static string Hash(StringBuilder text) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+        Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(text.ToString());
 
     private static bool InScope(StoredStrategyRunReview stored, StrategyRunReadScope scope) =>
         string.Equals(Normalize(stored.TenantId), Normalize(scope.TenantId), StringComparison.Ordinal) &&
