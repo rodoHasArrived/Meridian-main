@@ -90,13 +90,13 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 13 | Connector management API (validate, preview, export, activate) | Configuration only via files | 4.0 | P2 | **Partly implemented** (batch 2: read-only catalog, validate/export, revisions, receipts; batch 4: offline preview against sample responses; no activation) |
 | 14 | Provider Management Center over the shared seam (browser + WPF) | No single view of installed/configured/healthy | 3.9 | P2 | Roadmap |
 | 15 | Schema-generated instance settings UI | Per-provider screens | 3.6 | P3 | Roadmap |
-| 16 | Declarative capabilities: corporate actions, reference data, FX/curve fixings | Only daily bars | 4.0 | P2 | Roadmap |
+| 16 | Declarative capabilities: corporate actions, reference data, FX/curve fixings | Only daily bars | 4.0 | P2 | **Partly implemented** (batch 5: cash dividends and splits into Security Master ingest; reference data and fixings remain) |
 | 17 | CSV/Parquet file and SFTP transports | Vendor file drops | 3.6 | P3 | Roadmap |
 | 18 | OAuth2 client-credentials authentication with refresh | Bearer/header only | 3.5 | P3 | Roadmap |
 | 19 | Out-of-process provider protocol (gRPC/stdio) using `Meridian.ProcessIsolation` | Untrusted or non-.NET providers | 3.8 | P3 | Roadmap |
 | 20 | Plugin manifest with SDK version negotiation and package integrity | Assembly plugins are unversioned | 3.5 | P3 | Roadmap |
 | 21 | Instrument-identity mapping via Security Master per instance | Provider-native identifiers | 4.0 | P2 | **Implemented** (batch 3: effective-dated windows per instance, explicit unresolved outcomes, `InstrumentSource: securityMaster` loading at acquisition time) |
-| 22 | Upstream-lineage declaration to discount redistributed confirmations | False independent confirmation | 3.7 | P3 | Roadmap |
+| 22 | Upstream-lineage declaration to discount redistributed confirmations | False independent confirmation | 3.7 | P3 | **Partly implemented** (batch 5: `upstreamLineage` in definitions and `ICorporateActionProvider.UpstreamLineage`, applied to corporate-action confirmation; daily-bar source agreement remains) |
 | 23 | Cost model per request and pre-acquisition estimate | Unbounded spend | 3.6 | P3 | Roadmap |
 | 24 | Entitlement-by-use (research, redistribution, accounting) | Accessible ≠ licensed | 3.7 | P3 | **Implemented** for daily bars (batch 3: `PermittedUses` per declarative instance and `Backfill.SourceDeclarations` for compiled providers, enforced by resolution and by backfill under a source policy) |
 | 25 | Retained-data-first resolution (serve from stored coverage before calling out) | Duplicate acquisition | 3.8 | P2 | Partly existing (backfill skip-existing) |
@@ -446,6 +446,46 @@ Related work includes merged capability reporting (#4043), shared quota reservat
 Open issues #2657 (ingress), #2649 (credentials) and #2729 (versioned lineage) remain
 relevant to the roadmap. This change adds no credential or network privileges.
 
+## 6d. Batch 5 (December 12): corporate actions through configuration, counted by lineage
+
+Baseline `origin/main` at `3081b491`. Open PRs touching adjacent areas were checked: #4168
+(provider differences in quality exceptions) and #4108 (simulation certification) do not touch the
+declarative runtime or corporate-action ingest.
+
+| Pass | Evidence at this baseline | Consequence for this batch |
+| --- | --- | --- |
+| A | `CorporateActionIngestOrchestrator` fans out over `IEnumerable<ICorporateActionProvider>`; built-ins reach it only through `ProviderCapabilityDescriptorCatalog` slots. | Publish declarative instances through the same contract; no orchestrator branch per provider. |
+| B | Declarative instance IDs are stable and already used as `Source`; corporate-action spoof checks compare `SourceProvider` with `ProviderId`. | Use the instance ID as `ProviderId` and `SourceProvider`. |
+| C | `ICorporateActionProvider.FetchWithOutcomeAsync` distinguishes complete, partial, incomplete, unavailable and failed; only complete histories are ingested. | Reuse those outcomes; no new corporate-action contract. |
+| D | Schema v1 could express only bars; unknown properties were already refused. | Add an optional, constrained `corporateActions` capability with declared type codes. |
+| F | An instance is one connection: credential, budget and gate live on the activated provider. | Implement the capability on the instance (partial class), resolved from the registry at fetch time. |
+| I | Splits arrive as factors or ratios; currencies may be absent. | Require one declared ratio form and a currency source; keep the provider's numbers. |
+| J | Consensus and `MinimumSourcesToApply` counted distinct `SourceProvider` values, so two instances of one vendor confirmed each other. | Count distinct upstream lineages instead; expose them on proposals. |
+| K | Proposals keep `SourceEventId`, version, `EvidenceHash` and `EvidenceReference` durably. | Fill them from the canonical action row digest and instance revision; retain the revision first. |
+| O | Corporate-action release status is adapter-owned, and the orchestrator overwrites command content with it. | Declarative observations are always review-only. |
+
+Implemented:
+
+- `DeclarativeCorporateActionsCapability` / `DeclarativeCorporateActionsSpec` with validation
+  (`ValidateCorporateActions`), `upstreamLineage` on definitions and specs.
+- `DeclarativeHistoricalDataProvider.FetchCorporateActionsAsync`: shared transport, pagination
+  bounds, instrument map, fail-closed row admission, coverage per family with unmapped codes listed.
+- `DeclarativeCorporateActionProvider` and `ProviderServiceExtensions.AddDeclarativeCorporateActionProviders`
+  (definitions read at composition; no secret read, nothing contacted).
+- `ICorporateActionProvider.UpstreamLineage` (default null) and lineage-counted confirmation in
+  `CorporateActionIngestOrchestrator` (`CorporateActionProposal.IndependentLineages`).
+- Catalog entries list declared capabilities and lineage.
+
+Reference-scenario coverage (synthetic transport, no network): previously unknown provider staged
+through existing ingest; two instances of one connector are one confirmation; unactivated instance
+explicit; malformed, incomplete, conflicting, foreign-instrument and unknown-currency rows withheld;
+amendments retained; page exhaustion incomplete; 401/429/502/redirect explicit; cancellation
+rethrown; revision retained across restart; existing definitions keep their revisions.
+
+Not done in this batch: corporate-action receipts in the evidence store; corporate-action-only
+definitions; other families; lineage for daily-bar source agreement; browser or WPF display of
+`IndependentLineages`.
+
 ## 7. Roadmap
 
 | Phase | Initiative | Depends on | Outcome | Acceptance | Review focus |
@@ -453,10 +493,10 @@ relevant to the roadmap. This change adds no credential or network privileges.
 | 1 | Contract and identity convergence: one instance identity for built-in and declarative historical providers, bound to `ProviderConnectionService` | Batch 1 | Two accounts of any vendor | Built-in adapters run as instances; routing names instances | Credential scoping, migration of existing names |
 | 2 | Dynamic registration and discovery API, converged with the `ProviderIntegrationManifest` activation workflow (#34) | 1 | Validate/preview/activate without restart | Hot add/remove with config revision recorded | Config tampering, approvals |
 | 3 | Runtime lifecycle: health per instance from acquisition evidence (receipt-derived health API delivered in batch 4; Quality Watch and routing integration remain) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
-| 4 | Declarative capabilities beyond bars (corporate actions, reference data, fixings) and file transports | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
+| 4 | Declarative capabilities beyond bars (corporate actions delivered in batch 5 for dividends and splits; reference data, fixings, capability-only definitions and file transports remain) | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
 | 5 | Capability conformance kit for SDK authors | 4 | Same tests for C#, declarative and process providers | Kit published and used by built-ins | Test independence |
 | 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking (delivered in batch 3 for daily bars, including backfill source policies and compiled-provider declarations; a host-wide default policy remains) | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
-| 7 | Reconciliation intelligence with upstream lineage | 6 | Real independent confirmation | Lineage-aware agreement scores | Statistical method |
+| 7 | Reconciliation intelligence with upstream lineage (lineage-counted corporate-action confirmation delivered in batch 5; daily-bar agreement remains) | 6 | Real independent confirmation | Lineage-aware agreement scores | Statistical method |
 | 8 | Acquisition economics and entitlement-by-use | 2 | Cost estimate before acquisition | Budget enforcement tests | Licensing interpretation |
 | 9 | External provider processes and plugin manifests | 5 | Untrusted/non-.NET providers isolated | Process crash isolation, resource caps | Sandbox boundary |
 | 10 | Universal Provider Builder (browser + WPF over shared seam) | 2, 5 | Operators build connectors with preview | Builder emits only valid definitions | UX parity, no secret display |

@@ -61,6 +61,20 @@ public sealed record DeclarativeConnectorDefinition
 
     /// <summary>The daily historical-bar capability.</summary>
     public DeclarativeHistoricalBarsCapability? HistoricalBars { get; init; }
+
+    /// <summary>
+    /// Optional read-only corporate-action capability (cash dividends and splits). Observations
+    /// are staged for review in Security Master; they never become accounting records by themselves.
+    /// </summary>
+    public DeclarativeCorporateActionsCapability? CorporateActions { get; init; }
+
+    /// <summary>
+    /// Identifier of the upstream source this provider redistributes (lower-case letters, digits
+    /// and hyphens). Defaults to <see cref="ConnectorId"/>. Observations from providers with the
+    /// same lineage count as one source when Meridian counts independent confirmations, so two
+    /// instances of one connector, or two resellers of one feed, never confirm each other.
+    /// </summary>
+    public string? UpstreamLineage { get; init; }
 }
 
 /// <summary>Authentication declaration. The secret itself is never part of a definition.</summary>
@@ -231,4 +245,5 @@ public sealed record DeclarativeConnectorDiagnostic(string Path, string Code, st
     AllowTrailingCommas = true,
     WriteIndented = true)]
 [JsonSerializable(typeof(DeclarativeConnectorDefinition))]
+[JsonSerializable(typeof(DeclarativeCorporateActionsCapability))]
 internal sealed partial class DeclarativeConnectorJsonContext : JsonSerializerContext;
