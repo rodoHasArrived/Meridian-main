@@ -43,6 +43,8 @@ public sealed record CashMovementObservation(
     string? Reference = null,
     string? Description = null)
 {
+    internal string? BankEvidence { get; init; }
+
     /// <summary>
     /// A cash transaction retained by live brokerage sync, when its type says it is a deposit,
     /// withdrawal, transfer or journal of cash; <c>null</c> for anything else (interest,
@@ -91,7 +93,12 @@ public sealed record CashMovementObservation(
             ExternalId: string.IsNullOrWhiteSpace(line.Reference) ? null : line.Reference.Trim(),
             TypeLabel: string.IsNullOrWhiteSpace(line.TransactionType) ? null : line.TransactionType.Trim(),
             Reference: string.IsNullOrWhiteSpace(line.Reference) ? null : line.Reference.Trim(),
-            Description: string.IsNullOrWhiteSpace(line.Description) ? null : line.Description.Trim());
+            Description: string.IsNullOrWhiteSpace(line.Description) ? null : line.Description.Trim())
+        {
+            BankEvidence = line.IsTransactionFeed == true
+                ? $"Bank transaction feed batch {line.BatchId:N}"
+                : FormattableString.Invariant($"Bank statement batch {line.BatchId:N}, statement {line.StatementDate:yyyy-MM-dd}, revision {line.StatementRevision?.ToString(CultureInfo.InvariantCulture) ?? "undeclared"}")
+        };
     }
 }
 
@@ -106,7 +113,13 @@ public sealed record CashTransferTraceAccount(
     string DisplayName,
     string AccountType,
     string? Institution,
-    DateOnly? ObservedThrough = null);
+    DateOnly? ObservedThrough = null)
+{
+    public CashTransferBankConflictDto? BankConflict { get; init; }
+    public int BankStatementLineCount { get; init; }
+    public int BankFeedLineCount { get; init; }
+    public int ExcludedBankLineCount { get; init; }
+}
 
 /// <param name="AsOfDate">The date the in-transit position is stated at.</param>
 /// <param name="WindowDays">Most calendar days allowed between the booking dates of two legs.</param>
@@ -168,9 +181,18 @@ public static class CashTransferTracer
         var earliest = from.AddDays(-window);
         var latest = asOf.AddDays(window);
 
+        // Removing just the disputed account can turn an ambiguous match into a false unique
+        // pair between two other accounts. Withhold the whole matching population for that fund.
+        var conflicts = accounts.Where(static account => account.BankConflict is not null)
+            .OrderBy(static account => account.FundAccountId)
+            .ToArray();
+        var withheld = conflicts.Select(static account => account.FundId).ToHashSet();
         var accountsById = new Dictionary<Guid, CashTransferTraceAccount>();
         foreach (var account in accounts)
-            accountsById.TryAdd(account.FundAccountId, account);
+        {
+            if (!withheld.Contains(account.FundId))
+                accountsById.TryAdd(account.FundAccountId, account);
+        }
 
         var observedThrough = accountsById.Values
             .Where(static account => account.ObservedThrough.HasValue)
@@ -379,7 +401,12 @@ public static class CashTransferTracer
                     observedThrough.TryGetValue(account.FundAccountId, out var through) ? through : null,
                     own.Length == 0 ? null : SourceLabel((untyped ?? own[0]).Movement.Source),
                     own.Length,
-                    own.Count(static leg => leg.Movement.DeclaredTransfer));
+                    own.Count(static leg => leg.Movement.DeclaredTransfer))
+                {
+                    BankStatementLineCount = account.BankStatementLineCount,
+                    BankFeedLineCount = account.BankFeedLineCount,
+                    ExcludedBankLineCount = account.ExcludedBankLineCount
+                };
             })
             .ToArray();
 
@@ -395,11 +422,16 @@ public static class CashTransferTracer
             MovementsWithoutCurrency: withoutCurrency,
             UnattributedEvidenceEvents: unattributedEvidenceEvents,
             AuthorityNote: "These are movements institutions reported, paired by equal amount, currency and date. They are not ledger entries, and a pairing is evidence for review, not a reconciliation decision. The trace uses everything retained today, including evidence received after the as-of date.",
-            NextAction: ordered.Length == 0
+            NextAction: conflicts.Length > 0
+                ? "Transfer results exclude funds with competing bank statements. Verify the listed batches, import a corrected higher revision and reload before relying on cash totals."
+                : ordered.Length == 0
                 ? "No transfers between these accounts were reported in the period. Import broker activity statements to trace deposits and withdrawals."
                 : hasOpen
                     ? "Check in-transit and unpaired transfers against the source statements before relying on consolidated cash at this date."
-                    : "Every traced transfer has both legs on or before the as-of date.");
+                    : "Every traced transfer has both legs on or before the as-of date.")
+        {
+            BankConflicts = conflicts.Select(static account => account.BankConflict!).ToArray()
+        };
     }
 
     /// <summary>
@@ -610,7 +642,7 @@ public static class CashTransferTracer
             movement.Description,
             movement.Source switch
             {
-                CashMovementSource.BankStatementLines => $"Bank statement batch {movement.SourceGroup}",
+                CashMovementSource.BankStatementLines => movement.BankEvidence ?? $"Bank statement batch {movement.SourceGroup}",
                 CashMovementSource.BrokerageSync => "Brokerage sync activity history",
                 _ => movement.SourceGroup
             });

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/lib/api/cash-transfers.api";
 import { CashInTransitPanel } from "@/screens/cash-ladder-screen.cash-in-transit";
 import { renderWithRouter } from "@/test/render";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import type { CashTransferLeg, CashTransferTrace } from "@/types/cash-transfer-trace";
 
 vi.mock("@/lib/api/cash-transfers.api", () => ({ getCashTransferTrace: vi.fn(), raiseCashTransferCases: vi.fn() }));
@@ -41,6 +42,11 @@ const trace: CashTransferTrace = {
     { fundAccountId: "a2", fundId: "fund-1", accountName: "Prime broker", accountType: "Brokerage", institution: null, observedThrough: "2026-07-01", movementSource: "Statement import evidence", movementCount: 4, declaredTransferCount: 4 },
     { fundAccountId: "a3", fundId: "fund-1", accountName: "Reserve bank", accountType: "Bank", institution: null, observedThrough: null, movementSource: null, movementCount: 0, declaredTransferCount: 0 }
   ]
+};
+
+const bankConflict = {
+  fundId: "fund-2", fundAccountId: "reserve-id", accountName: "Secondary reserve",
+  statementDate: "2026-06-29", revision: 3, batchIds: ["batch-A", "batch-B"]
 };
 
 describe("CashInTransitPanel", () => {
@@ -134,6 +140,67 @@ describe("CashInTransitPanel", () => {
     const coverage = screen.getByRole("table", { name: "Accounts read for transfer tracing" });
     const reserve = within(coverage).getAllByRole("row").find((row) => row.textContent?.includes("Reserve bank"));
     expect(reserve).toHaveTextContent("No cash evidence");
+    expect(within(coverage).queryByText("Statement lines")).not.toBeInTheDocument();
+  });
+
+  it("shows selected and excluded lines separately from movements, preserving zero and unavailable counts", async () => {
+    vi.mocked(api.getCashTransferTrace).mockResolvedValueOnce({
+      ...trace, accounts: trace.accounts.map(account => account.fundAccountId === "a1"
+        ? { ...account, bankStatementLineCount: 16, bankFeedLineCount: 0, excludedBankLineCount: 7 }
+        : account)
+    });
+    renderWithRouter(<CashInTransitPanel />);
+
+    const coverage = await screen.findByRole("table", { name: "Accounts read for transfer tracing" });
+    const bank = within(coverage).getByText("Operating bank").closest("tr")!;
+    const broker = within(coverage).getByText("Prime broker").closest("tr")!;
+    for (const [column, value] of [["Statement lines", "16"], ["Feed lines", "0"], ["Excluded lines", "7"]]) {
+      const index = within(coverage).getAllByRole("columnheader").findIndex(cell => cell.textContent?.includes(column));
+      expect(within(bank).getAllByRole("cell")[index]).toHaveTextContent(value);
+      expect(within(broker).getAllByRole("cell")[index]).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
+    }
+    expect(within(bank).getByText("14")).toBeInTheDocument();
+  });
+
+  it("identifies competing revisions and keeps unaffected funds visible without offering a complete export", async () => {
+    vi.mocked(api.getCashTransferTrace).mockResolvedValueOnce({
+      ...trace, bankConflicts: [bankConflict], nextAction: "Verify the batches, import a higher revision and reload."
+    });
+    renderWithRouter(<CashInTransitPanel />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Secondary reserve (account reserve-id, fund fund-2)");
+    expect(alert).toHaveTextContent("2026-06-29 · revision 3 · batches batch-A, batch-B");
+    expect(alert).toHaveTextContent("import a higher revision and reload");
+    const tables = screen.getAllByRole("table");
+    expect(tables).toHaveLength(3);
+    for (const table of tables) {
+      expect(table).toHaveTextContent("fund-1");
+      expect(table).not.toHaveTextContent("fund-2");
+    }
+    const exports = screen.getAllByRole("button", { name: "Export CSV" });
+    expect(exports).toHaveLength(3);
+    for (const button of exports) expect(button).toBeDisabled();
+  });
+
+  it("replaces stale transfers and case actions with the conflict when all funds are withheld", async () => {
+    vi.mocked(api.getCashTransferTrace).mockResolvedValueOnce(trace).mockResolvedValueOnce({
+      ...trace, accounts: [], transfers: [], positions: [], bankConflicts: [{ ...bankConflict, fundId: "fund-1", revision: 0 }],
+      nextAction: "This fund is withheld. Import a verified correction."
+    });
+    renderWithRouter(<CashInTransitPanel />);
+    await screen.findByRole("table", { name: "Transfers between accounts" });
+    await userEvent.type(screen.getByLabelText("As of"), "2026-06-29");
+    await userEvent.click(screen.getByRole("button", { name: "Apply date" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Conflicting bank statements");
+    expect(alert).toHaveTextContent("revision 0 (includes unnumbered statements)");
+    expect(alert).toHaveTextContent("Import a verified correction.");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Raise a reconciliation case/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No transfers|Accounts checked/)).not.toBeInTheDocument();
+    expect(api.raiseCashTransferCases).not.toHaveBeenCalled();
   });
 
   it("reloads for the chosen as-of date", async () => {
@@ -147,6 +214,24 @@ describe("CashInTransitPanel", () => {
     await waitFor(() => expect(vi.mocked(api.getCashTransferTrace)).toHaveBeenLastCalledWith({ asOf: "2026-03-31" }, expect.anything()));
   });
 
+  it("refreshes the same date after a correction and prevents raising a case while evidence is being checked", async () => {
+    renderWithRouter(<CashInTransitPanel />);
+    await screen.findByRole("table", { name: "Transfers between accounts" });
+    const apply = screen.getByRole("button", { name: "Apply date" });
+    let finish!: (value: CashTransferTrace) => void;
+    vi.mocked(api.getCashTransferTrace).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await userEvent.click(apply);
+    expect(screen.getByRole("button", { name: /Raise a reconciliation case for the \$250/ })).toBeDisabled();
+    for (const button of screen.getAllByRole("button", { name: "Export CSV" })) expect(button).toBeDisabled();
+    finish({ ...trace, accounts: [], positions: [], transfers: [], bankConflicts: [bankConflict] });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Conflicting bank statements");
+
+    await userEvent.click(apply);
+    expect(await screen.findByRole("button", { name: /Raise a reconciliation case for the \$250/ })).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.raiseCashTransferCases).not.toHaveBeenCalled();
+  });
+
   it("keeps the last figures and says so when a refresh fails", async () => {
     renderWithRouter(<CashInTransitPanel />);
     await screen.findByRole("table", { name: "Cash in transit by currency" });
@@ -157,5 +242,7 @@ describe("CashInTransitPanel", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("The workstation API is unreachable. The last loaded figures remain visible; the refresh failed.");
     expect(screen.getByRole("table", { name: "Cash in transit by currency" })).toHaveTextContent("$250,000.00");
+    expect(screen.getByRole("button", { name: /Raise a reconciliation case for the \$250/ })).toBeDisabled();
+    for (const button of screen.getAllByRole("button", { name: "Export CSV" })) expect(button).toBeDisabled();
   });
 });
