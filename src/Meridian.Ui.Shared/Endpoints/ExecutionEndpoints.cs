@@ -20,7 +20,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// REST endpoints for the paper-trading cockpit and execution dashboard.
 /// Exposes positions, orders, portfolio state, and gateway controls.
 /// </summary>
-public static class ExecutionEndpoints
+public static partial class ExecutionEndpoints
 {
     public static void MapExecutionEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
@@ -1282,7 +1282,8 @@ public static class ExecutionEndpoints
         Guid? fundAccountId,
         string successVerb,
         JsonSerializerOptions jsonOptions,
-        HttpContext context)
+        HttpContext context,
+        CoverReview? review = null)
     {
         if (quantity <= 0m)
         {
@@ -1374,13 +1375,25 @@ public static class ExecutionEndpoints
             metadata = MergeMetadata(metadata, ("position_effect", positionEffect));
         }
 
+        if (review is not null)
+        {
+            // Revalidate after asynchronous scope checks and immediately before OMS admission.
+            var sync = context.RequestServices.GetService<LiveBrokeragePortfolioSyncService>();
+            if (sync is null || review.Expires <= WorkstationEndpoints.StudyNow(context)
+                || StudyEnvironment(context, sync, review.Owner.Account, review.Snapshot, position.Symbol) != review.Environment)
+                return WorkstationEndpoints.StudyChanged();
+            metadata = MergeMetadata(metadata, ("decisionStudy", review.EvidenceVersion),
+                ("studyReview", review.Id.ToString("N")));
+        }
+
         var orderRequest = new OrderRequest
         {
             Symbol = position.Symbol,
             Side = side,
             Type = OrderType.Market,
             Quantity = quantity,
-            ClientOrderId = $"{actionName.ToLowerInvariant()}-{position.Symbol}-{Guid.NewGuid():N}",
+            PositionIntent = review is null ? null : PositionIntent.BuyToClose,
+            ClientOrderId = review?.ClientOrderId ?? $"{actionName.ToLowerInvariant()}-{position.Symbol}-{Guid.NewGuid():N}",
             FundAccountId = fundAccountId,
             Metadata = metadata
         };
@@ -1676,7 +1689,9 @@ public static class ExecutionEndpoints
         OrderRequest request,
         JsonSerializerOptions jsonOptions)
     {
-        if (!ContainsServerOwnedExecutionMetadata(request.Metadata))
+        if (!ContainsServerOwnedExecutionMetadata(request.Metadata)
+            && request.Metadata?.Keys.Any(key => key.Equals("decisionStudy", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("studyReview", StringComparison.OrdinalIgnoreCase)) != true)
         {
             return null;
         }

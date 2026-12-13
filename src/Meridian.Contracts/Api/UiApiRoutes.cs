@@ -770,6 +770,8 @@ public static class UiApiRoutes
     public const string WorkstationFinancialRecordExplorerSavedViews = "/api/workstation/financial-record-explorers/{explorerId}/saved-views";
     public const string WorkstationTradingReadiness = "/api/workstation/trading/readiness";
 
+    public const string WorkstationDecisionStudy = "/api/workstation/trading/decision-study";
+    public const string WorkstationDecisionStudyConfirm = "/api/workstation/trading/decision-study/confirm";
     public const string WorkstationTradingBrokerageRecovery = "/api/workstation/trading/brokerage-recovery";
     public const string WorkstationOperatorInbox = "/api/workstation/operator/inbox";
     public const string WorkstationEvidenceSubjects = "/api/workstation/evidence/subjects";

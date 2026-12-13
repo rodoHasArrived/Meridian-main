@@ -422,7 +422,7 @@ public static partial class WorkstationEndpoints
             jsonOptions,
             statusCode: StatusCodes.Status501NotImplemented);
 
-    private static StrategyRunReadScope ResolveStrategyRunReadScope(HttpContext context)
+    internal static StrategyRunReadScope ResolveStrategyRunReadScope(HttpContext context)
     {
         var accessor = context.RequestServices.GetService<IWorkstationTenantContextAccessor>();
         var tenantContext = accessor is not null && accessor.TryGetCurrent(out var current)

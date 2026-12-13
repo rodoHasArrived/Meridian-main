@@ -11,6 +11,8 @@ last_reviewed: 2026-10-15
 
 # src/Meridian.Wpf
 
+The Fund Accounts inspector includes the [decision study editor](../../docs/reference/decision-studies.md#connected-workstations). Its account-specific templates use decimal fractions and the shared host for valuation and confirmation.
+
 Fund Ledger defaults and resets to all reconciliation cases, includes explicitly fund-scoped statement cases without strategy runs, and shows retained source observation and occurrence age separately from case status. Exact lineage evidence is available in the source-observation disclosure. Missing strategy comparison detail preserves the selected case and reports unknown counts.
 
 The Security Master passport editor offers the browser's bond analytics and convention-migration

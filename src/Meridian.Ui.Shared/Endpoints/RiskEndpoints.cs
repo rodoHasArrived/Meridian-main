@@ -315,6 +315,9 @@ public static class RiskEndpoints
                 return EndpointHelpers.Forbidden();
             }
 
+            if (!ExecutionEndpoints.CanReleaseStudy(context, entry.Request))
+                return Results.Conflict(new { error = "Study evidence changed. Retire this escalation and review the current position." });
+
             // Approve when still pending; an entry already Approved (e.g. an earlier
             // release attempt failed downstream) stays retryable through this endpoint.
             var approved = entry.Status switch
@@ -384,6 +387,8 @@ public static class RiskEndpoints
                 var releaseRequest = approved.Request with { Metadata = metadata };
                 try
                 {
+                    if (!ExecutionEndpoints.CanReleaseStudy(context, releaseRequest))
+                        return Results.Conflict(new { error = "Study evidence changed. Retire this escalation and review the current position." });
                     releaseResult = await oms.PlaceOrderAsync(releaseRequest, context.RequestAborted).ConfigureAwait(false);
                 }
                 finally

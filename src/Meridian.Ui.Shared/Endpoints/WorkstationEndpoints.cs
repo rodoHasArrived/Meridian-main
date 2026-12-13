@@ -331,6 +331,8 @@ public static partial class WorkstationEndpoints
         .Produces(404)
         .Produces(501);
 
+        MapDecisionStudies(group, jsonOptions);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationTrading), async (Guid? fundAccountId, HttpContext context) =>
         {
             if (!await CanReadTradingAccountAsync(fundAccountId, context).ConfigureAwait(false))

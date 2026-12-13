@@ -64,6 +64,20 @@ public sealed partial class LiveBrokeragePortfolioSyncService
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_maxAge, TimeSpan.Zero);
     }
 
+    internal StudyReviews Reviews { get; } = new();
+
+    internal IReadOnlyList<OrderState> StudyOrders(Guid account, BrokeragePortfolioSnapshotDto observation)
+    {
+        if (!_entries.TryGetValue(account, out var entry) || !ReferenceEquals(entry.Status.Snapshot, observation)
+            || entry.CapturedOrders is null || !GetStatus(account).IsReady)
+            throw new InvalidDataException("Portfolio reconciliation changed. Refresh the study.");
+        return entry.CapturedOrders.Where(o => o.FundAccountId == account).ToArray();
+    }
+
+    internal bool MatchesStudyGateway(IExecutionGateway? gateway, IOrderManager? orders) =>
+        gateway is not null && orders is not null && ReferenceEquals(gateway, _gatewayAccessor())
+            && ReferenceEquals(orders, _orderManagerAccessor());
+
     public bool IsActive => _gatewayAccessor() is not null;
 
     public TimeSpan MaximumAge => _maxAge;

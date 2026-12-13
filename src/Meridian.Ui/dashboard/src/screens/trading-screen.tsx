@@ -1,3 +1,4 @@
+import { DecisionStudies } from "./trading-screen.decision-studies";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import { Activity, AlertTriangle, Cable, CandlestickChart, CheckCircle, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React from "react";
@@ -632,6 +633,12 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
         error={tradingReadiness.errorText}
         onRecover={tradingReadiness.recoverBrokerage}
       />
+
+      {showPositions && fundAccountId && (
+        <DecisionStudies key={fundAccountId} account={fundAccountId} onAction={() => {
+          void Promise.all([executionEvidence.refresh(), tradingReadiness.refresh(), governedApprovals.refresh()]);
+        }} />
+      )}
 
       {showOverview ? (
       <section id="trading-posture" className="workspace-section-band" aria-labelledby="trading-posture-heading">

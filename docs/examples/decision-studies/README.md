@@ -76,3 +76,5 @@ Run its tests and command checks with
 ```sh
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter FullyQualifiedName~DecisionStudy
 ```
+
+For linked accounts, see [connected workstation inputs and review controls](../../reference/decision-studies.md#connected-workstations).

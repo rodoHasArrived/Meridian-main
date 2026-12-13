@@ -8,8 +8,8 @@
 
 | Metric | Count |
 |--------|------:|
-| Total code blocks | 1128 |
-| Valid | 634 |
+| Total code blocks | 1129 |
+| Valid | 635 |
 | Invalid | 0 |
 | Skipped | 494 |
 
@@ -23,7 +23,7 @@
 | `csharp` | 265 | 265 | 0 | 0 |
 | `csv` | 1 | 0 | 0 | 1 |
 | `fsharp` | 54 | 0 | 0 | 54 |
-| `json` | 68 | 68 | 0 | 0 |
+| `json` | 69 | 69 | 0 | 0 |
 | `jsonc` | 2 | 2 | 0 | 0 |
 | `jsonl` | 1 | 0 | 0 | 1 |
 | `makefile` | 1 | 0 | 0 | 1 |
@@ -163,6 +163,7 @@ No invalid code examples found.
 | `docs/reference/appsettings-schema.md` | 1 |
 | `docs/reference/contract-compatibility-matrix.md` | 1 |
 | `docs/reference/data-dictionary.md` | 13 |
+| `docs/reference/decision-studies.md` | 1 |
 | `docs/reference/edgar-reference-data.md` | 1 |
 | `docs/reference/lifecycle-control-plane.md` | 1 |
 | `docs/roadmap/README.md` | 1 |
