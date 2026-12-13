@@ -137,3 +137,47 @@ export interface MarketDataDispositionReceiptLog {
   interruptedReceiptIds: string[];
   receipts: MarketDataDispositionReceipt[];
 }
+
+export type MarketDataArchiveIntegrityStatus = "Verified" | "Missing" | "Altered" | "Unreadable" | "Unverifiable";
+
+/** One archived logical partition re-checked against the hash recorded when tier migration archived it. */
+export interface MarketDataArchiveIntegrityItem {
+  logicalPath: string;
+  scope: MarketDataPartitionScope;
+  targetTier: string;
+  targetRelativePath: string;
+  receiptId: string;
+  archivedAtUtc: string;
+  expectedSha256: string | null;
+  actualSha256: string | null;
+  sourceStillPresent: boolean;
+  status: MarketDataArchiveIntegrityStatus | string;
+  explanation: string;
+}
+
+/** A tier migration that did not complete; nothing it wrote is a verified archive. */
+export interface MarketDataFailedTierTransition {
+  logicalPath: string;
+  sourceRelativePath: string;
+  targetTier: string;
+  sourceRetained: boolean;
+  recordedAtUtc: string;
+  detail: string | null;
+}
+
+/** `GET /api/storage/lifecycle/archive-integrity`: read-only re-check of archived partitions. */
+export interface MarketDataArchiveIntegrityReport {
+  checkedAtUtc: string;
+  totalReceipts: number;
+  archivedPartitionCount: number;
+  checkedCount: number;
+  truncated: boolean;
+  verifiedCount: number;
+  missingCount: number;
+  alteredCount: number;
+  unreadableCount: number;
+  unverifiableCount: number;
+  items: MarketDataArchiveIntegrityItem[];
+  failedTransitions: MarketDataFailedTierTransition[];
+  limitations: string[];
+}
