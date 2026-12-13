@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage;
+using Meridian.Storage.Archival;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Policies;
@@ -213,6 +214,27 @@ public sealed class MarketDataTierLifecycleTests : IDisposable
         report.FailedTransitions.Should().ContainSingle(failed => failed.LogicalPath == "IBM/Trade/2024-01-02.jsonl" && failed.SourceRetained);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Move_WhenReceiptDirectorySyncFails_RetainsSource(bool lifecycle)
+    {
+        var source = WriteHotPartition("IBM", "{}\n");
+        var directory = lifecycle ? Path.Combine(_root, MarketDataLifecyclePaths.DirectoryName) : _root;
+        var previous = AtomicFileWriter.DirectorySyncFaultInjector.Value;
+        try
+        {
+            AtomicFileWriter.DirectorySyncFaultInjector.Value = path => path == directory ? ("fsync", 5) : null;
+            var result = await Migration().MigrateAsync(source, StorageTier.Warm, new MigrationOptions(DeleteSource: true, VerifyChecksum: true));
+            result.Success.Should().BeFalse();
+            File.Exists(source).Should().BeTrue();
+        }
+        finally
+        {
+            AtomicFileWriter.DirectorySyncFaultInjector.Value = previous;
+        }
+    }
+
     [Fact]
     public async Task MoveWhoseReceiptCannotBeRetained_KeepsTheSource()
     {
@@ -323,6 +345,47 @@ public sealed class MarketDataTierLifecycleTests : IDisposable
         await ArchiveToWarmAsync("XLF", "{\"symbol\":\"XLF\",\"price\":38.1200}\n");
         (await log.ReadAllAsync()).Select(static receipt => receipt.LogicalPath)
             .Should().Equal("DIA/Trade/2024-01-02.jsonl", "XLF/Trade/2024-01-02.jsonl");
+    }
+
+    [Fact]
+    public async Task RootWideMove_LeavesTheTransitionLogAndOtherSystemFilesInPlace()
+    {
+        // A migration over the whole storage root must not move (and delete) its own receipt log.
+        await ArchiveToWarmAsync("SPY", "{\"symbol\":\"SPY\",\"price\":472.6500}\n");
+        var log = new MarketDataTierTransitionLog(_root);
+        var wal = Path.Combine(_root, "_wal", "segment-0001.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(wal)!);
+        await File.WriteAllTextAsync(wal, "{\"seq\":1}\n");
+        var source = WriteHotPartition("QQQ", "{\"symbol\":\"QQQ\",\"price\":409.5200}\n");
+
+        await Migration().MigrateAsync(_root, StorageTier.Warm, new MigrationOptions(DeleteSource: true, VerifyChecksum: true));
+
+        File.Exists(source).Should().BeFalse("market data under the root still moves");
+        File.Exists(log.LogPath).Should().BeTrue();
+        File.Exists(wal).Should().BeTrue();
+        Directory.Exists(Path.Combine(_warm, MarketDataLifecyclePaths.DirectoryName)).Should().BeFalse();
+        Directory.Exists(Path.Combine(_warm, "_wal")).Should().BeFalse();
+        var receipts = await log.ReadAllAsync();
+        receipts.Should().Contain(receipt => receipt.LogicalPath == "SPY/Trade/2024-01-02.jsonl" && receipt.Outcome == MarketDataTierTransitionOutcome.Moved);
+        receipts.Should().Contain(receipt => receipt.LogicalPath == "QQQ/Trade/2024-01-02.jsonl" && receipt.Outcome == MarketDataTierTransitionOutcome.Moved);
+        (await new MarketDataArchiveIntegrityChecker(_root).CheckAsync()).Items
+            .Should().Contain(item => item.LogicalPath == "SPY/Trade/2024-01-02.jsonl" && item.Status == MarketDataArchiveIntegrityStatus.Verified);
+    }
+
+    [Fact]
+    public async Task ExplicitMoveOfTheTransitionLog_IsRefused()
+    {
+        await ArchiveToWarmAsync("IWM", "{\"symbol\":\"IWM\",\"price\":198.1100}\n");
+        var log = new MarketDataTierTransitionLog(_root);
+        var before = await File.ReadAllTextAsync(log.LogPath);
+
+        var result = await Migration().MigrateAsync(log.LogPath, StorageTier.Warm, new MigrationOptions(DeleteSource: true, VerifyChecksum: true));
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle(error => error.Contains("system directories", StringComparison.Ordinal));
+        File.Exists(log.LogPath).Should().BeTrue();
+        (await File.ReadAllTextAsync(log.LogPath)).Should().StartWith(before, "existing receipts are kept");
+        Directory.Exists(Path.Combine(_warm, MarketDataLifecyclePaths.DirectoryName)).Should().BeFalse();
     }
 
     [Fact]

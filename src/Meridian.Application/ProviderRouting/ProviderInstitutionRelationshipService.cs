@@ -144,17 +144,15 @@ public sealed class ProviderInstitutionRelationshipService
             : members
                 .Where(connection => NormalizeOptional(connection.ExternalAccountId) is not null)
                 .GroupBy(connection => (Account: connection.ExternalAccountId!.Trim(),
-                    Environment: NormalizeOptional(connection.CredentialEnvironment)?.ToLowerInvariant()))
-                // A missing environment label is not proof that a paper account is live.
-                // Conflicting explicit modes also stay separate even if their labels match.
+                    Environment: NormalizeOptional(connection.CredentialEnvironment)?.ToLowerInvariant()
+                        ?? (connection.ConnectionMode is ProviderConnectionMode.Paper ? "paper" : null)))
+                // An explicit shared label cannot reconcile contradictory paper and live modes.
                 .SelectMany(group =>
                 {
-                    var split = group.Key.Environment is null ||
-                        (group.Any(row => row.ConnectionMode == ProviderConnectionMode.Paper) &&
-                         group.Any(row => row.ConnectionMode == ProviderConnectionMode.Live));
+                    var mixed = group.Any(row => row.ConnectionMode == ProviderConnectionMode.Paper) &&
+                        group.Any(row => row.ConnectionMode == ProviderConnectionMode.Live);
                     return group.GroupBy(row => (group.Key.Account, group.Key.Environment,
-                        Mode: !split ? 0 : row.ConnectionMode == ProviderConnectionMode.Paper ? 1 :
-                            group.Key.Environment is not null && row.ConnectionMode == ProviderConnectionMode.Live ? 2 : 0));
+                        Mode: mixed ? row.ConnectionMode : (ProviderConnectionMode?)null));
                 })
                 .OrderBy(group => group.Key.Account, StringComparer.Ordinal)
                 .ThenBy(group => group.Key.Environment, StringComparer.Ordinal)
