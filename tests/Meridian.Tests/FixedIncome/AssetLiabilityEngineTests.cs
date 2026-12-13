@@ -305,6 +305,124 @@ public sealed class AssetLiabilityEngineTests
         first.EconomicPositions.Single().LiabilityValue.Should().Be(100_000m, "the earlier run is not rewritten by the revision");
     }
 
+    [Fact]
+    public void KeyRatePillars_SumToAParallelShiftAtEveryDate()
+    {
+        var keyRates = AlmEconomics.KeyRates(Start, [10, 1, 5, 2]);
+        keyRates.Select(k => k.Tenor).Should().Equal("1Y", "2Y", "5Y", "10Y");
+        foreach (var date in new[] { Start, Start.AddMonths(6), Start.AddYears(3), Start.AddDays(2_000), Start.AddYears(10), Start.AddYears(40) })
+            Enumerable.Range(0, keyRates.Count).Sum(k => AlmEconomics.PillarShiftBps(AlmEconomics.KeyRatePillars(keyRates, k, 1m), date))
+                .Should().Be(1m, "triangular key-rate bumps partition a 1bp parallel shift on {0:yyyy-MM-dd}", date);
+    }
+
+    [Fact]
+    public void ParallelDv01Match_ConcealsKeyRateMismatch_BarbellAgainstABulletLiability()
+    {
+        // A 10-year zero-coupon liability under a 0% flat assumption sits entirely on the 10Y vertex:
+        // its key-rate DV01 there is amount × sinh(0.0001 × t) with t = 3653/365 years (ACT/365).
+        var payment = Start.AddYears(10);
+        var years = (payment.DayNumber - Start.DayNumber) / 365d;
+        var liabilityDv01 = (decimal)(1_000_000d * Math.Sinh(0.0001 * years));
+        // A synthetic barbell with the same total DV01, split between the 2Y and 30Y vertices.
+        var asset = Asset("USD", 1_000_000m, liabilityDv01, [], ("parallel-up", 1m), ("parallel-down", 1m), ("steepening", 1m)) with
+        {
+            KeyRateDv01s = [new("2Y", liabilityDv01 / 2m), new("10Y", 0m), new("30Y", liabilityDv01 / 2m)]
+        };
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("bullet", payment, "USD", 1_000_000m)), [asset],
+            [new("USD", 0m, "none held")], discount: Flat(0m, "USD"), horizon: Start) with
+        { KeyRates = AlmEconomics.KeyRates(Start, [2, 10, 30]) });
+
+        var position = result.EconomicPositions.Single();
+        position.LiabilityDv01!.Value.Should().BeApproximately(liabilityDv01, 0.00001m);
+        var keyRates = position.KeyRates!;
+        keyRates.Select(k => k.Tenor).Should().Equal("2Y", "10Y", "30Y");
+        keyRates[0].LiabilityDv01.Should().Be(0m);
+        keyRates[1].LiabilityDv01!.Value.Should().BeApproximately(liabilityDv01, 0.00001m);
+        keyRates[2].LiabilityDv01.Should().Be(0m);
+        keyRates.Sum(k => k.LiabilityDv01!.Value).Should().BeApproximately(position.LiabilityDv01.Value, 0.00001m);
+        keyRates[1].NetDv01!.Value.Should().BeApproximately(-liabilityDv01, 0.00001m);
+        keyRates[0].NetDv01!.Value.Should().BeApproximately(liabilityDv01 / 2m, 0.00001m);
+
+        result.Immunization.Single(c => c.Condition == "Dollar-duration match").Status.Should().Be(AlmCheckStatus.Met);
+        var keyRateCheck = result.Immunization.Single(c => c.Condition == "Key-rate exposures matched");
+        keyRateCheck.Status.Should().Be(AlmCheckStatus.NotMet, "a parallel DV01 match does not hedge a non-parallel move");
+        keyRateCheck.Detail.Should().Contain("10Y");
+        result.Limitations.Should().Contain(l => l.Contains("Key-rate DV01s", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MissingAssetKeyRate_LeavesTheProfileAndCheckUnavailable()
+    {
+        var asset = Asset("USD", 100m, 0.01m, [], ("parallel-up", 99m), ("parallel-down", 101m), ("steepening", 100m)) with
+        {
+            KeyRateDv01s = [new("2Y", null), new("10Y", 0.01m)]
+        };
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("p", Start.AddYears(5), "USD", 100m)), [asset],
+            [new("USD", 0m, "none")], discount: Flat(0m, "USD"), horizon: Start) with
+        { KeyRates = AlmEconomics.KeyRates(Start, [2, 10]) });
+
+        result.EconomicPositions.Single().KeyRates![0].AssetDv01.Should().BeNull();
+        result.EconomicPositions.Single().KeyRates![0].NetDv01.Should().BeNull();
+        result.Immunization.Single(c => c.Condition == "Key-rate exposures matched").Status.Should().Be(AlmCheckStatus.Unavailable);
+    }
+
+    [Fact]
+    public void Reinvestment_IsASeparateHypotheticalPath_AndTheContractualFundingCheckIgnoresIt()
+    {
+        // 100,000 settled at a declared 10% annual-effective rate for 365 days grows to 110,000 before a
+        // 105,000 payment. The contractual ladder, with no reinvestment, is 5,000 short.
+        var payment = Start.AddDays(365);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("due", payment, "USD", 105_000m)), [],
+            [new("USD", 100_000m, "synthetic statement")], horizon: payment) with
+        { Reinvestment = [new("USD", 0.10m, "Synthetic 10% reinvestment assumption")] });
+
+        var ladder = result.Ladders.Single();
+        ladder.ClosingLiquidity.Should().Be(-5_000m);
+        ladder.LargestShortfall.Should().Be(5_000m);
+        var path = ladder.Reinvestment!;
+        path.Label.Should().Be("Synthetic 10% reinvestment assumption");
+        path.ReinvestmentIncome!.Value.Should().BeApproximately(10_000m, 0.01m);
+        path.ClosingLiquidity!.Value.Should().BeApproximately(5_000m, 0.01m);
+        path.FirstShortfallDate.Should().BeNull();
+        path.FundingDependsOnReinvestment.Should().BeTrue();
+        ladder.Buckets.Sum(b => b.ReinvestmentIncome!.Value).Should().BeApproximately(10_000m, 0.05m);
+        ladder.Buckets[0].ReinvestedClosingLiquidity!.Value.Should().BeApproximately(100_000m * (decimal)Math.Pow(1.1, 30 / 365d), 0.01m);
+        result.Immunization.Single(c => c.Condition == "Every interim payment funded").Status.Should().Be(AlmCheckStatus.NotMet);
+        result.Limitations.Should().Contain(l => l.Contains("deficits are neither funded nor charged", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Reinvestment_DoesNotAccrueOnDeficits_OrApplyToOtherCurrencies()
+    {
+        // Balances: 0 → −50 on day 10 → +50 on day 100 (the horizon). Nothing is positive before the horizon.
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("due", Start.AddDays(10), "USD", 50m), Flow("eur", Start.AddDays(10), "EUR", 1m)),
+            [Asset("USD", null, null, [Receipt("USD", Start.AddDays(100), 100m)])], [new("USD", 0m, "statement"), new("EUR", 10m, "statement")],
+            horizon: Start.AddDays(100)) with
+        { Reinvestment = [new("USD", 0.10m, "Synthetic assumption")] });
+
+        var usd = result.Ladders.Single(l => l.Currency == "USD").Reinvestment!;
+        usd.ReinvestmentIncome.Should().Be(0m);
+        usd.LargestShortfall.Should().Be(50m);
+        usd.FundingDependsOnReinvestment.Should().BeFalse();
+        result.Ladders.Single(l => l.Currency == "EUR").Reinvestment.Should().BeNull();
+        result.Ladders.Single(l => l.Currency == "EUR").Buckets.Should().OnlyContain(b => b.ReinvestedClosingLiquidity == null);
+    }
+
+    [Fact]
+    public void Reinvestment_StaysUnavailableAfterAnUnavailablePayment()
+    {
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("unknown", Start.AddDays(40), "USD", null)), [],
+            [new("USD", 1_000m, "statement")], horizon: Start.AddDays(90)) with
+        { Reinvestment = [new("USD", 0.05m, "Synthetic assumption")] });
+
+        var ladder = result.Ladders.Single();
+        ladder.Reinvestment!.ClosingLiquidity.Should().BeNull();
+        ladder.Reinvestment.ReinvestmentIncome.Should().BeNull();
+        ladder.Reinvestment.FundingDependsOnReinvestment.Should().BeNull();
+        ladder.Buckets[0].ReinvestedClosingLiquidity.Should().NotBeNull();
+        ladder.Buckets[^1].ReinvestedClosingLiquidity.Should().BeNull();
+    }
+
     private static AlmEngineInputs Inputs(AlmLiabilityProfileDto profile, IReadOnlyList<AlmAssetPositionDto> assets,
         IReadOnlyList<AlmOpeningLiquidityDto> opening, AlmResolvedDiscount? discount = null, DateOnly? horizon = null)
         => new("run", Scope, new(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero), Start, new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)),

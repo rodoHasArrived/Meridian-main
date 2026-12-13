@@ -85,6 +85,50 @@ describe("AccountAssetLiabilityPanel", () => {
     expect(caption.textContent).toContain("Same-day receipts and payments are netted");
   });
 
+  it("sends key-rate tenors and a reinvestment assumption and shows both beside the contractual ladder", async () => {
+    const ladder = result.ladders[0];
+    const v3 = {
+      ...result, methodologyVersion: "alm-analysis-v3",
+      economicPositions: [{ ...result.economicPositions[0], keyRates: [
+        { tenor: "2Y", date: "2029-01-01", assetDv01: "300", liabilityDv01: "0", netDv01: "300" },
+        { tenor: "10Y", date: "2037-01-01", assetDv01: "0", liabilityDv01: "600", netDv01: "-600" }
+      ] }],
+      ladders: [{
+        ...ladder,
+        buckets: ladder.buckets.map((b, index) => ({ ...b, reinvestmentIncome: index === 0 ? "0" : "5", reinvestedClosingLiquidity: index === 0 ? "-20000" : "20005" })),
+        reinvestment: { label: "Synthetic 3% assumption", annualEffectiveRate: "0.03", reinvestmentIncome: "5", closingLiquidity: "20005", firstShortfallDate: "2027-01-20", largestShortfall: "20000", fundingDependsOnReinvestment: false }
+      }]
+    };
+    const analyze = vi.fn(async () => v3);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.change(screen.getByLabelText("Key-rate tenors (years)"), { target: { value: "2, 10" } });
+    fireEvent.change(screen.getByLabelText(/Optional reinvestment assumptions JSON/), { target: { value: '[{"currency":"USD","annualEffectiveRate":"0.03","label":"Synthetic 3% assumption"}]' } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    await screen.findByRole("region", { name: "Asset-liability analysis result" });
+    expect(analyze).toHaveBeenCalledWith("book", "account", expect.objectContaining({
+      keyRateTenorsYears: [2, 10],
+      reinvestment: [{ currency: "USD", annualEffectiveRate: "0.03", label: "Synthetic 3% assumption" }]
+    }), expect.any(Object));
+    expect(screen.getByText(/Key-rate DV01 profile/)).toBeTruthy();
+    expect(screen.getByText("10Y")).toBeTruthy();
+    expect(screen.getByText("-600")).toBeTruthy();
+    expect(screen.getByText("Closing with reinvestment")).toBeTruthy();
+    expect(screen.getByText(/Hypothetical reinvestment at 0.03 \(Synthetic 3% assumption\)/).textContent).toContain("First shortfall on this path 2027-01-20");
+  });
+
+  it("rejects malformed key-rate tenors before calling the server", async () => {
+    const analyze = vi.fn(async () => result);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.change(screen.getByLabelText("Key-rate tenors (years)"), { target: { value: "2y, 10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("whole years");
+    expect(analyze).not.toHaveBeenCalled();
+  });
+
   it("refuses an ambiguous discount basis before calling the server", async () => {
     const analyze = vi.fn(async () => result);
     render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
