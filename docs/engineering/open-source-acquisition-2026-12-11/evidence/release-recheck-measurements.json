@@ -1,0 +1,103 @@
+{
+  "schema": "meridian.arrow-export-probe.v1",
+  "synthetic": true,
+  "runtime": ".NET 10.0.0",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "architecture": "X64",
+  "logicalProcessors": 2,
+  "arrowAssembly": "23.0.0.0",
+  "processPeakWorkingSetBytes": 253497344,
+  "scope": "After-only warm local filesystem costs include source JSON parsing, exact admission, schema, IPC and staged replacement. No baseline speedup or production capacity claim.",
+  "fixtureRows": 5,
+  "fixtureFiles": [
+    {
+      "name": "SYN-EMPTY_20261211.arrow",
+      "RecordCount": 0,
+      "ChecksumSha256": "92932d857e1f989ec48d9c5eaace5054b057cf0c7452c4c35cca78e8f556e213"
+    },
+    {
+      "name": "SYN-INT_20261211.arrow",
+      "RecordCount": 1,
+      "ChecksumSha256": "478b4ce94a7e0deac354df70ecc6ed41097b1468ebed8ff7568725e87cac73e4"
+    },
+    {
+      "name": "SYN-MAX_20261211.arrow",
+      "RecordCount": 1,
+      "ChecksumSha256": "7f1b9d5f655ef421428b502666a10eaec6c346d01230e804d3e9b5c0a36f24aa"
+    },
+    {
+      "name": "SYN-TINY_20261211.arrow",
+      "RecordCount": 1,
+      "ChecksumSha256": "ffd5859970ff99d160b7e4f79d8227c15f9db25c2a106a5431de1b0fb3ce3777"
+    },
+    {
+      "name": "SYN-USD_20261211.arrow",
+      "RecordCount": 2,
+      "ChecksumSha256": "aa41b8692db217108c18a20d01a4718f5ab5678a3ba0cc56672b8204abcda484"
+    }
+  ],
+  "measurements": [
+    {
+      "rows": 10000,
+      "warmups": 1,
+      "measuredRuns": [
+        {
+          "elapsedMilliseconds": 401.8765,
+          "allocatedBytes": 45709800,
+          "outputBytes": 472842
+        },
+        {
+          "elapsedMilliseconds": 265.7789,
+          "allocatedBytes": 45575176,
+          "outputBytes": 472842
+        },
+        {
+          "elapsedMilliseconds": 340.4532,
+          "allocatedBytes": 45698848,
+          "outputBytes": 472842
+        },
+        {
+          "elapsedMilliseconds": 274.347,
+          "allocatedBytes": 45579080,
+          "outputBytes": 472842
+        },
+        {
+          "elapsedMilliseconds": 288.9287,
+          "allocatedBytes": 45573528,
+          "outputBytes": 472842
+        }
+      ]
+    },
+    {
+      "rows": 100000,
+      "warmups": 1,
+      "measuredRuns": [
+        {
+          "elapsedMilliseconds": 1374.2323,
+          "allocatedBytes": 429052096,
+          "outputBytes": 4714122
+        },
+        {
+          "elapsedMilliseconds": 1183.4977,
+          "allocatedBytes": 429969328,
+          "outputBytes": 4714122
+        },
+        {
+          "elapsedMilliseconds": 1090.58,
+          "allocatedBytes": 430104800,
+          "outputBytes": 4714122
+        },
+        {
+          "elapsedMilliseconds": 1093.311,
+          "allocatedBytes": 429054288,
+          "outputBytes": 4714122
+        },
+        {
+          "elapsedMilliseconds": 1215.227,
+          "allocatedBytes": 429073944,
+          "outputBytes": 4714122
+        }
+      ]
+    }
+  ]
+}

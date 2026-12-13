@@ -193,7 +193,7 @@ public sealed class ExportProfile
     {
         Id = "arrow-feather",
         Name = "Apache Arrow (Feather)",
-        Description = "Arrow IPC format for zero-copy interop with Python (PyArrow), R, Julia, and Spark",
+        Description = "Exact integer and decimal Arrow IPC interchange with Python (PyArrow), R, Julia, and Spark",
         TargetTool = "PyArrow",
         Format = ExportFormat.Arrow,
         Compression = new() { Type = CompressionType.None },
