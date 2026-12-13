@@ -151,6 +151,25 @@ in progress on the roadmap (`W13-STRAT-001`).
 **Owners:** [Strategy engine foundation](../architecture/strategy-engine-foundation.md),
 [strategy builder integration](../architecture/strategy-builder-integration.md).
 
+### Inspect a loss across runs
+
+In **Strategy → Promotions** (`/strategy/promotions`), select two to four retained runs,
+choose **Compare**, then **Inspect comparison**. Read comparison limits and observed date
+counts first. Select a peak, trough or recovery date to see every peer at that point.
+Use arrow keys and Enter on either plot. The slider includes dates between plotted points.
+An earlier source date means the last value was carried forward.
+
+The shared window starts each equity index at 100. A fall from 200 to 100 is a −50% drawdown.
+The reported full-run drawdown below is an amount in the run's own units. Currency is unspecified.
+Cash movements can affect the index. Review **Run sources and calculation basis** before
+drawing conclusions. Missing observations can hide losses or recoveries.
+
+**Back to selection** retains the selection on this page. If a curve is unavailable, read
+the reason, check access or retention, and compare again. Changing the set clears results.
+Reloading does not save the comparison or trigger an approval. Use **Diff** for exactly
+two runs when checking assumptions. The separate **Chart** action compares positions within
+each run's own span, which may cover different dates.
+
 ## 5. Validate a statement and reconcile
 
 For local validation, use the connector-backed path with the repository's synthetic
