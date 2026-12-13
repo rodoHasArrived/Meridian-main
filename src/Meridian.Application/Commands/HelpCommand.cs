@@ -554,9 +554,9 @@ MODES:
     --validate-package <path> Validate a package
     --selftest              Run system self-tests
     --validate-config       Validate configuration without starting
-    --dry-run               Comprehensive validation without starting (QW-93); with
-                            --wal-repair, --runbook-run or a previewing Security Master
-                            ingest, runs that command's own dry-run instead
+    --dry-run               Validate startup or preview WAL repair or a runbook.
+                            Security Master previews require ingest services that
+                            the standalone CLI does not register.
     --check-config          Alias for --dry-run --offline (config validation only, no network)
     --help, -h              Show this help message
 
