@@ -27,6 +27,7 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | Which environment variable or JSON field does the host actually read? | [Environment Variables](environment-variables.md) and [Appsettings Schema](appsettings-schema.md); [Sample Configuration Reference](../generated/configuration-schema.md) lists the checked-in example's exact keys, types, and values. CLI validation and host readiness are separate checks. |
 | What does stored market data contain? | [Data Dictionary](data-dictionary.md#event-container) and [JSON serialization](data-dictionary.md#json-serialization); distinguish runtime events, compatibility DTOs, and endpoint-specific JSON options. |
 | How do I authenticate a script or handle a stale mutation? | [API Authentication](api-reference.md#authentication), [Conflict Contract](api-conflict-contract.md), and [Verified Operation Outcomes](verified-operation-outcomes.md). |
+| Which role may call a reconciliation route, and what does a refusal look like? | [Reconciliation API Authorization and Refusals](reconciliation-api-authorization.md). |
 | Is an adapter implemented, and is it approved for this use? | [Generated Adapter Readiness](../source/generated/adapter-readiness-matrix.md) for implementation; [Provider Validation](provider-validation-matrix.md) for evidence requirements. |
 | What enables the real IB runtime? | [Interactive Brokers API Compatibility](interactive-brokers-api-compatibility.md); default builds and official vendor builds have different connectivity guarantees. |
 | How are startup, persistence, and shutdown controlled? | [Lifecycle Control Plane](lifecycle-control-plane.md), [Ledger Journal Store](ledger-journal-store.md), and [Accounting Report Packs](accounting-report-packs.md). |
@@ -104,6 +105,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Open Source References](open-source-references.md) | Third-party library acknowledgements. |
 | [Third-Party Component Records](third-party-components.md) | Exact version, licence, mechanism and upgrade procedure for incorporated open-source components (QLNet). |
 | [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md) | Versioned canonical break classes and reason codes used by ledger reconciliation. |
+| [Reconciliation API Authorization and Refusals](reconciliation-api-authorization.md) | Generated route table of permissions, built-in roles, scope and refusal codes for the reconciliation API, plus how casework results report refusals with HTTP 200. |
 | [Strategy Briefing Workflow](strategy-briefing-workflow.md) | Shared Strategy workspace briefing contracts, endpoint, and shell binding flow. |
 | [Strategy Promotion History Persistence](strategy-promotion-history.md) | Durable promotion decision chain fields and JSONL-backed history behavior. |
 | [Verified Operation Outcomes](verified-operation-outcomes.md) | Four-state terminal receipt, postcondition, evidence, artifact, replay, and case-history contract. |

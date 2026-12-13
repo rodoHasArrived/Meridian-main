@@ -95,6 +95,11 @@ Search the audit trail with `GET /api/execution/audit/search`. Filter by `orderI
 returns the most recent entries. In the browser, the **Trading → Risk** view has the audit trail
 panel.
 
+The WPF desktop **Trading Desk** workspace has a **Paper daily reconciliation** panel (paper
+sessions and each session's reconciliation), the **Positions** blotter, and the desk safety
+controls for cancel-all and the circuit breaker. It has no execution audit search; use the API or
+the browser for audit-trail queries.
+
 ### 4. Check whether the fill reached a ledger
 
 **By default it does not.** With `Execution:TradeFillLedgerPosting:Enabled` set to `false` (the

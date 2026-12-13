@@ -11,6 +11,22 @@ design, not a delivery. The risk stays open, and the roadmap row stays `planned`
 implementation lands with evidence; the discharge is the last item on the Phase 5 checklist, not a
 property of this document.
 
+> **Delivery reconciliation (2026-12-13).** The text below is the original design and is kept
+> unchanged. The shipped code took a different shape, so read these mappings before searching for
+> the names this document uses:
+>
+> | Design name | Shipped as | Notes |
+> | --- | --- | --- |
+> | `MarkFreshnessPolicy` | `ValuationFreshnessPolicy` (`src/Meridian.Ledger/ValuationFreshnessPolicy.cs`) | Defaults: 3 days, `Medium` minimum confidence, version `mark-freshness-v1`. Complete coverage and an observation date are always required. |
+> | Retire `StalePricePolicy` and `MarkPriceQualityPolicy` | Both still exist as compatibility inputs | `DailyPortfolioPricingPolicy` now defaults to `StalePricePolicy.Of(3, Block)` and normalizes any legacy setting into `ValuationFreshnessPolicy`, so `Allow`, `Flag` or `Disabled` cannot admit an unsupported mark. Neither type is `[Obsolete]`. |
+> | `MarkFreshnessPreviewService` / `IMarkFreshnessPreviewService` | `AutomatedJournalIntakeRunner.PreviewDailyMarkToMarketAsync`, returning `ValuationFreshnessPreviewDto` | Exposed as `POST /api/ledger/journal-automation/daily-mark-to-market-preview`. |
+> | `PostgresMarkOverrideStore` and the override REST surface | Not implemented | No mark override is admitted. A blocked mark stays `ReviewRequired`. |
+>
+> The roadmap row is `in_progress`, not `planned` as the paragraph above says. The registry entry
+> in `docs/roadmap/data/roadmap-items.yml` is authoritative for status and lists the source and
+> test evidence. Operator behavior is described in
+> [Check marks before valuation](../../start/common-workflows.md#10-check-marks-before-valuation).
+
 ---
 
 ## ⚠️ Breaking Change — source-breaking, not merely behavioural

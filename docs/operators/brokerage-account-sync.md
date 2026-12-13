@@ -93,6 +93,12 @@ link is invalid." The browser workstation shows link status under **Portfolio â†
 It does not create links yet, so link and run through the API, or use the **Brokerage recovery**
 panel described in [Alpaca account portfolio recovery](provider-onboarding-alpaca.md#account-portfolio-recovery).
 
+The WPF desktop workstation shows sync health for the selected account on **Portfolio â†’ Fund
+accounts**: `Healthy`, `Stale`, `Degraded`, `Failed` or `Unlinked`. A failed, stale or unlinked
+account replaces the page's next-action prompt with a sync gap. The desktop reads status from the
+in-process `BrokeragePortfolioSyncService` and has no link or run command, so link and sync
+through the API in both clients.
+
 ### 3. Run a sync
 
 | Method | Route | Use |
