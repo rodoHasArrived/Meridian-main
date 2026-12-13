@@ -128,6 +128,194 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task CashTransfers_CorrectionAndOverlappingFeed_UsesTheRevisedWireOnceAndPreservesUncoveredFeedEvidence()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var root = Directory.CreateTempSubdirectory("meridian-wire-revision-");
+        try
+        {
+            var fund = Guid.NewGuid();
+            var bank = CashTransferAccount(fund, AccountTypeDto.Bank, "OPS-BANK", "Operating bank");
+            var broker = CashTransferAccount(fund, AccountTypeDto.Brokerage, "U100", "Prime broker");
+            await RetainWireDepositAsync(root.FullName, broker, new DateOnly(2026, 7, 1), 250_000m);
+            await RetainWireDepositAsync(root.FullName, broker, new DateOnly(2026, 6, 16), 75_000m);
+
+            // June's replacement statement covers June 29–30. The earlier feed item is outside that span.
+            var revised = WireDebit(bank, 29, 250_000m, "statement-wire", revision: 2);
+            BankStatementLineDto[] rows =
+            [
+                WireDebit(bank, 29, 249_975m, "original-wire"),
+                WireDebit(bank, 29, 250_000m, "feed-wire", feed: true) with { Currency = " usd " },
+                revised,
+                WireDebit(bank, 15, 75_000m, "earlier-feed-wire", feed: true) with { StatementAsOfDate = new DateOnly(2026, 7, 4) }
+            ];
+            await using var app = await CreateAppAsync(WireEvidenceServices(root.FullName, rows, bank, broker));
+            using var client = app.GetTestClient();
+            var trace = await client.GetFromJsonAsync<CashTransferTraceDto>(
+                CashTransfersRoute + "?asOf=2026-06-30", ServerJsonOptions, timeout.Token);
+
+            trace!.Transfers.Should().HaveCount(2);
+            var wire = trace.Transfers.Single(item => item.Status == CashTransferTraceStatus.InTransit);
+            wire.Outflow!.Reference.Should().Be("statement-wire");
+            wire.Outflow.Evidence.Should().Contain(revised.BatchId.ToString("N")).And.Contain("revision 2");
+            var earlier = trace.Transfers.Single(item => item.Status == CashTransferTraceStatus.Completed);
+            earlier.Outflow!.Reference.Should().Be("earlier-feed-wire");
+            earlier.Outflow.Evidence.Should().Contain("Bank transaction feed");
+            trace.Positions.Should().ContainSingle().Which.InTransit.Should().Be(250_000m);
+            var coverage = trace.Accounts.Single(account => account.FundAccountId == bank.AccountId);
+            coverage.BankStatementLineCount.Should().Be(1);
+            coverage.BankFeedLineCount.Should().Be(1);
+            coverage.ExcludedBankLineCount.Should().Be(2);
+            coverage.ObservedThrough.Should().Be(new DateOnly(2026, 6, 30), "a later feed delivery date does not extend statement coverage");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(29, 249_975, 1)]
+    [InlineData(3, 250_000, 0)]
+    public async Task CashTransfers_RevisedDebitChangesAmountOrLeavesBookingWindow_OriginalCannotCompleteDeposit(
+        int revisedDay, int revisedDollars, int expectedStatementLines)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var root = Directory.CreateTempSubdirectory("meridian-wire-correction-");
+        try
+        {
+            var fund = Guid.NewGuid();
+            var bank = CashTransferAccount(fund, AccountTypeDto.Bank, "OPS-BANK", "Operating bank");
+            var broker = CashTransferAccount(fund, AccountTypeDto.Brokerage, "U100", "Prime broker");
+            await RetainWireDepositAsync(root.FullName, broker, new DateOnly(2026, 7, 1), 250_000m);
+            BankStatementLineDto[] rows =
+            [
+                WireDebit(bank, 29, 250_000m, "wire"),
+                WireDebit(bank, revisedDay, revisedDollars, "wire", revision: 2)
+            ];
+            await using var app = await CreateAppAsync(WireEvidenceServices(root.FullName, rows, bank, broker));
+            using var client = app.GetTestClient();
+            var trace = await client.GetFromJsonAsync<CashTransferTraceDto>(
+                CashTransfersRoute + "?asOf=2026-07-01&lookbackDays=5", ServerJsonOptions, timeout.Token);
+
+            var transfer = trace!.Transfers.Should().ContainSingle().Which;
+            transfer.Inflow!.Amount.Should().Be(250_000m);
+            transfer.Outflow.Should().BeNull();
+            trace.Positions.Should().ContainSingle().Which.UnpairedInflows.Should().Be(250_000m);
+            var coverage = trace.Accounts.Single(account => account.FundAccountId == bank.AccountId);
+            coverage.ObservedThrough.Should().Be(new DateOnly(2026, 6, 30));
+            transfer.Status.Should().Be(CashTransferTraceStatus.AwaitingEvidence);
+            coverage.BankStatementLineCount.Should().Be(expectedStatementLines);
+            coverage.ExcludedBankLineCount.Should().Be(1);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CashTransferCases_CompetingRevisionAfterReview_WithholdsOnlyTheAffectedFundAndRejectsTheOldKey()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var root = Directory.CreateTempSubdirectory("meridian-wire-conflict-");
+        try
+        {
+            var fund = Guid.NewGuid();
+            var bank = CashTransferAccount(fund, AccountTypeDto.Bank, "OPS-BANK", "Operating bank");
+            var broker = CashTransferAccount(fund, AccountTypeDto.Brokerage, "U100", "Prime broker");
+            var otherFund = Guid.NewGuid();
+            var reserve = CashTransferAccount(otherFund, AccountTypeDto.Bank, "RESERVE", "Reserve bank");
+            var otherBroker = CashTransferAccount(otherFund, AccountTypeDto.Brokerage, "U200", "Reserve broker");
+            await RetainWireDepositAsync(root.FullName, broker, new DateOnly(2026, 7, 1), 250_000m);
+            await RetainWireDepositAsync(root.FullName, otherBroker, new DateOnly(2026, 7, 1), 80_000m);
+            var first = WireDebit(bank, 29, 250_000m, "wire", revision: 2);
+            var competing = WireDebit(bank, 29, 249_975m, "wire", revision: 2);
+            List<BankStatementLineDto> rows = [first, WireDebit(reserve, 29, 80_000m, "reserve-wire")];
+            await using var app = await CreateAppAsync(WireEvidenceServices(root.FullName, rows, bank, broker, reserve, otherBroker));
+            using var client = app.GetTestClient();
+            const string route = CashTransfersRoute + "?asOf=2026-06-30";
+            var original = await client.GetFromJsonAsync<CashTransferTraceDto>(route, ServerJsonOptions, timeout.Token);
+            var oldKey = original!.Transfers.Single(item => item.FundId == fund && item.Status == CashTransferTraceStatus.InTransit).TransferKey;
+
+            // A competing delivery arrives between the operator's review and the request to open a case.
+            rows.Add(competing);
+            using var response = await client.PostAsJsonAsync(CashTransfersRoute + "/cases",
+                new CashTransferCaseRequestDto(new DateOnly(2026, 6, 30), [oldKey]), ServerJsonOptions, timeout.Token);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var result = await response.Content.ReadFromJsonAsync<CashTransferCaseResultDto>(ServerJsonOptions, timeout.Token);
+            result!.Cases.Should().ContainSingle().Which.Outcome.Should().Be(CashTransferCaseOutcome.NotRaised);
+            var queue = await client.GetFromJsonAsync<ReconciliationBreakQueueItem[]>(
+                "/api/workstation/reconciliation/break-queue", ServerJsonOptions, timeout.Token);
+            queue.Should().BeEmpty();
+
+            var trace = await client.GetFromJsonAsync<CashTransferTraceDto>(route, ServerJsonOptions, timeout.Token);
+            var conflict = trace!.BankConflicts.Should().ContainSingle().Which;
+            conflict.FundId.Should().Be(fund);
+            conflict.FundAccountId.Should().Be(bank.AccountId);
+            conflict.AccountName.Should().Be(bank.DisplayName);
+            conflict.StatementDate.Should().Be(new DateOnly(2026, 6, 30));
+            conflict.Revision.Should().Be(2);
+            conflict.BatchIds.Should().BeEquivalentTo([first.BatchId, competing.BatchId]);
+            trace.Accounts.Select(account => account.FundAccountId).Should().BeEquivalentTo([reserve.AccountId, otherBroker.AccountId]);
+            trace.Transfers.Should().ContainSingle().Which.FundId.Should().Be(otherFund);
+            trace.Positions.Should().ContainSingle().Which.InTransit.Should().Be(80_000m);
+
+            rows.Add(WireDebit(bank, 29, 250_000m, "confirmed-wire", revision: 3));
+            var recovered = await client.GetFromJsonAsync<CashTransferTraceDto>(route, ServerJsonOptions, timeout.Token);
+            recovered!.BankConflicts.Should().BeEmpty();
+            recovered.Transfers.Single(item => item.FundId == fund).Outflow!.Evidence.Should().Contain("revision 3");
+            recovered.Positions.Single(position => position.FundId == fund).InTransit.Should().Be(250_000m);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static BankStatementLineDto WireDebit(
+        AccountSummaryDto account, int juneDay, decimal dollars, string reference, int revision = 1, bool feed = false)
+    {
+        var date = new DateOnly(2026, 6, juneDay);
+        return new BankStatementLineDto(Guid.NewGuid(), Guid.NewGuid(), account.AccountId, date, date, -dollars, "USD",
+            "debit", "WIRE OUT", reference, ClosingBalance: null, LineSequence: 1, StatementRevision: revision,
+            StatementAsOfDate: feed ? date : new DateOnly(2026, 6, 30), IsTransactionFeed: feed);
+    }
+
+    private static Task RetainWireDepositAsync(string root, AccountSummaryDto broker, DateOnly date, decimal dollars)
+    {
+        var id = $"{broker.AccountCode}-{date:yyyyMMdd}";
+        return RetainCashTransferEvidenceAsync(root, id, broker.AccountId, broker.AccountCode,
+            new BrokerageActivityEventDto(id, "CSD", BrokerageActivityCategory.Cash, BrokerageActivitySubtype.CashDeposit,
+                new DateTimeOffset(date.ToDateTime(new TimeOnly(14, 0)), TimeSpan.Zero), "USD", dollars));
+    }
+
+    private static Action<IServiceCollection> WireEvidenceServices(
+        string root, IReadOnlyList<BankStatementLineDto> rows, params AccountSummaryDto[] accounts)
+    {
+        var query = Substitute.For<IAccountQueryService>();
+        query.ListAccountsAsync(Arg.Any<AccountTypeDto?>(), Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<AccountSummaryDto>>(accounts));
+        // Match the stores' transaction-date filtering so a prematurely bounded read loses the correction.
+        query.GetBankStatementLinesAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var account = call.ArgAt<Guid>(0);
+                var from = call.ArgAt<DateOnly?>(1);
+                var to = call.ArgAt<DateOnly?>(2);
+                return Task.FromResult<IReadOnlyList<BankStatementLineDto>>(rows.Where(line => line.AccountId == account
+                    && (from is null || line.TransactionDate >= from) && (to is null || line.TransactionDate <= to)).ToArray());
+            });
+        return services =>
+        {
+            services.AddSingleton(query);
+            services.AddSingleton(new StatementEvidenceCashMovementReader(new StatementCanonicalEvidenceReader(root)));
+            services.AddSingleton<IReconciliationBreakQueueRepository>(_ => new FileReconciliationBreakQueueRepository(
+                Path.Combine(root, "break-queue"), Microsoft.Extensions.Logging.Abstractions.NullLogger<FileReconciliationBreakQueueRepository>.Instance));
+        };
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_CashTransfers_ShouldIgnoreBrokerEvidenceForAnExternalAccountTheFundAccountIsNotBoundTo()
     {
         var root = Path.Combine(Path.GetTempPath(), $"meridian-cash-transfer-endpoint-{Guid.NewGuid():N}");

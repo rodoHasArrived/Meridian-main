@@ -48,7 +48,20 @@ public sealed record CashTransferTraceDto(
     int MovementsWithoutCurrency = default,
     int UnattributedEvidenceEvents = default,
     string AuthorityNote = default!,
-    string NextAction = default!);
+    string NextAction = default!)
+{
+    /// <summary>Each named fund is withheld from transfers, positions and coverage until the competing statements are resolved.</summary>
+    public IReadOnlyList<CashTransferBankConflictDto> BankConflicts { get; init; } = [];
+}
+
+/// <summary>One blocking statement per affected account. Revision zero includes legacy unnumbered statements.</summary>
+public sealed record CashTransferBankConflictDto(
+    Guid FundId,
+    Guid FundAccountId,
+    string AccountName,
+    DateOnly StatementDate,
+    int Revision,
+    IReadOnlyList<Guid> BatchIds);
 
 /// <summary>
 /// One traced transfer. <see cref="Amount"/> is positive; the signed amounts each institution
@@ -126,7 +139,13 @@ public sealed record CashTransferAccountCoverageDto(
     DateOnly? ObservedThrough = null,
     string? MovementSource = null,
     int MovementCount = default,
-    int DeclaredTransferCount = default);
+    int DeclaredTransferCount = default)
+{
+    // Bank input counts use the extended booking window, before movement filtering and deduplication.
+    public int BankStatementLineCount { get; init; }
+    public int BankFeedLineCount { get; init; }
+    public int ExcludedBankLineCount { get; init; }
+}
 
 /// <summary>
 /// An operator's request to raise reconciliation cases for traced transfers they have chosen.

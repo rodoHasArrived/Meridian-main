@@ -30,6 +30,7 @@ internal sealed class ProviderRoutingFeatureRegistration : IServiceFeatureRegist
                 : sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>());
         services.TryAddSingleton<ProviderBindingService>();
         services.TryAddSingleton<ProviderConnectionCapabilityService>();
+        services.TryAddSingleton<ProviderInstitutionRelationshipService>();
         services.AddDefaultProviderSetupHandlers();
         services.TryAddSingleton<IProviderSetupRegistry, ProviderSetupRegistry>();
         services.TryAddSingleton<ProviderSetupService>();

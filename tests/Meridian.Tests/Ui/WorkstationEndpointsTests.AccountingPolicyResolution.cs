@@ -85,6 +85,81 @@ public sealed partial class WorkstationEndpointsTests
         (await policies.ListPoliciesAsync()).Should().HaveCount(countBefore, "inspection must not create or change policies");
     }
 
+    [Fact]
+    public async Task AccountingPolicyComparisonEndpoint_WithoutLedgerPermission_ReturnsForbidden()
+    {
+        await using var app = await CreateAppAsync(
+            RegisterAccountingPolicyService,
+            currentUserPermissions: UserPermission.ViewTrades,
+            mapLedgerApi: true);
+        var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(
+            $"{UiApiRoutes.LedgerAccountingPolicyComparison}?fundProfileId=fund-alpha&baselinePolicyId=p&baselineVersion=v1&candidateVersion=v2");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task AccountingPolicyComparisonEndpoint_ComparesVersionsWithoutChangingPoliciesAndHidesOtherFunds()
+    {
+        await using var app = await CreateAppAsync(
+            RegisterAccountingPolicyService,
+            currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserCompanyId: null,
+            mapLedgerApi: true);
+        var policies = app.Services.GetRequiredService<IAccountingPolicyService>();
+        await policies.CreatePolicyAsync(new CreateAccountingPolicyRequest(
+            AccountingBasisKindDto.Gaap, "alpha-gaap", "v1", "Alpha GAAP", new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), IsDefault: true,
+            FundProfileId: "fund-alpha",
+            RulePack: new AccountingPolicyRulePackDto("alpha.rules", "v1",
+            [
+                new AccountingPolicyRuleDto("alpha.fill", AccountingTreatmentKindDto.General, "v1", "execution.trade-fill"),
+                new AccountingPolicyRuleDto("alpha.coupon", AccountingTreatmentKindDto.Accrual, "v1", "bond.coupon-receipt")
+            ])));
+        await policies.CreatePolicyAsync(new CreateAccountingPolicyRequest(
+            AccountingBasisKindDto.Gaap, "alpha-gaap", "v2", "Alpha GAAP", new DateOnly(2026, 7, 1), IsDefault: true,
+            FundProfileId: "fund-alpha",
+            RulePack: new AccountingPolicyRulePackDto("alpha.rules", "v2",
+            [
+                new AccountingPolicyRuleDto("alpha.fill", AccountingTreatmentKindDto.General, "v2", "execution.trade-fill",
+                    RequiresApproval: false, AllowsAutoPosting: true)
+            ])));
+        await policies.CreatePolicyAsync(new CreateAccountingPolicyRequest(
+            AccountingBasisKindDto.Gaap, "beta-confidential", "v1", "Beta GAAP", new DateOnly(2026, 1, 1), IsDefault: true,
+            FundProfileId: "fund-beta"));
+        var before = await policies.ListPoliciesAsync();
+        var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(
+            $"{UiApiRoutes.LedgerAccountingPolicyComparison}?fundProfileId=fund-alpha&accountingBasis=Gaap&baselinePolicyId=alpha-gaap&baselineVersion=v1&candidateVersion=v2");
+        using var otherFund = await client.GetAsync(
+            $"{UiApiRoutes.LedgerAccountingPolicyComparison}?fundProfileId=fund-alpha&accountingBasis=Gaap&baselinePolicyId=alpha-gaap&baselineVersion=v1&candidatePolicyId=beta-confidential&candidateVersion=v1");
+        using var missingVersion = await client.GetAsync(
+            $"{UiApiRoutes.LedgerAccountingPolicyComparison}?fundProfileId=fund-alpha&baselinePolicyId=alpha-gaap");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var comparison = await response.Content.ReadFromJsonAsync<AccountingPolicyComparisonDto>(ServerJsonOptions);
+        comparison!.Baseline.Version.Should().Be("v1");
+        comparison.Candidate.Version.Should().Be("v2");
+        comparison.Rules.Select(static r => (r.RuleId, r.Change)).Should().Equal(
+            ("alpha.coupon", AccountingPolicyRuleChangeKindDto.Removed),
+            ("alpha.fill", AccountingPolicyRuleChangeKindDto.Modified));
+        comparison.Routing.Single(static r => r.SourceEventType == "execution.trade-fill").CandidateAuthorizesAutomaticPosting.Should().BeTrue();
+        // v2 keeps one rule, so it becomes the pack's catch-all: coupons silently fall through to the
+        // trade-fill rule. The comparison must surface that rather than report the coupon as unchanged.
+        var coupon = comparison.Routing.Single(static r => r.SourceEventType == "bond.coupon-receipt");
+        coupon.Change.Should().Be(AccountingPolicyRoutingChangeDto.Rerouted);
+        coupon.Candidate.Basis.Should().Be(AccountingPolicyRuleSelectionBasisDto.SinglePackDefault);
+        coupon.CandidateAuthorizesAutomaticPosting.Should().BeFalse("the catch-all never authorizes automatic posting");
+        comparison.Findings.Select(static f => f.Code).Should().Contain(["automatic-posting-granted", "governance-relaxed", "routes-to-catch-all"]);
+
+        otherFund.StatusCode.Should().Be(HttpStatusCode.NotFound, "another fund's policy must not be confirmed or compared");
+        (await otherFund.Content.ReadAsStringAsync()).Should().NotContain("Beta GAAP");
+        missingVersion.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await policies.ListPoliciesAsync()).Should().BeEquivalentTo(before, "comparison must not create, change or activate policies");
+    }
+
     private static void RegisterAccountingPolicyService(IServiceCollection services)
         => services.AddSingleton<IAccountingPolicyService, AccountingPolicyService>();
 }

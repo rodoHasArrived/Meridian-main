@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-06-01
+**Reviewed:** 2026-12-13
 
 Plaid is Meridian's governed bank and financial-account provider family for cash balances,
 depository transactions, account verification evidence, investment evidence, and sandbox-gated
@@ -16,7 +16,8 @@ Use Plaid for:
 - Recording bank balance snapshots into fund-account evidence.
 - Importing depository transactions as bank statement lines for reconciliation.
 - Retaining identity/auth verification status as masked account evidence.
-- Reading investment holdings and transactions as provider evidence, not ledger postings.
+- Reading investment holdings and transactions to check that Plaid returns them. Meridian counts
+  them and keeps nothing; see [Investment holdings](#investment-holdings).
 - Testing Plaid transfer authorization and creation in Sandbox or Development only.
 
 Plaid does not make ledger postings authoritative. Accounting entries still require Meridian
@@ -114,7 +115,8 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
   and is excluded from booked cash movements. The required bank-line value-date field uses the
   booking date as its feed fallback. Plaid authorization dates remain in the retained observation;
   the feed does not establish a separate settlement date. Full statements and journals keep their own authority.
-- Investment sync records provider evidence counts and must not post ledger entries automatically.
+- Investment sync reads holdings and recent investment transactions and returns how many it read.
+  It stores nothing and posts nothing. See [Investment holdings](#investment-holdings).
 - Identity/auth sync updates account verification status without showing full account or routing
   numbers.
 
@@ -247,6 +249,37 @@ in terminal 2, then inspect the linked items and accounts:
 Invoke-RestMethod "$meridianBaseUrl/api/plaid/items" -WebSession $operatorSession
 Invoke-RestMethod "$meridianBaseUrl/api/plaid/accounts" -WebSession $operatorSession
 ```
+
+## Investment holdings
+
+Investment sync is **on by default**. Each item sync asks for it unless the request sets
+`syncInvestments` to `false`. Turn it off for a host with `Plaid:DisableInvestments=true` or
+`PLAID_DISABLE_INVESTMENTS=true`. The value must parse as a boolean (`true`, any case); any other
+value, such as `1` or `yes`, leaves investment sync on. When it
+is off, link tokens and institution search no longer request the investments product. A sync that
+still asks for investments gets the warning "Plaid investment sync is disabled by Meridian
+configuration."
+
+When it runs, a sync:
+
+1. calls Plaid `/investments/holdings/get`;
+2. calls `/investments/transactions/get` for the last 90 days (UTC), without paging;
+3. returns `investmentHoldingsRecorded` and `investmentTransactionsRecorded` in the sync result.
+
+**Despite their names, those fields count rows read in this call. Nothing is recorded.** Meridian
+keeps no holdings, prices or investment transactions from Plaid. It writes no ledger entry and no
+Security Master record, and no route or screen lists Plaid holdings. Meridian reads only these
+fields: Plaid security ID, ticker, name, quantity, institution value and currency (defaulting to
+USD). It does not read cost basis, price, CUSIP or ISIN. Each holding's `AsOf` is the time Meridian
+read it, not a price date.
+
+Use investment sync only to confirm that an item returns investment data. To value or reconcile
+investment positions, use a brokerage or custodian source:
+[Brokerage and Bank Account Sync](brokerage-account-sync.md) or statement import.
+
+Balances and transactions are written before the investment call. If the investment call then
+fails, the sync returns `502`, but the balance and transaction updates have already been kept.
+Check the item checkpoint before retrying.
 
 ## Expected results and recovery
 

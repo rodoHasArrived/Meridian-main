@@ -1,11 +1,14 @@
-import { TableWorkbench } from "@/components/meridian/table-workbench";
+import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PanelReload } from "@/components/ui/panel-reload";
+import { isApiError } from "@/lib/api-errors";
+import { FinancingEvidenceSheet, type FinancingSelection } from "./margin-control-center-screen.financing-evidence";
 import { getFinancingCosts } from "@/lib/api";
-import { formatCurrency, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
+import { parseExactDecimal } from "@/lib/exact-decimal";
+import { formatMoney, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import type { FinancingBorrowFeeCheck, FinancingBorrowPosition, FinancingCostAccount, FinancingCostCenter, FinancingCostCurrency } from "@/types";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +17,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 interface FinancingRow {
   account: FinancingCostAccount;
   row: FinancingCostCurrency | null;
+}
+
+/** The workbench displays and exports the same unit-safe value, preferring exact server decimals. */
+function eventAmountColumn(id: string, label: string, field:
+  "chargedNet" | "accruedNotCharged" | "unclassifiedBasis" | "marginInterest" | "borrowFees" | "creditInterest" | "borrowRebates"
+): TableWorkbenchColumn<FinancingRow> {
+  function value({ row }: FinancingRow) {
+    if (!row?.currency) return null;
+    if (row.evidence && (field === "chargedNet" || field === "accruedNotCharged" || field === "unclassifiedBasis")) {
+      return row.evidence[field] ?? null;
+    }
+    return row[field] ?? null;
+  }
+  return {
+    id, label, exportType: "decimal", exportValue: value,
+    render: item => {
+      const text = item.row && !item.row.currency ? "Unit unknown" : money(value(item), item.row?.currency);
+      return field === "chargedNet" ? <strong>{text}</strong> : <>{text}</>;
+    }
+  };
 }
 
 interface BorrowRow {
@@ -30,6 +53,7 @@ interface BorrowRow {
  * turned into a rate.
  */
 export function FinancingCostPanel() {
+  const [selection, setSelection] = useState<FinancingSelection | null>(null);
   const [data, setData] = useState<FinancingCostCenter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,15 +66,23 @@ export function FinancingCostPanel() {
     pendingRead.current?.abort();
     const controller = new AbortController();
     pendingRead.current = controller;
+    setSelection(null);
     setLoading(true);
     setError(null);
     try {
       const response = await getFinancingCosts(
-        { from: range.from || undefined, to: range.to || undefined },
+        { from: range.from || undefined, to: range.to || undefined, includeEvents: true },
         { signal: controller.signal });
-      if (!controller.signal.aborted && pendingRead.current === controller) setData(response);
+      if (!controller.signal.aborted && pendingRead.current === controller) {
+        setSelection(null);
+        setData(response);
+      }
     } catch (reason) {
       if (!controller.signal.aborted && pendingRead.current === controller) {
+        if (isApiError(reason) && (reason.status === 401 || reason.status === 403)) {
+          setSelection(null);
+          setData(null);
+        }
         setError(reason instanceof Error ? reason.message : "Financing costs could not be loaded.");
       }
     } finally {
@@ -70,6 +102,8 @@ export function FinancingCostPanel() {
     account.currencies.length === 0
       ? [{ account, row: null }]
       : account.currencies.map((row) => ({ account, row })));
+  // An unstated unit is a grouping for investigation, never a common currency for a sum.
+  const totals = (data?.currencyTotals ?? []).filter(total => total.currency);
   const borrowRows: BorrowRow[] = (data?.accounts ?? []).flatMap((account) =>
     account.borrowPositions.map((position, index) => ({ account, position, index })));
   const feeChecks = (data?.accounts ?? []).flatMap((account) =>
@@ -84,8 +118,7 @@ export function FinancingCostPanel() {
           <div>
             <CardTitle>Financing costs by account</CardTitle>
             <CardDescription>
-              Margin interest, borrow fees, credit interest and rebates as each provider reported them. Negative is cash
-              out. Each currency is kept on its own row.
+              Margin interest, borrow fees, credit interest and rebates across all authorized accounts. Negative charges mean cash out. Dates use UTC. Inspect events for exact amounts and statement sources.
             </CardDescription>
           </div>
           <PanelReload reload={() => load(applied)} failed={error !== null} busy={loading} what="financing costs" />
@@ -117,6 +150,7 @@ export function FinancingCostPanel() {
           ) : null}
         </form>
 
+        {loading && <p role="status" className="text-sm">Loading financing statements…</p>}
         {error ? (
           <div className="rounded-[2px] border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
             {error}
@@ -138,11 +172,14 @@ export function FinancingCostPanel() {
               ) : null}
             </div>
 
+            {rows.some(item => item.row && !item.row.currency) && (
+              <p role="status" className="text-sm">Some events lack a currency. Their amounts are excluded from summary and account sums. Inspect them individually.</p>
+            )}
             <div className="overflow-x-auto">
               <TableWorkbench<(typeof data.currencyTotals)[number]>
                 workbenchId="financing-cost-currency-totals"
-                sourceKey={JSON.stringify(data.currencyTotals)}
-                rows={data.currencyTotals}
+                sourceKey={JSON.stringify(totals)}
+                rows={totals}
                 columns={[
                   { id: "currency", label: "Currency", exportValue: total => total.currency, render: total => <>{total.currency ?? "Not stated"}</> },
                   { id: "accounts", label: "Accounts", exportValue: total => total.accountCount, render: total => <>{total.accountCount}</> },
@@ -155,9 +192,9 @@ export function FinancingCostPanel() {
                 getRowId={total => total.currency ?? "not-stated"}
                 getSearchText={total => total.currency ?? ""}
                 completePopulation
-                sourceDescription="Charged financing events across visible accounts, one row per reported currency; currencies are never added together."
+                sourceDescription="Charged financing across authorized accounts, one row per stated currency. Unknown units are excluded."
                 ariaLabel="Charged financing by currency"
-                emptyText="No charged financing events are retained for these dates."
+                emptyText="No charged events with a stated currency are retained for these dates."
               />
             </div>
 
@@ -170,24 +207,29 @@ export function FinancingCostPanel() {
                   { id: "provider", label: "Provider", exportValue: item => item.account.providerId, render: item => <>{item.account.providerId}</> },
                   { id: "account", label: "Account", exportValue: item => item.account.accountId, render: item => <>{item.account.accountId}</> },
                   { id: "currency", label: "Event currency", exportValue: item => item.row?.currency ?? null, render: item => <>{item.row ? item.row.currency ?? "Not stated" : "No financing events"}</> },
+                  eventAmountColumn("charged-net", "Charged net", "chargedNet"),
+                  { id: "inspect", label: "Statement detail", render: ({ account, row }) => row?.evidence
+                    ? <Button type="button" size="sm" variant="outline" disabled={loading} disabledReason="Refreshing statement evidence."
+                        aria-label={`Inspect events for ${account.providerId} ${account.accountId} ${row.currency ?? "currency not stated"}`}
+                        onClick={() => setSelection({ account, row })}>Inspect events</Button>
+                    : row ? "Detail unavailable" : "No events" },
                   { id: "margin-loan", label: "Margin loan (latest)", exportValue: item => item.account.reportedMarginLoan, render: item => <>{money(item.account.reportedMarginLoan, item.account.principalCurrency, "Not reported")}</> },
                   { id: "margin-loan-currency", label: "Loan currency", exportValue: item => item.account.reportedMarginLoan == null ? null : item.account.principalCurrency, render: item => <>{item.account.reportedMarginLoan == null ? VALUE_STATE_LABELS.unavailable : item.account.principalCurrency ?? "Not stated"}</> },
-                  { id: "margin-interest", label: "Margin interest", exportValue: item => item.row?.marginInterest ?? null, render: item => <>{money(item.row?.marginInterest, item.row?.currency)}</> },
-                  { id: "borrow-fees", label: "Borrow fees", exportValue: item => item.row?.borrowFees ?? null, render: item => <>{money(item.row?.borrowFees, item.row?.currency)}</> },
-                  { id: "credit-interest", label: "Credit interest", exportValue: item => item.row?.creditInterest ?? null, render: item => <>{money(item.row?.creditInterest, item.row?.currency)}</> },
-                  { id: "rebates", label: "Borrow rebates", exportValue: item => item.row?.borrowRebates ?? null, render: item => <>{money(item.row?.borrowRebates, item.row?.currency)}</> },
-                  { id: "charged-net", label: "Charged net", exportValue: item => item.row?.chargedNet ?? null, render: item => <strong>{money(item.row?.chargedNet, item.row?.currency)}</strong> },
-                  { id: "accrued", label: "Accrued, not charged", exportValue: item => item.row?.accruedNotCharged ?? null, render: item => <>{money(item.row?.accruedNotCharged, item.row?.currency)}</> },
-                  { id: "unclassified", label: "Basis not stated", exportValue: item => item.row?.unclassifiedBasis ?? null, render: item => <>{money(item.row?.unclassifiedBasis, item.row?.currency)}</> },
+                  eventAmountColumn("margin-interest", "Margin interest", "marginInterest"),
+                  eventAmountColumn("borrow-fees", "Borrow fees", "borrowFees"),
+                  eventAmountColumn("credit-interest", "Credit interest", "creditInterest"),
+                  eventAmountColumn("rebates", "Borrow rebates", "borrowRebates"),
+                  eventAmountColumn("accrued", "Accrued, not charged", "accruedNotCharged"),
+                  eventAmountColumn("unclassified", "Basis not stated", "unclassifiedBasis"),
                   { id: "events", label: "Event dates", exportValue: item => item.row ? `${item.row.firstEventDate ?? ""}..${item.row.lastEventDate ?? ""}` : null, render: item => <>{item.row?.firstEventDate ? `${item.row.firstEventDate} to ${item.row.lastEventDate}` : VALUE_STATE_LABELS.unavailable}</> },
                   { id: "activity", label: "Activity complete", exportValue: item => item.account.activityComplete, render: item => <>{item.account.activityComplete == null ? "Not reported" : item.account.activityComplete ? "Yes" : "No"}</> },
                   { id: "principal-as-of", label: "Loan as of", defaultHidden: true, exportValue: item => item.account.principalAsOf, render: item => <>{item.account.principalAsOf ? formatDateTimeLabel(item.account.principalAsOf) : VALUE_STATE_LABELS.unavailable}</> },
                   { id: "evidence", label: "Evidence", defaultHidden: true, exportValue: item => item.account.evidencePaths.join("; "), render: item => <>{item.account.evidencePaths.join("; ")}</> }
                 ]}
-                getRowId={item => `${item.account.providerId}:${item.account.accountId}:${item.row?.currency ?? "none"}`}
+                getRowId={item => JSON.stringify([item.account.providerId, item.account.accountId, item.row?.currency])}
                 getSearchText={item => `${item.account.providerId} ${item.account.accountId} ${item.row?.currency ?? ""}`}
                 completePopulation
-                sourceDescription="Provider-reported financing events from retained statements, per account and reported currency. The margin loan is the latest reported balance in the account currency, not an average for the period."
+                sourceDescription="Retained statement activity per account and currency. Unknown-unit sums are withheld. The margin loan is the latest reported balance in the account currency, not an average for the period."
                 ariaLabel="Financing costs by account and currency"
                 emptyText="No connector account snapshots are retained yet."
               />
@@ -231,7 +273,8 @@ export function FinancingCostPanel() {
                 />
               </div>
             ) : null}
-            {feeChecks.length > 0 ? <BorrowFeeCheckTable rows={feeChecks} /> : null}
+            {feeChecks.length > 0 ? <BorrowFeeCheckTable rows={feeChecks} inspect={setSelection} loading={loading} /> : null}
+            {selection && <FinancingEvidenceSheet selection={selection} center={data} stale={error !== null} close={() => setSelection(null)} />}
           </>
         ) : null}
       </CardContent>
@@ -249,7 +292,11 @@ const FEE_CHECK_LABELS: Record<string, string> = {
 };
 
 /** The provider's stated daily borrow cost against the fee it charged on its latest fee day. */
-function BorrowFeeCheckTable({ rows }: { rows: { account: FinancingCostAccount; check: FinancingBorrowFeeCheck }[] }) {
+function BorrowFeeCheckTable({ rows, inspect, loading }: {
+  rows: { account: FinancingCostAccount; check: FinancingBorrowFeeCheck }[];
+  inspect: (selection: FinancingSelection) => void;
+  loading: boolean;
+}) {
   return (
     <div className="overflow-x-auto">
       <p className="mb-2 text-xs text-muted-foreground">
@@ -263,11 +310,20 @@ function BorrowFeeCheckTable({ rows }: { rows: { account: FinancingCostAccount; 
         columns={[
           { id: "account", label: "Account", exportValue: item => `${item.account.providerId} ${item.account.accountId}`, render: item => <>{item.account.providerId} · {item.account.accountId}</> },
           { id: "symbol", label: "Symbol", exportValue: item => item.check.symbol, render: item => <>{item.check.symbol}</> },
-          { id: "status", label: "Check", exportValue: item => item.check.status, render: item => <Badge variant={item.check.status === "Matched" ? "success" : item.check.status === "Differs" || item.check.status === "NoFeeCharged" ? "warning" : "outline"}>{FEE_CHECK_LABELS[item.check.status] ?? item.check.status}</Badge> },
+          { id: "status", label: "Check", exportValue: item => item.check.currency ? item.check.status : "Unit unknown", render: item => !item.check.currency ? <>Unit unknown</> : <Badge variant={item.check.status === "Matched" ? "success" : item.check.status === "Differs" || item.check.status === "NoFeeCharged" ? "warning" : "outline"}>{FEE_CHECK_LABELS[item.check.status] ?? item.check.status}</Badge> },
+          { id: "inspect-fees", label: "Source", render: ({ account, check }) => {
+            const row = account.currencies.find(candidate => candidate.currency === check.currency);
+            if (!check.latestFeeDate) return <>No fee date</>;
+            return row?.evidence
+              ? <Button type="button" size="sm" variant="outline" disabled={loading} disabledReason="Refreshing statement evidence."
+                  aria-label={`Inspect fees for ${account.providerId} ${account.accountId} ${check.symbol} ${check.currency ?? "currency not stated"}`}
+                  onClick={() => inspect({ account, row, check })}>Inspect fees</Button>
+              : <>Detail unavailable</>;
+          } },
           { id: "stated", label: "Stated daily cost", exportValue: item => item.check.reportedDailyCost, render: item => <>{money(item.check.reportedDailyCost, item.check.currency, "Not reported")}</> },
-          { id: "charged", label: "Latest daily fee", exportValue: item => item.check.latestDailyFee, render: item => <>{money(item.check.latestDailyFee, item.check.currency, "None charged")}</> },
+          { id: "charged", label: "Latest daily fee", exportValue: item => item.check.currency ? item.check.latestDailyFee : null, render: item => !item.check.currency ? <>Unit unknown</> : <>{money(item.check.latestDailyFee, item.check.currency, "None charged")}</> },
           { id: "fee-date", label: "Fee date", exportValue: item => item.check.latestFeeDate, render: item => <>{item.check.latestFeeDate ?? VALUE_STATE_LABELS.unavailable}</> },
-          { id: "variance", label: "Variance", exportValue: item => item.check.variance, render: item => <>{money(item.check.variance, item.check.currency)}</> },
+          { id: "variance", label: "Variance", exportValue: item => item.check.currency ? item.check.variance : null, render: item => !item.check.currency ? <>Unit unknown</> : <>{money(item.check.variance, item.check.currency)}</> },
           { id: "snapshot", label: "Borrow as of", defaultHidden: true, exportValue: item => item.check.snapshotDate, render: item => <>{item.check.snapshotDate ?? VALUE_STATE_LABELS.unavailable}</> },
           { id: "days", label: "Fee days", defaultHidden: true, exportValue: item => item.check.chargedFeeDays, render: item => <>{item.check.chargedFeeDays}</> }
         ]}
@@ -283,9 +339,8 @@ function BorrowFeeCheckTable({ rows }: { rows: { account: FinancingCostAccount; 
 }
 
 /** A missing amount is "not reported", never zero; an amount with no stated currency is shown bare. */
-function money(value: number | null | undefined, currency: string | null | undefined, missing: string = VALUE_STATE_LABELS.unavailable) {
+function money(value: string | number | null | undefined, currency: string | null | undefined, missing: string = VALUE_STATE_LABELS.unavailable) {
   if (value == null) return missing;
-  return currency
-    ? formatCurrency(value, { currency, maximumFractionDigits: 2 })
-    : `${formatNumber(value, { maximumFractionDigits: 2 })} (currency not stated)`;
+  const decimals = Math.max(2, parseExactDecimal(value)?.scale ?? 0);
+  return formatMoney(value, { currency: currency || null, decimals }) + (currency ? "" : " (currency not stated)");
 }

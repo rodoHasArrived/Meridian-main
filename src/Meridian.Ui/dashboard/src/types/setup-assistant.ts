@@ -93,6 +93,10 @@ export interface SetupEnvironmentDto {
   marketDataSource: string;
   existingInstallationDetected: boolean;
   existingInstallationSignals: string[];
+  /** The directory the running host uses; differs from dataRoot while a saved change awaits a restart. */
+  effectiveDataRoot: string | null;
+  dataRootChangePendingRestart: boolean;
+  dataRootAccessDenied: boolean;
 }
 
 export interface SetupAssistantPlanDto {
@@ -135,4 +139,41 @@ export interface SetupUpgradeReadinessDto {
   summary: string;
   checks: SetupUpgradeCheckDto[];
   notices: string[];
+}
+
+export type SetupDataRootFindingSeverity = "Info" | "Attention" | "Blocking";
+
+export type SetupDataRootPreviewStatus = "NoChange" | "CanApply" | "NeedsAcknowledgement" | "Rejected";
+
+export interface SetupDataRootFindingDto {
+  id: string;
+  severity: SetupDataRootFindingSeverity;
+  detail: string;
+  items: string[];
+}
+
+export interface SetupDataRootPreviewDto {
+  evaluatedAtUtc: string;
+  currentValue: string;
+  currentDirectory: string;
+  effectiveDirectory: string | null;
+  proposedValue: string;
+  proposedDirectory: string | null;
+  status: SetupDataRootPreviewStatus;
+  summary: string;
+  findings: SetupDataRootFindingDto[];
+  affectedCapabilityIds: string[];
+  requiresHostRestart: boolean;
+}
+
+export interface ApplySetupDataRootRequestDto {
+  proposedDataRoot: string;
+  expectedCurrentValue: string;
+  acknowledgeConsequences: boolean;
+}
+
+export interface SetupDataRootApplyResultDto {
+  applied: boolean;
+  message: string;
+  preview: SetupDataRootPreviewDto;
 }

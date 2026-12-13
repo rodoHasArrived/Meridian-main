@@ -26,6 +26,7 @@ shapes and provenance rather than inferring runtime behavior or readiness.
 ```bash
 python3 build/scripts/docs/render-public-type-reference.py
 python3 build/scripts/docs/render-endpoint-reference.py
+python3 build/scripts/docs/render-route-authorization-reference.py
 python3 build/scripts/docs/generate-configuration-reference.py
 python3 build/scripts/docs/generate-coverage.py --summary
 ```
@@ -33,7 +34,12 @@ python3 build/scripts/docs/generate-coverage.py --summary
 Each renderer supports `--check`, which reports missing or stale output without writing files.
 The documentation automation `quick`, `core`, and `full` profiles run these drift checks.
 `build/scripts/run-maintained-generation.py --docs-only` runs all three producers before the
-core profile, so generated references and the coverage report converge together. Source API pages
+core profile, so generated references and the coverage report converge together.
+`render-route-authorization-reference.py` owns the marked route table in
+`docs/reference/reconciliation-api-authorization.md`: it follows the live registration method,
+resolves `UiApiRoutes` constants, and records declared permissions, the built-in roles that satisfy
+them (from `RolePermissions.cs`), declared responses and refusal codes visible in source. Add a
+`Surface` entry to extend it to another API family. Source API pages
 are generator-owned; the HTTP renderer may change only its marked block. Handwritten API guidance
 and the nightly test-coverage suffix retain their existing protection.
 

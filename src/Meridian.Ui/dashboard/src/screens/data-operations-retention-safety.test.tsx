@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/api-errors";
 import * as lifecycleApi from "@/lib/api/market-data-lifecycle.api";
 import { MarketDataRetentionSafety } from "@/screens/data-operations-retention-safety";
 import type {
+  MarketDataArchiveIntegrityReport,
   MarketDataDispositionPreview,
   MarketDataDispositionReceiptLog,
   MarketDataPreservationHold,
@@ -17,7 +18,8 @@ vi.mock("@/lib/api/market-data-lifecycle.api", () => ({
   getMarketDataPreservationHolds: vi.fn(),
   placeMarketDataPreservationHold: vi.fn(),
   releaseMarketDataPreservationHold: vi.fn(),
-  getMarketDataDispositionReceipts: vi.fn()
+  getMarketDataDispositionReceipts: vi.fn(),
+  getMarketDataArchiveIntegrity: vi.fn()
 }));
 
 const api = vi.mocked(lifecycleApi);
@@ -102,10 +104,42 @@ const receiptLog: MarketDataDispositionReceiptLog = {
   ]
 };
 
+const archiveReport: MarketDataArchiveIntegrityReport = {
+  checkedAtUtc: "2026-12-10T08:00:00Z",
+  totalReceipts: 3,
+  archivedPartitionCount: 2,
+  checkedCount: 2,
+  truncated: false,
+  verifiedCount: 1,
+  missingCount: 0,
+  alteredCount: 1,
+  unreadableCount: 0,
+  unverifiableCount: 0,
+  items: [
+    {
+      logicalPath: "GLD/Trade/2024-01-02.jsonl", scope: { symbol: "GLD", eventType: "Trade", periodStart: "2024-01-02", periodEnd: "2024-01-02" },
+      targetTier: "Warm", targetRelativePath: "warm/GLD/Trade/2024-01-02.jsonl.gz", receiptId: "tr-1", archivedAtUtc: "2026-12-01T03:00:00Z",
+      expectedSha256: "aaa", actualSha256: "aaa", sourceStillPresent: false, status: "Verified",
+      explanation: "The archived data matches the hash recorded when it was archived."
+    },
+    {
+      logicalPath: "SLV/Trade/2024-01-02.jsonl", scope: { symbol: "SLV", eventType: "Trade", periodStart: "2024-01-02", periodEnd: "2024-01-02" },
+      targetTier: "Warm", targetRelativePath: "warm/SLV/Trade/2024-01-02.jsonl.gz", receiptId: "tr-2", archivedAtUtc: "2026-12-02T03:00:00Z",
+      expectedSha256: "bbb", actualSha256: "ccc", sourceStillPresent: false, status: "Altered",
+      explanation: "The archived data no longer matches the hash recorded when it was archived."
+    }
+  ],
+  failedTransitions: [
+    { logicalPath: "USO/Trade/2024-01-02.jsonl", sourceRelativePath: "hot/USO/Trade/2024-01-02.jsonl", targetTier: "Warm", sourceRetained: true, recordedAtUtc: "2026-12-03T03:00:00Z", detail: "IOException: disk full" }
+  ],
+  limitations: ["Read-only: archived files were opened and hashed; nothing was moved, deleted or changed."]
+};
+
 function primeReads(holds: MarketDataPreservationHold[] = [activeHold, releasedHold]) {
   api.getMarketDataDispositionPreview.mockResolvedValue(hostPreview);
   api.getMarketDataPreservationHolds.mockResolvedValue(register(holds));
   api.getMarketDataDispositionReceipts.mockResolvedValue(receiptLog);
+  api.getMarketDataArchiveIntegrity.mockResolvedValue(archiveReport);
 }
 
 function renderPanel() {
@@ -224,13 +258,31 @@ describe("MarketDataRetentionSafety", () => {
     api.getMarketDataDispositionPreview.mockRejectedValue(unavailable);
     api.getMarketDataPreservationHolds.mockRejectedValue(unavailable);
     api.getMarketDataDispositionReceipts.mockRejectedValue(unavailable);
+    api.getMarketDataArchiveIntegrity.mockRejectedValue(unavailable);
     renderPanel();
 
     expect(await screen.findByText("The disposition preview is not available on this host")).toBeInTheDocument();
     expect(screen.getByText("The hold register is not available on this host")).toBeInTheDocument();
+    expect(screen.getByText("Archive checks are not available on this host")).toBeInTheDocument();
     expect(screen.queryByLabelText("Retention disposition summary")).not.toBeInTheDocument();
     expect(screen.queryByText(/No retention run has deleted/)).not.toBeInTheDocument();
     // Unavailable is not a failed read, so there is nothing to retry.
     expect(screen.queryByRole("button", { name: "Retry loading market-data retention safety" })).not.toBeInTheDocument();
+  });
+
+  it("puts an archive that changed since it was archived first, and lists a migration that did not complete", async () => {
+    primeReads();
+    renderPanel();
+
+    const archive = await screen.findByLabelText("Archived partitions");
+    expect(screen.getByText("1 archived partition no longer matches what was archived")).toBeInTheDocument();
+    const rows = within(archive).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Changed since archived");
+    expect(rows[0]).toHaveTextContent("SLV Trade · 2024-01-02 · Warm tier");
+    expect(rows[1]).toHaveTextContent("Matches archived hash");
+    const failed = screen.getByLabelText("Failed tier migrations");
+    expect(within(failed).getByText(/to the Warm tier .* original kept/)).toBeInTheDocument();
+    // Read-only: the only action is re-checking.
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
   });
 });

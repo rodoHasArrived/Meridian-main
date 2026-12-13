@@ -415,6 +415,8 @@ export interface RunComparisonRow {
   hasLedgerEntryCoverage?: boolean;
   ledgerCoverageStatus?: string;
   cashFlowHealth?: string;
+  sourceMixHash?: string | null;
+  financingCoverageStatus?: string | null;
   compatibilityWarnings?: string[] | null;
   artifactCompleteness?: StrategyRunArtifactCompleteness | null;
 }

@@ -43,12 +43,13 @@ separate evidence requirements; this front door does not duplicate their changin
 | Repository entrypoint | [../README.md](../README.md) |
 | Documentation ownership and migration rules | [Documentation Ownership Contract](documentation-ownership.md) |
 | Current documentation folder inventory | [Documentation Inventory](documentation-inventory.md) |
-| Dated documentation findings and next review targets | [December 13 documentation review](engineering/documentation-review-2026-12-13.md) |
+| Dated documentation findings and next review targets | [December 13 API authorization review](engineering/documentation-review-2026-12-13-api-authorization.md), which follows the [earlier December 13 review](engineering/documentation-review-2026-12-13.md) |
 | Current development status | [Program State](roadmap/data/program-state.yml) and [Roadmap Summary](roadmap/generated/ROADMAP_SUMMARY.md) |
 | Release posture and production-readiness checklist | [Implementation and Readiness Tracker](product/implementation-todo-list.md) |
 | Development verification tiers and completion vocabulary | [Solo-developer workflow](ai/solo-developer-workflow.md) |
 | What each check, review and acceptance step establishes | [Validation and Evidence Map](testing/validation-evidence-map.md) |
 | Task-oriented entry points (demo, providers, prices, backtests, account sync, execution evidence, marks, reconciliation, recovery) | [Common Workflows](start/common-workflows.md) |
+| Handler-enforced permissions and refusal outcomes for reconciliation, posting and provider acquisition | [High-Consequence API Contracts](reference/high-consequence-api-contracts.md) |
 | Current product direction | [Product](product/README.md) and [Roadmap Registry](roadmap/README.md) |
 | Stakeholder design charter (active) | [Meridian Design Document](product/meridian-design-document.md) |
 | Roadmap registry | [Roadmap Registry](roadmap/README.md) and `docs/roadmap/data/*.yml` |
@@ -60,6 +61,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | HTTP API routes | [API Reference](reference/api-reference.md); `check-api-reference-routes.py` stops a merge from silently dropping documented routes; `check-doc-route-citations.py` fails when a canonical guide cites a route that is no longer mapped, or names a method that path does not map |
 | Ledger schema, migrations and database-enforced journal integrity | [Ledger Journal Store](reference/ledger-journal-store.md) and the generated [PostgreSQL schema catalog](generated/database/schema-catalog.md) |
 | Reconciliation break severity, case SLA and tolerance profiles | [Reconciliation Break Taxonomy](reference/reconciliation-break-taxonomy.md) |
+| Reconciliation route permissions, roles and refusal codes | [Reconciliation API Authorization and Refusals](reference/reconciliation-api-authorization.md), generated from source; `render-route-authorization-reference.py --check` fails when it drifts |
 | Data-source capabilities, evidence and connection setup | [Provider lookup](reference/README.md#provider-lookup-rule) and [Provider Credential Operations](operators/provider-credentials.md) |
 | Generated documentation policy | [Generated Documentation](generated/README.md) |
 | Backup, restore, recovery drills and which of them have actually been exercised | [Failover and Recovery](operators/failover-and-recovery.md); findings in the [December 13 recovery and validation review](engineering/documentation-review-2026-12-13-recovery-validation.md) |

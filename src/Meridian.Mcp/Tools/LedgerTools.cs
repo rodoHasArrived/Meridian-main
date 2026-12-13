@@ -77,6 +77,30 @@ public sealed class LedgerTools(LedgerApiClient api)
             ["sourceEventType"] = sourceEventType
         }, ct), ct);
 
+    [McpServerTool(Name = "compare_accounting_policy_versions")]
+    [Description("Compare two retained accounting-policy versions for a fund before relying on the candidate: policy applicability changes (basis, scope, effective window), added, removed and modified rule-pack rules, loosened or tightened approval, evidence and automatic-posting controls, and which rule each source event type would route to under each version. Reports ambiguous or newly unresolved routing as critical findings. Read-only: it never activates a policy, never re-evaluates posted journals and confers no posting authority.")]
+    public Task<string> CompareAccountingPolicyVersionsAsync(
+        [Description("Fund profile identifier; only global policies and policies scoped to this fund can be compared")] string fundProfileId,
+        [Description("Baseline policy id")] string baselinePolicyId,
+        [Description("Baseline policy version")] string baselineVersion,
+        [Description("Candidate policy version")] string candidateVersion,
+        [Description("Candidate policy id; omitted means the baseline policy id")] string? candidatePolicyId = null,
+        [Description("Accounting basis of the baseline: Primary, Gaap, Cash, Tax or Statutory")] string accountingBasis = "Primary",
+        [Description("Accounting basis of the candidate; omitted means the baseline basis")] string? candidateAccountingBasis = null,
+        [Description("Optional comma-separated source event types to route in addition to those the rule packs name")] string? sourceEventTypes = null,
+        CancellationToken ct = default) =>
+        Explain("Accounting policy comparison", () => api.ReadAccountingPolicyComparisonAsync(new Dictionary<string, string?>
+        {
+            ["fundProfileId"] = fundProfileId,
+            ["accountingBasis"] = accountingBasis,
+            ["baselinePolicyId"] = baselinePolicyId,
+            ["baselineVersion"] = baselineVersion,
+            ["candidatePolicyId"] = candidatePolicyId,
+            ["candidateVersion"] = candidateVersion,
+            ["candidateAccountingBasis"] = candidateAccountingBasis,
+            ["sourceEventTypes"] = sourceEventTypes
+        }, ct), ct);
+
     [McpServerTool(Name = "get_ledger_completeness")]
     [Description("Compare independent fill, asset and loan source populations against posted journals in an exact book/period/aggregate/account scope. Unavailable source populations remain incomplete.")]
     public Task<string> GetCompletenessAsync(Guid ledgerBookId, Guid periodId, Guid aggregateId, string financialAccountId,

@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { getPricingHierarchy, savePricingHierarchy, type PricingHierarchyWrite, type PricingSourceHierarchy } from "@/lib/api/pricing-hierarchy.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
+import { PricingSelectionWorkbench } from "@/components/meridian/pricing-selection-workbench";
 
 interface Props {
   accountId: string;
@@ -34,12 +35,13 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState(false);
+  const [workbenchDirty, setWorkbenchDirty] = useState(false);
   const pending = useRef<PricingHierarchyWrite | null>(null);
   const controller = useRef<AbortController | null>(null);
   const validSecurity = securityPattern.test(securityId.trim());
-  const ready = loadedId === securityId.trim().toLowerCase();
+  const ready = validSecurity && loadedId === securityId.trim().toLowerCase();
   const locked = Boolean(busy) || uncertain;
-  useEffect(() => { onDirtyChange?.(dirty || uncertain); }, [dirty, uncertain, onDirtyChange]);
+  useEffect(() => { onDirtyChange?.(dirty || uncertain || workbenchDirty); }, [dirty, uncertain, workbenchDirty, onDirtyChange]);
   useEffect(() => () => { controller.current?.abort(); }, []);
 
   function edit() { setDirty(true); setNotice(""); setError(""); }
@@ -55,7 +57,7 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
   }
   async function load() {
     if (!canRead || !validSecurity || busy || uncertain) return;
-    if (dirty && !window.confirm("Discard the unsaved source hierarchy and reload current policy?")) return;
+    if ((dirty || workbenchDirty) && !window.confirm("Discard unsaved source hierarchy or observation entries and reload current policy?")) return;
     const active = new AbortController(); controller.current = active;
     setBusy("load"); setError(""); setNotice(""); setRetained(null); setLoadedId(""); setRows([]); setEffectiveAt("");
     const requested = securityId.trim().toLowerCase();
@@ -91,6 +93,8 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
 
   async function save() {
     if (!canRead || !canModify || busy || (!uncertain && validation)) return;
+    // Saving returns the panel to the reload step, which closes the observation form below.
+    if (workbenchDirty && !uncertain && !window.confirm("Saving closes the unsaved source observation entry. Continue?")) return;
     const request = uncertain ? pending.current : {
       securityId: securityId.trim().toLowerCase(), accountId,
       asOf: effective!, entries: rows.map((row, index) => ({ priority: index + 1, sourceId: row.sourceId.trim(), sourceDisplayName: row.name.trim(), maxDaysStale: Number(row.days) }))
@@ -120,7 +124,7 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
     {!canRead ? <StatusBanner tone="warning" title="Source hierarchy access unavailable" detail="Pricing read permission and a verified account scope are required." /> : <>
       <FormGrid columns={2}>
         <FormRow label="Hierarchy security ID" labelFor={`${id}-security`}><Input id={`${id}-security`} value={securityId} disabled={locked} onChange={(event) => {
-          if (dirty && !window.confirm("Discard unsaved source hierarchy changes and change security?")) return;
+          if ((dirty || workbenchDirty) && !window.confirm("Discard unsaved source hierarchy or observation entries and change security?")) return;
           setSecurityId(event.target.value); setLoadedId(""); setRetained(null); setRows([]); setDirty(false); setError(""); setNotice("");
         }} /></FormRow>
       </FormGrid>
@@ -152,6 +156,7 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
         <p id={`${id}-reason`} className="text-xs text-muted-foreground">{uncertain ? "The write outcome is unknown. Retry only the unchanged version with its original effective timestamp; other edits are locked." : validation || "Review source order, staleness and effective time before saving."}</p>
         <div><Button type="submit" disabled={!canModify || Boolean(busy) || (!uncertain && Boolean(validation))} aria-describedby={`${id}-reason`}>{busy === "save" ? "Saving source hierarchy…" : uncertain ? "Retry unchanged hierarchy version" : "Save source hierarchy version"}</Button></div>
       </form> : null}
+      {ready ? <PricingSelectionWorkbench key={loadedId} securityId={loadedId} accountId={accountId} hierarchyEntries={retained?.entries ?? []} canModify={canModify} onDirtyChange={setWorkbenchDirty} /> : null}
       {!canModify && !ready ? <p className="text-xs">Read only · source maintenance requires Modify Security Master permission.</p> : null}
     </>}
   </section>;

@@ -46,6 +46,7 @@ public sealed class LedgerToolsTests
             ["get_posted_trial_balance"] = (tools, ct) => tools.GetPostedTrialBalanceAsync(Period, ct),
             ["get_posted_running_balance"] = (tools, ct) => tools.GetPostedRunningBalanceAsync(Period, "1000", ct),
             ["explain_accounting_policy_resolution"] = (tools, ct) => tools.ExplainAccountingPolicyResolutionAsync("fund-1", ct: ct),
+            ["compare_accounting_policy_versions"] = (tools, ct) => tools.CompareAccountingPolicyVersionsAsync("fund-1", "policy-1", "v1", "v2", ct: ct),
             ["get_ledger_completeness"] = (tools, ct) => tools.GetCompletenessAsync(Book, Period, Aggregate, "acct-1", ct: ct),
             ["get_ledger_journal"] = (tools, ct) => tools.GetJournalAsync("run-1", ct: ct),
             ["get_ledger_trial_balance"] = (tools, ct) => tools.GetTrialBalanceAsync("run-1", ct: ct),

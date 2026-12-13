@@ -167,6 +167,37 @@ Regression scenarios with hand-worked expected figures are in
 `tests/Meridian.Tests/Ui/FundCapitalEndpointsTests.cs`. These are synthetic checks, not accounting
 or regulatory certification.
 
+## Fund capital previews: record-date distributions and investor unit statements
+
+Three further stateless previews work from the class's dealt unit movements (the figures a strike
+produced: date, investor, kind, dealing NAV per unit, cash and units). `FundUnitMovementRegister`
+refuses an inconsistent register before anything is computed: a repeated movement identifier, units
+and cash that do not agree at the movement's own dealing price under `NavPerUnitCalculator`, or a
+redemption that leaves an investor with negative units at any date close. Movements on one date are
+netted before that check, so same-day order does not matter. Like the routes above, these post,
+pay, retain and publish nothing.
+
+| Route | Calculation | Methodology and limits |
+| --- | --- | --- |
+| `POST /api/ledger/fund-capital/distribution/preview` | `FundUnitDistributionCalculator` (`src/Meridian.Ledger/FundUnitDistribution.cs`) | `record-date-units-largest-remainder-v1`. Holders of record are the register at the close of the record date: a subscription dealt on the record date is entitled, one dealt the day after is not, and a redemption after the record date keeps the entitlement (`UnitsAtPaymentDate` shows it). The declared amount is split by units with `FundAmountAllocator`, so the lines sum exactly to it and each rounding minor unit goes to a named holder. When class net assets at the record date are supplied, NAV per unit before and after the payable is stated, and the drop equals the distribution per unit; unknown net assets leave both null. A declaration already allocated, no units of record, or a declaration above known net assets blocks the allocation. The result is a payable: nothing is paid, nothing is reinvested and no tax character is inferred. |
+| `POST /api/ledger/fund-capital/investor-statement/preview` | `FundInvestorUnitStatementBuilder` (`src/Meridian.Ledger/FundInvestorUnitStatement.cs`) | `unit-register-capital-rollforward-v1`. For each investor, opening and closing value are units at the opening and closing date close × the supplied approved NAV per unit; subscriptions and redemptions enter at dealt cash and distributions by record date. Investment result = closing − opening − subscriptions + redemptions + distributions, so a dealing at NAV is never gain or loss and an investor who entered after appreciation earns none of it. The money-weighted return is Modified Dietz (flows weighted by days remaining over days in the period), an approximation of the investor's period IRR, not the class time-weighted return. The class rollforward and the rounding left between the class value and the sum of investor values are reported, never absorbed. A NAV the period needs (units outstanding at that date) that is not supplied blocks every value and result; units and flows are still shown. NAV per unit is taken as net and approved: fees, accruals and distribution payables are inside it, and nothing is accrued here. Entitlements for a non-holder of record, or repeated for one investor, are refused. |
+| `POST /api/ledger/fund-capital/investor-statement/restatement/preview` | `FundInvestorUnitStatementRestatementPreview` (same file) | Rebuilds the retained and corrected statements, refuses the request when the original inputs do not reproduce the supplied retained input digest, and lists each investor whose units, flows, closing value or investment result changed, with the deltas. Statements for different funds, classes, currencies or periods cannot be compared. Neither statement is altered; publication and retention remain with the report-pack workflow. |
+
+The browser Accounting workspace's capital-accounts section mounts an **Investor unit statement**
+panel (`src/Meridian.Ui/dashboard/src/screens/accounting-screen.investor-unit-statement.tsx`) over
+the first two routes. Operators paste dealt movements as CSV (header
+`movementId,investorId,dealingDate,kind,navPerUnit,cashAmount,units`), optionally allocate a
+declared distribution, whose entitlements are then carried into the statement request, and preview
+the rollforward with unavailable values shown as unavailable rather than zero. The panel sends each
+already-added declaration as previously declared, so the same distribution cannot be added twice.
+
+Regression scenarios: `tests/Meridian.Tests/Ledger/FundUnitDistributionTests.cs`,
+`FundInvestorUnitStatementTests.cs`, the new cases in `tests/Meridian.Tests/Ui/FundCapitalEndpointsTests.cs`
+and `src/Meridian.Ui/dashboard/src/screens/accounting-screen.investor-unit-statement.test.tsx`.
+Out of scope: retaining statements or payables, posting distribution journals, reinvestment,
+multiple classes or currencies within one statement, fee or equalisation calculation, and a class
+time-weighted return.
+
 ## Later capability candidates
 
 Research supports the following sequence after the first slice. These are proposed follow-ups under

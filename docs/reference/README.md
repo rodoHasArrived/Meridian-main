@@ -26,7 +26,9 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | Which command-line flag does what, and which `--help` entries are not implemented? | [CLI Reference](cli-reference.md). |
 | Which environment variable or JSON field does the host actually read? | [Environment Variables](environment-variables.md) and [Appsettings Schema](appsettings-schema.md); [Sample Configuration Reference](../generated/configuration-schema.md) lists the checked-in example's exact keys, types, and values. CLI validation and host readiness are separate checks. |
 | What does stored market data contain? | [Data Dictionary](data-dictionary.md#event-container) and [JSON serialization](data-dictionary.md#json-serialization); distinguish runtime events, compatibility DTOs, and endpoint-specific JSON options. |
+| Which permission does a reconciliation, posting or backfill route really enforce, and how does it refuse? | [High-Consequence API Contracts](high-consequence-api-contracts.md). Some refusals arrive as `200` with a status body. |
 | How do I authenticate a script or handle a stale mutation? | [API Authentication](api-reference.md#authentication), [Conflict Contract](api-conflict-contract.md), and [Verified Operation Outcomes](verified-operation-outcomes.md). |
+| Which role may call a reconciliation route, and what does a refusal look like? | [Reconciliation API Authorization and Refusals](reconciliation-api-authorization.md). |
 | Is an adapter implemented, and is it approved for this use? | [Generated Adapter Readiness](../source/generated/adapter-readiness-matrix.md) for implementation; [Provider Validation](provider-validation-matrix.md) for evidence requirements. |
 | What enables the real IB runtime? | [Interactive Brokers API Compatibility](interactive-brokers-api-compatibility.md); default builds and official vendor builds have different connectivity guarantees. |
 | How are startup, persistence, and shutdown controlled? | [Lifecycle Control Plane](lifecycle-control-plane.md), [Ledger Journal Store](ledger-journal-store.md), and [Accounting Report Packs](accounting-report-packs.md). |
@@ -77,6 +79,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Sample Configuration Reference](../generated/configuration-schema.md) | Generated dotted-key paths, JSON types, and sample values from the checked-in configuration example. |
 | [CLI Reference](cli-reference.md) | Host command-line flags by task (run modes, demo, setup, diagnostics, data, packages, statements, ledger, runbooks) and known `--help` gaps. |
 | [API Reference](api-reference.md) | HTTP API endpoints, request/response schemas. |
+| [High-Consequence API Contracts](high-consequence-api-contracts.md) | Handler-enforced permissions, request and response types, and refusal outcomes for reconciliation, posting, close and provider acquisition routes. |
 | [API Conflict Contract](api-conflict-contract.md) | Canonical 409 body, `ExpectedVersion` request field, and per-family conflict migration state. |
 | [Backtest Preflight and Stage Telemetry](backtest-preflight-and-stage-telemetry.md) | Backtest trust-gate DTOs/service contract and stage-aware progress telemetry fields. |
 | [Brand Assets](brand-assets.md) | Brand asset reference material. |
@@ -104,6 +107,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Open Source References](open-source-references.md) | Third-party library acknowledgements. |
 | [Third-Party Component Records](third-party-components.md) | Exact version, licence, mechanism and upgrade procedure for incorporated open-source components (QLNet). |
 | [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md) | Versioned canonical break classes and reason codes used by ledger reconciliation. |
+| [Reconciliation API Authorization and Refusals](reconciliation-api-authorization.md) | Generated route table of permissions, built-in roles, scope and refusal codes for the reconciliation API, plus how casework results report refusals with HTTP 200. |
 | [Strategy Briefing Workflow](strategy-briefing-workflow.md) | Shared Strategy workspace briefing contracts, endpoint, and shell binding flow. |
 | [Strategy Promotion History Persistence](strategy-promotion-history.md) | Durable promotion decision chain fields and JSONL-backed history behavior. |
 | [Verified Operation Outcomes](verified-operation-outcomes.md) | Four-state terminal receipt, postcondition, evidence, artifact, replay, and case-history contract. |

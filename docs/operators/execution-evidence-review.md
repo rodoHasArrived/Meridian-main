@@ -95,6 +95,11 @@ Search the audit trail with `GET /api/execution/audit/search`. Filter by `orderI
 returns the most recent entries. In the browser, the **Trading → Risk** view has the audit trail
 panel.
 
+The WPF desktop **Trading Desk** workspace has a **Paper daily reconciliation** panel (paper
+sessions and each session's reconciliation), the **Positions** blotter, and the desk safety
+controls for cancel-all and the circuit breaker. It has no execution audit search; use the API or
+the browser for audit-trail queries.
+
 ### 4. Check whether the fill reached a ledger
 
 **By default it does not.** With `Execution:TradeFillLedgerPosting:Enabled` set to `false` (the
@@ -138,6 +143,19 @@ incidents are at `GET /api/execution/cancel-incidents?fundAccountId=` and
 `GET /api/execution/cancel-incidents/{incidentId}?fundAccountId=`. These are observations at
 the time of the sweep and do not establish current exposure. Follow
 [Cancel-all incident review](operator-runbook.md#cancel-all-incident-review) to resolve them.
+
+## In the desktop app
+
+The Windows workstation covers part of this procedure. Use the browser for the rest.
+
+| Task | Desktop location |
+| --- | --- |
+| Open the kill switch | **Trading › Trading Workspace**, command bar **Stop**. It opens the circuit breaker through the same route. The desktop cannot close the breaker or change position limits and manual overrides. |
+| Cancel all | **Trading › Trading Workspace**, command bar **Cancel All**. The sweep result is shown as returned. Retained cancel-all incidents are browser-only. |
+| Paper session reconciliation | **Trading › Trading Workspace**, **Paper daily reconciliation** section. Read-only. Sessions cannot be created, closed or replayed here. |
+| Positions | **Trading › Execution › Position blotter**. It shows positions, not orders. |
+| Run-level postings | **Accounting › Run Inspectors › Run ledger**. |
+| Order blotter, order journey, execution audit search, per-order ledger postings | Not available in the desktop app. The workspace **Audit Trail** button opens the accounting audit trail, not the execution audit trail. |
 
 ## Expected results
 

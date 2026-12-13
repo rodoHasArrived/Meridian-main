@@ -93,6 +93,37 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
         File.Exists(expired).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task ArchiveIntegrity_ReportsAnAlteredArchive_AndRefusesAnUnreadableLog()
+    {
+        var log = new MarketDataTierTransitionLog(StorageRoot);
+        var archived = Path.Combine(StorageRoot, "warm", "SPY", "Trade", "2024-01-02.jsonl.gz");
+        Directory.CreateDirectory(Path.GetDirectoryName(archived)!);
+        await using (var stream = File.Create(archived))
+        await using (var gzip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionLevel.Fastest))
+            await gzip.WriteAsync("{\"symbol\":\"SPY\",\"price\":472.65}\n"u8.ToArray());
+        await log.AppendAsync(new MarketDataTierTransitionReceipt(
+            MarketDataTierTransitionLog.SchemaVersion, "r1", DateTimeOffset.UtcNow, "SPY/Trade/2024-01-02.jsonl",
+            new MarketDataPartitionScope("SPY", "Trade", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2)),
+            "Hot", "hot/SPY/Trade/2024-01-02.jsonl", "Warm", "warm/SPY/Trade/2024-01-02.jsonl.gz",
+            40, 60, new string('0', 64), SourceRetained: true, MarketDataTierTransitionOutcome.Moved, null));
+        await using var app = await CreateAppAsync(UserPermission.ViewDiagnostics, actor: "viewer");
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(UiApiRoutes.StorageLifecycleArchiveIntegrity);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var report = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        report.GetProperty("alteredCount").GetInt32().Should().Be(1);
+        var item = report.GetProperty("items").EnumerateArray().Single();
+        item.GetProperty("status").GetString().Should().Be("Altered");
+        item.GetProperty("logicalPath").GetString().Should().Be("SPY/Trade/2024-01-02.jsonl");
+        File.Exists(archived).Should().BeTrue("the check is read-only");
+
+        await File.WriteAllTextAsync(log.LogPath, "{\"schemaVersion\":9}\n");
+        using var unreadable = await client.GetAsync(UiApiRoutes.StorageLifecycleArchiveIntegrity);
+        unreadable.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
     private string StorageRoot => Path.Combine(TestDataRoot, "data");
 
     private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string? actor)

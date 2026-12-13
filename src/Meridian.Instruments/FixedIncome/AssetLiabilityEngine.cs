@@ -66,6 +66,48 @@ public static class AlmEconomics
             }
         return ordered[^1].ShiftBps;
     }
+
+    /// <summary>
+    /// Key-rate vertices at whole-year tenors from <paramref name="start"/>. Tenors must be distinct and positive.
+    /// </summary>
+    public static IReadOnlyList<AlmKeyRateDto> KeyRates(DateOnly start, IReadOnlyList<int> tenorsYears)
+        => tenorsYears.Order().Select(years => new AlmKeyRateDto(
+            years.ToString(CultureInfo.InvariantCulture) + "Y",
+            // One anchored step of the shared schedule kernel: the same month-end clamping as every schedule.
+            ScheduleGenerator.RollDates(start, ScheduleTenor.Months(12 * years), ScheduleAnchorMode.Anchored).Skip(1).First())).ToArray();
+
+    /// <summary>
+    /// Triangular pillars that bump key rate <paramref name="index"/> by <paramref name="bumpBps"/>, falling
+    /// linearly to zero at the neighbouring vertices. The first and last bumps stay flat beyond the outer
+    /// vertices, so the bumps of all vertices sum to a parallel shift at every date.
+    /// </summary>
+    public static IReadOnlyList<BondWorkflowRatePillar> KeyRatePillars(IReadOnlyList<AlmKeyRateDto> keyRates, int index, decimal bumpBps)
+    {
+        ArgumentNullException.ThrowIfNull(keyRates);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, keyRates.Count);
+        var pillars = new List<BondWorkflowRatePillar>(3);
+        if (index > 0)
+            pillars.Add(new(keyRates[index - 1].Date, 0m));
+        pillars.Add(new(keyRates[index].Date, bumpBps));
+        if (index < keyRates.Count - 1)
+            pillars.Add(new(keyRates[index + 1].Date, 0m));
+        return pillars;
+    }
+
+    /// <summary>
+    /// Growth of a positive balance at an annual-effective rate over ACT/365 days. Non-positive
+    /// balances earn and pay nothing: a deficit is neither funded nor charged by the assumption.
+    /// </summary>
+    public static decimal ReinvestmentIncome(decimal balance, decimal annualEffectiveRate, int days)
+    {
+        if (balance <= 0m || days <= 0 || annualEffectiveRate == 0m)
+            return 0m;
+        var growth = Math.Pow((double)(1m + annualEffectiveRate), days / 365d) - 1d;
+        if (!double.IsFinite(growth))
+            throw new ArgumentException("Reinvestment growth exceeds supported bounds.");
+        return balance * (decimal)growth;
+    }
 }
 
 /// <summary>The resolved liability discount basis: identity plus the base discount factor to the valuation date.</summary>
@@ -79,6 +121,12 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
     IReadOnlyList<string> Issues, DateTimeOffset GeneratedAt)
 {
     public bool HoldingsPopulationIncomplete { get; init; }
+
+    /// <summary>Key-rate vertices; empty skips the key-rate profile.</summary>
+    public IReadOnlyList<AlmKeyRateDto> KeyRates { get; init; } = [];
+
+    /// <summary>Declared reinvestment rates, at most one per currency.</summary>
+    public IReadOnlyList<AlmReinvestmentAssumptionDto> Reinvestment { get; init; } = [];
 }
 
 /// <summary>
@@ -88,7 +136,10 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
 /// </summary>
 public static class AssetLiabilityEngine
 {
-    public const string MethodologyVersion = "alm-analysis-v2";
+    public const string MethodologyVersion = "alm-analysis-v3";
+
+    /// <summary>The key-rate bump in basis points; DV01s are central differences of ±1bp.</summary>
+    public const decimal KeyRateBumpBps = 1m;
     public const int MaxLiabilityFlows = 5000;
 
     private static readonly string[] ParallelScenarios = ["parallel-up", "parallel-down"];
@@ -158,6 +209,9 @@ public static class AssetLiabilityEngine
             ["parallel-down"] = ValueLiabilities(inputs, -inputs.ParallelShiftBps, null),
             ["steepening"] = ValueLiabilities(inputs, 0m, inputs.SteepeningPillars)
         };
+        var keyRateLiabilities = inputs.KeyRates.Select((_, index) => (
+            Down: ValueLiabilities(inputs, 0m, AlmEconomics.KeyRatePillars(inputs.KeyRates, index, -KeyRateBumpBps)),
+            Up: ValueLiabilities(inputs, 0m, AlmEconomics.KeyRatePillars(inputs.KeyRates, index, KeyRateBumpBps)))).ToArray();
 
         var currencies = inputs.Assets.Select(a => a.Currency)
             .Concat(inputs.Profile.Flows.Select(f => f.Currency))
@@ -165,7 +219,18 @@ public static class AssetLiabilityEngine
             .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
 
         var ladders = currencies.Select(c => Ladder(inputs, c)).ToArray();
-        var positions = currencies.Select(c => Economic(inputs, c, liabilities, down1, up1, scenarioLiabilities)).ToArray();
+        var positions = currencies.Select(c =>
+        {
+            var position = Economic(inputs, c, liabilities, down1, up1, scenarioLiabilities);
+            var rates = KeyRateProfile(inputs, c, keyRateLiabilities);
+            if (rates?.Any(rate => rate.NetDv01 is null) == true)
+                position = position with
+                {
+                    IsComplete = false,
+                    Issues = [.. position.Issues, "At least one requested key-rate exposure is unavailable."]
+                };
+            return position with { KeyRates = rates };
+        }).ToArray();
         var checks = currencies.SelectMany(c => Immunization(inputs, c,
             ladders.Single(l => l.Currency == c), positions.Single(p => p.Currency == c))).ToArray();
 
@@ -174,12 +239,16 @@ public static class AssetLiabilityEngine
             "Economic values are modeled present values; they are not book values, recognized accounting liabilities, statutory surplus or regulatory capital.",
             "Liability valuation uses only the selected discount basis; asset yields are never substituted. Scenario repricing applies the bond model's continuously compounded zero-rate shift (ACT/365) to both sides.",
             "First-order surplus change is a DV01 approximation; scenario rows are full revaluations of both sides.",
-            "Asset receipts are scheduled contractual flows of accepted holdings; calls, puts and prepayments are not assumed, and no reinvestment of receipts is modeled.",
+            "Asset receipts are scheduled contractual flows of accepted holdings; calls, puts and prepayments are not assumed. The funding ladder and its checks exclude reinvestment income.",
             "Reserve checks use end-of-day liquidity. Same-day receipts and payments are netted; intraday settlement order is unknown. Opening settled cash precedes start-date liability payments and includes any settled start-date asset receipts.",
             "Currencies are never netted or converted; each currency is funded only by its own settled cash and receipts.",
             "Meeting every immunization check does not eliminate credit, reinvestment, liquidity, basis or liability-assumption risk.",
             "This analysis is hypothetical: it creates no order, transfer, journal or mandate change."
         };
+        if (inputs.KeyRates.Count > 0)
+            limitations.Add($"Key-rate DV01s use ±{KeyRateBumpBps}bp triangular bumps between the {string.Join(", ", inputs.KeyRates.Select(k => k.Tenor))} vertices on both sides. They are first-order, sum approximately to the parallel DV01 and exclude spread, basis and option effects.");
+        if (inputs.Reinvestment.Count > 0)
+            limitations.Add("Reinvestment paths are hypothetical: positive balances grow at the declared annual-effective rate (ACT/365) and deficits are neither funded nor charged. The rate is an assumption, not an available yield.");
         if (inputs.Profile.Flows.Any(f => f.Basis == AlmLiabilityBasis.Projected))
             limitations.Add($"Projected liability flows depend on the supplied assumptions of '{inputs.Profile.Source}' version {inputs.Profile.Version}; they are not confirmed obligations.");
 
@@ -269,6 +338,24 @@ public static class AssetLiabilityEngine
             Money(firstOrder, currency), rows, issues.Count == 0 && surplus is not null && netDv01 is not null, issues);
     }
 
+    private static IReadOnlyList<AlmKeyRateExposureDto>? KeyRateProfile(AlmEngineInputs inputs, string currency,
+        IReadOnlyList<(IReadOnlyList<AlmLiabilityValuationFlowDto> Down, IReadOnlyList<AlmLiabilityValuationFlowDto> Up)> liabilities)
+    {
+        if (inputs.KeyRates.Count == 0)
+            return null;
+        var assets = inputs.Assets.Where(a => a.Currency == currency).ToArray();
+        return inputs.KeyRates.Select((keyRate, index) =>
+        {
+            decimal? assetDv01 = assets.Length == 0 ? 0m : assets
+                .Select(a => a.IsCurveDiscounted ? a.KeyRateDv01s?.FirstOrDefault(v => v.Tenor == keyRate.Tenor)?.Dv01 : null)
+                .Aggregate((decimal?)0m, (total, value) => total is null || value is null ? null : total + value);
+            decimal? liabilityDv01 = Sum(liabilities[index].Down, currency) is { } down && Sum(liabilities[index].Up, currency) is { } up
+                ? (down - up) / (2m * KeyRateBumpBps) : null;
+            return new AlmKeyRateExposureDto(keyRate.Tenor, keyRate.Date, Round(assetDv01), Round(liabilityDv01),
+                Round(assetDv01 - liabilityDv01));
+        }).ToArray();
+    }
+
     private static AlmCurrencyLadderDto Ladder(AlmEngineInputs inputs, string currency)
     {
         var issues = new List<string>();
@@ -311,6 +398,12 @@ public static class AssetLiabilityEngine
         DateOnly? firstShortfall = null;
         DateOnly? firstShortfallBucketEnd = null;
         decimal? largest = null;
+        var reinvestment = inputs.Reinvestment.SingleOrDefault(r => r.Currency == currency);
+        var reinvested = reinvestment is null ? null : closing;
+        var reinvestedFrom = start;
+        decimal reinvestmentIncome = 0m;
+        DateOnly? reinvestedFirstShortfall = null;
+        decimal? reinvestedLargest = null;
         // Anchored grid from the analysis start, rolled by the shared schedule kernel so month-end
         // clamping never accumulates; each bucket ends the day before the next grid date.
         var tenor = ScheduleTenor.Months(inputs.Frequency switch { AlmBucketFrequency.Quarterly => 3, AlmBucketFrequency.Annual => 12, _ => 1 });
@@ -320,11 +413,18 @@ public static class AssetLiabilityEngine
             var end = grid.MoveNext() ? grid.Current.AddDays(-1) : inputs.HorizonEnd;
             if (end > inputs.HorizonEnd)
                 end = inputs.HorizonEnd;
-            decimal contractual = 0m, forecast = 0m, known = 0m;
+            decimal contractual = 0m, forecast = 0m, known = 0m, bucketIncome = 0m;
             var unavailable = 0;
             while (movementIndex < movements.Length && movements[movementIndex].Date <= end)
             {
                 var movement = movements[movementIndex++];
+                if (reinvestment is not null)
+                {
+                    bucketIncome += Accrue(movement.Date);
+                    reinvested = movement.MissingPayments == 0
+                        ? reinvested + movement.Contractual + movement.Forecast - movement.KnownPayments : null;
+                    CheckReinvested(movement.Date);
+                }
                 contractual += movement.Contractual;
                 forecast += movement.Forecast;
                 known += movement.KnownPayments;
@@ -337,10 +437,19 @@ public static class AssetLiabilityEngine
                     largest = Math.Max(largest ?? 0m, minimum - balance);
                 }
             }
+            if (reinvestment is not null)
+            {
+                bucketIncome += Accrue(end);
+                CheckReinvested(end);
+            }
             decimal? net = unavailable == 0 && assetFlowsComplete ? contractual + forecast - known : null;
             var below = closing is { } value && value < minimum;
             buckets.Add(new(bucketStart, end, Money(contractual, currency)!.Value, Money(forecast, currency)!.Value, Money(known, currency)!.Value, unavailable,
-                Money(net, currency), Money(closing, currency), below));
+                Money(net, currency), Money(closing, currency), below)
+            {
+                ReinvestmentIncome = reinvestment is null || reinvested is null ? null : Money(bucketIncome, currency),
+                ReinvestedClosingLiquidity = reinvestment is null ? null : Money(reinvested, currency)
+            });
             if (end == inputs.HorizonEnd)
                 break;
             bucketStart = end.AddDays(1);
@@ -350,9 +459,48 @@ public static class AssetLiabilityEngine
             issues.Add($"{unavailableFlows} {currency} liability payment(s) within the horizon have no amount; liquidity after the first is unavailable and shortfalls cover only earlier dates.");
         if (beyond > 0)
             issues.Add($"{beyond} {currency} liability flow(s) fall after the horizon and are valued but not laddered.");
+        var complete = opening is not null && unavailableFlows == 0 && assetFlowsComplete;
         return new(currency, opening, buckets, firstShortfallBucketEnd, Money(largest, currency), buckets.LastOrDefault()?.ClosingLiquidity, beyond,
-            opening is not null && unavailableFlows == 0 && assetFlowsComplete, issues)
-        { FirstShortfallDate = firstShortfall };
+            complete, issues)
+        {
+            FirstShortfallDate = firstShortfall,
+            Reinvestment = reinvestment is null ? null : new(reinvestment.Label, reinvestment.AnnualEffectiveRate,
+                reinvested is null ? null : Money(reinvestmentIncome, currency), Money(reinvested, currency),
+                reinvestedFirstShortfall, Money(reinvestedLargest, currency),
+                complete ? firstShortfall is not null && reinvestedFirstShortfall is null : null)
+        };
+
+        // Accrues the declared rate on the end-of-day balance from the last accrual date to the given date.
+        decimal Accrue(DateOnly date)
+        {
+            var days = date.DayNumber - reinvestedFrom.DayNumber;
+            if (reinvested is not { } balance)
+                return 0m;
+            // A later receipt can hide a shortfall during negative accrual. Observe
+            // intervening day ends without changing the compounding schedule.
+            if (balance > 0m && reinvestment!.AnnualEffectiveRate < 0m)
+            {
+                for (var day = 1; day < days; day++)
+                {
+                    reinvested = balance + AlmEconomics.ReinvestmentIncome(balance, reinvestment.AnnualEffectiveRate, day);
+                    CheckReinvested(reinvestedFrom.AddDays(day));
+                }
+            }
+            reinvestedFrom = date;
+            var income = AlmEconomics.ReinvestmentIncome(balance, reinvestment!.AnnualEffectiveRate, days);
+            reinvested = balance + income;
+            reinvestmentIncome += income;
+            return income;
+        }
+
+        void CheckReinvested(DateOnly date)
+        {
+            if (reinvested is { } balance && balance < minimum)
+            {
+                reinvestedFirstShortfall ??= date;
+                reinvestedLargest = Math.Max(reinvestedLargest ?? 0m, minimum - balance);
+            }
+        }
     }
 
     private sealed record LadderMovement(DateOnly Date, decimal Contractual, decimal Forecast, decimal KnownPayments, int MissingPayments);
@@ -379,6 +527,21 @@ public static class AssetLiabilityEngine
             yield return new(currency, "Dollar-duration match",
                 Math.Abs(position.NetDv01!.Value) <= tolerance ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
                 $"Net DV01 {position.NetDv01} against a tolerance of {Round(tolerance)} ({inputs.Dv01MatchTolerancePercent}% of liability DV01).");
+        }
+
+        if (position.KeyRates is { Count: > 0 } keyRates)
+        {
+            if (keyRates.Any(k => k.NetDv01 is null) || position.LiabilityDv01 is null || assets.Any(a => !a.IsCurveDiscounted))
+                yield return new(currency, "Key-rate exposures matched", AlmCheckStatus.Unavailable,
+                    "Comparable curve-based asset and liability key-rate DV01s are not all available.");
+            else
+            {
+                var tolerance = Math.Abs(position.LiabilityDv01.Value) * inputs.Dv01MatchTolerancePercent / 100m;
+                var worst = keyRates.MaxBy(k => Math.Abs(k.NetDv01!.Value))!;
+                yield return new(currency, "Key-rate exposures matched",
+                    keyRates.All(k => Math.Abs(k.NetDv01!.Value) <= tolerance) ? AlmCheckStatus.Met : AlmCheckStatus.NotMet,
+                    $"Largest net key-rate DV01 {worst.NetDv01} at {worst.Tenor} against a tolerance of {Round(tolerance)} ({inputs.Dv01MatchTolerancePercent}% of total liability DV01) per vertex.");
+            }
         }
 
         foreach (var name in ParallelScenarios.Append("steepening"))
