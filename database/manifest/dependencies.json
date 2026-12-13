@@ -13270,6 +13270,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventKeyKindDto"
     },
     {
@@ -20164,12 +20188,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.ApplySetupDataRootRequestDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ApprovalDecision"
     },
     {
@@ -25763,42 +25781,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SetupConfigurationAuthority"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingSeverity"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewRequestDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
     },
     {
       "kind": "contract-set-member",
@@ -34853,6 +34835,30 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -53715,6 +53721,48 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventKeyKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
     },
@@ -67109,36 +67157,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SetupCapabilityDto",
       "target": "contract:Meridian.Contracts.Workstation.SetupCapabilityStatus"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto",
-      "target": "contract:Meridian.Contracts.Configuration.ConfigurationChangeStatus"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingSeverity"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
-      "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
     },
     {
       "kind": "contract-reference",
@@ -81214,7 +81232,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "a007440d3d0710ee9fe4bd69a1bd398fa685bb75e35eabcb9827aae1f31a3cf8",
+  "fingerprint": "bf400a94e685d69a68a00d452d980ddf6ad5fbd9cabf3d33e46eccb1ff2f7a01",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -94534,6 +94552,30 @@
       "label": "Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventKeyKindDto",
       "kind": "contract-type",
@@ -101428,12 +101470,6 @@
       "label": "Meridian.Contracts.Workstation.AnalyticalClassificationScopes"
     },
     {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.ApplySetupDataRootRequestDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.ApplySetupDataRootRequestDto"
-    },
-    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.ApprovalDecision",
       "kind": "contract-type",
@@ -107030,42 +107066,6 @@
       "id": "contract:Meridian.Contracts.Workstation.SetupConfigurationAuthority",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SetupConfigurationAuthority"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootApplyResultDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.SetupDataRootApplyResultDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.SetupDataRootFindingDto"
-    },
-    {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootFindingSeverity",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.SetupDataRootFindingSeverity"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.SetupDataRootPreviewDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewRequestDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.SetupDataRootPreviewRequestDto"
-    },
-    {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
     },
     {
       "classification": "dto",
@@ -119391,11 +119391,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4994,
-    "contract_set_memberships": 6652,
-    "edges": 13495,
+    "contract_references": 4996,
+    "contract_set_memberships": 6653,
+    "edges": 13498,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6625
+    "nodes": 6622
   }
 }

@@ -1,0 +1,101 @@
+using System.Text.Json.Serialization;
+
+namespace Meridian.Contracts.Ledger;
+
+/// <summary>
+/// Whether the retained postings of one reporting entity's books cover each economic event in every
+/// book the caller declared as required. Coverage compares which books posted an event, never the
+/// amounts, so it neither asserts that the books ought to agree nor that every basis recognizes every
+/// event.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LedgerEconomicEventCoverageStatusDto>))]
+public enum LedgerEconomicEventCoverageStatusDto
+{
+    /// <summary>
+    /// No required books were declared. Which books posted each event is shown, but a book that did
+    /// not post an event is not treated as missing: a basis may legitimately never recognize it.
+    /// </summary>
+    NotEvaluated = 0,
+
+    /// <summary>Every required book has at least one retained posting for the event by the cutoff.</summary>
+    Complete = 1,
+
+    /// <summary>
+    /// At least one required book has no retained posting for the event by the cutoff. A posting set
+    /// that committed in some books and failed in others stays visible here rather than passing.
+    /// </summary>
+    Incomplete = 2,
+
+    /// <summary>The retained population could not be read as one stable source; no coverage is reported.</summary>
+    Unavailable = 3
+}
+
+/// <summary>One book of the reporting entity, as retained, and how many of its journals were read.</summary>
+public sealed record LedgerEconomicEventCoverageBookDto(
+    Guid LedgerBookId,
+    string DisplayName,
+    AccountingBasisKindDto AccountingBasis,
+    string BaseCurrency,
+    string AccountingPolicyId,
+    string AccountingPolicyVersion,
+    bool Required,
+    int JournalCount,
+    int UnattributedJournalCount)
+{
+    /// <summary>
+    /// Period-close closing entries read for this book. They finalize the book's own period and are
+    /// never another book's consequence of an economic event, so they are counted here, not as events.
+    /// </summary>
+    public int ClosingEntryJournalCount { get; init; }
+}
+
+/// <summary>
+/// One economic event and the book-specific postings that consumed it. The event is recorded once;
+/// each posting keeps its own book, journal, source-event and accounting-policy identity.
+/// </summary>
+public sealed record LedgerEconomicEventCoverageEventDto(
+    LedgerEconomicEventKeyKindDto EventKeyKind,
+    string EventKey,
+    LedgerEconomicEventCoverageStatusDto Status,
+    IReadOnlyList<Guid> PostedBookIds,
+    IReadOnlyList<Guid> MissingRequiredBookIds,
+    IReadOnlyList<LedgerEconomicEventBookPostingDto> Postings)
+{
+    public IReadOnlyList<Guid> PostedBookIds { get; init; } = PostedBookIds ?? [];
+    public IReadOnlyList<Guid> MissingRequiredBookIds { get; init; } = MissingRequiredBookIds ?? [];
+    public IReadOnlyList<LedgerEconomicEventBookPostingDto> Postings { get; init; } = Postings ?? [];
+}
+
+/// <summary>
+/// Read-only coverage of the economic events posted across every ledger book of one reporting
+/// entity (fund profile and fund-structure node) at a cutoff. It reads retained postings only; it
+/// never posts, restates, translates currency or infers a missing posting.
+/// </summary>
+public sealed record LedgerEconomicEventCoverageDto(
+    LedgerEconomicEventCoverageStatusDto Status,
+    string? Reason,
+    string FundProfileId,
+    Guid FundStructureNodeId,
+    DateTimeOffset AsOf,
+    IReadOnlyList<LedgerEconomicEventCoverageBookDto> Books,
+    IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events,
+    string? ContentHash)
+{
+    public const string MethodologyVersion = "ledger-economic-event-coverage-v1";
+
+    public IReadOnlyList<LedgerEconomicEventCoverageBookDto> Books { get; init; } = Books ?? [];
+    public IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events { get; init; } = Events ?? [];
+
+    /// <summary>The methodology that produced this result, so a retained result stays interpretable.</summary>
+    public string Methodology { get; init; } = MethodologyVersion;
+
+    /// <summary>
+    /// Dedicated consolidation books on the same node. Their elimination postings belong to
+    /// consolidation, not to a basis representation of the entity, so they are left out and named here.
+    /// </summary>
+    public IReadOnlyList<Guid> ExcludedConsolidationBookIds { get; init; } = [];
+
+    public bool RequirementDeclared => Books.Any(static book => book.Required);
+    public int CompleteEventCount => Events.Count(static item => item.Status == LedgerEconomicEventCoverageStatusDto.Complete);
+    public int IncompleteEventCount => Events.Count(static item => item.Status == LedgerEconomicEventCoverageStatusDto.Incomplete);
+}
