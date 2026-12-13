@@ -46,9 +46,12 @@ public sealed record ReportingLedgerPopulationSnapshot(
     private bool HasReplaySchedules() =>
         !TaxLotReliefProjections.IsDefault && !CorporateActionLotReports.IsDefault
         && TaxLotReliefProjections.All(static item =>
-            item?.Input is not null && item.Selections is not null && item.CanonicalOpenLots is not null)
+            item?.Input is not null
+            && item.Selections is not null && item.Selections.All(static selection => selection?.Lot is not null)
+            && item.CanonicalOpenLots is not null && item.CanonicalOpenLots.All(static lot => lot is not null))
         && CorporateActionLotReports.All(static item => item?.PredecessorBefore is not null
-            && item.PredecessorAfter is not null && item.Successors is not null);
+            && item.PredecessorAfter is not null
+            && item.Successors is not null && item.Successors.All(static lot => lot is not null));
 
     public ImmutableArray<ReportLedgerAmountBindingDto> ReportAmounts { get; init; } = [];
 

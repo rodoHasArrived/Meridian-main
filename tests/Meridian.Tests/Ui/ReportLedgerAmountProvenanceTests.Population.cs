@@ -93,6 +93,10 @@ public sealed partial class ReportLedgerAmountProvenanceTests
     [InlineData("TaxLotReliefProjections", "[{}]")]
     [InlineData("CorporateActionLotReports", "[null]")]
     [InlineData("CorporateActionLotReports", "[{}]")]
+    [InlineData("TaxLotReliefProjections", """[{"Input":{},"Selections":[null],"CanonicalOpenLots":[],"Lines":[]}]""")]
+    [InlineData("TaxLotReliefProjections", """[{"Input":{},"Selections":[{"Lot":null}],"CanonicalOpenLots":[],"Lines":[]}]""")]
+    [InlineData("TaxLotReliefProjections", """[{"Input":{},"Selections":[],"CanonicalOpenLots":[null],"Lines":[]}]""")]
+    [InlineData("CorporateActionLotReports", """[{"PredecessorBefore":{},"PredecessorAfter":{},"Successors":[null]}]""")]
     public async Task InvalidReplayInputs_BlockProofAndReturnGovernedConflict(string property, string replacement)
     {
         using var fixture = new Fixture();
