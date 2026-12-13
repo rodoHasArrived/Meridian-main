@@ -11,6 +11,7 @@ import type { ProviderConnectionRow, ProviderRoutingConnection, SessionInfo } fr
 import type { SettingsProviderConnectionRow } from "./settings-screen.view-model";
 import { ProviderOwnershipPanel } from "./settings-provider-ownership-panel";
 import { ConnectionCapabilitiesPanel } from "./settings-connection-capabilities-panel";
+import { InstitutionRelationshipPanel } from "./settings-institution-relationship-panel";
 import { Select } from "@/components/ui/select";
 import type { ProviderCredentialDraftResult } from "@/types/workstation-2";
 
@@ -238,6 +239,7 @@ export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
     <div className="text-xs text-muted-foreground" aria-label={`${row.displayName} readiness checks`}>Readiness checks. Provider overview: <span>Verification freshness: {row.freshnessStatus === "delayed" ? "Delayed" : row.freshnessStatus === "stale" ? "Stale" : row.freshnessStatus === "current" ? "Current" : "Not reported"}</span>. Selected connection: {editor.status ? `${editor.status.credentialState} · ${editor.status.verificationState}` : "Select a current owned connection; provider-wide readiness does not authorize credential changes."}</div>
     <p className="text-xs text-muted-foreground">Impact summary: {row.affectedWorkflowsLabel}. Changes apply only to the selected retained connection.</p>
     {sessionIdentity ? <ConnectionCapabilitiesPanel displayName={row.displayName} connection={selected ?? null} /> : null}
+    {sessionIdentity ? <InstitutionRelationshipPanel displayName={row.displayName} connection={selected ?? null} /> : null}
     {sessionIdentity ? <ProviderOwnershipPanel providerId={row.providerId} displayName={row.displayName} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
   </section>;
 }
