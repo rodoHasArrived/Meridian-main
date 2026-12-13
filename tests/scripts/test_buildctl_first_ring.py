@@ -246,6 +246,13 @@ class ProfileTests(SyntheticRepository):
         self.assertEqual(profile, expected)
         self.assertTrue(profile.startswith("session:checks-Synthetic.Tests-"))
 
+    def test_recommend_validation_fresh_forwards_to_the_first_ring(self) -> None:
+        data = plan.recommend_validation(self.root, ["src/Synthetic.Ledger/AccrualSchedule.cs"], fresh=True)
+        self.assertEqual(data["iterationMode"], "fresh")
+        for run in data["firstRing"]["runs"]:
+            self.assertIn("--fresh", run["argv"])
+            self.assertNotIn("--profile", run["argv"])
+
     def test_fresh_requests_isolated_outputs(self) -> None:
         main = self.runs("src/Synthetic.Ledger/AccrualSchedule.cs", fresh=True)["tests/Synthetic.Tests/Synthetic.Tests.csproj"]
         self.assertIn("--fresh", main["argv"])

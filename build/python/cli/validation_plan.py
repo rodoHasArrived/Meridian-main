@@ -432,7 +432,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
     first_ring = None
     if any(p.startswith(("src/", "tests/")) and PurePosixPath(p).suffix in {".cs", ".fs"} for p in paths):
         try:
-            ring = _first_ring_module().first_ring(root, paths)
+            ring = _first_ring_module().first_ring(root, paths, fresh=fresh)
         except (OSError, ValueError, ImportError, re.error) as exc:
             warnings.add(f"First-ring test selection could not be computed: {exc}.")
         else:
