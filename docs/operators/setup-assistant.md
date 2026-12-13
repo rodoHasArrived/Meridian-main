@@ -91,6 +91,38 @@ Every step names the setting behind it and who owns it:
   change outside setup, and every strategy still needs promotion and approval. See
   [Live Execution Controls](../operations/live-execution-controls.md).
 
+## Changing the data directory
+
+Expand **Change the data directory** to move Meridian's local data directory (`DataRoot`) to a
+new location. It shows the directory saved in configuration and the directory the running host
+actually uses; the two differ after a saved change until the host restarts.
+
+1. Enter a path relative to the configuration file's directory and choose **Preview change**.
+   The preview changes nothing: it does not create the directory, move data, or write settings.
+2. Read the consequences. The preview lists, by severity:
+
+   | Finding | Severity | Meaning |
+   | --- | --- | --- |
+   | Not an accepted path | Blocks change | Absolute paths and `..` segments are refused, the same rule as the storage settings. Set an absolute location in `appsettings.json` instead. |
+   | A file, an unlistable directory, or no existing parent | Blocks change | Meridian could not use or inspect the location. |
+   | Less than 2 GiB free | Blocks change | The host reports its data directory as degraded below 2 GiB. |
+   | Directory does not exist yet | Acknowledge | Setup does not create it. Create it before restarting: the host reports a missing data directory as failing. |
+   | Directory already has contents | Acknowledge | After the restart Meridian uses what is there, including another installation's workspaces or setup progress. |
+   | Current directory holds data | Acknowledge | Nothing is moved. Collected data, workspaces, first-run choices, and Setup Assistant progress stay in the old directory and are not visible until you copy them. |
+   | Free space could not be measured, or directories overlap | Acknowledge | The preview cannot confirm the location is safe. |
+   | Restart, databases | Note | The change takes effect at the next host restart. Database records are not in the data directory and are not affected. |
+
+3. To save, tick the acknowledgement (when asked) and choose **Save data directory**. The host
+   re-evaluates the preview under the configuration lock and refuses the save when the location
+   is no longer acceptable, the acknowledgement is missing, or the saved setting changed since
+   your preview. A refused save leaves the configuration file exactly as it was.
+4. Restart the Meridian host. Until then, the data directory prerequisite shows
+   **Configured, not verified** with the old and new directories, and your setup progress stays
+   where it is. After the restart, recheck readiness.
+
+Saving needs the `ModifyConfig` permission. It writes only `DataRoot` in the host configuration
+file; every other setting is kept.
+
 ## Deferring, resuming, and rechecking
 
 - **Defer for now** moves a step to the end of your plan. The capabilities that need it stay
@@ -99,6 +131,8 @@ Every step names the setting behind it and who owns it:
   `<DataRoot>/workspaces/<user>/setup-assistant.json`. The file holds ids and timestamps only —
   no connection strings, credentials, or authority.
 - Readiness is recomputed on every visit, so resumed setup always reflects the host as it is now.
+- If the data directory exists but Meridian cannot list it, the data directory prerequisite is
+  shown as **Rejected by host** rather than treating the installation as fresh.
 - **Recheck readiness** also records which capabilities were verified ready. If one of them later
   stops being ready, it is flagged as no longer ready with the date it was last verified, so you
   can tell a regression from something that was never set up.
@@ -180,7 +214,9 @@ never as readiness.
 
 - It does not create, migrate, or reset databases. Migrations run only through the host's
   startup path.
-- It does not write host configuration, environment variables, or credentials.
+- It does not write host configuration, environment variables, or credentials, with one
+  exception: **Save data directory** writes `DataRoot` after a preview, an acknowledgement, and a
+  host re-check. That save never moves data and takes effect only after a restart.
 - It does not connect to providers or brokers. Provider tests run from Provider Connections,
   and a successful login does not establish entitlement to every feed.
 - It does not grant or verify trading authority.
@@ -193,6 +229,8 @@ never as readiness.
 | POST | `/api/workstation/setup-assistant/recheck` | Evaluate and record verified capabilities for drift detection. |
 | PUT | `/api/workstation/setup-assistant/progress` | Update goal, added capabilities, or deferrals. Unknown ids are rejected with 400. |
 | GET | `/api/workstation/setup-assistant/upgrade-readiness` | Read-only upgrade and recovery assessment. Opens read-only database connections; never migrates. |
+| POST | `/api/workstation/setup-assistant/data-root/preview` | Read-only preview of a new `DataRoot` (needs `ModifyConfig`). Creates nothing and writes nothing. |
+| PUT | `/api/workstation/setup-assistant/data-root` | Save a new `DataRoot` after the host re-checks the preview (needs `ModifyConfig`). Returns 422 with the refreshed preview when refused. |
 
 In **Add a capability later**, expand **Inspect prerequisites** to review the host’s
 required and optional checks before adding anything to your personal plan. Follow the

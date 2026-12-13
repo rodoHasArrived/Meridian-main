@@ -287,6 +287,10 @@ public static partial class WorkstationServiceCollectionExtensions
                         row.LastVerifiedAt))
                     .ToArray();
             }));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupDataRootService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            () => sp.GetService<StorageOptions>()?.RootPath,
+            Meridian.Ui.Shared.Endpoints.PathValidation.SanitizeDataRoot));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp));

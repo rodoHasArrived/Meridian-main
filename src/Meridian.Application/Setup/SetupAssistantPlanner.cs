@@ -187,6 +187,14 @@ public static class SetupAssistantPlanner
     /// <summary>Every capability id the planner evaluates, in catalog order.</summary>
     public static IReadOnlyList<string> CapabilityIds { get; } = CapabilityCatalog.Select(capability => capability.Id).ToArray();
 
+    /// <summary>Capabilities that list <paramref name="prerequisiteId"/> as a required or optional prerequisite, in catalog order.</summary>
+    public static IReadOnlyList<string> CapabilitiesRequiring(string prerequisiteId) =>
+        CapabilityCatalog
+            .Where(capability => capability.Required.Contains(prerequisiteId, StringComparer.OrdinalIgnoreCase)
+                || capability.Optional.Contains(prerequisiteId, StringComparer.OrdinalIgnoreCase))
+            .Select(capability => capability.Id)
+            .ToArray();
+
     public static bool IsKnownProfile(string id) =>
         ProfileCatalog.Any(profile => profile.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
@@ -336,6 +344,25 @@ public static class SetupAssistantPlanner
         var remediation = Remediate(
             "Point DataRoot at an existing, writable directory with free space. Changing DataRoot does not move data already stored under the previous directory.",
             "Open Diagnostics", "/settings/diagnostics", ["DataRoot"], requiresRestart: true, null);
+
+        // The host's data-root check measures the directory the running host was composed with.
+        // After a saved DataRoot change that check still describes the old directory, so it cannot
+        // verify the saved one until the host restarts.
+        if (evidence.Environment.DataRootChangePendingRestart)
+        {
+            return (SetupPrerequisiteStatus.ConfiguredUnverified,
+                $"DataRoot is saved as {evidence.Environment.DataRoot}, but the running host still uses {evidence.Environment.EffectiveDataRoot} until it restarts. Data under the old directory was not moved.",
+                Remediate(
+                    "Restart the Meridian host to start using the saved data directory, then recheck readiness.",
+                    null, null, ["DataRoot"], requiresRestart: true, null));
+        }
+
+        if (evidence.Environment.DataRootAccessDenied)
+        {
+            return (SetupPrerequisiteStatus.Invalid,
+                $"Data directory {evidence.Environment.DataRoot} exists, but Meridian cannot list it. Grant the account running the host read and write access.",
+                remediation);
+        }
 
         if (evidence.LifecycleChecks?.TryGetValue("data-root", out var check) == true)
         {
