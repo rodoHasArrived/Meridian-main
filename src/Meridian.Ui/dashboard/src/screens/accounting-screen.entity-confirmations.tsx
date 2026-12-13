@@ -39,7 +39,11 @@ const decimalPattern = "-?[0-9]+(\\.[0-9]+)?";
  * the book adopts a reviewed confirmation close policy (ADR-032), shown below the confirmations.
  */
 export function EntityBalanceConfirmations({ scope }: { scope: EntityOperationScope }) {
-  const [asOf, setAsOf] = useState(today());
+  // A link from the agreement overview carries its as-of date so the operator lands on the same date it summarised.
+  const [asOf, setAsOf] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get("confirmationAsOf");
+    return requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : today();
+  });
   const [request, setRequest] = useState<string | null>(null);
   const [profileId, setProfileId] = useState("");
   const [reason, setReason] = useState("");
