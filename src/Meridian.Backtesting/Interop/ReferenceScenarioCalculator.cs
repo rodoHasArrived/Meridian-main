@@ -9,7 +9,7 @@ namespace Meridian.Backtesting.Interop;
 public static class ReferenceScenarioCalculator
 {
     public const string ComponentId = "meridian.reference-calculation";
-    public const string Version = "1.3.0";
+    public const string Version = "1.4.0";
 
     /// <param name="scenario">The scenario to evaluate.</param>
     /// <param name="fillConvention">Market-order convention, one of <see cref="BarFillConventions"/>.</param>
@@ -24,9 +24,12 @@ public static class ReferenceScenarioCalculator
     /// without declaring it. A named convention is declared in the result's assumptions.
     /// </param>
     /// <param name="participationRate">The cap for <see cref="BarLiquidityConventions.NextBarParticipationCapRemainderExpires"/>; required with it, refused otherwise.</param>
+    /// <param name="dayTimeInForceConvention">One of <see cref="TimeInForceConventions.Day"/>; required with day orders.</param>
+    /// <param name="immediateOrCancelConvention">One of <see cref="TimeInForceConventions.ImmediateOrCancel"/>; required with immediate-or-cancel orders.</param>
     public static EngineRunResult Calculate(EngineScenario scenario, string fillConvention, string? limitFillConvention = null,
         string? stopMarketFillConvention = null, string? stopLimitFillConvention = null,
-        string? barLiquidityConvention = null, decimal? participationRate = null)
+        string? barLiquidityConvention = null, decimal? participationRate = null,
+        string? dayTimeInForceConvention = null, string? immediateOrCancelConvention = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         var identity = new EngineIdentity(ComponentId, Version, null);
@@ -53,6 +56,18 @@ public static class ReferenceScenarioCalculator
                 [$"The scenario has stop-limit orders; name a stop-limit convention ({string.Join(", ", StopFillConventions.StopLimit)})."]);
         }
 
+        if (scenario.HasDayOrders && !TimeInForceConventions.IsKnownDay(dayTimeInForceConvention))
+        {
+            return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported:
+                [$"The scenario has day orders; name a day time-in-force convention ({string.Join(", ", TimeInForceConventions.Day)})."]);
+        }
+
+        if (scenario.HasImmediateOrCancelOrders && !TimeInForceConventions.IsKnownImmediateOrCancel(immediateOrCancelConvention))
+        {
+            return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported:
+                [$"The scenario has immediate-or-cancel orders; name an immediate-or-cancel convention ({string.Join(", ", TimeInForceConventions.ImmediateOrCancel)})."]);
+        }
+
         var liquidityProblem = CheckLiquidity(scenario, fillConvention, barLiquidityConvention, participationRate);
         if (liquidityProblem is not null)
             return EngineRunResult.NotRun(identity, EngineRunStatus.Rejected, unsupported: [liquidityProblem]);
@@ -61,7 +76,8 @@ public static class ReferenceScenarioCalculator
             ? BarLiquidityConventions.LastPrintSizes(scenario.Bars)
             : null;
 
-        var conventions = new Conventions(fillConvention, limitFillConvention, stopMarketFillConvention, stopLimitFillConvention);
+        var conventions = new Conventions(fillConvention, limitFillConvention, stopMarketFillConvention, stopLimitFillConvention,
+            dayTimeInForceConvention, immediateOrCancelConvention);
 
         var currency = scenario.Instrument.Currency.ToUpperInvariant();
         var multiplier = scenario.Instrument.ContractMultiplier;
@@ -91,8 +107,10 @@ public static class ReferenceScenarioCalculator
 
             var fillBar = scenario.Bars[fillBarIndex];
             var fee = order.Quantity * scenario.PerUnitCommission;
+            var tif = order.TimeInForce == ScenarioTimeInForce.GoodTilCancelled ? string.Empty : "-" + order.TimeInForce;
             fills.Add(new NormalizedFill(order.BarIndex, order.Side, order.Quantity, price, fee, currency, fillBar.CloseTimeUtc,
-                $"reference-{order.BarIndex}-{order.Side}-{order.Type}-{fillBarIndex}", order.Type, order.LimitPrice, order.StopPrice));
+                $"reference-{order.BarIndex}-{order.Side}-{order.Type}{tif}-{fillBarIndex}", order.Type, order.LimitPrice, order.StopPrice,
+                order.TimeInForce));
         }
 
         // Cash and position depend only on the set of fills, but apply them in event order so the
@@ -145,6 +163,10 @@ public static class ReferenceScenarioCalculator
             assumptions[EngineAssumptionKeys.BarLiquidityConvention] = barLiquidityConvention;
         if (participationRate is { } rate)
             assumptions[EngineAssumptionKeys.ParticipationRate] = CanonicalDecimal.Format(rate);
+        if (scenario.HasDayOrders)
+            assumptions[EngineAssumptionKeys.DayTimeInForceConvention] = dayTimeInForceConvention!;
+        if (scenario.HasImmediateOrCancelOrders)
+            assumptions[EngineAssumptionKeys.ImmediateOrCancelConvention] = immediateOrCancelConvention!;
 
         return new EngineRunResult(
             identity,
@@ -252,7 +274,23 @@ public static class ReferenceScenarioCalculator
         return value;
     }
 
-    private sealed record Conventions(string Fill, string? Limit, string? StopMarket, string? StopLimit);
+    private sealed record Conventions(string Fill, string? Limit, string? StopMarket, string? StopLimit, string? Day, string? ImmediateOrCancel);
+
+    /// <summary>The last bar a limit or stop order may fill on: the scenario end, or a day order's expiry.</summary>
+    private static int LastWorkingBar(EngineScenario scenario, ScheduledOrder order, Conventions conventions)
+        => order.TimeInForce == ScenarioTimeInForce.Day
+            ? TimeInForceConventions.LastEligibleBarForDayOrder(conventions.Day!, scenario, order.BarIndex)
+            : scenario.Bars.Count - 1;
+
+    private static string StillWorking(EngineScenario scenario, ScheduledOrder order, Conventions conventions)
+    {
+        if (order.TimeInForce != ScenarioTimeInForce.Day)
+            return "is still working when the scenario ends";
+        var last = LastWorkingBar(scenario, order, conventions);
+        return last < scenario.Bars.Count - 1
+            ? $"is a day order that expired after bar {last} under {conventions.Day}"
+            : "is a day order still working when the scenario ends";
+    }
 
     private static bool TryResolve(EngineScenario scenario, ScheduledOrder order, Conventions conventions,
         out int fillBarIndex, out decimal price, out string unfilled)
@@ -267,7 +305,8 @@ public static class ReferenceScenarioCalculator
         {
             var stop = order.StopPrice!.Value;
             var triggered = false;
-            for (var i = order.BarIndex + 1; i < bars.Count; i++)
+            var lastStopBar = LastWorkingBar(scenario, order, conventions);
+            for (var i = order.BarIndex + 1; i <= lastStopBar; i++)
             {
                 var filled = order.Type == ScenarioOrderType.StopMarket
                     ? StopFillConventions.TryFillStopMarket(conventions.StopMarket!, order.Side, stop, bars[i], out price)
@@ -281,7 +320,7 @@ public static class ReferenceScenarioCalculator
 
             unfilled = $"{order.Type} {order.Side.ToString().ToLowerInvariant()} at bar {order.BarIndex} (stop {CanonicalDecimal.Format(stop)}"
                 + (order.LimitPrice is { } l ? $", limit {CanonicalDecimal.Format(l)}" : string.Empty)
-                + $") is still working when the scenario ends{(triggered ? " (triggered)" : string.Empty)} and does not fill.";
+                + $") {StillWorking(scenario, order, conventions)}{(triggered ? " (triggered)" : string.Empty)} and does not fill.";
             return false;
         }
 
@@ -307,6 +346,37 @@ public static class ReferenceScenarioCalculator
 
         var limit = order.LimitPrice!.Value;
         var convention = conventions.Limit!;
+        var label = $"Limit {order.Side.ToString().ToLowerInvariant()} at bar {order.BarIndex} ({CanonicalDecimal.Format(limit)})";
+        if (order.TimeInForce == ScenarioTimeInForce.ImmediateOrCancel)
+        {
+            if (conventions.ImmediateOrCancel == TimeInForceConventions.IocAtSubmissionCloseThenCancel)
+            {
+                // Judged once against the close it was placed at; the limit convention plays no part.
+                if (LimitFillConventions.IsMarketable(order.Side, limit, bars[order.BarIndex].Close))
+                {
+                    fillBarIndex = order.BarIndex;
+                    price = bars[order.BarIndex].Close;
+                    return true;
+                }
+
+                unfilled = $"{label} is immediate-or-cancel and not marketable at the {CanonicalDecimal.Format(bars[order.BarIndex].Close)} "
+                    + "submission close; it is cancelled at submission and does not fill.";
+                return false;
+            }
+
+            var next = order.BarIndex + 1;
+            if (next < bars.Count && LimitFillConventions.TryFillWorkingOrder(convention, order.Side, limit, bars[next], out price))
+            {
+                fillBarIndex = next;
+                return true;
+            }
+
+            unfilled = next < bars.Count
+                ? $"{label} is immediate-or-cancel, does not fill on bar {next} under {convention}, and is cancelled."
+                : $"{label} is immediate-or-cancel with no next bar and does not fill.";
+            return false;
+        }
+
         if (LimitFillConventions.FillsMarketableAtSubmission(convention)
             && LimitFillConventions.IsMarketable(order.Side, limit, bars[order.BarIndex].Close))
         {
@@ -315,7 +385,8 @@ public static class ReferenceScenarioCalculator
             return true;
         }
 
-        for (var i = order.BarIndex + 1; i < bars.Count; i++)
+        var lastLimitBar = LastWorkingBar(scenario, order, conventions);
+        for (var i = order.BarIndex + 1; i <= lastLimitBar; i++)
         {
             if (LimitFillConventions.TryFillWorkingOrder(convention, order.Side, limit, bars[i], out price))
             {
@@ -324,7 +395,7 @@ public static class ReferenceScenarioCalculator
             }
         }
 
-        unfilled = $"Limit {order.Side.ToString().ToLowerInvariant()} at bar {order.BarIndex} ({CanonicalDecimal.Format(limit)}) is still working when the scenario ends and does not fill.";
+        unfilled = $"{label} {StillWorking(scenario, order, conventions)} and does not fill.";
         return false;
     }
 }

@@ -150,6 +150,11 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
             sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryStore(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryMonitorService(
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryStore>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<StrategyBuilder.StrategyBuilderDiscoveryMonitorService>>()));
         services.TryAddSingleton(sp => new StrategyArtifactRegistry(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
@@ -159,6 +164,19 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>(),
             sp.GetService<TimeProvider>(),
             sp.GetRequiredService<StrategyArtifactRegistry>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Runs monitored discovery screens daily on the host's clock (see
+    /// <see cref="StrategyBuilder.StrategyBuilderDiscoveryMonitorHostedService"/>). Only the
+    /// workstation host calls this; it needs <c>AddMeridianStrategyBuilder</c> first.
+    /// </summary>
+    public static IServiceCollection AddMeridianStrategyBuilderDiscoveryMonitor(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddHostedService<StrategyBuilder.StrategyBuilderDiscoveryMonitorHostedService>();
         return services;
     }
 }

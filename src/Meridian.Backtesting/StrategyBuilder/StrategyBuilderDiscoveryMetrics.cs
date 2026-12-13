@@ -58,8 +58,8 @@ public static class StrategyBuilderDiscoveryMetrics
                         returns[i - 1] = tail[i].Close / tail[i - 1].Close - 1d;
                     }
 
-                    var mean = returns.Average();
-                    var variance = returns.Sum(r => (r - mean) * (r - mean)) / (returns.Length - 1);
+                    // window >= 2 is checked above, so the sample variance is always defined here.
+                    var variance = SelectionBiasStatistics.SampleVariance(returns)!.Value;
                     return (Math.Sqrt(variance) * Math.Sqrt(TradingDaysPerYear), null);
                 }
 

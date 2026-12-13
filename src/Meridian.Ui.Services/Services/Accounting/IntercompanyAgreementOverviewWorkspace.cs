@@ -154,6 +154,20 @@ public sealed partial class IntercompanyAgreementOverviewWorkspace : ObservableO
             Cell(book.Confirmations.Status), Cell(book.WorkItems.Status), Cell(book.JournalCoverage.Status), reasons, book);
     }
 
+    /// <summary>
+    /// The Fund Ledger tab that holds each section's full, actionable list on the desktop. Accounting profiles have
+    /// no desktop list; they continue in the browser workstation's Entity operations tab of the same name.
+    /// </summary>
+    public static string SourceDestination(string section) => section switch
+    {
+        "Profiles" => "the browser workstation's Accounting → Consolidation → Entity operations → Accounting profiles tab",
+        "Accrual schedules" => "the Fund Ledger Accrual schedules tab",
+        "Counterpart proposals" or "Aged breaks" => "the Fund Ledger Counterpart proposals tab",
+        "Confirmations" => "the Fund Ledger Balance confirmation tab",
+        "Cases" => "the Fund Ledger Lifecycle queue tab",
+        _ => "its source screen"
+    };
+
     private static string BookDetail(IntercompanyAgreementOverviewBookDto book)
     {
         static string Section(string label, IntercompanyOverviewSectionStatusDto status, IEnumerable<string> lines)
@@ -162,7 +176,12 @@ public sealed partial class IntercompanyAgreementOverviewWorkspace : ObservableO
             var body = status.State == IntercompanyOverviewSectionStateDto.Available
                 ? string.Join(Environment.NewLine, rows.Select(line => "  • " + line))
                 : "  " + Cell(status) + (status.Reason is null ? "" : " — " + status.Reason);
-            var more = status.IsTruncated ? $"{Environment.NewLine}  Showing the first {rows.Length} of {status.TotalCount}. The full list is at {status.SourceRoute}." : "";
+            // Name a screen the operator can open, never the API route: a refused or unavailable section gets no pointer
+            // because its source screen would answer the same way.
+            var readable = status.State is IntercompanyOverviewSectionStateDto.Available or IntercompanyOverviewSectionStateDto.Empty;
+            var more = status.IsTruncated
+                ? $"{Environment.NewLine}  Showing the first {rows.Length} of {status.TotalCount}. The full list is on {SourceDestination(label)}."
+                : readable ? $"{Environment.NewLine}  Continue on {SourceDestination(label)}." : "";
             return label + Environment.NewLine + body + more;
         }
         return string.Join(Environment.NewLine + Environment.NewLine, new[]

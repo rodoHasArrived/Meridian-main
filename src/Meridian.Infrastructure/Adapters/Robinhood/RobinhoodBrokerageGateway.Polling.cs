@@ -232,7 +232,7 @@ public sealed partial class RobinhoodBrokerageGateway
         // Every alias of a chain maps to the same instance; least recently read goes first so a
         // request ceiling smaller than the working book still reaches every order.
         var working = _orderChains.Values.Distinct()
-            .Where(static chain => !IsTerminal(chain.Snapshot.Status))
+            .Where(static chain => !OrderStatusFacts.IsTerminal(chain.Snapshot.Status))
             .OrderBy(static chain => chain.LastPollSequence)
             .Take(_pollOptions.MaxOrdersPerCycle)
             .ToArray();
@@ -252,7 +252,7 @@ public sealed partial class RobinhoodBrokerageGateway
             {
                 // An unconfirmed replacement is settled only by explicit reconciliation; the
                 // predecessor snapshot says nothing about the successor.
-                if (chain.HasUnconfirmedReplacement || IsTerminal(chain.Snapshot.Status))
+                if (chain.HasUnconfirmedReplacement || OrderStatusFacts.IsTerminal(chain.Snapshot.Status))
                     continue;
 
                 var (observed, interruption) = await ReadOrderForPollAsync(client, chain, ct).ConfigureAwait(false);

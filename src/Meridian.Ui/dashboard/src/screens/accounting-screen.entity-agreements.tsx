@@ -13,7 +13,8 @@ import { IntercompanyManagementFeeAccrual } from "./accounting-screen.entity-man
 import { effectiveUtc, EntityOperationTable, MutationFeedback, OperationError, OperationField, today, useEntityData, useEntityMutation } from "./accounting-screen.entity-operations.shared";
 
 export function EntityAccountingArrangements({ scope }: { scope: EntityOperationScope }) {
-  const [organizationSelection, setOrganizationSelection] = useState("");
+  // An agreement-overview link names the organization that owns the summarised profiles; otherwise the first in the graph.
+  const [organizationSelection, setOrganizationSelection] = useState(() => new URLSearchParams(window.location.search).get("profileOrganizationId") ?? "");
   const organizationId = organizationSelection || scope.graph?.organizations[0]?.organizationId || "";
   const arrangements = useEntityData<IntercompanyAccountingArrangement[]>(scope.capabilities.canManageAgreements && organizationId ? `${endpoints.accountingArrangements}?${new URLSearchParams({ organizationId })}` : null);
   const [selectedId, setSelectedId] = useState("");

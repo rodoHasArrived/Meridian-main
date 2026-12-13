@@ -38,12 +38,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 
 - `FundOperationsPersistence/FundOperationsPersistenceContracts.cs` - domain cutover mode,
   read-mode, discrepancy, reconciliation-job, and shadow-projection writer contracts.
-- `FundOperationsPersistence/CanonicalProjectionSchemas.cs` - canonical shadow-projection schemas
-  for fund structure, fund accounts, direct lending, banking, and money-market domains.
+- `FundOperationsPersistence/NoOpDomainProjectionReconciliationJob.cs` - empty reconciliation job
+  registered for domains without a configured reconciliation implementation.
 - `FundOperationsPersistence/FileShadowProjectionWriter.cs` - sanitized file-backed shadow
   projection writer for platform cutover validation.
-- `FundOperationsPersistence/DomainReadSwitch.cs` - read-mode selector used during
-  persisted-projection cutovers.
+- `FundOperationsPersistence/DomainReadSwitch.cs` - read-mode selector for persisted-projection
+  cutovers. No reader calls it yet; it is retained as the cutover seam (see
+  `docs/engineering/dead-code-inventory.md`).
 - `FundOperationsPersistence/ProjectionReconciliationHostedService.cs` - hosted reconciliation
   loop for domain projection discrepancies.
 - `Coordination/` - platform-owned lease renewal, cluster coordinator election, split-brain
