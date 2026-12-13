@@ -290,6 +290,19 @@ python3 generate-ai-navigation.py \
   --summary
 ```
 
+### check-adr-index-status.py
+
+Fails when `docs/adr/README.md` disagrees with the ADR records it lists: a record that is missing
+or listed twice, an index row whose decision word (Accepted, Proposed, ...) differs from the
+record's `**Status:**` line, a dropped `pending ...` qualifier such as "pending human review", or a
+row that links a record that does not exist. It does not judge implementation status.
+`tests/scripts/test_check_adr_index_status.py` runs it against the real index, so the repo script
+test suite in the `verify-docs` lane gates it; `make verify-adrs` also runs it.
+
+```bash
+python3 check-adr-index-status.py --summary
+```
+
 ### check-ai-navigation-freshness.py
 
 Fails when `docs/ai/generated/repo-navigation.json` gets older than the allowed threshold.

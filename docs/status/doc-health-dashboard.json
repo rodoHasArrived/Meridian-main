@@ -1,11 +1,11 @@
 {
-  "total_files": 1164,
+  "total_files": 1165,
   "orphaned_count": 346,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:b9be2686867641b308cd212d544b8c075543569d15219b52ff6940397a1225e2",
+  "signal_digest": "sha256:767d5b9e68f029f881830b10fde6dc7f2fb1b15492688f006a9b7191a5444732",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2775,6 +2775,13 @@
     },
     {
       "path": "docs/engineering/documentation-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/documentation-review-2026-12-13-recovery-validation.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

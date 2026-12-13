@@ -2,9 +2,10 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-10
+**Reviewed:** 2026-12-13
 
-This update reviewed check routing and evidence boundaries.
+This update corrected how the integration, WPF-on-Linux, browser, script-test and production
+certification rows are wired, checked against `.github/workflows/` and `scripts/ci.sh`.
 
 This page answers one question for every kind of check Meridian runs: **what does a pass actually
 establish, and what does it not?** Use it before writing "verified", "tested", "accepted" or
@@ -53,21 +54,21 @@ are defined in the same document.
 | --- | --- | --- | --- |
 | .NET unit and contract tests | `scripts/ci.sh --lane verify-dotnet`; `Meridian CI / quality-gate` | Behavior of the C# and F# code against in-process fakes and golden fixtures; formatting and analyzer ratchets. | Database behavior, vendor behavior, Windows-only WPF rendering. |
 | Database-gated tests in a focused local run | Your machine, without PostgreSQL or Docker | Nothing for the skipped tests: a focused run can exit 0 with every database-gated test it selected skipped. | That the change works against a database. Run `python build/python/cli/buildctl.py gated-tests --base origin/main` to list the gated tests a change needs and which hosted lane runs them. |
-| Service-backed integration tests | `Meridian CI / integration-gate` via `.github/workflows/service-backed-integrations.yml` | PostgreSQL-backed persistence, migrations and composed-host behavior on a disposable server. | Production database configuration, data volume, or recovery of real data. |
+| Service-backed integration tests | `Meridian CI / integration-gate`, through the composite action `.github/actions/service-backed-integrations` on a PostgreSQL service container. Production Certification runs the same suites through the reusable `.github/workflows/service-backed-integrations.yml`. | `Category=Integration` suites (excluding `LiveProvider`) in `Meridian.Tests`, `Meridian.DirectLending.Tests`, `Meridian.Demo.Tests` and `Meridian.Rehearsal.Tests` against a disposable server: persistence, migrations and composed-host behavior. Missing, skipped or empty test results fail the gate. | Production database configuration, data volume, or recovery of real data. The gate is a separate job from `quality-gate` and is intentionally skipped on docs-only pull requests. |
 | PostgreSQL schema control | `.github/workflows/schema-control.yml` | Migration inventory, ordinal reservations and rebuild safety for schema changes. | That a migration is safe to apply to a specific installed database without a backup. |
-| Browser workstation tests | `scripts/ci.sh --lane verify-browser` (`npm --prefix src/Meridian.Ui/dashboard run test`, then `run build`) | Vitest view-model and component behavior, contract generation, design-system asset sync, and a type-checked bundle. | End-to-end behavior against a running host with real data; visual correctness. |
+| Browser workstation tests | `scripts/ci.sh --lane verify-browser`: contract generation, lint, `typecheck:strict`, `npm --prefix src/Meridian.Ui/dashboard run test` (Vitest), `run build`, then the built-asset check | Vitest view-model and component behavior, contract generation, design-system asset sync, lint, and a type-checked bundle. | End-to-end behavior against a running host with real data; visual correctness. The dashboard's Playwright `e2e-*` and `smoke-*` scripts are not part of any `scripts/ci.sh` lane; Playwright runs in the screenshot capture workflow. |
 | Demo smoke | `.github/workflows/demo-smoke.yml` | The database-less seeded demo starts and serves the workstation. | Anything about non-demo data roots or configured providers. |
-| WPF on Linux | `verify-dotnet` on Linux | The desktop project compiles its non-Windows stub. | Any WPF behavior. The stub contains no WPF views. |
-| WPF on Windows | `.github/workflows/windows-desktop-build.yml`; `tests/Meridian.Wpf.Tests` | Desktop build and view-model tests on Windows. | Pixel-level layout or operator usability; use the screenshot workflows and operator review for those. |
+| WPF on Linux | `verify-dotnet` on Linux | Only the WPF service files that `tests/Meridian.Tests` links in as source (for example `FundAccountReadService.cs`) compile and pass the `Meridian.Tests.Wpf` shard. `verify-dotnet` does not build `src/Meridian.Wpf/Meridian.Wpf.csproj`: it builds `Meridian.WebWorkstation.slnf` (the host only) and the test roster, and `Meridian.Wpf.Tests` is Windows-only. | Any WPF view, XAML or shell behavior, or that the desktop project compiles. |
+| WPF on Windows | `.github/workflows/windows-desktop-build.yml` (path-filtered pull requests and nightly); `tests/Meridian.Wpf.Tests`, `tests/Meridian.LifecycleSupervisor.Tests`, `tests/Meridian.Setup.Tests` | Desktop build and view-model, supervisor and setup tests on Windows. It is not part of `quality-gate`. | Pixel-level layout or operator usability; use the screenshot workflows and operator review for those. |
 | Synthetic provider tests | Default .NET test roster | Adapter parsing, contract mapping and failure handling against recorded or simulated payloads (`synthetic-verified`). | That the vendor still returns that shape, honors that entitlement, or applies that rate limit. |
 | Provider validation packet | `.github/workflows/provider-validation.yml` (weekly and manual) | A reproducible review packet and operator sign-off template for the Wave 1 provider set. | A live-verified result. The packet becomes evidence only after the owner reviews and records it. |
 | Live-vendor and broker sandbox checks | Opt-in procedures such as the [Alpaca paper sandbox](alpaca-paper-portfolio-sandbox.md) | `live-verified` for the specific uses, accounts and dates recorded. | Other accounts, live (non-paper) trading, or later dates. |
 | Security scans | Secret Scan (`gitleaks`) in `.github/workflows/ci.yml`; `.github/workflows/codeql.yml` (PRs and daily) | Absence of matched secret patterns; CodeQL findings for analyzed languages. | A security review, threat model, or penetration test. C# is analyzed with `build-mode: none`, so source-generator output is not analyzed; `main` is analyzed by the daily schedule, not on push. |
-| Documentation checks | `scripts/ci.sh --lane verify-docs` | Front-matter, links, generated-doc freshness, source-README hashes, rules engine, skill and agent definitions, status-claim wording, and the guide drift check below. | That prose is accurate about behavior. Reviewers must still check claims against source. |
+| Documentation checks | `scripts/ci.sh --lane verify-docs` | Front-matter, links, generated-doc freshness, source-README hashes, rules engine, skill and agent definitions, status-claim wording, and generated-reference freshness. |  That prose is accurate about behavior. Reviewers must still check claims against source. |
 | Generated-output checks | `python build/python/cli/buildctl.py regen --fix` and the pre-push hook | Reviewed generated views match their sources for the pushed tree. | Correctness of the source the view is generated from. |
-| Workflow hygiene | `scripts/ci.sh --lane verify-workflows` | Lane manifest consistency, action pinning and workflow vocabulary. | That a workflow's job logic is correct. |
+| Workflow hygiene | `scripts/ci.sh --lane verify-workflows` | Lane manifest consistency, action pinning, workflow vocabulary, the test skip register, and every `tests/scripts` suite through `build/scripts/ci/run-script-tests.py` (including the guide, path, route-citation and ADR-index drift suites below). | That a workflow's job logic is correct. |
 | Golden-path and release readiness | `.github/workflows/golden-path-validation.yml`; `.github/workflows/release-readiness.yml` | Readiness dashboards and pilot-readiness evidence are internally consistent and current. Golden Path runs browser W4 parity and the pilot harness on pull requests and nightly; its WPF W4 job runs only on manual dispatch, and Windows Desktop Build covers those tests otherwise. | Operator acceptance; they report on evidence, they do not create it. |
-| Production certification | `.github/workflows/production-certification.yml` (called from Meridian CI and installer packaging) | The release evidence chain described in [production certification evidence chain](../engineering/production-certification-evidence-chain.md). | Support outside the posture in ADR-019. |
+| Production certification | `.github/workflows/production-certification.yml` (weekly schedule, manual dispatch, and called from `desktop-installer-packaging.yml` alongside Meridian CI, whose integration artifact it reuses) | The release evidence chain described in [production certification evidence chain](../engineering/production-certification-evidence-chain.md). | Support outside the posture in ADR-019. |
 
 ## Reading a green pull request
 
@@ -106,8 +107,10 @@ in [CLAUDE.md](../../CLAUDE.md#quick-commands) rather than reporting an unexecut
 `build/scripts/docs/check-guide-references.py` checks that every repository path written in
 backticks on this page and on [Common Workflows](../start/common-workflows.md) exists, and that
 every `--option` used in a `Meridian.csproj` command on those pages is a documented host option.
-Its regression suite, `tests/scripts/test_check_guide_references.py`, runs in the docs lane
-through `build/scripts/ci/run-script-tests.py`.
+Its regression suite, `tests/scripts/test_check_guide_references.py`, runs through
+`build/scripts/ci/run-script-tests.py` in the `verify-workflows` lane. Hosted CI runs that lane in
+the same `verify-docs-workflows` job as `verify-docs`; a local `bash scripts/ci.sh --lane verify-docs`
+does not run it.
 
 `build/scripts/docs/check-doc-path-references.py` applies the path half of that check to every
 canonical documentation lane (reference, operators, architecture, start, development, testing,
@@ -123,3 +126,9 @@ or a method cell beside one route in a table), the method must be one mapped for
 unless the resolver cannot see every mapping of the path. A pass means that a mapping matches the
 path and, where checked, the method. It does not establish the permission or behavior the
 document describes.
+
+`build/scripts/docs/check-adr-index-status.py` checks that every row of the
+[ADR index](../adr/README.md) names the same decision word as its record's `**Status:**` line and
+keeps any "pending ..." qualifier, such as "pending human review". Its suite,
+`tests/scripts/test_check_adr_index_status.py`, runs it against the real index. A pass says the index
+agrees with the records; it says nothing about whether a decision is implemented.

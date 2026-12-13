@@ -258,7 +258,7 @@ describes resolution and the review steps. This entry changes no tracker row or 
 **Actor:** operations owner. This review also supplies the recovery portion of open `PRD-111`.
 
 1. After a green `Production Certification` run on the frozen release commit, download the dated
-   `production-recovery-drill-<run id>` artifact (original receipt, backup manifest, and restored-state
+   `production-recovery-drill-<run id>-<attempt>` artifact (original receipt, backup manifest, and restored-state
    verification). Confirm `sourceCommit` and `drillSourceCommit` are that release commit,
    `manifestAuthenticated` is true, `manifestSha256` identifies the retained manifest (with its
    detached `manifest.hmac`), and `backupId` identifies the complete database/data-root unit.

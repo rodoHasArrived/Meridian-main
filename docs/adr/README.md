@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-12
+**Reviewed:** 2026-12-13
 
 Active architectural decisions are routed through:
 
@@ -32,7 +32,7 @@ record at its stated date.
 | [021: Verified Operation Outcomes and Operational Case History](021-verified-operation-outcomes-and-case-history.md) | Proposed |
 | [022: Canonical Asset-Class Homes](022-canonical-asset-class-homes.md) | Accepted |
 | [023: Host-Wide Provider Credential Ownership](023-host-wide-provider-credential-ownership.md) | Proposed; implementation plan |
-| [024: Terms Payload Format and Version Policy](024-terms-payload-format-and-version-policy.md) | Accepted; per-class terms upgrade hook implemented 2026-10-23; readable-before-writable expand step implemented 2026-10-25 for `scheduleConventions` (increment 4a) and `callSchedule` and `putSchedule` (increment 4b); shape-rule retirement pending backfill evidence |
+| [024: Terms Payload Format and Version Policy](024-terms-payload-format-and-version-policy.md) | Accepted; amendment 2026-11-13 proposed, pending human review (its steps 5 and 6 are already in code); per-class terms upgrade hook implemented 2026-10-23; readable-before-writable expand step implemented 2026-10-25 for `scheduleConventions` (increment 4a) and `callSchedule` and `putSchedule` (increment 4b); shape-rule retirement pending backfill evidence |
 | [025: Contractual Schedule Kernel and Business-Day Calendar Seam](025-contractual-schedule-kernel.md) | Proposed; kernel and calendar seam implemented; Security Master, asset-operations, obligation-timeline and fund-structure generators moved onto it (increments 1 and 3); direct-lending and `FaceValueLot` moves planned; `scheduleConventions` (increment 4a) and `callSchedule` and `putSchedule` (increment 4b) readable ahead of write |
 | [026: Stored Curves and the Valuation Seam](026-stored-curves-and-valuation-seam.md) | Proposed; first increment implemented (stored curves, the `Curves` governance stream, the store-backed forward provider, the valuation interface with the quoted-price and discounted-cash-flow models); mark-lane wiring and a persisted valuation receipt planned |
 | [027: Single Economic Model Consolidation](027-single-economic-model-consolidation.md) | Accepted 2026-11-09 — three gated stages (lossless flat codec ending `retainedEconomicTerms` for new writes; commands onto the economic definition; schema-generated codec); stage 1 in progress as remediation slice 10 (increment 1: the Call module's schedule lists recover into the flat arrays); stages 2–3 not started |
@@ -46,6 +46,10 @@ record at its stated date.
 | [035: Cross-Company Reciprocal Balance Confirmation and Adjustment Drafts from Resolved Disputes](035-intercompany-confirmation-cross-company-and-adjustments.md) | Accepted 2026-11-25 (`DEC-IC-CONFIRM-003`); first increment implemented (pairs spanning two companies of one tenant with per-side action and per-side dispute resolution, and a pre-filled ordinary journal draft from a resolved dispute in both workstations) |
 | [036: Intercompany Amendment and Renewal Workflow from Obligation Findings](036-intercompany-amendment-and-renewal-workflow.md) | Accepted (`DEC-IC-AMEND-001`); first increment implemented (findings lead to a pre-filled amendment, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations) |
 | [037: Local-First Personal Workspace and Installation Identity](037-local-first-personal-workspace-authority.md) | Proposed; first increment implemented (data-root-bound installation identity with declared environment classification, revisioned and idempotent personal workspace exchange, browser saved-layout sync with conflict copies and host binding) |
+
+`python3 build/scripts/docs/check-adr-index-status.py` fails when a row above disagrees with its
+record's `**Status:**` line: a missing or duplicated row, a different decision word, or a dropped
+"pending ..." qualifier. Update the record first, then this table.
 
 Use the [ADR template](_template.md) to author a new decision, retain its approval status, and
 separate existing implementation evidence from planned work.
