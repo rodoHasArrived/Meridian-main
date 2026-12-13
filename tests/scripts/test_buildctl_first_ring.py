@@ -335,6 +335,13 @@ class ConsumerTests(SyntheticRepository):
         self.assertTrue(next(c for c in data["requiredFinalChecks"] if c["id"] == "quality-gate")["required"])
         self.assertIsNone(plan.recommend_validation(self.root, ["docs/guide.md"])["firstRing"])
 
+    def test_fresh_validation_also_isolates_filtered_tests(self) -> None:
+        data = plan.recommend_validation(self.root, ["src/Synthetic.Ledger/AccrualSchedule.cs"], fresh=True)
+        self.assertTrue(data["firstRing"]["runs"])
+        for run in data["firstRing"]["runs"]:
+            self.assertIn("--fresh", run["argv"])
+            self.assertNotIn("--profile", run["argv"])
+
     def test_gated_tests_also_see_fully_qualified_references(self) -> None:
         classes = [gated.GatedClass(file="tests/Synthetic.Tests/Ledger/AccrualScheduleTests.cs",
                                     project="tests/Synthetic.Tests/Synthetic.Tests.csproj",
