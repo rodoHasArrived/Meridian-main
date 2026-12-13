@@ -7276,7 +7276,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Export.ExportSourceUsageRights"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Export.ExportTemplate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment"
     },
     {
       "kind": "contract-set-member",
@@ -46713,6 +46725,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Export.ExportAnalysisApiResponse",
+      "target": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Export.ExportFormatsResponse",
       "target": "contract:Meridian.Contracts.Export.ExportFormatInfo"
     },
@@ -46763,6 +46781,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Export.ExportTemplate",
       "target": "contract:Meridian.Contracts.Export.DataAggregation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment",
+      "target": "contract:Meridian.Contracts.Export.ExportSourceUsageRights"
     },
     {
       "kind": "contract-reference",
@@ -81046,7 +81070,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "88a8d36d507c27aad72dedf941e9b3c5906160d09a5ec70e5954bff05aacc160",
+  "fingerprint": "ba85b3ed118f17ba3568fcca5b1d6e628d0131ee14fce8dcfdbeaab7d0bebe94",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88372,10 +88396,22 @@
       "label": "Meridian.Contracts.Export.ExportProgressEventArgs"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Export.ExportSourceUsageRights",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Export.ExportSourceUsageRights"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.Export.ExportTemplate",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Export.ExportTemplate"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Export.ExportUsageRightsAssessment"
     },
     {
       "classification": "class",
@@ -119133,11 +119169,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4982,
-    "contract_set_memberships": 6636,
-    "edges": 13467,
+    "contract_references": 4984,
+    "contract_set_memberships": 6638,
+    "edges": 13471,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6610
+    "nodes": 6612
   }
 }
