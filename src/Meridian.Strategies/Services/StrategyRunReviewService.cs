@@ -217,7 +217,7 @@ public sealed class StrategyRunReviewService(
                     measure.Code, measure.Label, measure.Unit, measure.Research, measure.Observed, measure.Reading)).ToArray(),
                 acknowledged,
                 fingerprint);
-            return new StoredStrategyRunReview(Normalize(scope.TenantId), Normalize(scope.CompanyId),
+            return new StoredStrategyRunReview(Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.TenantId), Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.CompanyId),
                 review with { ReviewId = ComputeReviewId(review) });
         }, ct).ConfigureAwait(false);
 
@@ -510,10 +510,8 @@ public sealed class StrategyRunReviewService(
         Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(text.ToString());
 
     private static bool InScope(StoredStrategyRunReview stored, StrategyRunReadScope scope) =>
-        string.Equals(Normalize(stored.TenantId), Normalize(scope.TenantId), StringComparison.Ordinal) &&
-        string.Equals(Normalize(stored.CompanyId), Normalize(scope.CompanyId), StringComparison.Ordinal);
-
-    private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        string.Equals(Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(stored.TenantId), Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.TenantId), StringComparison.Ordinal) &&
+        string.Equals(Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(stored.CompanyId), Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.CompanyId), StringComparison.Ordinal);
 
     private static StrategyRunReviewResultDto Refused(string message) => new(Tokens.ResultRefused, message);
 }

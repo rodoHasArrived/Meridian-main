@@ -9,6 +9,9 @@ namespace Meridian.Strategies.Storage;
 /// <summary>
 /// Append-only JSONL store of run reviews under <c>strategies/run-reviews</c>. Appends are
 /// serialized across store instances and processes by a lock file beside the history.
+/// Concurrency posture: every read of an existing history and every read-then-append holds an
+/// exclusive lock file (opened without sharing, as the promotion history is), so a second writer in
+/// this or another process waits; lines are appended by copy and rename and are never rewritten.
 /// </summary>
 public sealed class JsonlStrategyRunReviewStore : IStrategyRunReviewStore
 {
