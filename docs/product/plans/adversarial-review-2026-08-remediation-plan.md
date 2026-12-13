@@ -898,6 +898,13 @@ still `in_progress`.
   **Verify:** `python3 build/scripts/ci/check-test-skip-register.py`; zero quarantined entries
   tracking `W9-ASSET-010` remain.
   **Effort:** M
+  **Status note (2026-12-13):** the five `AccountingSystemIntegrationServiceTests` quarantines were
+  stale: their bodies had already been rewritten for the certification-artifact contract and
+  `HasLedgerBookScopedTenantAdministrationEvidence` maps evidence aliases to certification lanes
+  again. All five pass un-skipped (three consecutive runs; the full 183-test class passes), so the
+  skips and register entries were removed. The WPF `AccountingConfigureViewModelTests` skip had
+  already been lifted, so no quarantined `W9-ASSET-010` entries remain. Closing this item is left to
+  the owner.
 
 - [ ] **AR8-40 — Enforce the repo's own test-quality rules.**
   **Evidence:** `docs/ai/ai-known-errors.md:280-291` marks `AI-20260215` "fixed" while the tree holds

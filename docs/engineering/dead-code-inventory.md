@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-13
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -105,6 +105,30 @@ Candidates found in the same pass, not acted on:
 | WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter` | No code, XAML or DI reference found. | Candidate for a Windows-validated change. |
 | `ProviderOperationsResults.cs` (8 of 12 result classes), `BrokerAdapterTemplate.cs`, unused DTOs in `Contracts/Domain/MarketDataModels.cs`, unused nested constant classes in the Finnhub, Polygon, Alpaca and IB adapters | Declaration-only. Public contracts, scaffolds or provider reference constants. | Retain until each owner reviews; not removed as cleanup. |
 | `BrokerStatementNormalizer` and the unwired DataIntegration monitors | Unreferenced. | Retain: held for the data-quality activation lane (#3918), per the 2026-12-03 opportunity review. |
+
+### 2026-12-13 pass: removals, false positives and tracked items
+
+Baseline `492b68a9`. Every 2026-12-07 and 2026-12-08 candidate above was re-checked; all listed
+removals are still absent. New candidates came from a declared-type scan across `src`, `tests`,
+`benchmarks` and `tools` (C#, F#, XAML, JSON), then a member-level search of every constant,
+record and method name, with no extension filter.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `src/Meridian.Application/DirectLending/DirectLendingWorkflowTopics.cs` | Internal topic constants and three internal message records for a direct-lending workflow bus that was never wired. No name or topic string appears anywhere else. | Removed. |
+| Five `*ProjectionSchema` records in `src/Meridian.Platform/FundOperationsPersistence/CanonicalProjectionSchemas.cs` | No constructor, writer, serializer or test uses them. `IShadowProjectionWriter.WriteAsync` takes an `object` payload and no caller constructs these records. | Removed. The used `NoOpDomainProjectionReconciliationJob` from the same file now lives in `NoOpDomainProjectionReconciliationJob.cs`. |
+| `NullSecurityValidationSnapshotStore` | Never registered or constructed. It returned an empty snapshot id and hash, so wiring it would have dropped retained validation evidence. | Removed. `FileSecurityValidationSnapshotStore` remains the only implementation. |
+| `AlpacaOptionsHttpClientConfiguration`, `PolygonOptionsHttpClientConfiguration` | The type names have no other reference, but their extension methods are called by `HttpClientConfiguration` and carry the redirect and header-logging hardening for credentialed option clients. | **False positive. Retain.** Type-name scans must exclude extension classes by shape, not only by `*Extensions` suffix. |
+| `DomainReadSwitch` | No caller. | Retain as the documented persisted-projection cutover seam; the Platform README now says it has no reader yet. |
+| `StatementReconciliationAggregate`, `ReconciliationCaseEvent` (`Meridian.Domain`) | Unreferenced public domain types beside used reconciliation records. | Retain until the reconciliation owner confirms the statement-case model is not planned. |
+| `IQualityAnalyzerRegistry`, `IQualityAnalysisEngine`; `ITradeSource`, `IQuoteSource`, `IDepthSource`, `IDailyBarSource`, `IIntradayBarSource` | Interfaces with no implementation. | Retain: data-quality activation lane (#3918) and public `ProviderSdk` surface. |
+| Five `[Fact(Skip = "Quarantined ... (a3a01eff)")]` tests in `tests/Meridian.Tests/Ui/AccountingSystemIntegrationServiceTests.cs` | The skip reasons were stale: the test bodies had been rewritten for the certification-artifact contract, and `HasLedgerBookScopedTenantAdministrationEvidence` is no longer a no-op. All five pass un-skipped. | Re-enabled; the five `build/config/testing/test-skip-register.json` entries were removed and a status note added to AR8-39 in `docs/product/plans/adversarial-review-2026-08-remediation-plan.md`. |
+| Unreferenced scripts (`scripts/dev/prepare-next-work-acceptance.ps1`, `scripts/wpf_finance_ux_checks.py`, `build/scripts/ci/check-endpoint-cancellation.py`, `build/scripts/publish/measure-size.ps1`, `tools/codex/desktop-workspace-generator.ps1`, and others cited only by their own docs or tests) | Not run by any workflow, make target or hook. | Owner decision. Several are cited as evidence producers in dated testing records. |
+
+Documentation stubs removed in the same pass: `docs/operations/service-level-objectives.md` (its
+only links were the operations README and the operator migration table, which keeps the old path
+as a routing row) and `docs/product/reviews/adversarial-program-review-2026-08-25.md` (no inbound
+links; `docs/product/review-history.md` keeps the archived permalink).
 
 ## Removal Rules
 

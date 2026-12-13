@@ -1,8 +1,8 @@
 # Meridian — Architecture Reference
 
-**Last Updated:** 2026-03-21
+**Last Updated:** 2026-12-13
 
-> **Last verified:** 2026-03-16 | **Refresh:** `python3 build/scripts/ai-repo-updater.py audit`
+> **Last verified:** 2026-12-13 | **Refresh:** `python3 build/scripts/ai-repo-updater.py audit`
 >
 > Read this file when you need deep context on project structure, dependency rules, or specific subsystem design to give accurate review feedback. For current statistics, provider list, and key abstraction file paths, see [`../_shared/project-context.md`](../../_shared/project-context.md) which is the single authoritative source.
 
@@ -25,97 +25,38 @@
 
 ## 1. Project Overview
 
-Meridian is a .NET 10 fund-management and trading-platform application with F# domain models, provider-backed market data, historical backfill, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. The active operator UI is the browser workstation under `src/Meridian.Ui/dashboard/`; WPF product/UI work is deferred until explicitly reactivated and retained for compatibility, validation, and maintenance. Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`. **UWP was fully removed.**
+Meridian is a .NET 10 fund-management and trading-platform application with F# domain models, provider-backed market data, historical backfill, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. Operator UI work runs across two active, co-equal lanes: the browser workstation under `src/Meridian.Ui/dashboard/` and the WPF desktop workstation under `src/Meridian.Wpf/`, whose current focus is web-UI parity (`W8-WPF-PARITY-001`). Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`. **UWP was fully removed.**
 
 **Performance contract**: millisecond-accurate timestamping of market events. UI work must never starve the data pipeline.
 
-**Scale**: 779 source files (769 C#, 14 F#), 266 test files (~4,135 test methods across 4 test projects), 163 documentation files.
+**Scale**: do not quote file or test counts from this reference. Use the generated sources listed in Section 2, which are rebuilt from the tree.
 
 ---
 
 ## 2. Solution Layout
 
-```
-Meridian.sln
-├── .claude/                             # AI assistant settings
-├── .github/                             # CI/CD workflows (17), Dependabot, AI prompts
-├── benchmarks/
-│   └── Meridian.Benchmarks/  # BenchmarkDotNet performance benchmarks
-├── build/                               # Build tooling (Python, Node.js, .NET generators)
-├── config/                              # Configuration files (appsettings.json, samples)
-├── deploy/                              # Docker, systemd, monitoring configs
-├── docs/                                # 104 documentation files
-│   ├── adr/                             # Architecture Decision Records
-│   ├── ai/                              # AI assistant guides (F#, providers, storage, testing)
-│   ├── architecture/                    # System architecture, C4 diagrams, domains
-│   ├── development/                     # GitHub Actions docs, dev guides
-│   ├── getting-started/                 # Setup guides
-│   ├── integrations/                    # Lean engine integration
-│   └── operations/                      # Operator runbook, production deploy
-├── src/
-│   ├── Meridian/             # Core application (entry point)
-│   │   ├── Domain/                      # Business logic, collectors, events, models
-│   │   │   ├── Collectors/              # Provider-specific collector implementations
-│   │   │   ├── Events/                  # Market event types, integrity events
-│   │   │   └── Models/                  # Trade, Quote, Bar, OrderBook, etc.
-│   │   ├── Infrastructure/              # Provider implementations
-│   │   │   ├── Alpaca/                  # Alpaca WebSocket + REST
-│   │   │   ├── InteractiveBrokers/      # IB Gateway TWS integration
-│   │   │   ├── NYSE/                    # NYSE direct feed
-│   │   │   ├── Polygon/                 # Polygon aggregates + streaming
-│   │   │   ├── StockSharp/              # Multi-exchange connectors
-│   │   │   └── Storage/                 # JSONL, Parquet, WAL implementations
-│   │   ├── Application/                 # Startup, config, DI, services
-│   │   └── Integrations/
-│   │       └── Lean/                    # QuantConnect Lean backtesting integration
-│   │
-│   ├── Meridian.FSharp/      # F# domain models
-│   │                                    # Discriminated unions, record types for
-│   │                                    # type-safe market data representation
-│   │
-│   ├── Meridian.Contracts/   # Shared DTOs and contracts (LEAF project)
-│   │                                    # IMarketDataClient, IStorageSink, etc.
-│   │                                    # NO upstream dependencies allowed
-│   │
-│   ├── Meridian.ProviderSdk/ # Provider SDK interfaces & base classes
-│   │                                    # Rate limit tracking, reconnection helpers
-│   │                                    # Depends on Contracts only
-│   │
-│   ├── Meridian.Ui/          # Browser workstation host and static assets
-│   │
-│   ├── Meridian.Ui.Shared/   # Shared UI endpoint handlers
-│   │                                    # Must be platform-neutral (no WPF/UWP APIs)
-│   │
-│   ├── Meridian.Ui.Services/ # Shared UI service abstractions
-│   │                                    # CollectorService, status, backfill logic
-│   │                                    # Must be platform-neutral
-│   │
-│   ├── Meridian.Wpf/         # Deferred WPF desktop shell retained for compatibility
-│   │   ├── App.xaml / App.xaml.cs
-│   │   ├── Views/                       # XAML pages and windows
-│   │   │   ├── DashboardPage.xaml(.cs)
-│   │   │   ├── SettingsPage.xaml(.cs)
-│   │   │   └── SymbolsPage.xaml(.cs)
-│   │   ├── ViewModels/
-│   │   │   ├── BindableBase.cs          # INotifyPropertyChanged base
-│   │   │   ├── RelayCommand.cs          # ICommand implementation
-│   │   │   └── [Domain]ViewModel.cs
-│   │   └── Services/                    # WPF-specific service wrappers
-│   │
-│
-├── tests/                               # 266 test files, ~4,135 test methods
-│   ├── Meridian.Tests/       # Main test project (unit + integration)
-│   ├── Meridian.FSharp.Tests/# F# domain tests
-│   ├── Meridian.Wpf.Tests/   # WPF service tests (Windows only, 324 tests)
-│   └── Meridian.Ui.Tests/    # UI service tests (Windows only, 927 tests)
-│
-├── CLAUDE.md                            # Main AI assistant guide
-├── Directory.Build.props                # Shared build properties
-├── Directory.Packages.props             # Central package management
-├── Makefile                             # Build automation (96 targets)
-├── global.json                          # SDK version pinning
-└── Meridian.sln
-```
+This reference no longer embeds a repository tree. Hand-maintained trees here drifted badly (an
+earlier copy described `src/Meridian/Domain/` and `src/Meridian/Infrastructure/` folders and about
+ten projects; the solution now has more than forty `src/` projects). Use the maintained sources:
+
+| Need | Source |
+|---|---|
+| Project list, layer ownership and allowed references | [`docs/architecture/module-map.md`](../../../../docs/architecture/module-map.md) |
+| Repository map | [`docs/architecture/project-structure.md`](../../../../docs/architecture/project-structure.md) |
+| Subsystem routing and entrypoints | [`docs/ai/generated/repo-navigation.md`](../../../../docs/ai/generated/repo-navigation.md) |
+| Per-module owner, README and narrowest validation command | [`docs/source/data/source-modules.yml`](../../../../docs/source/data/source-modules.yml) |
+
+Review-relevant anchors that stay stable:
+
+- `src/Meridian/` is the host entry point; `src/Meridian.Ui/dashboard/` is the browser workstation
+  source and `src/Meridian.Ui/` has no project file.
+- `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` are the shared, platform-neutral UI
+  service and endpoint layers consumed by both the browser host and `src/Meridian.Wpf/`.
+- `src/Meridian.Contracts/` is the leaf contract project; `src/Meridian.ProviderSdk/` depends on
+  Contracts only.
+- Tests live in one project per area under `tests/` (for example `tests/Meridian.Tests/`,
+  `tests/Meridian.Wpf.Tests/`, `tests/Meridian.FSharp.Tests/`). Use
+  `python build/python/cli/buildctl.py recommend-validation` to pick the project for a change.
 
 ---
 
@@ -138,15 +79,13 @@ Web host       → Ui.Services, Ui.Shared, Contracts
 **Forbidden (review violations to flag):**
 ```
 Ui.Services    → Wpf host types         (reverse dependency)
-Ui.Services    → Uwp host types         (reverse dependency)
 Ui.Shared      → WPF-only APIs          (platform leak)
-Ui.Shared      → UWP/WinRT APIs         (platform leak — UWP is legacy)
+Ui.Shared      → WinRT (Windows.*) APIs (platform leak)
 Wpf            ↔ Web                    (host-to-host coupling)
-Wpf            ↔ Uwp                   (host-to-host coupling)
 Core/Contracts → Infrastructure         (dependency inversion violation)
 ProviderSdk    → anything except Contracts  (keep SDK thin)
 FSharp         → anything except Contracts  (domain models are pure)
-Any shared proj → UWP-specific APIs     (UWP is deprecated for new dev)
+Any shared proj → WinRT (Windows.*) APIs  (UWP was removed; shared code stays platform-neutral)
 ```
 
 ---
@@ -258,14 +197,11 @@ Provider(s)  →  IMarketDataClient
 | Brush/resource caching | View static field |
 | Service DI | ViewModel constructor, not Page constructor |
 
-### DashboardPage — Known Technical Debt
+### DashboardPage
 
-The primary refactoring target. Current violations:
-- Event rate calculation (`_previousPublished` diff) in code-behind
-- `DispatcherTimer` managed in code-behind
-- 5 service dependencies injected into the Page constructor
-- `DashboardActivityItem` / `SymbolPerformanceItem` defined inside the Page class
-- Direct element writes: `PublishedCount.Text = FormatNumber(status.Published)`
+The DashboardPage code-behind violations this section used to list (event-rate calculation,
+`DispatcherTimer`, direct element writes) were extracted into its view model; the code-behind now
+only wires navigation. Treat any reintroduction of those patterns as a review finding.
 
 ### ViewModel Extraction Pattern
 
@@ -376,21 +312,14 @@ The project supports `--watch-config` for live configuration changes:
 
 ## 9. Testing Architecture
 
-**85 test files** across unit and integration test projects.
-
 ### Test Organization
-```
-tests/
-├── Unit/                    # Fast, isolated tests
-│   ├── Pipeline/            # Channel, batching, backpressure tests
-│   ├── Providers/           # Mock provider behavior tests
-│   ├── Storage/             # Serialization, file format tests
-│   ├── ViewModels/          # ViewModel state + command tests
-│   └── Domain/              # Model validation, event type tests
-└── Integration/             # Slower, may need external resources
-    ├── Provider/            # Real API endpoint tests (require keys)
-    └── Pipeline/            # End-to-end pipeline tests
-```
+
+Tests are organized as one xUnit project per area under `tests/`, with subject folders inside each
+project (for example `tests/Meridian.Tests/Ledger/`, `tests/Meridian.Tests/Execution/`,
+`tests/Meridian.Tests/Ui/`). PostgreSQL-backed tests use the `*DatabaseFact` attributes and skip
+when Docker is unavailable; real-provider sandbox tests are opt-in through environment variables.
+See [`docs/ai/claude/CLAUDE.testing.md`](../../../../docs/ai/claude/CLAUDE.testing.md) for the
+current roster and conventions.
 
 ### Test Conventions
 - Framework: xUnit (C#), expecto or xUnit (F#)
@@ -420,7 +349,7 @@ tests/
 | Prefer `Span<T>` / `Memory<T>` | For buffer slicing and parsing |
 | JSON source generators | `[JsonSerializable(typeof(T))]` — no reflection serialization |
 | Hot reload settings | `IOptionsMonitor<T>` for runtime-changeable settings |
-| UWP code | Legacy only — no new features, no WinRT in shared projects |
+| WinRT / UWP | UWP was removed. Flag any `Windows.*` WinRT namespace or `#if WINDOWS_UWP` block |
 
 ### Domain Model Naming (Financial Instrument / Security Master Layer)
 
