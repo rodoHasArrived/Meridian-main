@@ -122,7 +122,7 @@ public sealed partial class AnalysisExportService
         var allRecords = new List<Dictionary<string, object?>>();
         foreach (var sourceFile in sourceFiles)
         {
-            await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+            await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
             {
                 allRecords.Add(record);
                 recordCount++;

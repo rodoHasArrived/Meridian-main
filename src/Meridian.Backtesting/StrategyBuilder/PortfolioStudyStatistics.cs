@@ -51,14 +51,7 @@ public static class PortfolioStudyStatistics
         {
             var points = group.ToArray();
             var end = points[^1];
-            var peak = startEquity;
-            var drawdown = 0d;
-            foreach (var point in points)
-            {
-                peak = Math.Max(peak, point.Equity);
-                if (peak > 0m)
-                    drawdown = Math.Max(drawdown, (double)((peak - point.Equity) / peak));
-            }
+            var drawdown = MaxDrawdown(startEquity, points.Select(point => point.Equity)).Percent;
 
             var netPnl = end.Equity - startEquity;
             decimal? baselineNetPnl = hasBaseline ? end.BaselineEquity!.Value - startBaseline : null;

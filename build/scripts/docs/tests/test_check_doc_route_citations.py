@@ -128,6 +128,13 @@ class CheckDocRouteCitationsTests(unittest.TestCase):
         )
         self.assertEqual(self._method_findings(), [])
 
+    def test_route_families_are_not_method_checked_as_their_literal_prefix(self) -> None:
+        for suffix in ("/*", "/<name>", "/…", "/..."):
+            with self.subTest(suffix=suffix):
+                self._doc("POST /api/strategies/{strategyId}/status" + suffix)
+                self.assertEqual(self._new(), [])
+                self.assertEqual(self._method_findings(), [])
+
     def test_wrong_inline_method_is_reported(self) -> None:
         # The route exists, so the path check passes; only the method is stale.
         self._doc("Approve with `GET /api/compliance/approval-requests/{approvalRequestId}/decisions`.\n")

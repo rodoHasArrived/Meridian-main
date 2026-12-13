@@ -19,7 +19,12 @@ const hasResolution = (proposal: IntercompanyProposal) => Boolean(proposal.lates
 
 export function EntityCounterpartProposals({ scope }: { scope: EntityOperationScope }) {
   const proposals = useEntityData<IntercompanyProposal[]>(endpoints.proposals(scope.book.ledgerBookId));
-  const breaks = useEntityData<IntercompanyBreak[]>(endpoints.breaks(scope.book.ledgerBookId));
+  // An agreement-overview link carries the date its aged breaks were evaluated on, so the list and ages match it.
+  const [breaksAsOf] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get("breaksAsOf");
+    return requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : null;
+  });
+  const breaks = useEntityData<IntercompanyBreak[]>(endpoints.breaks(scope.book.ledgerBookId, breaksAsOf));
   const [selectedId, setSelectedId] = useState("");
   const [targetBookId, setTargetBookId] = useState("");
   const [targetJournalId, setTargetJournalId] = useState("");
@@ -47,7 +52,7 @@ export function EntityCounterpartProposals({ scope }: { scope: EntityOperationSc
       { requestId: mutation.identity(command), targetBookId, targetJournalId, reason: reason.trim() }, "Existing counterpart journal linked after source and target validation.");
     if (result) { proposals.refresh(); breaks.refresh(); }
   }
-  return <section className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Counterpart proposals and intercompany breaks</h3>
+  return <section className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Counterpart proposals and intercompany breaks</h3>{breaksAsOf ? <p role="status" className="text-sm text-muted-foreground">Breaks aged as of {breaksAsOf}, the agreement overview date.</p> : null}
     <PanelReload reload={() => { if (selected && !selectedResolved && !proposals.error && !breaks.error) return; proposals.refresh(); breaks.refresh(); }} failed={Boolean(proposals.error || breaks.error)} busy={proposals.loading || breaks.loading} what="counterpart evidence" /></div>
     <p className="text-sm text-muted-foreground">Source posting retains a delivery record. The other entity reviews its own draft; source preparers gain no target-book edit rights. Link an existing counterpart only after checking its journal identity.</p>
     <OperationError error={proposals.error} /><OperationError error={breaks.error} />

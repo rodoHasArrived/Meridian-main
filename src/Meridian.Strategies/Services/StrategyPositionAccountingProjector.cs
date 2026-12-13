@@ -15,6 +15,8 @@ public static class StrategyPositionAccountingProjector
         var ledger = new Meridian.Ledger.Ledger();
         foreach (var journal in journals)
             ledger.Post(journal);
+        var sourcesByAccount = IndexSources(journals);
+        var (receiptsByAccount, receiptsWithoutAccount) = IndexReceipts(receipts);
         var result = new List<StrategyPositionAccountingEvidence>();
         foreach (var summary in ledger.SummarizeAccounts())
         {
@@ -23,10 +25,11 @@ public static class StrategyPositionAccountingProjector
                 continue;
             var account = summary.Account;
             var isShort = role == LedgerAccountRole.ShortSecuritiesPayable;
-            var sources = journals.Where(journal => journal.Lines.Any(line => line.Account == account)).ToArray();
+            var sources = sourcesByAccount.TryGetValue(account, out var indexed) ? indexed.Journals : [];
             var effects = sources.Where(journal => !IsValuation(journal)).ToArray();
-            var events = receipts.Where(flow => string.Equals(flow.AccountId, account.FinancialAccountId, StringComparison.OrdinalIgnoreCase)
-                && (flow.UnitsImpacted < 0m) == isShort
+            var accountReceipts = account.FinancialAccountId is null ? receiptsWithoutAccount
+                : receiptsByAccount.TryGetValue(account.FinancialAccountId, out var forAccount) ? forAccount : [];
+            var events = accountReceipts.Where(flow => (flow.UnitsImpacted < 0m) == isShort
                 && (string.Equals(flow.Symbol, account.Symbol, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(flow.RelatedSymbol, account.Symbol, StringComparison.OrdinalIgnoreCase))).ToArray();
             var quantity = 0m;
@@ -84,6 +87,73 @@ public static class StrategyPositionAccountingProjector
                     .Concat(events.Select(flow => $"processed-asset:{flow.AccountId}:{flow.Symbol}:{flow.Timestamp:O}:{flow.EventType}")).ToArray()));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Groups the journals by each account their lines touch, in journal order, listing a journal
+    /// once per account however many of its lines post there. This is the population the
+    /// per-account filter <c>journals.Where(j => j.Lines.Any(l => l.Account == account))</c> selects,
+    /// read in one pass instead of once per position account. Keys use <see cref="LedgerAccount"/>
+    /// equality, the same equality as that filter's <c>==</c>.
+    /// </summary>
+    private static Dictionary<LedgerAccount, AccountSources> IndexSources(IReadOnlyList<JournalEntry> journals)
+    {
+        var index = new Dictionary<LedgerAccount, AccountSources>();
+        for (var position = 0; position < journals.Count; position++)
+        {
+            var journal = journals[position];
+            foreach (var line in journal.Lines)
+            {
+                if (!index.TryGetValue(line.Account, out var sources))
+                {
+                    sources = new AccountSources();
+                    index[line.Account] = sources;
+                }
+
+                if (sources.LastPosition == position)
+                    continue;
+                sources.LastPosition = position;
+                sources.Journals.Add(journal);
+            }
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    /// Groups receipts by account id, case-insensitively and in receipt order, matching the
+    /// <c>string.Equals(flow.AccountId, account.FinancialAccountId, OrdinalIgnoreCase)</c> test.
+    /// Receipts without an account id match only accounts without one, so they are kept apart.
+    /// </summary>
+    private static (Dictionary<string, List<AssetEventCashFlow>> ByAccount, List<AssetEventCashFlow> WithoutAccount)
+        IndexReceipts(IReadOnlyList<AssetEventCashFlow> receipts)
+    {
+        var byAccount = new Dictionary<string, List<AssetEventCashFlow>>(StringComparer.OrdinalIgnoreCase);
+        var withoutAccount = new List<AssetEventCashFlow>();
+        foreach (var flow in receipts)
+        {
+            if (flow.AccountId is null)
+            {
+                withoutAccount.Add(flow);
+                continue;
+            }
+
+            if (!byAccount.TryGetValue(flow.AccountId, out var list))
+            {
+                list = [];
+                byAccount[flow.AccountId] = list;
+            }
+
+            list.Add(flow);
+        }
+
+        return (byAccount, withoutAccount);
+    }
+
+    private sealed class AccountSources
+    {
+        public List<JournalEntry> Journals { get; } = [];
+        public int LastPosition { get; set; } = -1;
     }
 
     public static bool IsValuation(JournalEntry entry) => entry.Metadata.ActivityType == "fair-value-mark"

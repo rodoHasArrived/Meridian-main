@@ -178,6 +178,39 @@ public static class SyntheticEngineScenarios
             DataProvenance: "meridian:SyntheticEngineScenarios.ThinLiquidity");
     }
 
+    /// <summary>
+    /// The limit-ladder bars with day and immediate-or-cancel orders, all submitted at bar 0's 100.50
+    /// close after a market buy of 300: day limit buy @ 99.80 (bar 1's low only touches it; bar 3 trades
+    /// through it), day limit sell @ 101.50 (bar 2 opens at it), day stop-market buy @ 101.20 (bar 1's
+    /// high touches it), day stop-market sell @ 99.50 (bar 3's low touches it), and immediate-or-cancel
+    /// limits buy @ 100.60 (marketable at the close), buy @ 99.50 and sell @ 100.80 (bar 1 trades
+    /// through it). Under the day convention every day order works through bar 1 only.
+    /// <list type="table">
+    ///   <listheader><term>Engine conventions</term><description>day buy 99.80 / day stop buy 101.20 / IOC buy 100.60 / IOC sell 100.80</description></listheader>
+    ///   <item><term>Meridian conservative (IOC on bar 1)</term><description>none / b1 101.20 / b1 100.60 / b1 100.80</description></item>
+    ///   <item><term>NautilusTrader 1.231.0 via adapter (IOC at submission)</term><description>b1 99.80 / b1 101.20 / b0 100.50 / none</description></item>
+    /// </list>
+    /// No convention fills the day sell @ 101.50, the day stop sell @ 99.50 or the IOC buy @ 99.50;
+    /// as good-til-cancelled orders the first two would fill on bars 2 and 3. $0.01 per share.
+    /// </summary>
+    public static EngineScenario TimeInForceLadder() => LimitLadder() with
+    {
+        ScenarioId = "synthetic.time-in-force-ladder",
+        Version = "1",
+        Orders =
+        [
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 300m),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.Limit, 99.80m, TimeInForce: ScenarioTimeInForce.Day),
+            new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.Limit, 101.50m, TimeInForce: ScenarioTimeInForce.Day),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.StopMarket, StopPrice: 101.20m, TimeInForce: ScenarioTimeInForce.Day),
+            new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.StopMarket, StopPrice: 99.50m, TimeInForce: ScenarioTimeInForce.Day),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.Limit, 100.60m, TimeInForce: ScenarioTimeInForce.ImmediateOrCancel),
+            new ScheduledOrder(0, ScenarioOrderSide.Buy, 100m, ScenarioOrderType.Limit, 99.50m, TimeInForce: ScenarioTimeInForce.ImmediateOrCancel),
+            new ScheduledOrder(0, ScenarioOrderSide.Sell, 100m, ScenarioOrderType.Limit, 100.80m, TimeInForce: ScenarioTimeInForce.ImmediateOrCancel)
+        ],
+        DataProvenance = "meridian:SyntheticEngineScenarios.TimeInForceLadder"
+    };
+
     /// <summary>Built-in scenarios by CLI name.</summary>
     public static IReadOnlyDictionary<string, Func<EngineScenario>> ByName { get; } =
         new Dictionary<string, Func<EngineScenario>>(StringComparer.OrdinalIgnoreCase)
@@ -186,7 +219,8 @@ public static class SyntheticEngineScenarios
             ["limit-ladder"] = LimitLadder,
             ["stop-market-ladder"] = StopMarketLadder,
             ["stop-limit-ladder"] = StopLimitLadder,
-            ["thin-liquidity"] = ThinLiquidity
+            ["thin-liquidity"] = ThinLiquidity,
+            ["time-in-force-ladder"] = TimeInForceLadder
         };
 }
 
@@ -195,20 +229,52 @@ public static class SyntheticEngineScenarios
 /// evaluated "as LEAN would", "as Meridian conservative would", and so on. A null entry means the
 /// family has no characterised rule for that order type and cannot evaluate such scenarios.
 /// </summary>
-public sealed record ConventionFamily(string Name, string LimitFill, string StopMarketFill, string? StopLimitFill)
+/// <param name="DayTimeInForce">The family's day-order rule, one of <see cref="TimeInForceConventions.Day"/>.</param>
+/// <param name="ImmediateOrCancel">The family's immediate-or-cancel rule, or null when the engine has none (LEAN has no IOC time in force).</param>
+public sealed record ConventionFamily(string Name, string LimitFill, string StopMarketFill, string? StopLimitFill,
+    string? DayTimeInForce = null, string? ImmediateOrCancel = null)
 {
     public static IReadOnlyList<ConventionFamily> All { get; } =
     [
         new("quantconnect-lean", LimitFillConventions.TradeThroughGapAtOpen, StopFillConventions.TouchAtStopGapAtOpen,
-            StopFillConventions.StrictTriggerCloseInsideLimitThenTradeThrough),
+            StopFillConventions.StrictTriggerCloseInsideLimitThenTradeThrough,
+            TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission, null),
         new("meridian-conservative", LimitFillConventions.OpenAtOrThroughElseTradeThrough, StopFillConventions.TouchAtStopGapAtOpen,
-            StopFillConventions.TouchTriggerWorstInLimitThenOpenOrTradeThrough),
+            StopFillConventions.TouchTriggerWorstInLimitThenOpenOrTradeThrough,
+            TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission, TimeInForceConventions.IocFirstBarAfterSubmissionThenCancel),
         new("meridian-optimistic", LimitFillConventions.TouchAtLimit, StopFillConventions.TouchTriggerBarMidpoint,
-            StopFillConventions.TouchTriggerThenTouchAtLimit),
+            StopFillConventions.TouchTriggerThenTouchAtLimit,
+            TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission, TimeInForceConventions.IocFirstBarAfterSubmissionThenCancel),
         // NautilusTrader 1.231.0 stop-limit fills on bars were observed outside the bars' traded range
-        // and are not characterised; see the interop assessment.
-        new("nautilus-trader-1.231.0", LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit, StopFillConventions.TouchAtStopGapAtOpen, null)
+        // and are not characterised; see the interop assessment. Day orders follow Meridian's adapter,
+        // which cancels them itself; NautilusTraderVenueDay shows the venue left alone.
+        new("nautilus-trader-1.231.0", LimitFillConventions.MarketableAtSubmissionElseTouchAtLimit, StopFillConventions.TouchAtStopGapAtOpen, null,
+            TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission, TimeInForceConventions.IocAtSubmissionCloseThenCancel)
     ];
+
+    /// <summary>
+    /// NautilusTrader 1.231.0 without the adapter's day expiry: its simulated venue leaves DAY orders
+    /// working. Used only to quantify what the adapter's cancellation changes.
+    /// </summary>
+    public static ConventionFamily NautilusTraderVenueDay { get; } = All[^1] with
+    {
+        Name = "nautilus-trader-1.231.0-venue-day",
+        DayTimeInForce = TimeInForceConventions.DayNotExpiredByVenue
+    };
+
+    /// <summary>False when the family has no rule for an order type or time in force the scenario uses.</summary>
+    public bool CanEvaluate(EngineScenario scenario)
+        => (!scenario.HasStopLimitOrders || StopLimitFill is not null)
+           && (!scenario.HasDayOrders || DayTimeInForce is not null)
+           && (!scenario.HasImmediateOrCancelOrders || ImmediateOrCancel is not null);
+
+    /// <summary>The independent expectation under this family's conventions, with next-bar midpoint market fills.</summary>
+    public EngineRunResult Evaluate(EngineScenario scenario)
+        => ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.NextBarOpenCloseMidpoint,
+            scenario.HasLimitOrders ? LimitFill : null, scenario.HasStopMarketOrders ? StopMarketFill : null,
+            scenario.HasStopLimitOrders ? StopLimitFill : null,
+            dayTimeInForceConvention: scenario.HasDayOrders ? DayTimeInForce : null,
+            immediateOrCancelConvention: scenario.HasImmediateOrCancelOrders ? ImmediateOrCancel : null);
 }
 
 /// <summary>The independent expectation for a scenario under one engine family's conventions.</summary>
@@ -243,7 +309,8 @@ public sealed record CrossEngineCheckReport(
     CrossEngineReconciliation? NativeVersusNautilus)
 {
     /// <summary>
-    /// Reference outcomes under every limit convention, with the native market-order convention;
+    /// Reference outcomes under every limit convention, with the native market-order convention (and
+    /// Meridian's conservative stop and native time-in-force rules where the scenario needs them);
     /// empty when the scenario has no limit orders.
     /// </summary>
     public IReadOnlyList<LimitConventionOutcome> LimitConventionSensitivity { get; init; } = [];
@@ -260,6 +327,13 @@ public sealed record CrossEngineCheckReport(
     /// some order exceeds a quarter of a bar's volume or the native run was capped.
     /// </summary>
     public IReadOnlyList<LiquidityConventionOutcome> LiquidityConventionSensitivity { get; init; } = [];
+
+    /// <summary>
+    /// Reference outcomes for a scenario with day or immediate-or-cancel orders under each engine
+    /// family's conventions, plus NautilusTrader's venue left to itself (day orders never expire).
+    /// Families with no rule for the scenario's time in force are left out (LEAN has no IOC).
+    /// </summary>
+    public IReadOnlyList<ConventionFamilyOutcome> TimeInForceConventionSensitivity { get; init; } = [];
 }
 
 /// <summary>
@@ -320,14 +394,21 @@ public static class CrossEngineCheck
         var sensitivity = scenario.HasLimitOrders
             ? LimitFillConventions.All
                 .Select(convention => new LimitConventionOutcome(convention,
-                    ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.NextBarOpenCloseMidpoint, convention)))
+                    ReferenceScenarioCalculator.Calculate(scenario, BarFillConventions.NextBarOpenCloseMidpoint, convention,
+                        StopMarketConventionOrNull(scenario), StopLimitConventionOrNull(scenario),
+                        dayTimeInForceConvention: DayConventionOrNull(scenario), immediateOrCancelConvention: IocConventionOrNull(scenario))))
                 .ToList()
             : [];
         var stopSensitivity = scenario.HasStopMarketOrders || scenario.HasStopLimitOrders
             ? ConventionFamily.All
-                .Where(family => !scenario.HasStopLimitOrders || family.StopLimitFill is not null)
-                .Select(family => new ConventionFamilyOutcome(family, ReferenceScenarioCalculator.Calculate(scenario,
-                    BarFillConventions.NextBarOpenCloseMidpoint, family.LimitFill, family.StopMarketFill, family.StopLimitFill)))
+                .Where(family => family.CanEvaluate(scenario))
+                .Select(family => new ConventionFamilyOutcome(family, family.Evaluate(scenario)))
+                .ToList()
+            : [];
+        var timeInForceSensitivity = scenario.HasDayOrders || scenario.HasImmediateOrCancelOrders
+            ? ConventionFamily.All.Append(ConventionFamily.NautilusTraderVenueDay)
+                .Where(family => family.CanEvaluate(scenario))
+                .Select(family => new ConventionFamilyOutcome(family, family.Evaluate(scenario)))
                 .ToList()
             : [];
         var sensitivityRate = nativeMaxParticipationRate > 0m ? nativeMaxParticipationRate : DefaultSensitivityParticipationRate;
@@ -341,14 +422,15 @@ public static class CrossEngineCheck
                 }
                 .Select(c => new LiquidityConventionOutcome(c.Fill, c.Liquidity, c.Rate,
                     ReferenceScenarioCalculator.Calculate(scenario, c.Fill, LimitConventionOrNull(scenario), StopMarketConventionOrNull(scenario),
-                        StopLimitConventionOrNull(scenario), c.Liquidity, c.Rate)))
+                        StopLimitConventionOrNull(scenario), c.Liquidity, c.Rate, DayConventionOrNull(scenario), IocConventionOrNull(scenario))))
                 .ToList()
             : [];
         return new CrossEngineCheckReport(scenario, entries, pair)
         {
             LimitConventionSensitivity = sensitivity,
             StopConventionSensitivity = stopSensitivity,
-            LiquidityConventionSensitivity = liquiditySensitivity
+            LiquidityConventionSensitivity = liquiditySensitivity,
+            TimeInForceConventionSensitivity = timeInForceSensitivity
         };
     }
 
@@ -363,6 +445,13 @@ public static class CrossEngineCheck
     private static string? StopLimitConventionOrNull(EngineScenario scenario)
         => scenario.HasStopLimitOrders ? StopFillConventions.TouchTriggerWorstInLimitThenOpenOrTradeThrough : null;
 
+    // The limit and liquidity sensitivities hold time in force at Meridian's native rules too.
+    private static string? DayConventionOrNull(EngineScenario scenario)
+        => scenario.HasDayOrders ? TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission : null;
+
+    private static string? IocConventionOrNull(EngineScenario scenario)
+        => scenario.HasImmediateOrCancelOrders ? TimeInForceConventions.IocFirstBarAfterSubmissionThenCancel : null;
+
     private static CrossEngineCheckEntry Entry(EngineScenario scenario, EngineRunResult result,
         ExternalComponentDescriptor component, string runtime, TimeProvider clock)
     {
@@ -374,10 +463,12 @@ public static class CrossEngineCheck
             result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopMarketFillConvention, out var stopMarketConvention);
             result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopLimitFillConvention, out var stopLimitConvention);
             result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.BarLiquidityConvention, out var liquidityConvention);
+            result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.DayTimeInForceConvention, out var dayConvention);
+            result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.ImmediateOrCancelConvention, out var iocConvention);
             decimal? participationRate = result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.ParticipationRate, out var rateText)
                 && CanonicalDecimal.TryParse(rateText, out var rate) ? rate : null;
             var reference = ReferenceScenarioCalculator.Calculate(scenario, convention, limitConvention, stopMarketConvention, stopLimitConvention,
-                liquidityConvention, participationRate);
+                liquidityConvention, participationRate, dayConvention, iocConvention);
             if (reference.Status == EngineRunStatus.Completed)
                 check = CrossEngineReconciler.Reconcile(reference, result);
         }
@@ -411,35 +502,14 @@ public static class CrossEngineCheck
 
         if (report.StopConventionSensitivity.Count > 0)
         {
-            var outcomes = new JsonArray();
-            foreach (var outcome in report.StopConventionSensitivity)
-            {
-                outcomes.Add(new JsonObject
-                {
-                    ["family"] = outcome.Family.Name,
-                    ["effectiveAssumptions"] = new JsonObject(outcome.Reference.EffectiveAssumptions.OrderBy(p => p.Key, StringComparer.Ordinal)
-                        .Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value)))),
-                    ["status"] = outcome.Reference.Status.ToString(),
-                    ["resultContentHash"] = outcome.Reference.ContentHash(),
-                    ["fills"] = Fills(outcome.Reference.Fills),
-                    ["endingCash"] = Cash(outcome.Reference.EndingCash),
-                    ["warnings"] = new JsonArray(outcome.Reference.Warnings.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray())
-                });
-            }
+            written.Add(await WriteFamilySensitivityAsync(report, report.StopConventionSensitivity, directory,
+                "stop-convention-sensitivity.json", "meridian.stop-convention-sensitivity/v1", ct).ConfigureAwait(false));
+        }
 
-            var path = Path.Combine(directory, "stop-convention-sensitivity.json");
-            var document = new JsonObject
-            {
-                ["schema"] = "meridian.stop-convention-sensitivity/v1",
-                ["provenance"] = EngineRunResult.Provenance,
-                ["scenarioId"] = report.Scenario.ScenarioId,
-                ["scenarioContentHash"] = report.Scenario.ContentHash(),
-                ["marketFillConvention"] = BarFillConventions.NextBarOpenCloseMidpoint,
-                ["outcomes"] = outcomes
-            };
-            await AtomicFileWriter.WriteAsync(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct)
-                .ConfigureAwait(false);
-            written.Add(path);
+        if (report.TimeInForceConventionSensitivity.Count > 0)
+        {
+            written.Add(await WriteFamilySensitivityAsync(report, report.TimeInForceConventionSensitivity, directory,
+                "time-in-force-convention-sensitivity.json", "meridian.time-in-force-convention-sensitivity/v1", ct).ConfigureAwait(false));
         }
 
         if (report.LiquidityConventionSensitivity.Count > 0)
@@ -559,6 +629,40 @@ public static class CrossEngineCheck
         };
     }
 
+    private static async Task<string> WriteFamilySensitivityAsync(CrossEngineCheckReport report, IReadOnlyList<ConventionFamilyOutcome> sensitivity,
+        string directory, string fileName, string schema, CancellationToken ct)
+    {
+        var outcomes = new JsonArray();
+        foreach (var outcome in sensitivity)
+        {
+            outcomes.Add(new JsonObject
+            {
+                ["family"] = outcome.Family.Name,
+                ["effectiveAssumptions"] = new JsonObject(outcome.Reference.EffectiveAssumptions.OrderBy(p => p.Key, StringComparer.Ordinal)
+                    .Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value)))),
+                ["status"] = outcome.Reference.Status.ToString(),
+                ["resultContentHash"] = outcome.Reference.ContentHash(),
+                ["fills"] = Fills(outcome.Reference.Fills),
+                ["endingCash"] = Cash(outcome.Reference.EndingCash),
+                ["warnings"] = new JsonArray(outcome.Reference.Warnings.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray())
+            });
+        }
+
+        var path = Path.Combine(directory, fileName);
+        var document = new JsonObject
+        {
+            ["schema"] = schema,
+            ["provenance"] = EngineRunResult.Provenance,
+            ["scenarioId"] = report.Scenario.ScenarioId,
+            ["scenarioContentHash"] = report.Scenario.ContentHash(),
+            ["marketFillConvention"] = BarFillConventions.NextBarOpenCloseMidpoint,
+            ["outcomes"] = outcomes
+        };
+        await AtomicFileWriter.WriteAsync(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct)
+            .ConfigureAwait(false);
+        return path;
+    }
+
     private static JsonArray Fills(IReadOnlyList<NormalizedFill> source)
     {
         var fills = new JsonArray();
@@ -570,6 +674,12 @@ public static class CrossEngineCheck
                 ["orderType"] = fill.OrderType.ToString().ToLowerInvariant(),
                 ["limitPrice"] = fill.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) : null,
                 ["stopPrice"] = fill.StopPrice is { } stop ? CanonicalDecimal.Format(stop) : null,
+                ["timeInForce"] = fill.OrderType == ScenarioOrderType.Market ? null : fill.TimeInForce switch
+                {
+                    ScenarioTimeInForce.Day => "day",
+                    ScenarioTimeInForce.ImmediateOrCancel => "ioc",
+                    _ => "gtc"
+                },
                 ["side"] = fill.Side.ToString().ToLowerInvariant(),
                 ["quantity"] = CanonicalDecimal.Format(fill.Quantity),
                 ["price"] = CanonicalDecimal.Format(fill.Price),

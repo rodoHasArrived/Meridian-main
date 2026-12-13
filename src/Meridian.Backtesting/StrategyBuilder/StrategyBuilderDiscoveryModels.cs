@@ -352,14 +352,81 @@ public sealed record StrategyBuilderDiscoveryRunRecord(
     string CriteriaHash,
     IReadOnlyList<StrategyBuilderDiscoveryMemberState> Members);
 
+/// <summary>How a saved screen's run was started.</summary>
+public enum StrategyBuilderDiscoveryRunTrigger
+{
+    /// <summary>A person reran it.</summary>
+    Manual,
+
+    /// <summary>The daily monitor reran it.</summary>
+    Scheduled
+}
+
+/// <summary>
+/// A saved screen's daily monitoring: who turned it on, and the tenant and company the scheduled
+/// reruns record under. The monitor only reruns the screen and records what changed; it never
+/// places, stages or authorises an order.
+/// </summary>
+public sealed record StrategyBuilderDiscoveryMonitor(
+    string TenantId,
+    string CompanyId,
+    string EnabledBy,
+    DateTimeOffset EnabledAt);
+
+/// <summary>One run, or failed attempt, in a saved screen's history.</summary>
+/// <param name="RanAt">When it ran.</param>
+/// <param name="AsOf">Date it screened as of.</param>
+/// <param name="Trigger">Who started it.</param>
+/// <param name="CriteriaHash">Hash of the effective screen; null when it could not run.</param>
+/// <param name="Shortlisted">How many candidates it shortlisted.</param>
+/// <param name="Complete">False when some candidate could not be read, or the run failed.</param>
+/// <param name="FirstRun">True for the first run, when there was nothing to compare with.</param>
+/// <param name="Entered">Candidates that joined the shortlist, with why.</param>
+/// <param name="Left">Candidates that left the shortlist, with why.</param>
+/// <param name="Unresolved">Previously shortlisted candidates that could not be read: neither in nor out.</param>
+/// <param name="Error">Why the run could not produce a result.</param>
+public sealed record StrategyBuilderDiscoveryRunHistoryEntry(
+    DateTimeOffset RanAt,
+    DateOnly AsOf,
+    StrategyBuilderDiscoveryRunTrigger Trigger,
+    string? CriteriaHash,
+    int Shortlisted,
+    bool Complete,
+    bool FirstRun,
+    IReadOnlyList<StrategyBuilderDiscoveryMembershipChange> Entered,
+    IReadOnlyList<StrategyBuilderDiscoveryMembershipChange> Left,
+    IReadOnlyList<StrategyBuilderDiscoveryMembershipChange> Unresolved,
+    string? Error = null);
+
 /// <summary>A screen kept for rerunning.</summary>
+/// <param name="ScreenId">Identifier.</param>
+/// <param name="Name">Name.</param>
+/// <param name="SavedAt">When it was saved.</param>
+/// <param name="SavedBy">Who saved it.</param>
+/// <param name="Screen">The screen, without a date.</param>
+/// <param name="LastRun">What the last complete-enough run left each candidate as.</param>
+/// <param name="Monitor">Daily monitoring, when turned on.</param>
+/// <param name="History">Recent runs and failed attempts, newest first, at most <c>StrategyBuilderDiscoveryStore.MaxHistory</c>.</param>
+/// <param name="ReviewedThrough">Runs up to this time have been reviewed.</param>
+/// <param name="ReviewedBy">Who reviewed them.</param>
 public sealed record StrategyBuilderDiscoverySavedScreen(
     string ScreenId,
     string Name,
     DateTimeOffset SavedAt,
     string SavedBy,
     StrategyBuilderDiscoveryRequest Screen,
-    StrategyBuilderDiscoveryRunRecord? LastRun = null);
+    StrategyBuilderDiscoveryRunRecord? LastRun = null,
+    StrategyBuilderDiscoveryMonitor? Monitor = null,
+    IReadOnlyList<StrategyBuilderDiscoveryRunHistoryEntry>? History = null,
+    DateTimeOffset? ReviewedThrough = null,
+    string? ReviewedBy = null);
+
+/// <summary>Turns a saved screen's daily monitoring on or off.</summary>
+public sealed record StrategyBuilderDiscoveryMonitorRequest(bool Enabled);
+
+/// <summary>Marks a saved screen's runs as reviewed.</summary>
+/// <param name="Through">The newest run the reviewer saw; runs after it stay unreviewed. The newest run when omitted.</param>
+public sealed record StrategyBuilderDiscoveryReviewRequest(DateTimeOffset? Through = null);
 
 /// <summary>Why a candidate joined or left the shortlist between two runs.</summary>
 /// <param name="IdentityKey">Canonical identity.</param>
@@ -387,7 +454,37 @@ public sealed record StrategyBuilderDiscoverySavedRun(
 /// <summary>Asks for a screen's shortlist to be frozen as a named research population.</summary>
 /// <param name="Name">What to call it.</param>
 /// <param name="Screen">The screen, with the as-of date it is frozen at; today when omitted.</param>
-public sealed record StrategyBuilderPopulationCreateRequest(string? Name, StrategyBuilderDiscoveryRequest? Screen);
+/// <param name="CrossCheckSources">Also screen once per stored source and keep the result with the population.</param>
+/// <param name="Sources">Two to four sources to cross-check; every source storing the candidates' bars when omitted.</param>
+public sealed record StrategyBuilderPopulationCreateRequest(
+    string? Name,
+    StrategyBuilderDiscoveryRequest? Screen,
+    bool CrossCheckSources = false,
+    IReadOnlyList<string>? Sources = null);
+
+/// <summary>How one population member's standing held up across the cross-checked sources.</summary>
+public sealed record StrategyBuilderPopulationMemberStability(
+    string IdentityKey,
+    string Symbol,
+    StrategyBuilderDiscoveryStability Stability,
+    IReadOnlyList<string> Differences);
+
+/// <summary>
+/// The source cross-check recorded when a population was frozen: the same screen, on the same
+/// date, read once per source. It records what each member's standing depended on; it does not
+/// choose a source.
+/// </summary>
+/// <param name="AsOf">Date the check screened as of: the population's date.</param>
+/// <param name="CriteriaHash">Hash of the screen the check ran, with no source chosen.</param>
+/// <param name="Sources">Sources compared.</param>
+/// <param name="Members">Each member's standing across them, in member order.</param>
+/// <param name="Warnings">What the check said to know when reading it.</param>
+public sealed record StrategyBuilderPopulationSourceCheck(
+    DateOnly AsOf,
+    string CriteriaHash,
+    IReadOnlyList<string> Sources,
+    IReadOnlyList<StrategyBuilderPopulationMemberStability> Members,
+    IReadOnlyList<string> Warnings);
 
 /// <summary>One member of a research population, as it stood when frozen.</summary>
 public sealed record StrategyBuilderPopulationMember(
@@ -411,6 +508,7 @@ public sealed record StrategyBuilderPopulationMember(
 /// <param name="Members">Members, in rank order.</param>
 /// <param name="ContentHash">Hash of the screen and members together.</param>
 /// <param name="Limitations">What the screen's result said it could not establish.</param>
+/// <param name="SourceCheck">The source cross-check made when it was frozen, when asked for; part of the content hash.</param>
 public sealed record StrategyBuilderResearchPopulation(
     string PopulationId,
     string Name,
@@ -420,14 +518,22 @@ public sealed record StrategyBuilderResearchPopulation(
     string CriteriaHash,
     IReadOnlyList<StrategyBuilderPopulationMember> Members,
     string ContentHash,
-    IReadOnlyList<string> Limitations);
+    IReadOnlyList<string> Limitations,
+    StrategyBuilderPopulationSourceCheck? SourceCheck = null);
 
 /// <summary>Asks for a population's members to be backtested with one definition.</summary>
 /// <param name="Backtest">Definition (one instrument), window and costs.</param>
 /// <param name="Objective">What to rank by.</param>
+/// <param name="ExcludeNotReady">
+/// Check each member's stored as-traded history against the backtest window first, and leave out,
+/// with the reasons, members whose history cannot support it. Limited members still run, named in a warning.
+/// </param>
+/// <param name="WarmupBars">Bars the readiness check requires before the window's first day.</param>
 public sealed record StrategyBuilderPopulationScanRequest(
     StrategyBuilderBacktestRequest? Backtest,
-    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution);
+    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution,
+    bool ExcludeNotReady = false,
+    int WarmupBars = 0);
 
 /// <summary>A member left out of a population scan because its symbol now names a different security.</summary>
 public sealed record StrategyBuilderPopulationExclusion(string IdentityKey, string Symbol, string Reason);

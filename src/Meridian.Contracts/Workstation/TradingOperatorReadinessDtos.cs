@@ -15,7 +15,9 @@ public enum OperatorWorkItemKindDto
     ExecutionControl = 7,
     LedgerPeriodClose = 8,
     BrokerExecutionReconciliation = 9,
-    RunEvidenceGap = 10
+    RunEvidenceGap = 10,
+    /// <summary>A monitored discovery screen's shortlist changed, or its rerun failed, and awaits review.</summary>
+    DiscoveryMembershipChange = 11
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<OperatorWorkItemToneDto>))]

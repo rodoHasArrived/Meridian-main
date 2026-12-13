@@ -43,6 +43,7 @@ public sealed record EngineIdentity(string ComponentId, string? EngineVersion, s
 /// <param name="OrderType">Type of the scheduled order the fill belongs to.</param>
 /// <param name="LimitPrice">The scheduled order's limit price, for limit and stop-limit orders; identifies which order filled.</param>
 /// <param name="StopPrice">The scheduled order's stop price, for stop orders; identifies which order filled.</param>
+/// <param name="TimeInForce">The scheduled order's time in force.</param>
 public sealed record NormalizedFill(
     int SubmittedBarIndex,
     ScenarioOrderSide Side,
@@ -54,7 +55,8 @@ public sealed record NormalizedFill(
     string EngineFillId,
     ScenarioOrderType OrderType = ScenarioOrderType.Market,
     decimal? LimitPrice = null,
-    decimal? StopPrice = null);
+    decimal? StopPrice = null,
+    ScenarioTimeInForce TimeInForce = ScenarioTimeInForce.GoodTilCancelled);
 
 /// <summary>Canonical names for the assumptions engines declare about a run.</summary>
 public static class EngineAssumptionKeys
@@ -106,6 +108,19 @@ public static class EngineAssumptionKeys
     /// </summary>
     public const string ParticipationRate = "participationRate";
 
+    /// <summary>
+    /// When a day limit or stop-market order stops working; one of <see cref="TimeInForceConventions.Day"/>.
+    /// Declared only by runs whose scenario has day orders, so earlier evidence keeps its hashes.
+    /// </summary>
+    public const string DayTimeInForceConvention = "dayTimeInForceConvention";
+
+    /// <summary>
+    /// When an immediate-or-cancel limit order is evaluated, at what price it can fill, and when the
+    /// rest is cancelled; one of <see cref="TimeInForceConventions.ImmediateOrCancel"/>. Declared only
+    /// by runs whose scenario has immediate-or-cancel orders.
+    /// </summary>
+    public const string ImmediateOrCancelConvention = "immediateOrCancelConvention";
+
     /// <summary>The assumptions that must agree before two runs' numbers are comparable.</summary>
     public static IReadOnlyList<string> Comparable { get; } = [FillConvention, FeePerUnit, SlippageBps, AccountType, Currency];
 
@@ -114,7 +129,8 @@ public static class EngineAssumptionKeys
     /// them, and a run that leaves one undeclared is never presumed to agree with one that does.
     /// </summary>
     public static IReadOnlyList<string> ComparableWhenDeclared { get; } =
-        [LimitFillConvention, StopMarketFillConvention, StopLimitFillConvention, BarLiquidityConvention, ParticipationRate];
+        [LimitFillConvention, StopMarketFillConvention, StopLimitFillConvention, BarLiquidityConvention, ParticipationRate,
+            DayTimeInForceConvention, ImmediateOrCancelConvention];
 }
 
 /// <summary>Canonical values of <see cref="EngineAssumptionKeys.FillConvention"/>.</summary>
@@ -163,6 +179,7 @@ public sealed record EngineRunResult(
                 .Append(fill.OrderType == ScenarioOrderType.Market ? string.Empty : fill.OrderType + "|")
                 .Append(fill.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) + "|" : string.Empty)
                 .Append(fill.StopPrice is { } stop ? "stop " + CanonicalDecimal.Format(stop) + "|" : string.Empty)
+                .Append(fill.TimeInForce == ScenarioTimeInForce.GoodTilCancelled ? string.Empty : "tif " + fill.TimeInForce + "|")
                 .Append(CanonicalDecimal.Format(fill.Quantity)).Append('|').Append(CanonicalDecimal.Format(fill.Price)).Append('|')
                 .Append(CanonicalDecimal.Format(fill.Fee)).Append('|').Append(fill.FeeCurrency.ToUpperInvariant()).Append('\n');
         }

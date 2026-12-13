@@ -23,6 +23,8 @@ namespace Meridian.Application.Backfill;
 /// <param name="SecretReference">Secret name, when the instance authenticates.</param>
 /// <param name="SecretSource">Where an operator supplies the secret.</param>
 /// <param name="RevisionRetained">Whether this exact instance revision is already retained as evidence.</param>
+/// <param name="Capabilities">Read capabilities the definition declares (<c>historicalBars</c>, <c>corporateActions</c>).</param>
+/// <param name="UpstreamLineage">Upstream source the instance redistributes, used when independent confirmations are counted.</param>
 public sealed record DeclarativeConnectorInstanceView(
     string InstanceId,
     string ConnectorId,
@@ -39,7 +41,9 @@ public sealed record DeclarativeConnectorInstanceView(
     string AuthenticationType,
     string? SecretReference,
     string? SecretSource,
-    bool RevisionRetained);
+    bool RevisionRetained,
+    IReadOnlyList<string>? Capabilities = null,
+    string? UpstreamLineage = null);
 
 /// <summary>
 /// Explainable source resolution for a historical-bar requirement, computed without contacting
@@ -154,7 +158,9 @@ public sealed class DeclarativeConnectorCatalogService
                 d.Provenance.PriceBasis.ToString(), d.Provenance.Currency, d.Spec.Markets, d.Config.Priority,
                 d.Spec.AuthenticationType.ToString().ToLowerInvariant(), d.SecretReference,
                 d.SecretReference is null ? null : _runtime.DescribeSecret(d.SecretReference),
-                retainedRevisions.Contains(d.Provenance.InstanceRevision)))
+                retainedRevisions.Contains(d.Provenance.InstanceRevision),
+                d.Spec.CorporateActions is null ? ["historicalBars"] : ["historicalBars", "corporateActions"],
+                d.Spec.UpstreamLineage))
             .ToArray();
 
         var configuredIds = (configured ?? [])

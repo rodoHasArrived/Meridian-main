@@ -1,5 +1,9 @@
 # Code review remediation — 2026-11-12
 
+**Status:** archived in place. This record preserves the November branch history and validation
+evidence. See the [December quality review](../repository-quality-review-2026-12-05.md) for later
+findings and the [roadmap registry](../../roadmap/README.md) for current status.
+
 Mode: **Deep Review**. Coordinator and final validation owner: root integration lane.
 Scope: the supplied codebase assessment, including correctness, security, maintainability,
 test coverage, documentation, and CI duplication. Use synthetic fixtures. No live activation.
