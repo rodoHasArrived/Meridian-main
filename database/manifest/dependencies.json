@@ -11008,7 +11008,37 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonFindingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonSeverityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyFieldChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyGovernanceEffectDto"
     },
     {
       "kind": "contract-set-member",
@@ -11033,6 +11063,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyResolutionOutcomeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingImpactDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleChangeKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto"
     },
     {
       "kind": "contract-set-member",
@@ -11075,6 +11129,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicySelectionReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyVersionReferenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -32524,7 +32584,37 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonFindingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonSeverityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyFieldChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyGovernanceEffectDto"
     },
     {
       "kind": "contract-set-member",
@@ -32549,6 +32639,30 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyResolutionOutcomeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingImpactDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleChangeKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto"
     },
     {
       "kind": "contract-set-member",
@@ -32591,6 +32705,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicySelectionReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyVersionReferenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -50955,6 +51075,42 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonFindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyFieldChangeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingImpactDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyVersionReferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonFindingDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonSeverityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
     },
@@ -50999,6 +51155,42 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyResolutionExplanationDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyResolutionOutcomeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingImpactDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingChangeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingImpactDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleSelectionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyFieldChangeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyGovernanceEffectDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleChangeKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleDto"
     },
     {
       "kind": "contract-reference",
@@ -51053,6 +51245,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingPolicySelectionReportDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleSelectionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingPolicyVersionReferenceDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
     },
     {
       "kind": "contract-reference",
@@ -81046,7 +81244,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "88a8d36d507c27aad72dedf941e9b3c5906160d09a5ec70e5954bff05aacc160",
+  "fingerprint": "4aafb19d581ab8c4e0dd48d8927fca05d7b6cbdf3f835c50153b74ddbc24dad1",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92105,9 +92303,39 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyComparisonDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonFindingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyComparisonFindingDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyComparisonSeverityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyComparisonSeverityDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingPolicyDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyFieldChangeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyFieldChangeDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyGovernanceEffectDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyGovernanceEffectDto"
     },
     {
       "classification": "record",
@@ -92132,6 +92360,30 @@
       "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyResolutionOutcomeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingPolicyResolutionOutcomeDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingChangeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyRoutingChangeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyRoutingImpactDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyRoutingImpactDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleChangeKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyRuleChangeKindDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyRuleComparisonDto"
     },
     {
       "classification": "dto",
@@ -92174,6 +92426,12 @@
       "id": "contract:Meridian.Contracts.Ledger.AccountingPolicySelectionReportDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingPolicySelectionReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.AccountingPolicyVersionReferenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.AccountingPolicyVersionReferenceDto"
     },
     {
       "classification": "enum",
@@ -119133,11 +119391,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4982,
-    "contract_set_memberships": 6636,
-    "edges": 13467,
+    "contract_references": 4995,
+    "contract_set_memberships": 6656,
+    "edges": 13500,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6610
+    "nodes": 6620
   }
 }

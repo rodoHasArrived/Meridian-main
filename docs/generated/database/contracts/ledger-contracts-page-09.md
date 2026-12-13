@@ -2,11 +2,98 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-669 of 669. References crossing pages remain available in the dependency manifest.
+Objects 641-679 of 679. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto["PrivateCapitalUnitRegisterPreviewDto"] {
+        +DateOnly AsOf
+        +decimal ClassNav
+        +string CloseSnapshotHashSha256
+        +string Currency
+        +string DocumentId
+        +string EvidenceLink
+        +decimal HighWaterNavPerUnit
+        +IReadOnlyList~PrivateCapitalUnitRegisterHoldingDto~ Holdings
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ Issues
+        +bool IsTied
+        +IReadOnlyList~PrivateCapitalUnitRegisterMovementDto~ Movements
+        +decimal NavPerUnit
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceDto["PrivateCapitalUnitRegisterSourceDto"] {
+        +DateOnly AsOf
+        +decimal ClassNav
+        +string Currency
+        +Guid EntityId
+        +string FundProfileId
+        +DateOnly InceptionDate
+        +decimal InceptionNavPerUnit
+        +Guid LedgerBookId
+        +IReadOnlyList~PrivateCapitalUnitRegisterSourceMovementDto~ Movements
+        +Guid PeriodId
+        +string PolicyVersion
+        +string ShareClassId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceMovementDto["PrivateCapitalUnitRegisterSourceMovementDto"] {
+        +decimal Amount
+        +string CapitalAccountId
+        +DateOnly DealingDate
+        +string InvestorId
+        +Guid JournalEntryId
+        +decimal NavPerUnit
+        +string Type
+        +decimal Units
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto["PrivateCapitalWorkbenchDto"] {
+        +IReadOnlyList~PrivateCapitalCallDto~ Calls
+        +IReadOnlyList~PrivateCapitalCommitmentDto~ Commitments
+        +DateTimeOffset GeneratedAtUtc
+        +IReadOnlyList~PrivateCapitalNoticeSummaryDto~ Notices
+        +IReadOnlyList~PrivateCapitalPostingReceiptDto~ Receipts
+        +PrivateCapitalScopeDto Scope
+    }
+    class Meridian_Contracts_Ledger_ProposeIntercompanyAccrualScheduleRequest["ProposeIntercompanyAccrualScheduleRequest"] {
+        +IntercompanyAccrualScheduleKindDto Kind
+        +Guid LedgerBookId
+        +Guid? PrincipalArrangementId
+        +Guid ProfileArrangementId
+        +string Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_ProposeIntercompanyBalanceConfirmationRequest["ProposeIntercompanyBalanceConfirmationRequest"] {
+        +Guid AccountingArrangementId
+        +DateOnly AsOf
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_ProposeIntercompanyConfirmationClosePolicyRequest["ProposeIntercompanyConfirmationClosePolicyRequest"] {
+        +IReadOnlyList~string~ BlockingCodes
+        +Guid LedgerBookId
+        +string Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_ProposeIntercompanyObligationHorizonRequest["ProposeIntercompanyObligationHorizonRequest"] {
+        +int ExpiryHorizonDays
+        +string Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_RealizedGainLossReportDto["RealizedGainLossReportDto"] {
+        +AccountingCertificationStateDto CertificationState
+        +string Currency
+        +LedgerDimensionSetDto Dimensions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +string PeriodId
+        +decimal RealizedGainLoss
+        +string ReportId
+    }
+    class Meridian_Contracts_Ledger_RefreshIntercompanyProposalRequest["RefreshIntercompanyProposalRequest"] {
+        +int ExpectedDraftVersion
+        +string PreviewFingerprint
+        +string Reason
+        +Guid RequestId
+    }
     class Meridian_Contracts_Ledger_RejectedIntercompanyDraftEvidenceDto["RejectedIntercompanyDraftEvidenceDto"] {
         +Guid JournalEntryId
         +Guid LedgerBookId
@@ -299,6 +386,7 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceMovementDto
     Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
 ```
