@@ -11,9 +11,6 @@ namespace Meridian.Instruments.MoneyMarketFunds;
 /// </summary>
 public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IMmfLiquidityService
 {
-    // WAM threshold (days) below which a fund is considered Liquid.
-    private const int LiquidWamThresholdDays = 60;
-
     private readonly IMoneyMarketFundAuxStore _store;
 
     public PostgresMoneyMarketFundService(IMoneyMarketFundAuxStore store)
@@ -56,14 +53,8 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
         if (query.HasLiquidityFee.HasValue)
             results = results.Where(f => f.HasLiquidityFee == query.HasLiquidityFee.Value);
 
-        if (query.MaxWamDays.HasValue)
-            results = results.Where(f =>
-                f.WeightedAverageMaturityDays.HasValue &&
-                f.WeightedAverageMaturityDays.Value <= query.MaxWamDays.Value);
-
-        if (query.LiquidityState.HasValue)
-            results = results.Where(f =>
-                ComputeLiquidityState(f, overrides) == query.LiquidityState.Value);
+        results = results.Where(f => MmfLiquidity.Matches(
+            query, f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, overrides));
 
         return results
             .Skip(query.Skip)
@@ -81,7 +72,7 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
         var overrides = await _store.GetAllLiquidityOverridesAsync(ct);
         return new MmfLiquidityDto(
             row.Value.SecurityId,
-            ComputeLiquidityState(row.Value, overrides),
+            MmfLiquidity.Classify(row.Value.SecurityId, row.Value.IsActive, row.Value.WeightedAverageMaturityDays, overrides),
             row.Value.WeightedAverageMaturityDays,
             DateTimeOffset.UtcNow);
     }
@@ -159,7 +150,8 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
         var overrides = await _store.GetAllLiquidityOverridesAsync(ct);
 
         return allFunds
-            .Where(f => f.IsActive && ComputeLiquidityState(f, overrides) == MmfLiquidityState.Liquid)
+            .Where(f => MmfLiquidity.Classify(f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, overrides)
+                == MmfLiquidityState.Liquid)
             .Select(f => new MmfLiquidityDto(
                 f.SecurityId,
                 MmfLiquidityState.Liquid,
@@ -169,26 +161,6 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
-
-    private static MmfLiquidityState ComputeLiquidityState(
-        (Guid SecurityId, string DisplayName, string Currency, string? FundFamily,
-         bool IsSweepEligible, int? WeightedAverageMaturityDays, bool HasLiquidityFee,
-         bool IsActive, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo, long Version) f,
-        IReadOnlyDictionary<Guid, MmfLiquidityState> overrides)
-    {
-        if (!f.IsActive)
-            return MmfLiquidityState.Inactive;
-
-        if (overrides.TryGetValue(f.SecurityId, out var overrideState))
-            return overrideState;
-
-        if (f.WeightedAverageMaturityDays.HasValue)
-            return f.WeightedAverageMaturityDays.Value <= LiquidWamThresholdDays
-                ? MmfLiquidityState.Liquid
-                : MmfLiquidityState.Restricted;
-
-        return MmfLiquidityState.Liquid;
-    }
 
     private static MmfDetailDto ToDto(
         (Guid SecurityId, string DisplayName, string Currency, string? FundFamily,
