@@ -7,7 +7,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Tokens = Meridian.Contracts.Workstation.StrategyRunPortfolioStudyTokens;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Backtesting.RunStudies;
 
 /// <summary>
 /// Reads several retained runs as one portfolio over the dates they share: combined value and

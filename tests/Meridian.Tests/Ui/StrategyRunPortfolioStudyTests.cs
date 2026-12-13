@@ -4,7 +4,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
-using Meridian.Ui.Shared.Services;
+using Meridian.Backtesting.RunStudies;
 using Xunit;
 using Tokens = Meridian.Contracts.Workstation.StrategyRunPortfolioStudyTokens;
 
