@@ -1,11 +1,11 @@
 {
-  "total_files": 1159,
+  "total_files": 1160,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:92ee7c5e676dd94075bd2fa06b8acb13094f9f8d3bc0d56a3f297661eac707e3",
+  "signal_digest": "sha256:56eaecdde7dc44b200cc817e2ffbc74ebee112f81b3bde4de87927545f63782d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4422,6 +4422,13 @@
     },
     {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
