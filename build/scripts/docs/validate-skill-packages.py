@@ -10,6 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PORTABLE_ROOTS = (Path(".claude/skills"), Path(".agents/skills"))
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 FIELD_RE = re.compile(r"^(name|description|license|compatibility|metadata|allowed-tools):", re.MULTILINE)
+TOP_LEVEL_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s|$)", re.MULTILINE)
 RESOURCE_DIRS = ("references", "scripts", "assets")
 
 
@@ -45,6 +46,23 @@ def extract_field(frontmatter: str, name: str) -> str | None:
     return " ".join(part for part in lines if part).strip() or None
 
 
+def duplicate_top_level_keys(frontmatter: str) -> list[str]:
+    """Top-level keys declared more than once.
+
+    YAML requires unique mapping keys, and hosts disagree on which duplicate wins: this
+    validator reads the first, PyYAML keeps the last. A package that passes here could
+    therefore route on a description no reviewer checked. Nested keys and block-scalar
+    text are indented, so only column-zero keys are compared.
+    """
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for key in TOP_LEVEL_KEY_RE.findall(frontmatter):
+        if key in seen and key not in duplicates:
+            duplicates.append(key)
+        seen.add(key)
+    return duplicates
+
+
 def validate_skill(skill_dir: Path) -> list[str]:
     errors: list[str] = []
     skill_file = skill_dir / "SKILL.md"
@@ -56,6 +74,13 @@ def validate_skill(skill_dir: Path) -> list[str]:
         frontmatter, body = read_frontmatter(text)
     except ValueError as exc:
         return [f"{skill_file.relative_to(REPO_ROOT)}: {exc}"]
+
+    duplicates = duplicate_top_level_keys(frontmatter)
+    if duplicates:
+        errors.append(
+            f"{skill_file.relative_to(REPO_ROOT)}: frontmatter declares {', '.join(duplicates)} more than once; "
+            "hosts disagree on which value wins, so keep one"
+        )
 
     field_names = set(FIELD_RE.findall(frontmatter))
     required_fields = {"name", "description", "license", "compatibility", "metadata"}

@@ -19,7 +19,9 @@ public sealed class RepoNavigationCatalog(RepoPathService repo)
 {
     public const string RelativePath = "docs/ai/generated/repo-navigation.json";
     private readonly object _gate = new();
-    private (DateTime StampUtc, JsonDocument Document)? _cache;
+    // A detached copy of the root, not the pooled JsonDocument: elements already handed to a
+    // caller must stay readable after a regenerated file replaces the cached dataset.
+    private (DateTime StampUtc, JsonElement Root)? _cache;
 
     public string FullPath => Path.Combine(repo.Root, "docs", "ai", "generated", "repo-navigation.json");
 
@@ -41,23 +43,21 @@ public sealed class RepoNavigationCatalog(RepoPathService repo)
         {
             if (_cache is { } cached && cached.StampUtc == stamp)
             {
-                root = cached.Document.RootElement;
+                root = cached.Root;
                 return true;
             }
 
             try
             {
-                var document = JsonDocument.Parse(File.ReadAllText(path));
+                using var document = JsonDocument.Parse(File.ReadAllText(path));
                 if (document.RootElement.ValueKind != JsonValueKind.Object)
                 {
-                    document.Dispose();
                     error = $"Navigation dataset `{RelativePath}` is not a JSON object; no navigation answer was produced.";
                     return false;
                 }
 
-                _cache?.Document.Dispose();
-                _cache = (stamp, document);
-                root = document.RootElement;
+                root = document.RootElement.Clone();
+                _cache = (stamp, root);
                 return true;
             }
             catch (JsonException ex)
