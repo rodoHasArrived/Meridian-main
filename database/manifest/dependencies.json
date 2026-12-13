@@ -21460,6 +21460,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingEventEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FirstRunStatusDto"
     },
     {
@@ -61221,6 +61233,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancingCostCurrencyDto",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingEventEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancingEventEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingEventDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FirstRunStatusDto",
       "target": "contract:Meridian.Contracts.Workstation.ActivationOutcomeDto"
     },
@@ -81046,7 +81070,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "88a8d36d507c27aad72dedf941e9b3c5906160d09a5ec70e5954bff05aacc160",
+  "fingerprint": "e93049c1e5efe826420579f355bc8f00cab378a7650844aa8b0abdcf2a341b7d",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -102557,6 +102581,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingEventDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingEventDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingEventEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingEventEvidenceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.FirstRunStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.FirstRunStatusDto"
@@ -119133,11 +119169,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4982,
-    "contract_set_memberships": 6636,
-    "edges": 13467,
+    "contract_references": 4984,
+    "contract_set_memberships": 6638,
+    "edges": 13471,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6610
+    "nodes": 6612
   }
 }

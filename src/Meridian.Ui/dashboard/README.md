@@ -4468,3 +4468,22 @@ Financing figures that the host reports as `null` (unmeasured run financing) ren
   shared `VALUE_STATE_LABELS.unavailable` label.
 - `SecurityChangeHistoryPanel` renders it read-only in the Security Master schedules tab, with loading,
   error and empty states. Tests: `screens/security-master-change-history.test.tsx`.
+
+### Investigate statement financing
+
+Open **Accounting → Margin Control → Financing costs by account**. Apply inclusive UTC event dates
+or leave them open. This read spans authorized accounts regardless of the shell's narrower selection.
+**Inspect events** shows the three full-window totals and the newest 50 events per account and
+currency. Inspect a statement source for retained ID, effective time, retention time and relative
+path. The connector may supply defaults. Verify the original before relying on a zero or timestamp.
+Search and group selection affect only loaded lines. Escape returns to the row. Narrow the period
+to see older activity. Even one day may be truncated. Incomplete provider paging is a separate warning.
+
+**Inspect fees** starts at the check's symbol and latest charged fee day. The fee check uses a
+magnitude while events retain cash signs. Accrued and unknown-basis amounts stay outside charged
+net. Events without a currency remain individually inspectable. The browser withholds their sums.
+No ledger match, rate, certification or payment is produced.
+
+The dashboard requests `includeEvents=true` on the existing financing costs read. An older host
+may return only totals. A denied request clears the panel. Other refresh errors leave the previous
+window labelled and allow retry. See the [workflow review](../../../docs/product/reviews/financing-events-2026-12-13.md).

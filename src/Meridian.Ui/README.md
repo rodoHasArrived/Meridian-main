@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Ui
 
+In Accounting → Margin Control, the browser can trace charged net and the latest daily
+borrow fee check to retained statement lines. Unknown currencies withhold sums. See the
+[dashboard workflow](dashboard/README.md) for scope, limits and recovery.
+
 A Security Master correction preview can open the retained research evidence for a matching
 versioned preferred or convertible input. The browser displays the scope and limits of the research
 search alongside the receipt. See the [dashboard README](dashboard/README.md).
