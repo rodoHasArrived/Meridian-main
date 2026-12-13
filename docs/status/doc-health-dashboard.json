@@ -1,11 +1,11 @@
 {
-  "total_files": 1159,
-  "orphaned_count": 348,
+  "total_files": 1161,
+  "orphaned_count": 346,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 297,
+  "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:c8539a36acbd8f8a7f0cba343bfba48d8e65abcc9675f696fe0480ea4a72ebdc",
+  "signal_digest": "sha256:87919c03672235d837fe1b4cc3bab9406454f6c975ea3ea09cd0949132f9f9f2",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -314,8 +314,6 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
-    "docs/product/reviews/adversarial-program-review-2026-08-25.md",
-    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md",
     "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
@@ -2680,7 +2678,7 @@
     {
       "path": "docs/engineering/blueprints/README.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2734,6 +2732,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/capital-binding-performance-2026-12-13.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/ci-cd-optimization.md",
       "has_heading": true,
       "todo_count": 1,
@@ -2770,6 +2775,13 @@
     },
     {
       "path": "docs/engineering/documentation-review-2026-12-10.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/documentation-review-2026-12-13.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3819,13 +3831,6 @@
       "stale": false
     },
     {
-      "path": "docs/operations/service-level-objectives.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/operators/account-oversight.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3848,6 +3853,13 @@
     },
     {
       "path": "docs/operators/book-receipt-queue.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/brokerage-account-sync.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3883,6 +3895,13 @@
     },
     {
       "path": "docs/operators/distributed-tracing.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/execution-evidence-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4290,7 +4309,7 @@
     {
       "path": "docs/product/plans/README.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4338,13 +4357,6 @@
     },
     {
       "path": "docs/product/reviews/adversarial-program-review-2026-08-24.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/reviews/adversarial-program-review-2026-08-25.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
