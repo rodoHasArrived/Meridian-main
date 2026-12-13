@@ -178,18 +178,18 @@ public static class PrivateCapitalActivityProjectionBuilder
             .FirstOrDefault(currency => !string.IsNullOrWhiteSpace(currency)) ?? string.Empty;
         var reportPackWorkflowRecords = input.ReportPackWorkflowRecords;
         var postingReadyByFundEventId = BuildPostingReadyByFundEventId(orderedLedgerImpacts);
+        var postedReportPackMatches = MatchPostedReportPacks(fundProfileId, postedLedgerEvents, reportPackWorkflowRecords);
         var reportOutputs = orderedFundEvents
             .Where(item => !postedEventIds.Contains(item.FundEventId))
             .Select(item => BuildPrivateCapitalReportOutput(fundProfileId, ledgerBookId, item, postingReadyByFundEventId))
-            .Concat(BuildPostedReportOutputs(fundProfileId, ledgerBookId, postedLedgerEvents, postedJournalEntryCurrencies, reportPackWorkflowRecords))
+            .Concat(BuildPostedReportOutputs(fundProfileId, ledgerBookId, postedLedgerEvents, postedJournalEntryCurrencies, postedReportPackMatches))
             .OrderByDescending(item => item.EffectiveDate)
             .ThenBy(item => item.ReportOutputType, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.ReportOutputId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var publishedReportOutputCount = CountPublishedReportOutputs(
-            fundProfileId,
             postedLedgerEvents,
-            reportPackWorkflowRecords);
+            postedReportPackMatches);
         var fundEventRecords = PrivateCapitalFundEventLedgerRecordBuilder.Build(
             fundProfileId,
             combinedFundEvents,
@@ -1217,11 +1217,13 @@ public static class PrivateCapitalActivityProjectionBuilder
         return currencies.Length == 0 ? "USD" : currencies[0]!;
     }
 
-    private static IReadOnlyList<PrivateCapitalReportOutputDto> BuildPostedReportOutputs(
+    /// <summary>
+    /// Links each of the fund's report packs to the posted fund events it cites, once per build.
+    /// Both the posted report outputs and the published-output count read these links.
+    /// </summary>
+    private static IReadOnlyList<PrivateCapitalReportPackEventMatches> MatchPostedReportPacks(
         string fundProfileId,
-        Guid? ledgerBookId,
         IReadOnlyList<PrivateCapitalFundEventLedgerEvent> postedEvents,
-        IReadOnlyDictionary<Guid, string> journalEntryCurrencies,
         IReadOnlyList<ReportPackWorkflowRecordDto> reportPackWorkflowRecords)
     {
         if (postedEvents.Count == 0)
@@ -1234,42 +1236,72 @@ public static class PrivateCapitalActivityProjectionBuilder
             .ToArray();
         if (records.Length == 0)
         {
-            return postedEvents
-                .Select(fundEvent => BuildMissingPostedReportOutput(fundProfileId, ledgerBookId, fundEvent, journalEntryCurrencies))
-                .ToArray();
+            return [];
         }
 
-        return postedEvents
-            .SelectMany(fundEvent =>
-            {
-                var matched = records
-                    .Where(record => MatchesPostedFundEventReport(record, fundEvent))
-                    .Select(record => BuildPostedReportOutput(fundProfileId, ledgerBookId, fundEvent, record, journalEntryCurrencies))
-                    .ToArray();
+        var index = PrivateCapitalReportPackEventIndex.Create(postedEvents);
+        return records.Select(index.Match).ToArray();
+    }
 
-                return matched.Length > 0
-                    ? matched
-                    : [BuildMissingPostedReportOutput(fundProfileId, ledgerBookId, fundEvent, journalEntryCurrencies)];
-            })
-            .ToArray();
+    private static IReadOnlyList<PrivateCapitalReportOutputDto> BuildPostedReportOutputs(
+        string fundProfileId,
+        Guid? ledgerBookId,
+        IReadOnlyList<PrivateCapitalFundEventLedgerEvent> postedEvents,
+        IReadOnlyDictionary<Guid, string> journalEntryCurrencies,
+        IReadOnlyList<PrivateCapitalReportPackEventMatches> reportPackMatches)
+    {
+        if (postedEvents.Count == 0)
+        {
+            return [];
+        }
+
+        var outputs = new List<PrivateCapitalReportOutputDto>(postedEvents.Count);
+        for (var eventIndex = 0; eventIndex < postedEvents.Count; eventIndex++)
+        {
+            var fundEvent = postedEvents[eventIndex];
+            var matched = false;
+            foreach (var match in reportPackMatches)
+            {
+                if (!match.Cites(eventIndex))
+                {
+                    continue;
+                }
+
+                outputs.Add(BuildPostedReportOutput(
+                    fundProfileId,
+                    ledgerBookId,
+                    fundEvent,
+                    match.Record,
+                    match.LinesFor(eventIndex),
+                    journalEntryCurrencies));
+                matched = true;
+            }
+
+            if (!matched)
+            {
+                outputs.Add(BuildMissingPostedReportOutput(fundProfileId, ledgerBookId, fundEvent, journalEntryCurrencies));
+            }
+        }
+
+        return outputs;
     }
 
     private static int CountPublishedReportOutputs(
-        string fundProfileId,
         IReadOnlyList<PrivateCapitalFundEventLedgerEvent> postedEvents,
-        IReadOnlyList<ReportPackWorkflowRecordDto> reportPackWorkflowRecords)
+        IReadOnlyList<PrivateCapitalReportPackEventMatches> reportPackMatches)
     {
         var publishedOutputKeys = postedEvents
             .SelectMany(static fundEvent => fundEvent.ReportOutputs
                 .Where(static output => output.IsPublished)
                 .Select(output => BuildPublishedReportOutputKey(fundEvent.FundEventId, output.ReportId, output.ReportOutputId)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var workflowPublishedOutputKeys = reportPackWorkflowRecords
-            .Where(record => string.Equals(record.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase))
-            .Where(IsPublishedReportPack)
-            .SelectMany(record => postedEvents
-                .Where(fundEvent => MatchesPostedFundEventReport(record, fundEvent))
-                .Select(fundEvent => BuildPublishedReportOutputKey(fundEvent.FundEventId, record.ReportId.ToString("D"), null)));
+        var workflowPublishedOutputKeys = reportPackMatches
+            .Where(static match => IsPublishedReportPack(match.Record))
+            .SelectMany(match => match.EventIndices
+                .Select(eventIndex => BuildPublishedReportOutputKey(
+                    postedEvents[eventIndex].FundEventId,
+                    match.Record.ReportId.ToString("D"),
+                    null)));
         publishedOutputKeys.UnionWith(workflowPublishedOutputKeys);
 
         return publishedOutputKeys.Count;
@@ -1304,12 +1336,10 @@ public static class PrivateCapitalActivityProjectionBuilder
         Guid? ledgerBookId,
         PrivateCapitalFundEventLedgerEvent fundEvent,
         ReportPackWorkflowRecordDto record,
+        IReadOnlyList<ReportPackLineProvenanceDto> matchedProvenance,
         IReadOnlyDictionary<Guid, string> journalEntryCurrencies)
     {
         var currency = ResolvePostedEventCurrency(fundEvent, journalEntryCurrencies);
-        var matchedProvenance = (record.LineProvenance ?? [])
-            .Where(line => MatchesPostedFundEventLine(line, fundEvent))
-            .ToArray();
         var accountScope = ResolvePostedReportOutputAccountScope(fundEvent, record, matchedProvenance);
         var reportEvidenceLinks = MergeEvidenceLinks(
             record.Publication?.EvidenceLinks
@@ -1404,7 +1434,7 @@ public static class PrivateCapitalActivityProjectionBuilder
             PublicationEvidenceHash: NormalizeOptional(record.Publication?.EvidenceHash),
             PublishedAtUtc: record.Publication?.SignedOffAt,
             PublishedBy: NormalizeOptional(record.Publication?.SignedOffBy),
-            ReportLineProvenanceCount: matchedProvenance.Length,
+            ReportLineProvenanceCount: matchedProvenance.Count,
             ReportOutputRoute: reportOutputRoute,
             FundEventRecordRoute: PrivateCapitalActivityRoutes.BuildFundEventRecordRoute(
                 fundProfileId,
@@ -1665,156 +1695,6 @@ public static class PrivateCapitalActivityProjectionBuilder
         {
             yield return sourceId;
         }
-    }
-
-    private static bool MatchesPostedFundEventReport(
-        ReportPackWorkflowRecordDto record,
-        PrivateCapitalFundEventLedgerEvent fundEvent)
-    {
-        if ((record.LineProvenance ?? []).Any(line => MatchesPostedFundEventLine(line, fundEvent)))
-        {
-            return true;
-        }
-
-        var evidencePointers = EnumerateReportPackEvidencePointers(record);
-        var declarationId = fundEvent.DeclarationFundEventId;
-        var canUseDeclarationEvidence = declarationId is not null &&
-            (string.IsNullOrWhiteSpace(record.FundAccountId) ||
-             string.Equals(record.FundAccountId.Trim(), fundEvent.CapitalAccountId, StringComparison.OrdinalIgnoreCase));
-        return evidencePointers.Any(pointer => MatchesPostedFundEventPointer(pointer, fundEvent) ||
-            (canUseDeclarationEvidence && MatchesFundEventIdPointer(pointer, declarationId!)));
-    }
-
-    private static bool MatchesPostedFundEventLine(
-        ReportPackLineProvenanceDto line,
-        PrivateCapitalFundEventLedgerEvent fundEvent)
-    {
-        if (MatchesPostedFundEventPointer(line.SourceId, fundEvent))
-        {
-            return true;
-        }
-
-        if (MatchesPostedFundEventPointer(line.EvidenceId, fundEvent) ||
-            MatchesPostedFundEventPointer(line.ApprovalId, fundEvent))
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(line.LedgerEntryId) &&
-            MatchesAnyGuid(line.LedgerEntryId, fundEvent.LedgerEntryIds))
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(line.SourceId) &&
-            (MatchesAnyGuid(line.SourceId, fundEvent.LedgerEntryIds) ||
-             MatchesAnyGuid(line.SourceId, fundEvent.JournalEntryIds)))
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static IEnumerable<string> EnumerateReportPackEvidencePointers(ReportPackWorkflowRecordDto record)
-    {
-        foreach (var pointer in EnumerateReportPackEvidenceLinks(record.Publication?.EvidenceLinks))
-        {
-            yield return pointer;
-        }
-
-        foreach (var pointer in EnumerateReportPackEvidenceLinks(record.Restatement?.EvidenceLinks))
-        {
-            yield return pointer;
-        }
-
-        foreach (var pointer in EnumerateReportPackEvidenceLinks(record.Rejection?.EvidenceLinks))
-        {
-            yield return pointer;
-        }
-
-        if (!string.IsNullOrWhiteSpace(record.Publication?.ManifestId))
-        {
-            yield return record.Publication.ManifestId;
-        }
-
-        if (!string.IsNullOrWhiteSpace(record.Publication?.RetainedManifestPath))
-        {
-            yield return record.Publication.RetainedManifestPath;
-        }
-    }
-
-    private static IEnumerable<string> EnumerateReportPackEvidenceLinks(
-        IReadOnlyList<ReportPackEvidenceLinkDto>? evidenceLinks)
-    {
-        foreach (var link in evidenceLinks ?? [])
-        {
-            if (!string.IsNullOrWhiteSpace(link.EvidenceId))
-            {
-                yield return link.EvidenceId;
-            }
-
-            if (!string.IsNullOrWhiteSpace(link.Label))
-            {
-                yield return link.Label;
-            }
-
-            if (!string.IsNullOrWhiteSpace(link.Route))
-            {
-                yield return link.Route;
-            }
-
-            if (!string.IsNullOrWhiteSpace(link.Source))
-            {
-                yield return link.Source;
-            }
-        }
-    }
-
-    private static bool MatchesPostedFundEventPointer(
-        string? value,
-        PrivateCapitalFundEventLedgerEvent fundEvent)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return false;
-        }
-
-        var pointer = value.Trim();
-        if (MatchesFundEventIdPointer(pointer, fundEvent.FundEventId) ||
-            MatchesAnyGuid(pointer, fundEvent.LedgerEntryIds) ||
-            MatchesAnyGuid(pointer, fundEvent.JournalEntryIds))
-        {
-            return true;
-        }
-
-        try
-        {
-            var unescaped = Uri.UnescapeDataString(pointer);
-            return !string.Equals(unescaped, pointer, StringComparison.Ordinal) &&
-                (MatchesFundEventIdPointer(unescaped, fundEvent.FundEventId) ||
-                 MatchesAnyGuid(unescaped, fundEvent.LedgerEntryIds) ||
-                 MatchesAnyGuid(unescaped, fundEvent.JournalEntryIds));
-        }
-        catch (UriFormatException)
-        {
-            return false;
-        }
-    }
-
-    private static bool MatchesFundEventIdPointer(string pointer, string fundEventId) =>
-        pointer.Contains(fundEventId, StringComparison.OrdinalIgnoreCase) ||
-        pointer.Contains(Uri.EscapeDataString(fundEventId), StringComparison.OrdinalIgnoreCase);
-
-    private static bool MatchesAnyGuid(string value, IReadOnlyList<Guid> ids)
-    {
-        if (ids.Count == 0 || string.IsNullOrWhiteSpace(value))
-        {
-            return false;
-        }
-
-        return ids.Any(id => value.Contains(id.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
-            value.Contains(id.ToString("N"), StringComparison.OrdinalIgnoreCase));
     }
 
     private static IReadOnlyList<AccountingConfigurationValidationIssueDto> MapPostedIssues(

@@ -1,9 +1,10 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-08
+**Date:** 2026-03-04 | **Updated:** 2026-12-13
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
-three-way fill pairing and report-amount contributing journals (2026-12-08)
+three-way fill pairing and report-amount contributing journals (2026-12-08); private-capital
+report-output linking (2026-12-13)
 
 ---
 
@@ -224,6 +225,67 @@ all released when the call returns.
   every request.
 - Backtest corporate actions still rescan every instruction four times per simulated day. The
   instruction count is usually small, so this has not been measured as a bottleneck.
+
+---
+
+## Private-Capital Report-Output Linking (2026-12-13)
+
+**Scope:** `PrivateCapitalActivityProjectionBuilder.Build`, which runs on every manual-journal
+workbench request and every private-capital activity request
+(`ManualJournalEntryWorkbenchService.GetWorkbenchAsync` and `GetPrivateCapitalActivityAsync`),
+over the fund's posted fund events and up to 200 report-pack workflow records.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| The build grew with the square of posted events: 4× the events cost 15× the time and allocation | To link each posted fund event to the report packs that cite it, every event was tested against every provenance line of every pack. Each test formatted the event's ledger and journal GUIDs in `D` and `N` form again and URI-escaped its id again, then ran substring searches. The published-output count repeated the whole test, and each linked pair filtered the pack's lines a third time | `PrivateCapitalReportPackEventIndex` scans each line and evidence pointer once per build. An Aho–Corasick automaton finds the event ids and escaped ids it contains, and GUID-shaped windows are looked up directly. Each candidate is then confirmed with the original containment rule, using strings formatted once per event. The report outputs and the published count share the result |
+
+**Financial equivalence.**
+- The citation rule is unchanged: a line or evidence pointer cites an event when it contains the
+  event id, its escaped id, or a ledger or journal GUID in `D` or `N` form, ignoring case, either
+  as written (trimmed) or URI-unescaped; a declaration id still counts only for fund-level packs
+  or packs scoped to the event's capital account. Candidates are only a superset; the confirmation
+  step is that rule, so no extra links appear.
+- The automaton compares characters after a fold that is coarser than ordinal ignore-case
+  equality, so it cannot miss a candidate. `Fold_GivesEveryOrdinalIgnoreCaseEqualPairTheSameValue`
+  checks that for every ASCII character against every UTF-16 code unit on the running runtime.
+- `PrivateCapitalReportPackEventIndexTests` keeps the pairwise rule verbatim as an oracle and
+  requires the same cited events and the same citing lines, in pack order, over 1,500 randomized
+  populations. They mix case-variant and substring-overlapping ids, URI-escaped and double-escaped
+  pointers, malformed escapes, `D`, `N`, braced and upper-case GUIDs, empty and repeated
+  declaration ids, and fund-level and account-scoped packs. Removing the unescaped scan, or the
+  case fold, makes the tests fail.
+- A scratch harness serialized the whole `Build` output, without the projection timestamp, over
+  3,000 such scenarios (43,604 report outputs, 22,222 linked to a pack). The SHA-256 of all
+  outputs was identical before and after.
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*PrivateCapitalReportOutput*" --memory --inProcess --warmupCount 2 --iterationCount 10
+```
+
+**Benchmark setup.** `PrivateCapitalReportOutputBenchmarks` (new) uses seed 42: posted capital
+calls and distributions for 64 investors spread over 40 quarterly report packs, one per period, a
+quarter of them published. Each pack's provenance lists both ledger lines of every fund event in
+its period under three statement rows, so 1,000 events give 6,000 provenance lines.
+
+**Host.** 4-vCPU Intel Xeon 2.30 GHz Linux container, .NET 10.0.100, Release, BenchmarkDotNet
+in-process toolchain, 2 warmup and 10 iterations, warm. Before and after ran on the same host
+and swapped only the two `PrivateCapital` source files.
+
+| Posted events | Before | After | Change |
+|---|---|---|---|
+| 250 | 516 ms ± 20, 1.44 GB | 21.3 ms (median 15.6 ms), 13.6 MB | −96% time, −99% allocation |
+| 1,000 | 7,828 ms ± 310, 22.04 GB | 86.7 ms ± 1.8, 50.1 MB | −99% time (90×), −99.8% allocation |
+
+Development-container numbers; compare the ratios. A first baseline run (1 warmup, 5 iterations)
+gave 509 ms and 7,552 ms, within the spread above. Cost: per build, one automaton over the
+events' ids (about four keys per event), one dictionary of their GUIDs, and the citing lines per
+linked event, all released when `Build` returns.
+
+**Still open, not changed here.**
+- The remaining time is the rest of `Build` (subledgers, fund-event records and the output DTOs),
+  which grows with the number of linked outputs. It has not been profiled.
+- `GetWorkbenchAsync` and `GetPrivateCapitalActivityAsync` rebuild the projection on every request;
+  nothing is cached across requests.
 
 ---
 
